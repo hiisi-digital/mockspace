@@ -96,5 +96,5 @@ pub fn put(rel: &str, text: &str) -> Vec<(String, Option<Vec<u8>>)> {
 }
 
 pub fn ids(reg: &Registry<Closed>) -> Vec<String> {
-    TextView::of(reg).rows.keys().cloned().collect()
+    TextView::of(reg).ids().map(String::from).collect()
 }

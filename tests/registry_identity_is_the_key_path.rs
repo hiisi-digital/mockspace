@@ -176,10 +176,10 @@ fn answers(namespaces: &Kinds, closed: &Registry<Closed>) -> String {
     let view = TextView::of(closed);
     let reg = &view;
     let mut out = String::new();
-    for (qualified, row) in &reg.rows {
+    for (qualified, row) in reg.iter() {
         out.push_str(&format!("{qualified} {:?}\n", row.fields));
     }
-    for (ns, ids) in &reg.by_kind {
+    for (ns, ids) in reg.kinds() {
         out.push_str(&format!("order {ns}: {}\n", ids.join(" ")));
     }
     for ns in namespaces.iter() {
@@ -191,7 +191,7 @@ fn answers(namespaces: &Kinds, closed: &Registry<Closed>) -> String {
             render_table(namespaces, ns, reg, &cfg)
         ));
     }
-    for q in reg.rows.keys().filter(|q| q.starts_with("subject::")) {
+    for q in reg.ids().filter(|q| q.starts_with("subject::")) {
         out.push_str(&format!(
             "referrers {q}: {:?}\n",
             referrers(reg, namespaces, q)
@@ -246,7 +246,7 @@ fn the_same_rows_in_one_file_in_many_and_in_nested_directories_are_one_registry(
 fn a_namespace_lists_its_rows_by_key_whichever_files_hold_them() {
     let (_d, _ns, reg) = load(&[("a.toml", &[0]), ("b.toml", &[4, 2])]);
     assert_eq!(
-        TextView::of(&reg).by_kind["subject"],
+        TextView::of(&reg).rows_of("subject"),
         ["subject::planet", "subject::sky", "subject::time"],
         "the order follows the files rather than the key paths"
     );

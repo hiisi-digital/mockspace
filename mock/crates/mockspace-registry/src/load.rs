@@ -109,7 +109,7 @@ pub fn load_registry_for_expr_from(
                 }
             }
         }
-        for row in TextView::of(&reg).rows.values() {
+        for row in TextView::of(&reg).rows() {
             let refs = ref_fields.get(&row.kind);
             for (field, text) in &row.fields {
                 // A `ref` field holds `kind::key` bare, with no `{{ }}` around it.

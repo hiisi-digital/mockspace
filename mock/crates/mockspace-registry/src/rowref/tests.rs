@@ -60,12 +60,7 @@ pub(super) fn reg(rows: &[(&str, &str, &[(&str, &str)])]) -> TextView {
                 .map(|(k, v)| (k.to_string(), v.to_string()))
                 .collect(),
         };
-        let q = row.qualified();
-        reg.by_kind
-            .entry(crate::typed::fold_name(namespace))
-            .or_default()
-            .push(q.clone());
-        reg.rows.insert(q, row);
+        reg.insert(row);
     }
     reg
 }

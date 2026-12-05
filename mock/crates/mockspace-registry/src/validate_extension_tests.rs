@@ -36,9 +36,7 @@ fn findings(files: &[&str], cited: &str) -> Vec<RegistryFinding> {
             .collect(),
     };
     let mut reg = TextView::default();
-    let q = row.qualified();
-    reg.by_kind.insert("law".into(), vec![q.clone()]);
-    reg.rows.insert(q, row);
+    reg.insert(row);
     let roots = BTreeMap::from([("panel".to_string(), "panel".to_string())]);
     let frozen = BTreeSet::from(["panel".to_string()]);
     validate_provenance(dir.path(), &roots, &frozen, &reg, &kinds)

@@ -809,12 +809,9 @@ pub fn resolve_data(
     let ns_keys: BTreeSet<String> = kinds.iter().map(|k| k.name.clone()).collect();
     // The view a row resolves against: the namespace index, and the rows it cites, put in and
     // taken out for each row.
-    let mut view = TextView {
-        rows:    BTreeMap::new(),
-        by_kind: reg.by_kind.clone(),
-    };
+    let mut view = reg.index_only();
 
-    for id in reg.rows.keys() {
+    for id in reg.ids() {
         let mut path = Vec::new();
         resolve_row(
             id,
@@ -832,16 +829,9 @@ pub fn resolve_data(
         );
     }
 
-    let mut out = TextView {
-        rows:    BTreeMap::new(),
-        by_kind: reg.by_kind.clone(),
-    };
-    for (id, row) in &reg.rows {
-        let mut r = row.clone();
-        if let Some(fields) = done.get(id) {
-            r.fields = fields.clone();
-        }
-        out.rows.insert(id.clone(), r);
+    let mut out = reg.clone();
+    for (id, fields) in done {
+        out.set_fields(&id, fields);
     }
     (out, findings)
 }
@@ -899,7 +889,7 @@ fn resolve_row(
     // Only the rows this one actually cites need to be settled, so the shared view holds
     // those and nothing else. The recursion above is finished with the view before this
     // row fills it, and nothing below recurses, so one view serves every row in turn.
-    view.rows.clear();
+    view.clear_rows();
     for value in row.fields.values() {
         for (dep, _) in find_registry_refs(value, ns_keys) {
             if view.get(&dep).is_some() {
@@ -910,7 +900,7 @@ fn resolve_row(
                 if let Some(f) = done.get(&dep) {
                     r.fields = f.clone();
                 }
-                view.rows.insert(dep, r);
+                view.lend_row(dep, r);
             }
         }
     }

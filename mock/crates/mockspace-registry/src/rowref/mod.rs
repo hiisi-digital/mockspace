@@ -42,7 +42,7 @@ pub fn validate_row_references(reg: &TextView, kinds: &Kinds) -> Vec<RegistryFin
     let bearing = row_reference_fields(kinds);
     let mut out = Vec::new();
 
-    for row in reg.rows.values() {
+    for row in reg.rows() {
         let empty = Vec::new();
         let fields = bearing.get(&row.kind).unwrap_or(&empty);
         for (name, target) in fields {
@@ -208,7 +208,7 @@ fn for_each_edge_by_field(
     let bearing = row_reference_fields(kinds);
     let citing = reference_fields(kinds);
     let keys = link::namespace_keys(kinds);
-    for row in reg.rows.values() {
+    for row in reg.rows() {
         let empty = Vec::new();
         for (name, target) in bearing.get(&row.kind).unwrap_or(&empty) {
             let Some(raw) = row.fields.get(name) else {

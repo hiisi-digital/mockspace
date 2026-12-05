@@ -26,7 +26,7 @@ fn a_write_lands_on_the_ref_and_reads_back_through_the_loader() {
         load_registry_from(&s, &crate::Kinds::from_layers(&cfg.declarations()).0, None).unwrap();
     assert_eq!(ids(&reg), ["ticket::one"]);
     assert_eq!(
-        TextView::of(&reg).rows["ticket::one"].source,
+        TextView::of(&reg).get("ticket::one").unwrap().source,
         cfg.mock_dir.join("registry/ticket/t.toml"),
         "a row says it was declared where it would sit in the tree, whichever store holds it"
     );

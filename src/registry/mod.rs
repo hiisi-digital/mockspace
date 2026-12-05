@@ -133,9 +133,8 @@ impl Config {
 /// `refsto` in a document.
 pub fn build_view(reg: &TextView, namespaces: &Kinds) -> mockspace_lint_rules::RegistryView {
     let rows: BTreeMap<String, mockspace_lint_rules::RowFields> = reg
-        .rows
         .iter()
-        .map(|(q, row)| (q.clone(), row.fields.clone()))
+        .map(|(q, row)| (q.to_string(), row.fields.clone()))
         .collect();
     mockspace_lint_rules::RegistryView::new(rows, reverse_edges(reg, namespaces))
 }
@@ -332,9 +331,7 @@ mod tests {
                 .map(|(k, v)| (k.to_string(), v.to_string()))
                 .collect(),
         };
-        let q = row.qualified();
-        reg.by_kind.insert(namespace.into(), vec![q.clone()]);
-        reg.rows.insert(q, row);
+        reg.insert(row);
         reg
     }
 
@@ -446,9 +443,7 @@ mod tests {
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect(),
         };
-        reg.by_kind
-            .insert("reference".into(), vec![row.qualified()]);
-        reg.rows.insert(row.qualified(), row);
+        reg.insert(row);
         // Short by default: it has to fit a table cell beside hundreds of
         // others, and the full form is one reference away.
         assert_eq!(
@@ -1051,9 +1046,7 @@ mod tests {
             source: PathBuf::from("/r/mock/registry/law/seam.toml"),
             fields: BTreeMap::new(),
         };
-        let q = row.qualified();
-        reg.by_kind.insert("law".into(), vec![q.clone()]);
-        reg.rows.insert(q, row);
+        reg.insert(row);
 
         let cfg = crate::config::Config::from_dir(Path::new("/nonexistent"));
         let nss = vec![ns("law", None)];
@@ -1078,9 +1071,7 @@ mod tests {
             source: PathBuf::from("/r/mock/registry/law/seam.toml"),
             fields: BTreeMap::new(),
         };
-        let q = row.qualified();
-        reg.by_kind.insert("law".into(), vec![q.clone()]);
-        reg.rows.insert(q, row);
+        reg.insert(row);
         let cfg = crate::config::Config::from_dir(Path::new("/nonexistent"));
         let nss = vec![ns("law", None)];
         let r = |e: &str| {
@@ -1335,9 +1326,7 @@ mod tests {
                 .into_iter()
                 .collect(),
             };
-            let q = row.qualified();
-            reg.by_kind.entry("law".into()).or_default().push(q.clone());
-            reg.rows.insert(q, row);
+            reg.insert(row);
         }
         (reg, vec![n])
     }

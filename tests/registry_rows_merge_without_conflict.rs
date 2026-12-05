@@ -177,7 +177,7 @@ fn rows_added_to_different_files_under_one_table_all_load_after_the_merge() {
         .map(|i| format!("probe::{i}"))
         .collect();
     assert_eq!(
-        mockspace::registry::TextView::of(&reg).by_kind["probe"],
+        mockspace::registry::TextView::of(&reg).rows_of("probe"),
         want
     );
     let found = mockspace::registry::validate(&reg);

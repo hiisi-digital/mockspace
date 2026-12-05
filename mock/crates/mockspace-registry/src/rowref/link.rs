@@ -79,7 +79,7 @@ pub fn validate_links(reg: &TextView, kinds: &Kinds) -> Vec<RegistryFinding> {
     let keys = namespace_keys(kinds);
     let citing = reference_fields(kinds);
     let mut out = Vec::new();
-    for row in reg.rows.values() {
+    for row in reg.rows() {
         let empty = Vec::new();
         for name in citing.get(&row.kind).unwrap_or(&empty) {
             let Some(raw) = row.fields.get(name) else {

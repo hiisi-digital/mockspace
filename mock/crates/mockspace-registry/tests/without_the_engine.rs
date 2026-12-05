@@ -109,7 +109,7 @@ fn rows_are_loaded_and_checked_and_a_reference_to_no_row_is_found() {
     let tmp = project(CONFIG, good);
     let env = Env::from_dir(&tmp.path().join("mock")).unwrap();
     let reg = load_registry_for(&env).unwrap();
-    assert_eq!(TextView::of(&reg).rows.keys().collect::<Vec<_>>(), [
+    assert_eq!(TextView::of(&reg).ids().collect::<Vec<_>>(), [
         "ticket::one",
         "ticket::two"
     ]);

@@ -2318,8 +2318,8 @@ fn registry_gate(
     }
     eprintln!(
         "  {} rows across {} namespaces",
-        view.rows.len(),
-        view.by_kind.len()
+        view.len(),
+        view.kinds().count()
     );
     // What a registry is held to is the registry crate's to say (`registry::check`), so a tool that
     // keeps one without this engine holds it to the same. What is the engine's here: the keys of the

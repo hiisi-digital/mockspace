@@ -201,9 +201,8 @@ fn the_text_view_gives_todays_strings() {
     )]);
     let view = TextView::of(&reg);
     let rows: Vec<(String, Vec<(String, String)>)> = view
-        .rows
         .iter()
-        .map(|(q, r)| (q.clone(), r.fields.clone().into_iter().collect()))
+        .map(|(q, r)| (q.to_string(), r.fields.clone().into_iter().collect()))
         .collect();
     assert_eq!(rows, [
         ("note::a".to_string(), vec![(
@@ -240,7 +239,7 @@ fn rows_written_under_a_hyphenated_key_are_read_under_the_folded_kind() {
         reg.row("Ikiuni-Renderer", "a_row").is_some(),
         "the kind as declared reaches the row"
     );
-    assert_eq!(TextView::of(&reg).rows.keys().collect::<Vec<_>>(), [
+    assert_eq!(TextView::of(&reg).ids().collect::<Vec<_>>(), [
         "ikiuni_renderer::a_row"
     ]);
 }

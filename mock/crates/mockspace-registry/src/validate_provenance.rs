@@ -40,7 +40,7 @@ pub fn validate_provenance(
     let bearing = super::reference_fields(kinds);
     let keys = super::namespace_keys(kinds);
 
-    for row in reg.rows.values() {
+    for row in reg.rows() {
         let empty = Vec::new();
         let names = bearing.get(&row.kind).unwrap_or(&empty);
         for raw in names.iter().filter_map(|n| row.fields.get(n)) {
