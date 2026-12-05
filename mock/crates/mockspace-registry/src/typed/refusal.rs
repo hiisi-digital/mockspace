@@ -5,6 +5,8 @@
 
 //! One vocabulary of what the declarations and the registry refuse.
 
+use super::carrier::Place;
+
 /// A refusal, carrying everything it names. [`Refusal::kind`] is the finding kind it reports as.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Refusal {
@@ -78,6 +80,16 @@ pub enum Refusal {
         field:  String,
         target: String,
     },
+    /// A file a carrier cannot read as its form, with the reason.
+    Unreadable {
+        place: Place,
+        why:   String,
+    },
+    /// A top-level key of a table file that is no array of tables.
+    NotRows {
+        name:  String,
+        place: Place,
+    },
 }
 
 impl Refusal {
@@ -123,6 +135,12 @@ impl Refusal {
             Refusal::ValueNamespaceTarget {
                 ..
             } => "row-reference-to-a-value-namespace",
+            Refusal::Unreadable {
+                ..
+            } => "unreadable-source",
+            Refusal::NotRows {
+                ..
+            } => "not-rows",
         }
     }
 }
