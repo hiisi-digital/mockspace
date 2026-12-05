@@ -68,9 +68,10 @@ pub mod contract;
 pub mod decl;
 pub mod fixtures;
 pub mod registry;
+mod typing;
 pub mod value;
 
 pub use carrier::{Capacity, Carried, Carrier, Header, Place, Raw, RawRow, Table};
 pub use decl::{Kind, Kinds, Layer};
-pub use registry::{Closed, Gathering, Origin, Refusal, Registry, RowId, RowRef};
-pub use value::{Expr, Never, Resolved, Type, Unresolved, Value};
+pub use registry::{Closed, Gathering, Origin, Refusal, Registry, RowId, RowRef, TextView};
+pub use value::{Expr, Never, Resolved, Spell, Type, Unresolved, Value};

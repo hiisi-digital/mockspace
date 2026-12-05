@@ -1,0 +1,27 @@
+    Finished `test` profile [unoptimized] target(s) in 1.06s
+   Doc-tests sketch_one_registry_owns_its_kinds_and_its_rows
+
+running 1 test
+test src/lib.rs - (line 46) ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 4 tests
+test src/lib.rs - (line 10) - compile fail ... ok
+test src/lib.rs - (line 38) - compile fail ... ok
+test src/lib.rs - (line 29) - compile fail ... ok
+test src/lib.rs - (line 19) - compile fail ... FAILED
+
+failures:
+
+---- src/lib.rs - (line 19) stdout ----
+Test compiled successfully, but it's marked `compile_fail`.
+
+failures:
+    src/lib.rs - (line 19)
+
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+all doctests ran in 0.30s; merged doctests compilation took 0.20s
+error: doctest failed, to rerun pass `--doc`

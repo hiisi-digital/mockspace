@@ -217,10 +217,10 @@ pub fn round_trip<C: CarrierFixture>(c: &C) -> Result<(), String> {
         let row = reg
             .row(&s.kind, &key)
             .ok_or_else(|| format!("`{}::{key}` was not read", s.kind))?;
-        if row.places().iter().any(|p| p.file() != path) || row.places().is_empty() {
+        if row.place().file() != path {
             return Err(format!(
                 "the place of `{key}` is {:?}, not `{path}`",
-                row.places()
+                row.place()
             ));
         }
         if row.fields().len() != s.fields.len() {

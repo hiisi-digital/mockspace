@@ -10,11 +10,17 @@ description = "Sketch: one registry owns its kinds and its rows, every value is 
 [workspace]
 
 [features]
-# Each of these breaks one guarantee on purpose, so the compile-fail test that holds it is
+# Each of these breaks one guarantee on purpose, so the test that holds it is
 # shown failing. None is on by default.
 open_fields = []
 gather_when_closed = []
 resolved_holds_expr = []
+row_while_gathering = []
+string_order = []
+refused_rows_uncounted = []
+deny_unknown = []
+extra_key = []
+text_fields_hold_no_expression = []
 
 [dependencies]
 tomlfuse-parse = "=0.0.1-rc.1"

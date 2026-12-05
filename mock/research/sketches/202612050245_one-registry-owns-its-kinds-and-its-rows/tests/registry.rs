@@ -106,7 +106,7 @@ fn a_header_carries_a_field_named_kind() {
         Some("phase".to_string())
     );
     assert_eq!(
-        row.places()[0].line(),
+        row.place().line(),
         2,
         "the line of the `[vocab]` table, counted from the `+++` line"
     );
@@ -193,12 +193,27 @@ fn a_folded_field_written_and_a_key_with_no_reading_are_refused() {
 }
 
 #[test]
-fn a_whole_value_in_braces_is_an_expression_except_in_a_text_field() {
-    let rows = "[[every]]\nid = \"x\"\nneed = \"{{ reg::a::b }}\"\nf_integer = \"{{ reg::a::b }}\"\nf_date_list = \"{{ reg::a::* }}\"\n";
+fn a_whole_value_in_braces_is_an_expression_in_every_field_and_braces_in_text_are_text() {
+    let rows = "[[every]]\nid = \"x\"\nneed = \"{{ reg::a::b }}\"\nf_string = \"see {{ reg::a }} and {{ reg::b }}\"\nf_integer = \"{{ reg::a::b }}\"\nf_date_list = \"{{ reg::a::* }}\"\nf_integer_list = [1, \"{{ reg::a::n }}\"]\n";
     let reg = read(contract::kinds(), &[(&Table, "a.toml", rows)]);
     assert!(reg.refusals().is_empty(), "{:?}", reg.refusals());
     let row = reg.row("every", "x").unwrap();
-    assert!(matches!(row.field("need"), Some(Value::String(_))));
+    assert!(
+        matches!(row.field("need"), Some(Value::Expr(_))),
+        "a whole value in braces in a `string` field"
+    );
+    assert!(
+        matches!(row.field("f_string"), Some(Value::String(_))),
+        "braces among other text are text"
+    );
+    assert_eq!(
+        row.field("need").map(|v| v.text()),
+        Some("{{ reg::a::b }}".to_string())
+    );
+    assert!(matches!(
+        row.field("f_integer_list").and_then(|v| v.as_list()),
+        Some([Value::Integer(1), Value::Expr(_)])
+    ));
     assert!(matches!(row.field("f_integer"), Some(Value::Expr(_))));
     assert!(matches!(row.field("f_date_list"), Some(Value::Expr(_))));
 }
@@ -234,11 +249,20 @@ fn a_project_layer_adds_to_a_shipped_kind_and_removes_nothing() {
 }
 
 #[test]
-fn a_key_a_declaration_does_not_take_is_refused_by_name() {
-    let (_, r) = kinds_of(&["[[registry.namespace]]\nkey = \"t\"\nprefix = \"T\"\n"]);
+fn a_key_a_declaration_does_not_take_is_reported_by_name_and_the_kind_still_reads() {
+    let (kinds, r) = kinds_of(&[
+        "[[registry.namespace]]\nkey = \"t\"\nprefix = \"T\"\n[[registry.namespace.field]]\nname = \"a\"\ntype = \"string\"\nsize = 3\n",
+    ]);
+    let said: Vec<(&str, String)> = r.iter().map(|r| (r.kind(), format!("{r:?}"))).collect();
+    assert_eq!(said.len(), 2, "{said:?}");
+    assert!(said.iter().all(|(k, _)| *k == "unknown-config-key"));
     assert!(
-        matches!(r.as_slice(), [Refusal::DeclarationUnread { why, .. }] if why.contains("prefix")),
-        "{r:?}"
+        said[0].1.contains("prefix") && said[1].1.contains("size") && said[1].1.contains("\"a\""),
+        "{said:?}"
+    );
+    assert!(
+        kinds.get("t").is_some_and(|t| t.field("a").is_some()),
+        "the kind is read with the key passed over"
     );
     let (_, control) = kinds_of(&["[[registry.namespace]]\nkey = \"t\"\nconsole_direct = true\n"]);
     assert!(control.is_empty(), "{control:?}");
@@ -297,5 +321,115 @@ fn an_undeclared_kind_names_the_nearest_declared_one() {
     )]);
     assert!(
         matches!(reg.refusals(), [Refusal::UndeclaredKind { nearest: Some(n), .. }] if n == "vocab")
+    );
+}
+
+/// A value for every key the declaration types take, as serde's derive lists them. A key
+/// added to a type with no value here fails the test, so the list cannot fall behind.
+fn sample(key: &str) -> &'static str {
+    match key {
+        "key" => "\"t\"",
+        "title" | "description" | "visibility" => "\"x\"",
+        "value_field" | "group_by" => "\"a\"",
+        "console_direct" | "required" => "true",
+        "path" => "\"o\"",
+        "name" => "\"a\"",
+        "type" => "\"integer\"",
+        "values" => "[\"1\"]",
+        "min" => "0",
+        "max" => "5",
+        "field" => "",
+        other => panic!("no sample for the declaration key `{other}`"),
+    }
+}
+
+#[test]
+fn every_key_a_declaration_takes_is_read_and_folded() {
+    use sketch_one_registry_owns_its_kinds_and_its_rows::decl::{FieldDecl, KindDecl, fields_of};
+    let (kind_keys, field_keys) = (fields_of::<KindDecl>(), fields_of::<FieldDecl>());
+    assert!(
+        kind_keys.contains(&"console_direct") && field_keys.contains(&"type"),
+        "{kind_keys:?} {field_keys:?}"
+    );
+    let mut text = String::from("[[registry.namespace]]\nkey = \"o\"\n[[registry.namespace]]\n");
+    for k in kind_keys.iter().filter(|k| **k != "field") {
+        text.push_str(&format!("{k} = {}\n", sample(k)));
+    }
+    text.push_str("[[registry.namespace.field]]\n");
+    for k in field_keys {
+        text.push_str(&format!("{k} = {}\n", sample(k)));
+    }
+    text.push_str("[[registry.namespace.field]]\nname = \"o\"\ntype = \"o\"\n");
+    let (kinds, r) = kinds_of(&[&text]);
+    assert!(r.is_empty(), "{r:?}");
+    let t = kinds.get("t").unwrap();
+    assert!(t.console_direct && t.fields[0].required && t.fields[0].max == Some(5));
+    let over = "[[registry.namespace]]\nkey = \"t\"\nconsole_direct = false\n[[registry.namespace.field]]\nname = \"a\"\nmax = 3\nvalues = [\"1\", \"2\"]\n";
+    let (folded, r) = kinds_of(&[&text, over]);
+    assert!(r.is_empty(), "{r:?}");
+    let t = folded.get("t").unwrap();
+    assert!(!t.console_direct && t.fields[0].max == Some(3));
+    assert_eq!(
+        t.fields[0].values,
+        vec!["1", "1", "2"],
+        "the stack appends a list; nothing of the crate takes the second out"
+    );
+}
+
+#[test]
+fn a_refused_row_still_counts_for_the_rules_over_the_whole_set() {
+    let rows = "[[vocab]]\nid = \"x\"\nname = \"X\"\nwhat = \"y\"\n[[vocab]]\nid = \"x\"\nname = 3\nwhat = \"y\"\n";
+    let reg = read(contract::kinds(), &[(&Table, "a.toml", rows)]);
+    assert_eq!(kinds_found(&reg), vec!["wrong-type", "duplicate-id"]);
+    assert!(
+        reg.row("vocab", "x").is_none(),
+        "a duplicated id gives no row"
+    );
+    assert_eq!(reg.withheld().map(|i| i.key()).collect::<Vec<_>>(), vec![
+        "x"
+    ]);
+    let (kinds, _) = kinds_of(&[
+        "[[registry.namespace]]\nkey = \"subject\"\n[[registry.namespace.field]]\nname = \"n\"\ntype = \"integer\"\n",
+        TICKETS,
+    ]);
+    let reg = read(kinds, &[(
+        &Table,
+        "a.toml",
+        "[[subject]]\nid = \"engine\"\nn = \"bad\"\n[[ticket]]\nid = \"engine::allowed\"\n",
+    )]);
+    assert_eq!(
+        kinds_found(&reg),
+        vec!["wrong-type"],
+        "the ticket folds through a subject refused for a field"
+    );
+    assert!(reg.row("ticket", "engine::allowed").is_some());
+}
+
+#[test]
+fn the_prefix_rule_finds_a_branch_past_a_key_that_sorts_between() {
+    let rows = "[[vocab]]\nid = \"a\"\nname = \"A\"\nwhat = \"y\"\n[[vocab]]\nid = \"a0\"\nname = \"B\"\nwhat = \"y\"\n[[vocab]]\nid = \"a::b\"\nname = \"C\"\nwhat = \"y\"\n";
+    let reg = read(contract::kinds(), &[(&Table, "a.toml", rows)]);
+    assert_eq!(kinds_found(&reg), vec!["id-is-a-branch"]);
+    assert!(reg.row("vocab", "a0").is_some() && reg.row("vocab", "a").is_none());
+}
+
+#[test]
+fn the_text_view_gives_todays_strings() {
+    use contract::CarrierFixture;
+    let bytes = Table.write(&[contract::full()]);
+    let reg = read(contract::kinds(), &[(
+        &Table,
+        "a.toml",
+        std::str::from_utf8(&bytes).unwrap(),
+    )]);
+    let view = TextView::of(&reg);
+    let (_, fields) = &view.rows[0];
+    assert_eq!(fields["f_integer_list"], "7, 7");
+    assert_eq!(fields["f_date"], "2026-02-28");
+    assert_eq!(
+        reg.row("every", "a::b")
+            .and_then(|r| r.field("f_integer"))
+            .and_then(|v| v.as_integer()),
+        Some(7)
     );
 }

@@ -84,3 +84,35 @@ Each with the case that must fail.
 - An expression is checked only to parse as a letkajenkka query; that its answer has the field's type is the resolver's.
 - The text projection of a `Value` is shown for a date, a datetime, a list and a text; that every table the engine renders today is unchanged by it is not run against the engine.
 - The fold of a key reads the keys of the target kinds of the same origin only; a key folding across origins is not tried.
+
+## After the two rechecks, 5 December
+
+The sketch was extended for what the rechecks of the round left, and run again (`out/03_cargo_test_after_the_rechecks.out`): 10 tests of the laws, 21 of the registry, 1 doc test and 4 compile-fail doc tests pass. Typing moved out of `src/registry.rs` into `src/typing.rs`.
+
+What changed, each with the test that holds it:
+
+- Whose rule is whose in the fold. `renki_config::meet` is asked once for each shape a declaration's keys have, and its answer is applied: replace on `Over`, extend on `Append`; an answer a declaration cannot take is refused by name. `values` is appended as the stack appends, with nothing taken out. That entries of one `key`, and fields of one `name`, are one entry is this crate's rule and is said so in the module. `every_key_a_declaration_takes_is_read_and_folded`.
+- A key a declaration does not take is reported as `unknown-config-key`, naming the layer, the kind, the field and the key, and the kind is read with the key passed over. The keys a declaration takes are the list serde's derive hands to `deserialize_struct`, read by `fields_of`, never an error message. `a_key_a_declaration_does_not_take_is_reported_by_name_and_the_kind_still_reads`, and `every_key_a_declaration_takes_is_read_and_folded`, which panics on a key it has no value for.
+- A whole value in one `{{ }}` is an expression in a field of every type, `string` included; braces among other text in a `string` field are text. A list takes an array whose members may each be an expression, or one expression for the whole list. An expression's text projection is its `{{ }}`. `a_whole_value_in_braces_is_an_expression_in_every_field_and_braces_in_text_are_text`.
+- Keys compare name by name, so every extension of a key comes right after it and one pass over consecutive ids finds every branch; `a`, `a0`, `a::b` give one `id-is-a-branch`. `the_prefix_rule_finds_a_branch_past_a_key_that_sorts_between`.
+- A row refused for a field keeps its id for the rules over the whole set: a duplicate whose second copy is wrongly typed is a `duplicate-id`, and a key folding through a target refused for a field still folds. Every copy of an id is kept; a closed registry gives no row whose id a rule over the whole set refused, and names it in `withheld`. `a_refused_row_still_counts_for_the_rules_over_the_whole_set`.
+- `TextView`, the text of every row through the one projection, is what a renderer reads until resolved rows exist; `Value` has typed reads (`as_integer`, `as_bool`, `as_str`, `as_list`, `as_expr`). `the_text_view_gives_todays_strings`.
+- How a refusal names a repository's row is marked as a stand-in.
+
+Each shown failing, by a feature that breaks only it (`out/04_with_<feature>.out`); each turns exactly its own test red:
+
+```
+== open_fields: test src/lib.rs - (line 10)
+== gather_when_closed: test src/lib.rs - (line 19)
+== resolved_holds_expr: test src/lib.rs - (line 38)
+== row_while_gathering: test src/lib.rs - (line 29)
+== string_order: the_prefix_rule_finds_a_branch_past_a_key_that_sorts_between
+== refused_rows_uncounted: a_refused_row_still_counts_for_the_rules_over_the_whole_set
+== deny_unknown: a_key_a_declaration_does_not_take_is_reported_by_name_and_the_kind_still_reads
+== extra_key: every_key_a_declaration_takes_is_read_and_folded
+== text_fields_hold_no_expression: a_whole_value_in_braces_is_an_expression_in_every_field_and_braces_in_text_are_text
+```
+
+All four compile-fail tests now have a feature that turns them red, so "the fourth has no feature" above no longer holds.
+
+Not established by this pass: the cost of the gather and of `close`, which is a bench of the repository's harness and no sketch; a key folding across origins, which the round rules out (a key folds against keys of its own origin).

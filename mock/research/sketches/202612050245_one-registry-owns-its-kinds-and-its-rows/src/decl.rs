@@ -1,5 +1,11 @@
-//! Declarations of kinds, read from the layers of a config, folded by the stack's merge rule,
-//! and checked once into the kinds table.
+//! Declarations of kinds, read from the layers of a config, folded, and checked once into the
+//! kinds table.
+//!
+//! Whose rule is whose. The stack's (`renki_config::meet`): what two values of one shape do
+//! when a higher layer meets a lower, asked here for the shape each key of a declaration has.
+//! This crate's: which shape each key has (the declaration types fix it), that entries of
+//! `registry.namespace` sharing a `key`, and of `field` sharing a `name`, are one entry, and
+//! that two entries of one `key` in one layer are refused.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -27,17 +33,19 @@ struct LayerText {
 }
 
 #[derive(Deserialize, Default)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
 struct RegistryPart {
     namespace: Vec<KindDecl>,
 }
 
-/// `[[registry.namespace]]`. The struct is the one list of the keys a kind takes: a key it
-/// does not name refuses the layer, naming the key. Every key but `key` is optional, so a
-/// layer can say a key or leave it to the layer below.
+/// `[[registry.namespace]]`. The struct is the one list of the keys a kind takes; a key it
+/// does not name is reported by name, as `unknown-config-key`, and read as nothing. Every key
+/// but `key` is optional, so a layer can say a key or leave it to the layer below.
 #[derive(Deserialize, Clone, Debug, Default)]
-#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "deny_unknown", serde(deny_unknown_fields))]
 pub struct KindDecl {
+    #[cfg(feature = "extra_key")]
+    pub stray:          Option<String>,
     pub key:            String,
     pub title:          Option<String>,
     pub description:    Option<String>,
@@ -52,7 +60,6 @@ pub struct KindDecl {
 
 /// `[[registry.namespace.field]]`, the one list of the keys a field takes.
 #[derive(Deserialize, Clone, Debug, Default)]
-#[serde(deny_unknown_fields)]
 pub struct FieldDecl {
     pub name:        String,
     #[serde(rename = "type")]
@@ -65,69 +72,160 @@ pub struct FieldDecl {
     pub max:         Option<i64>,
 }
 
-/// A key holding one value: the higher layer's, by the stack's merge rule.
-fn scalar<T>(lower: &mut Option<T>, higher: Option<T>) {
-    let Some(h) = higher else { return };
-    if lower.is_none() {
-        *lower = Some(h);
-        return;
-    }
-    match meet(Shape::Scalar, Shape::Scalar, false) {
-        Outcome::Ok(Meet::Over) => *lower = Some(h),
-        _ => unreachable!("the stack's rule puts a scalar over a scalar"),
-    }
-}
+/// The keys a declaration type takes, as serde's derive lists them: no list of this crate's.
+pub fn fields_of<T: serde::de::DeserializeOwned>() -> &'static [&'static str] {
+    struct Record(&'static [&'static str]);
+    impl<'de> serde::Deserializer<'de> for &mut Record {
+        type Error = serde::de::value::Error;
 
-/// A key holding a list of values: the higher layer's items after the lower's, once each.
-fn list(lower: &mut Option<Vec<String>>, higher: Option<Vec<String>>) {
-    let Some(h) = higher else { return };
-    let Some(l) = lower else {
-        *lower = Some(h);
-        return;
-    };
-    match meet(Shape::List, Shape::List, false) {
-        Outcome::Ok(Meet::Append) => {
-            for v in h {
-                if !l.contains(&v) {
-                    l.push(v);
-                }
-            }
-        },
-        _ => unreachable!("the stack's rule appends a list to a list"),
-    }
-}
+        serde::forward_to_deserialize_any! {
+            bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string bytes byte_buf
+            option unit unit_struct newtype_struct seq tuple tuple_struct map enum identifier
+            ignored_any
+        }
 
-/// An array of tables keyed by a name inside each entry: appended by the stack's rule, then
-/// the entries sharing a name folded, the lower first, each key by its own shape.
-fn fields(lower: &mut Vec<FieldDecl>, higher: Vec<FieldDecl>) {
-    match meet(Shape::Tables, Shape::Tables, false) {
-        Outcome::Ok(Meet::Append) => {},
-        _ => unreachable!("the stack's rule appends tables to tables"),
-    }
-    for h in higher {
-        match lower.iter_mut().find(|l| l.name == h.name) {
-            None => lower.push(h),
-            Some(l) => {
-                scalar(&mut l.ty, h.ty);
-                scalar(&mut l.required, h.required);
-                scalar(&mut l.description, h.description);
-                scalar(&mut l.visibility, h.visibility);
-                list(&mut l.values, h.values);
-                scalar(&mut l.min, h.min);
-                scalar(&mut l.max, h.max);
-            },
+        fn deserialize_any<V: serde::de::Visitor<'de>>(
+            self,
+            _: V,
+        ) -> Result<V::Value, Self::Error> {
+            Err(serde::de::Error::custom("only a struct lists its keys"))
+        }
+
+        fn deserialize_struct<V: serde::de::Visitor<'de>>(
+            self,
+            _: &'static str,
+            fields: &'static [&'static str],
+            _: V,
+        ) -> Result<V::Value, Self::Error> {
+            self.0 = fields;
+            Err(serde::de::Error::custom("recorded"))
         }
     }
+    let mut r = Record(&[]);
+    let _ = T::deserialize(&mut r);
+    r.0
 }
 
-fn fold(lower: &mut KindDecl, h: KindDecl) {
-    scalar(&mut lower.title, h.title);
-    scalar(&mut lower.description, h.description);
-    scalar(&mut lower.value_field, h.value_field);
-    scalar(&mut lower.group_by, h.group_by);
-    scalar(&mut lower.console_direct, h.console_direct);
-    scalar(&mut lower.path, h.path);
-    fields(&mut lower.field, h.field);
+/// The stack's answer for two values of `shape`.
+fn stack(shape: Shape) -> Result<Meet, String> {
+    match meet(shape, shape, false) {
+        Outcome::Ok(m) => Ok(m),
+        Outcome::Err(e) => Err(format!("{e:?}")),
+    }
+}
+
+/// One key of two entries, by the stack's answer for its shape.
+fn key<T>(
+    rule: Meet,
+    lower: &mut Option<T>,
+    higher: Option<T>,
+    append: impl FnOnce(&mut T, T),
+) -> Result<(), Meet> {
+    match (lower.as_mut(), higher) {
+        (_, None) => Ok(()),
+        (None, h) => {
+            *lower = h;
+            Ok(())
+        },
+        (Some(l), Some(h)) => {
+            match rule {
+                Meet::Over => {
+                    *l = h;
+                    Ok(())
+                },
+                Meet::Append => {
+                    append(l, h);
+                    Ok(())
+                },
+                other => Err(other),
+            }
+        },
+    }
+}
+
+/// The stack's answers for the three shapes a declaration's keys have.
+struct Rules {
+    scalar: Meet,
+    list:   Meet,
+    tables: Meet,
+}
+
+/// A scalar can only be replaced: the stack answering otherwise is refused by name.
+fn no_append<T>(_: &mut T, _: T) {}
+
+fn fold_field(r: &Rules, l: &mut FieldDecl, h: FieldDecl) -> Result<(), Meet> {
+    key(r.scalar, &mut l.ty, h.ty, no_append)?;
+    key(r.scalar, &mut l.required, h.required, no_append)?;
+    key(r.scalar, &mut l.description, h.description, no_append)?;
+    key(r.scalar, &mut l.visibility, h.visibility, no_append)?;
+    key(r.list, &mut l.values, h.values, |l, h| l.extend(h))?;
+    key(r.scalar, &mut l.min, h.min, no_append)?;
+    key(r.scalar, &mut l.max, h.max, no_append)
+}
+
+/// Two entries of one kind, the lower first. `field` is appended by the stack's answer for
+/// arrays of tables, and then, by this crate's rule, entries of one `name` are one entry.
+fn fold(r: &Rules, lower: &mut KindDecl, h: KindDecl) -> Result<(), Meet> {
+    key(r.scalar, &mut lower.title, h.title, no_append)?;
+    key(r.scalar, &mut lower.description, h.description, no_append)?;
+    key(r.scalar, &mut lower.value_field, h.value_field, no_append)?;
+    key(r.scalar, &mut lower.group_by, h.group_by, no_append)?;
+    key(
+        r.scalar,
+        &mut lower.console_direct,
+        h.console_direct,
+        no_append,
+    )?;
+    key(r.scalar, &mut lower.path, h.path, no_append)?;
+    if r.tables != Meet::Append {
+        return Err(r.tables);
+    }
+    for f in h.field {
+        match lower.field.iter_mut().find(|l| l.name == f.name) {
+            None => lower.field.push(f),
+            Some(l) => fold_field(r, l, f)?,
+        }
+    }
+    Ok(())
+}
+
+/// Every key a layer writes in a declaration that the declaration types do not take.
+fn unknown_keys(layer: &str, text: &str) -> Vec<Refusal> {
+    let Ok(doc) = text.parse::<toml_edit::DocumentMut>() else { return Vec::new() };
+    let (kind_keys, field_keys) = (fields_of::<KindDecl>(), fields_of::<FieldDecl>());
+    let mut out = Vec::new();
+    let entries = doc
+        .get("registry")
+        .and_then(|r| r.get("namespace"))
+        .and_then(|n| n.as_array_of_tables());
+    for t in entries.into_iter().flat_map(|a| a.iter()) {
+        let kind = t
+            .get("key")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        for (k, _) in t.iter().filter(|(k, _)| !kind_keys.contains(k)) {
+            out.push(Refusal::UnknownKey {
+                layer: layer.to_string(),
+                kind:  kind.clone(),
+                field: None,
+                key:   k.to_string(),
+            });
+        }
+        let fields = t.get("field").and_then(|f| f.as_array_of_tables());
+        for f in fields.into_iter().flat_map(|a| a.iter()) {
+            let name = f.get("name").and_then(|v| v.as_str()).map(String::from);
+            for (k, _) in f.iter().filter(|(k, _)| !field_keys.contains(k)) {
+                out.push(Refusal::UnknownKey {
+                    layer: layer.to_string(),
+                    kind:  kind.clone(),
+                    field: name.clone(),
+                    key:   k.to_string(),
+                });
+            }
+        }
+    }
+    out
 }
 
 /// A kind's name as the one place names are folded spells it: a hyphen is an underscore.
@@ -198,7 +296,35 @@ impl Kinds {
     fn declare(layers: &[Layer<'_>]) -> (Kinds, Vec<Refusal>) {
         let mut refusals = Vec::new();
         let mut folded: Vec<KindDecl> = Vec::new();
+        let rules = match (
+            stack(Shape::Scalar),
+            stack(Shape::List),
+            stack(Shape::Tables),
+        ) {
+            (Ok(scalar), Ok(list), Ok(tables)) => {
+                Rules {
+                    scalar,
+                    list,
+                    tables,
+                }
+            },
+            (s, l, t) => {
+                let why = format!(
+                    "the stack's merge rule refuses a shape a declaration has: {s:?} {l:?} {t:?}"
+                );
+                return (
+                    Kinds {
+                        kinds: Vec::new(),
+                    },
+                    vec![Refusal::DeclarationUnread {
+                        layer: "(every layer)".into(),
+                        why,
+                    }],
+                );
+            },
+        };
         for layer in layers {
+            refusals.extend(unknown_keys(layer.label, layer.text));
             let read: LayerText = match toml_edit::de::from_str(layer.text) {
                 Ok(r) => r,
                 Err(e) => {
@@ -219,8 +345,16 @@ impl Kinds {
                     });
                     continue;
                 }
+                let key = d.key.clone();
                 match folded.iter_mut().find(|k| k.key == d.key) {
-                    Some(lower) => fold(lower, d),
+                    Some(lower) => {
+                        if let Err(answer) = fold(&rules, lower, d) {
+                            refusals.push(Refusal::Declaration {
+                                kind: key,
+                                what: format!("the stack's merge rule answers {answer:?} for a key that holds one value, in layer `{}`", layer.label),
+                            });
+                        }
+                    },
                     None => folded.push(d),
                 }
             }
@@ -332,7 +466,7 @@ fn check(d: &KindDecl, names: &BTreeSet<String>) -> Result<Kind, Vec<Refusal>> {
                 Scalar::String | Scalar::Ref => true,
                 Scalar::Row(_) => is_key(v),
                 Scalar::Date | Scalar::Time | Scalar::Datetime | Scalar::Span => {
-                    crate::registry::typed_scalar(&ty.scalar, &crate::Raw::Str(v.clone())).is_ok()
+                    crate::typing::typed_scalar(&ty.scalar, &crate::Raw::Str(v.clone())).is_ok()
                 },
             };
             if !fits {

@@ -257,7 +257,7 @@ pub enum Value<X> {
     Expr(X),
 }
 
-impl<X: fmt::Debug> Value<X> {
+impl<X: Spell> Value<X> {
     /// The one text projection every renderer and lint view reads: today's strings, a list
     /// joined with `, ` as the loader joins it now.
     pub fn text(&self) -> String {
@@ -288,7 +288,7 @@ impl<X: fmt::Debug> Value<X> {
             },
             Value::Span(s) => s.text.clone(),
             Value::List(items) => items.iter().map(Value::text).collect::<Vec<_>>().join(", "),
-            Value::Expr(x) => format!("{x:?}"),
+            Value::Expr(x) => x.spell(),
         }
     }
 }
@@ -299,4 +299,59 @@ fn time_text(t: &Time) -> String {
         s.push_str(format!(".{:09}", t.nanosecond).trim_end_matches('0'));
     }
     s
+}
+
+/// How what stands for a value is written in text: an expression as its `{{ }}`.
+pub trait Spell {
+    fn spell(&self) -> String;
+}
+
+impl Spell for Expr {
+    fn spell(&self) -> String {
+        format!("{{{{ {} }}}}", self.text)
+    }
+}
+
+impl Spell for Never {
+    fn spell(&self) -> String {
+        match *self {}
+    }
+}
+
+/// Typed reads of a value, so a reader of a field of a known type does not match the enum.
+impl<X> Value<X> {
+    pub const fn as_integer(&self) -> Option<i64> {
+        match self {
+            Value::Integer(n) => Some(*n),
+            _ => None,
+        }
+    }
+
+    pub const fn as_bool(&self) -> Option<bool> {
+        match self {
+            Value::Boolean(b) => Some(*b),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(&self) -> Option<&str> {
+        match self {
+            Value::String(s) | Value::Ref(s) | Value::Row(s) => Some(s),
+            _ => None,
+        }
+    }
+
+    pub fn as_list(&self) -> Option<&[Value<X>]> {
+        match self {
+            Value::List(items) => Some(items),
+            _ => None,
+        }
+    }
+
+    pub const fn as_expr(&self) -> Option<&X> {
+        match self {
+            Value::Expr(x) => Some(x),
+            _ => None,
+        }
+    }
 }
