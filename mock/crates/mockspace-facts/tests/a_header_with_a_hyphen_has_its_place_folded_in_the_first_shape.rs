@@ -5,10 +5,14 @@
 
 //! A tree read as the header of each table says prints the place of a row with the space folded,
 //! so a header written with a hyphen and a reference to it meet, and rows of one folded space and
-//! one key under headers spelled differently are withheld with a refusal naming both headers.
+//! one key under headers spelled differently are withheld with a refusal naming both headers, as
+//! are two rows with no `id` and equal fields; one header in two files with one key is no refusal.
 
 #[path = "../../../../tests/common/ambient.rs"]
 mod ambient;
+
+#[path = "common/binary.rs"]
+mod helper_binary;
 
 #[path = "common/run.rs"]
 mod helper_run;
@@ -16,6 +20,7 @@ mod helper_run;
 #[path = "common/write.rs"]
 mod helper_write;
 
+use helper_binary::binary;
 use helper_run::run;
 use helper_write::write;
 use mockspace_manifest::scratch;
@@ -102,4 +107,65 @@ fn two_rows_of_one_key_written_alike_under_one_header_are_an_equal_pair_and_no_r
         2,
         "{got:#?}"
     );
+}
+
+#[test]
+fn one_header_written_in_two_files_with_one_key_is_two_equal_lines_and_no_refusal() {
+    let tmp = scratch::tempdir().unwrap();
+    write(tmp.path(), "cfg.toml", CFG);
+    write(tmp.path(), "registry/x.toml", "[[a-b]]\nid = \"k\"\n");
+    write(tmp.path(), "registry/y.toml", "[[a-b]]\nid = \"k\"\n");
+    let root = tmp.path().to_str().unwrap();
+    let cfg = tmp.path().join("cfg.toml");
+    let out = binary(&[root, "--config", cfg.to_str().unwrap()]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        out.stderr.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let text = String::from_utf8(out.stdout).unwrap();
+    let got: Vec<&str> = text.lines().collect();
+    for twice in ["row\ta_b::k\t1", "id\ta_b::k\tid", "field\ta_b::k::id\tk"] {
+        assert_eq!(
+            got.iter().filter(|l| **l == twice).count(),
+            2,
+            "{twice}\n{got:#?}"
+        );
+    }
+    for file in ["registry/x.toml", "registry/y.toml"] {
+        let want = format!("file\ta_b::k\t{file}");
+        assert_eq!(
+            got.iter().filter(|l| **l == want).count(),
+            1,
+            "{want}\n{got:#?}"
+        );
+    }
+}
+
+#[test]
+fn two_rows_with_no_id_and_equal_fields_under_headers_that_fold_alike_are_withheld_by_their_digest()
+{
+    let tmp = scratch::tempdir().unwrap();
+    write(tmp.path(), "registry/x.toml", "[[a-b]]\nx = \"1\"\n");
+    write(tmp.path(), "registry/y.toml", "[[a_b]]\nx = \"1\"\n");
+    let run = run(tmp.path(), CFG);
+    assert_eq!(run.refusals.len(), 1, "{:?}", run.refusals);
+    let why = &run.refusals[0].reason;
+    for named in [
+        "the key `~",
+        "of the space `a_b`",
+        "`a-b` in registry/x.toml",
+        "`a_b` in registry/y.toml",
+        "withheld",
+    ] {
+        assert!(why.contains(named), "{named}: {why}");
+    }
+    let got: Vec<String> = run.facts.iter().map(|f| f.line()).collect();
+    assert!(got.is_empty(), "both rows are withheld: {got:#?}");
 }
