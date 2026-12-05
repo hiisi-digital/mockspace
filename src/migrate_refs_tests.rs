@@ -771,3 +771,37 @@ fn each_byte_of_a_value_is_traced_to_the_byte_of_the_file_that_writes_it() {
 #[cfg(unix)]
 #[path = "migrate_refs_bytes_tests.rs"]
 mod bytes;
+
+// A row file the registry reads, written in TOML 1.1 with an inline table over several lines, is
+// rewritten like any other: the migration reads row text through the registry's reader.
+//
+// Mutation: reading it through a reader of TOML 1.0 refuses the file, and nothing is rewritten.
+#[test]
+fn a_row_file_the_registry_reads_is_rewritten_by_the_same_reader() {
+    let (new, found) = in_rulings(
+        "[[ruling]]\nid = \"a\"\nmeta = {\n  k = 1,\n}\nprovenance = [\"crates::Foo\"]\n",
+    );
+    assert_eq!(
+        new,
+        "[[ruling]]\nid = \"a\"\nmeta = {\n  k = 1,\n}\nprovenance = [\"crates::foo\"]\n"
+    );
+    assert_eq!(found.len(), 1, "{found:?}");
+}
+
+// A key inside an inline table counts on the way to a string, as one of a table does: a reference
+// held under `provenance` in an inline table is rewritten, and the same text under a key no kind
+// declares to hold references is left as written.
+//
+// Mutation: dropping the key of an inline table from the keys down to its strings leaves the
+// reference under `meta = { provenance = ... }` as written.
+#[test]
+fn a_reference_in_an_inline_table_under_a_reference_field_is_rewritten() {
+    let (new, found) = in_rulings(
+        "[[ruling]]\nid = \"a\"\nmeta = { provenance = \"crates::Foo\", note = \"crates::Foo\" }\n",
+    );
+    assert_eq!(
+        new,
+        "[[ruling]]\nid = \"a\"\nmeta = { provenance = \"crates::foo\", note = \"crates::Foo\" }\n"
+    );
+    assert_eq!(found.len(), 1, "{found:?}");
+}

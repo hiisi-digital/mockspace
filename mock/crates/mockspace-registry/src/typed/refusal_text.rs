@@ -25,10 +25,31 @@ fn places_text(places: &[Place]) -> String {
         .join(", ")
 }
 
-/// What a refusal says, naming everything it carries.
+/// What a refusal says, naming everything it carries: its place first, where it has one, and every
+/// other place it names after.
 impl std::fmt::Display for Refusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
+        match self.place() {
+            Some(place) => write!(f, "{place}: {}", Detail(self)),
+            None => write!(f, "{}", Detail(self)),
+        }
+    }
+}
+
+impl Refusal {
+    /// What the refusal says without its first place, [`Refusal::place`], for a reader that shows
+    /// that place apart from the text, as a finding does.
+    pub fn detail(&self) -> String {
+        Detail(self).to_string()
+    }
+}
+
+/// A refusal's text with its first place left out.
+struct Detail<'r>(&'r Refusal);
+
+impl std::fmt::Display for Detail<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.0 {
             Refusal::DeclarationUnread {
                 layer,
                 why,
@@ -164,68 +185,65 @@ impl std::fmt::Display for Refusal {
                 )
             },
             Refusal::Unreadable {
-                place,
+                place: _,
                 why,
-            } => write!(f, "{place}: not read: {why}"),
+            } => write!(f, "not read: {why}"),
             Refusal::NotRows {
                 name,
-                place,
+                place: _,
             } => {
-                write!(
-                    f,
-                    "{place}: `{name}` is no array of tables, so it holds no rows"
-                )
+                write!(f, "`{name}` is no array of tables, so it holds no rows")
             },
             Refusal::UndeclaredKind {
                 kind,
                 nearest,
-                place,
+                place: _,
             } => {
                 match nearest {
                     Some(n) => {
                         write!(
                             f,
-                            "{place}: no layer declares the kind `{kind}`; did you mean `{n}`?"
+                            "no layer declares the kind `{kind}`; did you mean `{n}`?"
                         )
                     },
-                    None => write!(f, "{place}: no layer declares the kind `{kind}`"),
+                    None => write!(f, "no layer declares the kind `{kind}`"),
                 }
             },
             Refusal::MissingId {
                 kind,
-                place,
-            } => write!(f, "{place}: a row of `{kind}` has no `id`"),
+                place: _,
+            } => write!(f, "a row of `{kind}` has no `id`"),
             Refusal::MalformedKey {
                 kind,
                 key,
-                place,
-            } => write!(f, "{place}: `{kind}::{key}`: `{key}` is no path of names"),
+                place: _,
+            } => write!(f, "`{kind}::{key}`: `{key}` is no path of names"),
             Refusal::UndeclaredField {
                 kind,
                 key,
                 field,
-                place,
+                place: _,
             } => {
                 write!(
                     f,
-                    "{place}: `{kind}::{key}` writes `{field}`, which `{kind}` does not declare"
+                    "`{kind}::{key}` writes `{field}`, which `{kind}` does not declare"
                 )
             },
             Refusal::DuplicateField {
                 kind,
                 key,
                 field,
-                place,
-            } => write!(f, "{place}: `{kind}::{key}` writes `{field}` twice"),
+                place: _,
+            } => write!(f, "`{kind}::{key}` writes `{field}` twice"),
             Refusal::FoldedFieldWritten {
                 kind,
                 key,
                 field,
-                place,
+                place: _,
             } => {
                 write!(
                     f,
-                    "{place}: `{kind}::{key}` writes `{field}`, which its key folds into"
+                    "`{kind}::{key}` writes `{field}`, which its key folds into"
                 )
             },
             Refusal::WrongType {
@@ -234,34 +252,31 @@ impl std::fmt::Display for Refusal {
                 field,
                 declared,
                 written,
-                place,
+                place: _,
             } => {
                 write!(
                     f,
-                    "{place}: `{kind}::{key}` holds `{written}` in its `{declared}` field `{field}`, which is no value of that type"
+                    "`{kind}::{key}` holds `{written}` in its `{declared}` field `{field}`, which is no value of that type"
                 )
             },
             Refusal::MissingField {
                 kind,
                 key,
                 field,
-                place,
+                place: _,
             } => {
-                write!(
-                    f,
-                    "{place}: `{kind}::{key}` leaves out its required field `{field}`"
-                )
+                write!(f, "`{kind}::{key}` leaves out its required field `{field}`")
             },
             Refusal::NotInSet {
                 kind,
                 key,
                 field,
                 value,
-                place,
+                place: _,
             } => {
                 write!(
                     f,
-                    "{place}: `{kind}::{key}` holds `{value}` in `{field}`, which its closed set does not list"
+                    "`{kind}::{key}` holds `{value}` in `{field}`, which its closed set does not list"
                 )
             },
             Refusal::OutOfBounds {
@@ -269,11 +284,11 @@ impl std::fmt::Display for Refusal {
                 key,
                 field,
                 value,
-                place,
+                place: _,
             } => {
                 write!(
                     f,
-                    "{place}: `{kind}::{key}` holds {value} in `{field}`, outside its `min` and `max`"
+                    "`{kind}::{key}` holds {value} in `{field}`, outside its `min` and `max`"
                 )
             },
             Refusal::MalformedExpression {
@@ -281,11 +296,11 @@ impl std::fmt::Display for Refusal {
                 key,
                 field,
                 why,
-                place,
+                place: _,
             } => {
                 write!(
                     f,
-                    "{place}: `{kind}::{key}` holds an expression in `{field}` that does not parse: {why}"
+                    "`{kind}::{key}` holds an expression in `{field}` that does not parse: {why}"
                 )
             },
             Refusal::DuplicateId {
@@ -294,9 +309,9 @@ impl std::fmt::Display for Refusal {
             } => {
                 write!(
                     f,
-                    "`{}` is read more than once: {}",
+                    "`{}` is read more than once, again at {}",
                     id_text(id),
-                    places_text(places)
+                    places_text(places.get(1 ..).unwrap_or_default())
                 )
             },
             Refusal::IdIsABranch {
@@ -306,20 +321,20 @@ impl std::fmt::Display for Refusal {
             } => {
                 write!(
                     f,
-                    "`{}` is a proper prefix of `{}`, so a selector past it has two readings: {}",
+                    "`{}` is a proper prefix of `{}`, so a selector past it has two readings; also at {}",
                     id_text(id),
                     id_text(of),
-                    places_text(places)
+                    places_text(places.get(1 ..).unwrap_or_default())
                 )
             },
             Refusal::UnfoldableId {
                 id,
                 readings,
-                place,
+                place: _,
             } => {
                 write!(
                     f,
-                    "{place}: `{}` folds into its kind's `path` fields {readings} ways, where one is owed",
+                    "`{}` folds into its kind's `path` fields {readings} ways, where one is owed",
                     id_text(id)
                 )
             },

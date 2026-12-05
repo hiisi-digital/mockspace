@@ -400,12 +400,21 @@ fn in_toml(
     ref_fields: &BTreeMap<String, Vec<String>>,
     ctx: &Ctx<'_>,
 ) -> Result<(String, Vec<Found>), String> {
-    let doc = ImDocument::parse(text.to_string()).map_err(|e| e.to_string())?;
-    let mut held = Vec::new();
-    for (ns, item) in doc.iter() {
-        let fields = ref_fields.get(ns).map(Vec::as_slice).unwrap_or_default();
-        collect(item, fields, false, &mut held);
-    }
+    // Read through the registry's own reader of row text, as every row is read.
+    let held: Vec<Held> = mockspace_registry::strings_written(text)?
+        .into_iter()
+        .map(|w| {
+            let fields = ref_fields
+                .get(&w.top)
+                .map(Vec::as_slice)
+                .unwrap_or_default();
+            Held {
+                reference: w.path.iter().any(|k| fields.contains(k)),
+                span:      w.span,
+                value:     w.value,
+            }
+        })
+        .collect();
     let (mut edits, mut found) = (Vec::new(), Vec::new());
     for h in held {
         let raw = &text[h.span.clone()];
@@ -446,7 +455,7 @@ fn in_toml(
     for (span, new) in edits.into_iter().rev() {
         out.replace_range(span, &new);
     }
-    ImDocument::parse(out.clone())
+    mockspace_registry::strings_written(&out)
         .map_err(|e| format!("the rewrite would not read as TOML: {e}"))?;
     Ok((out, found))
 }
@@ -524,42 +533,6 @@ fn raw_span(at: &[Option<usize>], span: &Range<usize>) -> Option<Range<usize>> {
     let all_plain = (span.start .. span.end)
         .all(|v| at.get(v).copied().flatten() == Some(first + (v - span.start)));
     all_plain.then(|| first .. first + span.len())
-}
-
-fn collect(item: &Item, fields: &[String], inside: bool, out: &mut Vec<Held>) {
-    match item {
-        Item::Value(v) => collect_value(v, inside, out),
-        Item::Table(t) => {
-            for (k, v) in t.iter() {
-                collect(v, fields, inside || fields.iter().any(|f| f == k), out);
-            }
-        },
-        Item::ArrayOfTables(a) => {
-            for t in a {
-                for (k, v) in t.iter() {
-                    collect(v, fields, inside || fields.iter().any(|f| f == k), out);
-                }
-            }
-        },
-        Item::None => {},
-    }
-}
-
-fn collect_value(v: &Value, reference: bool, out: &mut Vec<Held>) {
-    match v {
-        Value::String(s) => {
-            if let Some(span) = s.span() {
-                out.push(Held {
-                    span,
-                    value: s.value().clone(),
-                    reference,
-                });
-            }
-        },
-        Value::Array(a) => a.iter().for_each(|x| collect_value(x, reference, out)),
-        Value::InlineTable(t) => t.iter().for_each(|(_, x)| collect_value(x, reference, out)),
-        _ => {},
-    }
 }
 
 #[cfg(test)]

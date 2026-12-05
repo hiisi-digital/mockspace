@@ -6,9 +6,10 @@
 //! A registry file cut into blocks along its table headers, losslessly.
 //!
 //! The merge works on text, because the one thing it must not do is rewrite
-//! rows nobody touched. `toml_edit` is asked where each header sits and where
-//! its content ends (spans, which only an `ImDocument` carries), and nothing
-//! else is taken from it: a block is a stretch of the original bytes.
+//! rows nobody touched. The file is read through `tomlfuse-parse`, the reader
+//! of every row, which is asked where each header sits and where its content
+//! ends, and each row's `id`, and nothing else is taken from it: a block is a
+//! stretch of the original bytes.
 //!
 //! A file is a `head` (everything before the first block, scalars and file
 //! comments) and a run of blocks. A block is one `[[namespace]]` row with its
@@ -25,7 +26,9 @@
 
 use std::collections::HashSet;
 
-use toml_edit::{ImDocument, Item, Table};
+use tomlfuse_parse::{Entry, Holds, Scalar};
+
+use crate::typed::{line_start, not_valid_toml, text_of, with_toml};
 
 /// What identifies a block.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -92,13 +95,28 @@ struct Header {
     id:    Option<String>,
 }
 
-fn collect(path: &mut Vec<String>, t: &Table, out: &mut Vec<Header>) -> Result<(), Unsupported> {
-    for (k, item) in t.iter() {
-        path.push(k.to_string());
-        match item {
-            Item::Table(sub) if sub.is_dotted() => {},
-            Item::Table(sub) => {
-                if let Some(span) = sub.span() {
+/// The `id` of an entry of an array of tables, where it is a string.
+fn id_of(elem: &Entry<'_, '_>) -> Option<String> {
+    match elem.child("id")?.scalar()? {
+        Scalar::String(s) => Some(text_of(s)),
+        _ => None,
+    }
+}
+
+/// Every header under `t`, each with the span from its header to the end of its own content. A
+/// table named only on the way to another, and one made by dotted keys, has no span and no
+/// header, and only the first can hold one below it.
+fn collect(
+    path: &mut Vec<String>,
+    t: Entry<'_, '_>,
+    out: &mut Vec<Header>,
+) -> Result<(), Unsupported> {
+    for item in t.children() {
+        let name = item.key().map(|k| text_of(k.name())).unwrap_or_default();
+        path.push(name);
+        match item.holds() {
+            Holds::Table => {
+                if let Some(span) = item.value_span() {
                     out.push(Header {
                         start: span.start,
                         end:   span.end,
@@ -107,24 +125,27 @@ fn collect(path: &mut Vec<String>, t: &Table, out: &mut Vec<Header>) -> Result<(
                         id:    None,
                     });
                 }
-                collect(path, sub, out)?;
+                collect(path, item, out)?;
             },
-            Item::ArrayOfTables(arr) => {
-                for elem in arr.iter() {
-                    let Some(span) = elem.span() else {
-                        return Err(Unsupported(format!("no span for an entry of [[{k}]]")));
+            Holds::ArrayOfTables => {
+                for elem in item.children() {
+                    let Some(span) = elem.value_span() else {
+                        return Err(Unsupported(format!(
+                            "no span for an entry of [[{}]]",
+                            path.join(".")
+                        )));
                     };
                     out.push(Header {
                         start: span.start,
                         end:   span.end,
                         path:  path.clone(),
                         array: true,
-                        id:    elem.get("id").and_then(|v| v.as_str()).map(str::to_string),
+                        id:    id_of(&elem),
                     });
                     collect(path, elem, out)?;
                 }
             },
-            _ => {},
+            Holds::InlineTable | Holds::Array | Holds::Scalar => {},
         }
         path.pop();
     }
@@ -136,10 +157,6 @@ struct Raw {
     root:  Vec<String>,
     start: usize,
     end:   usize,
-}
-
-fn line_start(text: &str, at: usize) -> usize {
-    text[.. at].rfind('\n').map_or(0, |i| i + 1)
 }
 
 /// The end of the line `at` sits on, before its line break.
@@ -164,10 +181,11 @@ fn prefix_start(text: &str, header: usize, lower: usize) -> usize {
 
 impl Doc {
     pub fn parse(text: &str) -> Result<Doc, Unsupported> {
-        let im =
-            ImDocument::parse(text).map_err(|e| Unsupported(format!("not valid TOML: {e}")))?;
         let mut headers = Vec::new();
-        collect(&mut Vec::new(), im.as_table(), &mut headers)?;
+        with_toml(text.as_bytes(), |root| {
+            collect(&mut Vec::new(), root, &mut headers)
+        })
+        .map_err(|(at, why)| Unsupported(not_valid_toml(text, at, &why)))??;
         headers.sort_by_key(|h| h.start);
 
         let mut raws: Vec<Raw> = Vec::new();

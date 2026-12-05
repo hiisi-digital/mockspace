@@ -150,6 +150,46 @@ fn a_namespace_key_declared_twice_fails_the_command() {
     );
 }
 
+/// A registry file that does not parse fails the command, and the run names the file and the line
+/// its read stopped on. `a_clean_registry_does_not` is the control, over the same fixture without
+/// the broken file.
+#[test]
+fn a_file_that_does_not_parse_fails_the_command_naming_it() {
+    let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+    let root = tmp.path();
+    fixture(root, false);
+    write(
+        &root.join("mock/registry/broken.toml"),
+        "[[spike]]\nid = \"second\"\nquestion = \"never closed\n",
+    );
+    let out = common::mockspace()
+        .current_dir(root.join("mock"))
+        .output()
+        .unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    let line = text
+        .lines()
+        .find(|l| l.contains("[unreadable-source]"))
+        .unwrap_or_else(|| panic!("no unreadable-source finding:\n{text}"));
+    // `  ERROR [unreadable-source] <registry>/broken.toml:3: not read: <why>`, the place once
+    let (head, why) = line
+        .split_once("/registry/broken.toml:3: not read: ")
+        .unwrap_or_else(|| panic!("not printed as ERROR [kind] file:line: message: {line}"));
+    assert!(
+        head.starts_with("  ERROR [unreadable-source] /") && !head[1 ..].contains(": "),
+        "not printed as ERROR [kind] file:line: message: {line}"
+    );
+    assert!(
+        !why.contains("broken.toml") && !why.is_empty(),
+        "the place stands twice, or the reason is gone: {line}"
+    );
+}
+
 #[test]
 fn a_clean_registry_does_not() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();

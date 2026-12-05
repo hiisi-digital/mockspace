@@ -62,6 +62,7 @@ pub fn validate_provenance(
                                 why.say(item)
                             ),
                             source:  Some(row.source.clone()),
+                            line:    Some(row.line),
                             gate:    GateScope::Always,
                         });
                         continue;
@@ -78,6 +79,7 @@ pub fn validate_provenance(
                         p.root
                     ),
                     source: Some(row.source.clone()),
+                    line: Some(row.line),
                     gate:   GateScope::Always,
                 });
                     continue;
@@ -95,6 +97,7 @@ pub fn validate_provenance(
                                 p.root
                             ),
                             source:  Some(row.source.clone()),
+                            line:    Some(row.line),
                             gate:    GateScope::Always,
                         });
                         continue;
@@ -110,6 +113,7 @@ pub fn validate_provenance(
                             names.join(", ")
                         ),
                         source: Some(row.source.clone()),
+                        line: Some(row.line),
                         gate:   GateScope::Always,
                     });
                         continue;
@@ -128,6 +132,7 @@ pub fn validate_provenance(
                                 bare.render()
                             ),
                             source:  Some(row.source.clone()),
+                            line:    Some(row.line),
                             gate:    GateScope::Always,
                         });
                         continue;
@@ -143,6 +148,7 @@ pub fn validate_provenance(
                         p.root
                     ),
                     source: Some(row.source.clone()),
+                    line: Some(row.line),
                     gate:   GateScope::Always,
                 });
                 }
@@ -169,6 +175,7 @@ pub fn validate_provenance(
                             ),
                         },
                         source: Some(row.source.clone()),
+                        line: Some(row.line),
                         gate:   GateScope::Always,
                     });
                     },

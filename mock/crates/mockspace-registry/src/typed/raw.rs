@@ -92,6 +92,31 @@ pub(crate) fn with_toml<T>(
     }
 }
 
+/// The line and the column, both counted from one, of byte `at` of `text`; the column counts
+/// characters. A byte past the end is the end, and one inside a character is the character's
+/// start.
+pub(crate) fn line_and_column(text: &str, at: usize) -> (usize, usize) {
+    let mut at = at.min(text.len());
+    while !text.is_char_boundary(at) {
+        at -= 1;
+    }
+    let line = text[.. at].matches('\n').count() + 1;
+    let column = text[line_start(text, at) .. at].chars().count() + 1;
+    (line, column)
+}
+
+/// Where the line that byte `at` sits on starts.
+pub(crate) fn line_start(text: &str, at: usize) -> usize {
+    text[.. at].rfind('\n').map_or(0, |i| i + 1)
+}
+
+/// How a refusal to parse is worded wherever one is shown: where the parser stopped in `text`,
+/// by line and column, and why.
+pub(crate) fn not_valid_toml(text: &str, at: usize, why: &str) -> String {
+    let (line, column) = line_and_column(text, at);
+    format!("not valid TOML at line {line}, column {column}: {why}")
+}
+
 /// A moment written as text, read by the same TOML reader a moment written bare is. A space
 /// between the date and the time reads as `T`.
 pub(crate) fn moment_of_text(t: &str) -> Option<Moment> {

@@ -302,12 +302,17 @@ fn one_key_path_in_two_files_is_refused_and_both_files_are_named() {
     let f = &findings[0];
     assert_eq!(f.kind, "duplicate-id");
     assert!(f.message.contains("subject::sky"), "{}", f.message);
+    // the first copy is where the finding points, and the message names the other
+    let at = format!(
+        "{} {}",
+        f.source
+            .as_deref()
+            .map(|p| p.display().to_string())
+            .unwrap_or_default(),
+        f.message
+    );
     for file in ["registry/subject.toml", "registry/elsewhere/in/the/tree/again.toml"] {
-        assert!(
-            f.message.contains(file),
-            "{file} is not named in: {}",
-            f.message
-        );
+        assert!(at.contains(file), "{file} is not named in: {at}");
     }
 }
 

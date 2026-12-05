@@ -14,6 +14,11 @@ use super::registry::{Closed, Registry};
 use super::row::Origin;
 use super::table::Table;
 use super::value::{SCALARS, Value};
+
+#[path = "contract_partition.rs"]
+mod partition;
+pub use partition::{split, splits};
+
 /// A carrier that can also write rows in its form, for the suite.
 pub trait CarrierFixture: Carrier {
     /// One file of the form holding `rows`, in the order given.
@@ -149,7 +154,7 @@ pub fn full() -> Spec {
     }
 }
 
-fn spec(kind: &str, key: &str, fields: &[(&str, Raw)]) -> Spec {
+pub(crate) fn spec(kind: &str, key: &str, fields: &[(&str, Raw)]) -> Spec {
     Spec {
         kind:   kind.into(),
         key:    Some(key.into()),
@@ -190,6 +195,10 @@ pub fn laws<C: CarrierFixture>() -> Vec<(&'static str, Law<C>)> {
         ),
         ("6 order does not matter", order::<C>),
         ("7 the same bytes give the same rows", same_bytes::<C>),
+        (
+            "8 the rows do not depend on how they are split into files",
+            split::<C>,
+        ),
     ]
 }
 

@@ -271,6 +271,7 @@ mod tests {
                     kind:    r.kind(),
                     message: r.to_string(),
                     source:  None,
+                    line:    None,
                     gate:    GateScope::Always,
                 }
             })
@@ -326,6 +327,7 @@ mod tests {
             key:    slug.into(),
             kind:   namespace.into(),
             source: PathBuf::from("t.toml"),
+            line:   1,
             fields: fields
                 .iter()
                 .map(|(k, v)| (k.to_string(), v.to_string()))
@@ -433,6 +435,7 @@ mod tests {
             key:    "burns_hunt".into(),
             kind:   "reference".into(),
             source: PathBuf::from("t.toml"),
+            line:   1,
             fields: [
                 ("title", "The Visibility Buffer"),
                 ("authors", "Burns and Hunt"),
@@ -1044,6 +1047,7 @@ mod tests {
             key:    "keys".into(),
             kind:   "law".into(),
             source: PathBuf::from("/r/mock/registry/law/seam.toml"),
+            line:   1,
             fields: BTreeMap::new(),
         };
         reg.insert(row);
@@ -1069,6 +1073,7 @@ mod tests {
             key:    "keys".into(),
             kind:   "law".into(),
             source: PathBuf::from("/r/mock/registry/law/seam.toml"),
+            line:   1,
             fields: BTreeMap::new(),
         };
         reg.insert(row);
@@ -1319,6 +1324,7 @@ mod tests {
                 key:    slug.into(),
                 kind:   "law".into(),
                 source: PathBuf::from("t.toml"),
+                line:   1,
                 fields: [
                     ("name".to_string(), name.to_string()),
                     ("crates".to_string(), crates.to_string()),

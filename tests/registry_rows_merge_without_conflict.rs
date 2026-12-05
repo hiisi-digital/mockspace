@@ -196,10 +196,19 @@ fn one_key_path_added_to_two_files_by_two_branches_is_refused_after_the_merge() 
     let found = mockspace::registry::validate(&reg);
     assert!(
         found.iter().any(|f| {
+            // the first copy is where the finding points, the other is named in its message
+            let at = format!(
+                "{} {}",
+                f.source
+                    .as_deref()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_default(),
+                f.message
+            );
             f.kind == "duplicate-id"
                 && f.message.contains("probe::same")
-                && f.message.contains("registry/dev.toml")
-                && f.message.contains("registry/from/a/rows.toml")
+                && at.contains("registry/dev.toml")
+                && at.contains("registry/from/a/rows.toml")
         }),
         "{:?}",
         found.iter().map(|f| &f.message).collect::<Vec<_>>()

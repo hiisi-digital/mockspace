@@ -310,3 +310,58 @@ fn the_same_prefix_in_two_kinds_is_no_branch() {
     assert!(reg.row("note", "a::b").is_some());
     assert_eq!(reg.rows().count(), 2);
 }
+
+/// A row filed in the text view under a hyphenated kind is reached under the kind as declared and
+/// as folded, however it was filed: put in, lent, or its fields replaced.
+#[test]
+fn a_row_filed_under_a_hyphenated_kind_is_reached_both_ways() {
+    use std::collections::BTreeMap;
+
+    use super::super::text::TextRow;
+    let row = |n: &str| {
+        TextRow {
+            kind: "ikiuni-renderer".into(),
+            key: "a_row".into(),
+            fields: [("n".to_string(), n.to_string())].into_iter().collect(),
+            ..TextRow::default()
+        }
+    };
+    let n_of = |v: &TextView, q: &str| v.get(q).map(|r| r.fields["n"].clone());
+    let mut view = TextView::default();
+    view.insert(row("1"));
+    for q in ["ikiuni-renderer::a_row", "ikiuni_renderer::a_row"] {
+        assert_eq!(n_of(&view, q).as_deref(), Some("1"), "{q}");
+    }
+    assert_eq!(
+        view.rows_of("ikiuni-renderer"),
+        view.rows_of("ikiuni_renderer")
+    );
+    assert_eq!(view.rows_of("ikiuni_renderer").len(), 1);
+
+    let fields: BTreeMap<String, String> =
+        [("n".to_string(), "2".to_string())].into_iter().collect();
+    view.set_fields("ikiuni-renderer::a_row", fields);
+    assert_eq!(n_of(&view, "ikiuni_renderer::a_row").as_deref(), Some("2"));
+
+    let mut lent = view.index_only();
+    lent.lend_row("ikiuni-renderer::a_row".into(), row("3"));
+    for q in ["ikiuni-renderer::a_row", "ikiuni_renderer::a_row"] {
+        assert_eq!(n_of(&lent, q).as_deref(), Some("3"), "{q}");
+    }
+}
+
+/// A lent row's own kind is folded as an inserted one's is, so its `qualified` is the key it is
+/// filed under.
+#[test]
+fn a_lent_row_names_the_kind_it_is_filed_under() {
+    use super::super::text::TextRow;
+    let mut lent = TextView::default().index_only();
+    lent.lend_row("ikiuni-renderer::a_row".into(), TextRow {
+        kind: "ikiuni-renderer".into(),
+        key: "a_row".into(),
+        ..TextRow::default()
+    });
+    let (q, row) = lent.iter().next().expect("the lent row");
+    assert_eq!(row.qualified(), q);
+    assert_eq!(row.kind, "ikiuni_renderer");
+}

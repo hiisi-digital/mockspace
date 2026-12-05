@@ -170,6 +170,7 @@ fn one_call_holds_a_registry_to_everything_and_says_what_blocks() {
         kind:    "reference-cycle",
         message: "a cycle".into(),
         source:  None,
+        line:    None,
         gate:    mockspace_registry::GateScope::Always,
     };
     let misspelt = format!("{CONFIG}\n[[registry.namspace]]\nkey = \"lost\"\n");
@@ -222,4 +223,71 @@ fn the_merge_driver_is_named_and_wired_the_same_by_every_tool() {
         None,
         "the root itself is no registry directory"
     );
+}
+
+/// Every finding about a file points at the file and the line: a file that does not parse at the
+/// line its read stopped on, a row refused for a field and a row that refers to no row at the line
+/// of the row, and one id in two files at the line of each copy.
+#[test]
+fn every_finding_about_a_file_points_at_its_line() {
+    // a value over lines before a row, and a comment block above one
+    let rows = "[[ticket]]\nid = \"one\"\ntitle = \"\"\"\nfirst,\nover lines\"\"\"\n\n# a \
+                comment\n# over two lines\n[[ticket]]\nid = \"two\"\ntitle = \
+                \"second\"\nneeds = [\"gone\"]\n\n[[ticket]]\nid = \"three\"\ntitle = 3\n";
+    let tmp = project(CONFIG, rows);
+    let dir = tmp.path().join("mock/registry/ticket");
+    std::fs::write(
+        dir.join("bad.toml"),
+        "[[ticket]]\nid = \"four\"\ntitle = \"x\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("crlf.toml"),
+        "[[ticket]]\r\nid = \"five\"\r\ntitle = \"x\"\r\n\r\n[[ticket]]\r\nid = \"six\"\r\ntitle = 6\r\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("again.toml"),
+        "\n[[ticket]]\nid = \"one\"\ntitle = \"again\"\n",
+    )
+    .unwrap();
+    let env = Env::from_dir(&tmp.path().join("mock")).unwrap();
+    let reg = load_registry_for(&env).unwrap();
+    let checked = mockspace_registry::check(&env, &reg, &TextView::of(&reg), &[], None);
+    let mut at: Vec<(&str, String, u32)> = checked
+        .findings
+        .iter()
+        .map(|f| {
+            let file = f
+                .source
+                .as_deref()
+                .and_then(Path::file_name)
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| panic!("`{}` names no file", f.kind));
+            let line = f
+                .line
+                .unwrap_or_else(|| panic!("`{}` names no line", f.kind));
+            (f.kind, file, line)
+        })
+        .collect();
+    at.sort();
+    assert_eq!(at, [
+        ("duplicate-id", "again.toml".to_string(), 2),
+        ("unknown-row-reference", "open.toml".to_string(), 9),
+        ("unreadable-source", "bad.toml".to_string(), 3),
+        ("wrong-type", "crlf.toml".to_string(), 5),
+        ("wrong-type", "open.toml".to_string(), 14),
+    ]);
+    // the place stands in `source` and `line`, never again in the message
+    for f in &checked.findings {
+        let file = f.source.as_deref().unwrap().display().to_string();
+        assert!(!f.message.contains(&file), "{}: {}", f.kind, f.message);
+    }
+    // the finding points at the first copy read, and its message names the other copy
+    let dup = checked
+        .findings
+        .iter()
+        .find(|f| f.kind == "duplicate-id")
+        .unwrap();
+    assert!(dup.message.contains("open.toml:1"), "{}", dup.message);
 }

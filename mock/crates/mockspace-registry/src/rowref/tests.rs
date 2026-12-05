@@ -55,6 +55,7 @@ pub(super) fn reg(rows: &[(&str, &str, &[(&str, &str)])]) -> TextView {
             key:    (*slug).into(),
             kind:   crate::typed::fold_name(namespace),
             source: PathBuf::from("t.toml"),
+            line:   1,
             fields: fields
                 .iter()
                 .map(|(k, v)| (k.to_string(), v.to_string()))

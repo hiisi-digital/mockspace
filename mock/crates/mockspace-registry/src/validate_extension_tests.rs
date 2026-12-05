@@ -31,6 +31,7 @@ fn findings(files: &[&str], cited: &str) -> Vec<RegistryFinding> {
         key:    "seam".into(),
         kind:   "law".into(),
         source: PathBuf::from("t.toml"),
+        line:   1,
         fields: [("rests_on".to_string(), cited.to_string())]
             .into_iter()
             .collect(),

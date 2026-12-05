@@ -20,6 +20,8 @@ pub struct TextRow {
     pub key:    String,
     /// Where it was read, so a finding can point at a file.
     pub source: PathBuf,
+    /// The line of `source` its row starts on, so a finding can point at the row.
+    pub line:   u32,
     pub fields: BTreeMap<String, String>,
 }
 
@@ -74,6 +76,7 @@ impl TextView {
                 kind:   r.id().kind().to_string(),
                 key:    r.id().key().to_string(),
                 source: PathBuf::from(r.place().file()),
+                line:   r.place().line(),
                 fields: r
                     .fields()
                     .iter()
@@ -84,9 +87,13 @@ impl TextView {
         view
     }
 
-    /// Puts `row` in under its `kind::key` and at the end of its kind's keys. A row of an id
-    /// already in the view replaces it and keeps its place among its kind's keys.
-    pub fn insert(&mut self, row: TextRow) {
+    /// Puts `row` in under its `kind::key`, its kind folded as a lookup folds it, and at the end of
+    /// its kind's keys. A row of an id already in the view replaces it and keeps its place among
+    /// its kind's keys.
+    pub fn insert(&mut self, mut row: TextRow) {
+        if let Cow::Owned(kind) = folded(&row.kind) {
+            row.kind = kind;
+        }
         let q = row.qualified();
         let kind = row.kind.clone();
         if self.rows.insert(q.clone(), row).is_none() {
@@ -97,15 +104,7 @@ impl TextView {
     /// The row of `kind::key`, its kind as declared or folded. Every reader of the text looks a row
     /// up here, so the kind is folded in this one place.
     pub fn get(&self, qualified: &str) -> Option<&TextRow> {
-        match qualified.split_once("::") {
-            Some((kind, key)) => {
-                match folded(kind) {
-                    Cow::Borrowed(_) => self.rows.get(qualified),
-                    Cow::Owned(kind) => self.rows.get(format!("{kind}::{key}").as_str()),
-                }
-            },
-            None => self.rows.get(&*folded(qualified)),
-        }
+        self.rows.get(&*key_of(qualified))
     }
 
     /// The ids of `kind`'s rows, as declared or folded, in the order of their ids.
@@ -157,16 +156,38 @@ impl TextView {
         self.rows.clear();
     }
 
-    /// Lends `row` under `qualified` without touching the index of kinds, to a view made by
-    /// `index_only`.
-    pub fn lend_row(&mut self, qualified: String, row: TextRow) {
-        self.rows.insert(qualified, row);
+    /// Lends `row` under `qualified`, its kind folded as a lookup folds it, without touching the
+    /// index of kinds, to a view made by `index_only`.
+    pub fn lend_row(&mut self, qualified: String, mut row: TextRow) {
+        if let Cow::Owned(kind) = folded(&row.kind) {
+            row.kind = kind;
+        }
+        let key = match key_of(&qualified) {
+            Cow::Owned(k) => k,
+            Cow::Borrowed(_) => qualified,
+        };
+        self.rows.insert(key, row);
     }
 
-    /// Puts `fields` in place of those of the row of `qualified`, where the view holds one.
+    /// Puts `fields` in place of those of the row of `qualified`, its kind as declared or folded,
+    /// where the view holds one.
     pub fn set_fields(&mut self, qualified: &str, fields: BTreeMap<String, String>) {
-        if let Some(row) = self.rows.get_mut(qualified) {
+        if let Some(row) = self.rows.get_mut(&*key_of(qualified)) {
             row.fields = fields;
         }
+    }
+}
+
+/// `kind::key` with its kind folded, or a bare kind folded; borrowed where the fold leaves it as it
+/// is, so a key already folded builds nothing.
+fn key_of(qualified: &str) -> Cow<'_, str> {
+    match qualified.split_once("::") {
+        Some((kind, key)) => {
+            match folded(kind) {
+                Cow::Borrowed(_) => Cow::Borrowed(qualified),
+                Cow::Owned(kind) => Cow::Owned(format!("{kind}::{key}")),
+            }
+        },
+        None => folded(qualified),
     }
 }
