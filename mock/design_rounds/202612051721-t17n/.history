@@ -1,0 +1,50 @@
+d0a6d2c chore: lock src changelist 202612051721-t17n
+70b2607 docs: compare the source changelist section by section
+d72f9e7 feat: fail the commit and push gates on a reference that answers nothing
+c92437d feat: ask the resolver for every reference to a row
+3f4acf5 docs: add the source changelist with its comparison again
+0194a89 chore: lock doc changelist 202612051721-t17n
+b663cde docs: hold a placeholder in a field as a document is
+0c8dae4 chore: unlock design round, deprecate src and unlock doc
+aaa77bc docs: add the source changelist with its comparison
+ab1b2d0 chore: lock doc changelist 202612051721-t17n
+d4e8951 docs: scope a miss by what it is and add the comparison
+71aef3a chore: unlock design round, deprecate src and unlock doc
+7f0113c docs: add the source changelist of round 202612051721-t17n
+f13af90 chore: lock doc changelist 202612051721-t17n
+2e1ef7f docs: describe the references that answer nothing and their finding
+fc3b09c docs: open round 202612051721-t17n with its topic and doc changelist
+be0fa78 docs: record what the gates check of a reference today
+b4d40d4 feat: answer every id by one resolver over the spaces a registry reads
+e1f4aa6 chore: drop branch names from the history of round 202612051626
+307035d chore: close design round 202612051626
+108a8cb docs: regenerate the registry document
+6acee5e chore: lock src changelist 202612051637
+cd2f5d2 fix: name a span's last line and hold the resolver edges
+8e2ea4f chore: lock doc changelist 202612051626
+8271b43 docs: describe what the check reports of a line span
+a1dd648 chore: lock doc changelist 202612051626
+ee89ae7 docs: say only what a plain id means in the registry design
+da443f0 chore: close design round 202612051536-pqcv
+4d79d72 chore: lock src changelist 202612051536-pqcv
+bc19c15 docs: regenerate the registry document
+4bebbcf fix: give a plain id one meaning and close the resolver's gaps
+0c3a120 chore: lock doc changelist 202612051536-pqcv
+53136de docs: give a plain id one meaning and say what the check reports
+0e47565 docs: file the topics that amend one resolver of ids
+7d79825 chore: close design round 202612051440-ixih
+383fef2 chore: lock src changelist 202612051440-ixih
+e6bb65c docs: name the files the source changelist adds
+a135569 docs: regenerate the registry document
+e6f82c6 feat: answer every id by one resolver over the spaces a registry reads
+c082271 docs: write the source changelist of one resolver of ids
+e2b4d1a chore: lock doc changelist 202612051440-ixih
+51c35c1 docs: design one resolver of ids and the spaces it reads
+62454d1 docs: open the round of one resolver of ids
+ef99625 docs: record what the trunk holds of one resolver of ids
+80ef137 feat: give a registry finding its line and read rows by one reader
+0c93321 docs: regenerate the registry document
+020c2e2 chore: close design round 202612051407
+5a5da31 chore: lock src changelist 202612051407
+4c49d83 style: format `migrate_refs_bytes_tests.rs`
+3ec3167 fix: word one parse refusal for the merge scan and the strings reader
