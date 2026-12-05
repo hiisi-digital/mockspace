@@ -5,9 +5,15 @@
 
 //! The row, the kind and the registry that owns them, every value typed in one place.
 
+mod decl;
+mod kinds;
 mod raw;
+mod refusal;
 mod typing;
 mod value;
 
+pub use decl::{FieldDecl, KindDecl, Layer, fields_of};
+pub use kinds::*;
 pub use raw::*;
+pub use refusal::*;
 pub use value::*;

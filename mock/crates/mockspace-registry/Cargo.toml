@@ -19,6 +19,10 @@ regex = { version = "1", default-features = false, features = ["std", "unicode-g
 letkajenkka = "=0.0.1-rc.1"
 # The one reader of a row's TOML, the stack's.
 tomlfuse-parse = "=0.0.1-rc.1"
+# The stack's merge rule, which answers how two layers of a declaration meet, and the type it
+# answers in.
+renki-config = "=0.0.3-rc.1"
+notko = "=0.0.1"
 # The names of a reference, folded and read plain, as every mockspace crate reads them.
 mockspace-refnames = { path = "../mockspace-refnames" }
 serde = { version = "1", features = ["derive"] }

@@ -11,11 +11,11 @@ Built in the order of the cut topic's appended sections, each step green before 
 
 Verification: `cargo test -p mockspace-registry typed::value` and `typed::typing`: every type of `SCALARS` and a declared kind typed from its raw value and its misfit refused, scalar and list; `2026-02-31` refused; a whole value in braces an expression in every field, braces among text in a `string` field text; the projection of every variant; `Value::toml` read back by the table reader; each test shown failing first.
 
-## CHANGE: step 2, declarations: `crates/mockspace-registry/src/typed/decl.rs`, `kinds.rs`, `shipped.toml`
+## CHANGE: step 2, declarations: `crates/mockspace-registry/src/typed/decl.rs`, `kinds.rs`, `refusal.rs`, `shipped.toml`
 
-`KindDecl`, `FieldDecl`, `fields_of`, `Layer`; the fold over layers through `renki_config::meet`, entries of one `key` and fields of one `name` one entry; `Kinds`, made only from layers, with `Kind` and `Field`; every check of a declaration once on the folded kinds, each refusal of its finding kind; the shipped `vocab` and `reference` as a layer of text, the text of today's `builtin_vocab` and `builtin_reference`; bounds and closed sets added to the typing of one value, against a `Field`. `Cargo.toml` gains `renki-config =0.0.3-rc.1` and `notko =0.0.1`.
+`KindDecl`, `FieldDecl`, `fields_of`, `Layer`; the fold over layers through `renki_config::meet`, entries of one `key` and fields of one `name` one entry; `Kinds`, made only from layers, with `Kind` and `Field`; every check of a declaration once on the folded kinds, each refusal of its finding kind; `Refusal` begun with the refusals of a declaration, each step after adding its own; the shipped `vocab` and `reference` as a layer of text, the text of today's `builtin_vocab` and `builtin_reference`; bounds and closed sets added to the typing of one value, against a `Field`. `Cargo.toml` gains `renki-config =0.0.3-rc.1` and `notko =0.0.1`.
 
-Verification: `cargo test -p mockspace-registry typed::decl` and `typed::kinds`: every key of `fields_of` read and folded; an unknown key reported and passed over; every unfit declaration refused over every type of `SCALARS`; field order; the shipped layer folded under a project's `vocab`.
+Verification: `cargo test -p mockspace-registry typed::decl` and `typed::kinds`: every key of `fields_of` read and folded; an unknown key reported and passed over; every unfit declaration refused over every type of `SCALARS`; field order; the shipped layer folded under a project's `vocab`. `bounds.rs` and its tests stay until step 6, since the old path reads them until the switch.
 
 ## CHANGE: step 3, the raw form and the carrier: `crates/mockspace-registry/src/typed/carrier.rs`, `table.rs`
 

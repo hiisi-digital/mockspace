@@ -1,0 +1,128 @@
+//--------------------------------------------------------------------------------------------------
+// Copyright (c) 2026                   orgrinrt                 ort@hiisi.digital
+// SPDX-License-Identifier: MPL-2.0     https://mozilla.org/MPL/2.0        contact@hiisi.digital
+//--------------------------------------------------------------------------------------------------
+
+//! One vocabulary of what the declarations and the registry refuse.
+
+/// A refusal, carrying everything it names. [`Refusal::kind`] is the finding kind it reports as.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Refusal {
+    /// A layer whose text does not read as a declaration, or a fold the merge rule answers in a
+    /// way a declaration cannot take.
+    DeclarationUnread {
+        layer: String,
+        why:   String,
+    },
+    /// A key no declaration type takes, passed over.
+    UnknownKey {
+        layer: String,
+        kind:  String,
+        field: Option<String>,
+        key:   String,
+    },
+    /// Two declarations of one key in one layer.
+    DuplicateKindKey {
+        layer: String,
+        key:   String,
+    },
+    /// A bound on a field that is no integer or list of integers, or `min` above `max`.
+    MisplacedBound {
+        kind:  String,
+        field: String,
+        why:   String,
+    },
+    /// A listed value no value of the field's type holds.
+    UnfitValue {
+        kind:  String,
+        field: String,
+        ty:    String,
+        value: String,
+    },
+    /// A type that is neither one of the fixed set nor a declared kind.
+    UnknownType {
+        kind:  String,
+        field: String,
+        ty:    String,
+    },
+    /// A field with no `type` in any layer.
+    FieldWithoutType {
+        kind:  String,
+        field: String,
+    },
+    /// A field named `id`, which every carrier spells as the key.
+    ReservedField {
+        kind:  String,
+        field: String,
+    },
+    /// A name in `path` that is no field holding one row.
+    UnfitPathField {
+        kind:  String,
+        field: String,
+    },
+    /// A kind whose name is also a citation root.
+    RootCollision {
+        kind: String,
+    },
+    /// A kind whose name is a reserved root.
+    ReservedName {
+        kind: String,
+    },
+    /// A kind whose name is a type of the fixed set.
+    ShadowsType {
+        kind: String,
+    },
+    /// A field holding rows of a kind that declares `value_field`.
+    ValueNamespaceTarget {
+        kind:   String,
+        field:  String,
+        target: String,
+    },
+}
+
+impl Refusal {
+    /// The finding kind a refusal is reported as.
+    pub const fn kind(&self) -> &'static str {
+        match self {
+            Refusal::DeclarationUnread {
+                ..
+            } => "unread-declaration",
+            Refusal::UnknownKey {
+                ..
+            } => "unknown-config-key",
+            Refusal::DuplicateKindKey {
+                ..
+            } => "duplicate-namespace-key",
+            Refusal::MisplacedBound {
+                ..
+            } => "misplaced-field-bound",
+            Refusal::UnfitValue {
+                ..
+            } => "unfit-field-value",
+            Refusal::UnknownType {
+                ..
+            } => "unknown-field-type",
+            Refusal::FieldWithoutType {
+                ..
+            } => "field-without-type",
+            Refusal::ReservedField {
+                ..
+            } => "reserved-field",
+            Refusal::UnfitPathField {
+                ..
+            } => "unfit-path-field",
+            Refusal::RootCollision {
+                ..
+            } => "namespace-root-collision",
+            Refusal::ReservedName {
+                ..
+            } => "namespace-reserved-name",
+            Refusal::ShadowsType {
+                ..
+            } => "namespace-shadows-type",
+            Refusal::ValueNamespaceTarget {
+                ..
+            } => "row-reference-to-a-value-namespace",
+        }
+    }
+}

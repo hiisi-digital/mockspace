@@ -5,6 +5,7 @@
 
 //! The one place a raw value becomes a typed one.
 
+use super::kinds::Field;
 use super::raw::{Moment, Raw, moment_of_text};
 use super::value::{Date, Datetime, Expr, Scalar, Span, Time, Type, Unresolved, Value};
 
@@ -16,6 +17,10 @@ pub(crate) enum Misfit {
     Type,
     /// A whole value in braces whose inside does not parse, with the parser's reason.
     Expression(String),
+    /// An integer outside the field's `min` and `max`.
+    OutOfBounds(i64),
+    /// A value outside the field's closed set, as its text.
+    NotInSet(String),
 }
 
 /// A row's key: one or more names of the standard joined `::`.
@@ -40,6 +45,38 @@ impl Type {
             .map(|i| expression(i).unwrap_or_else(|| typed_scalar(&self.scalar, i)))
             .collect::<Result<Vec<_>, _>>()
             .map(Value::List)
+    }
+}
+
+impl Field {
+    /// A value of this field from what the form wrote, or why not: its type, then its bounds and
+    /// its closed set over each member. An expression is held to neither until it is answered.
+    pub(crate) fn typed(&self, raw: &Raw) -> Result<Value<Unresolved>, Misfit> {
+        self.typed_as(&self.ty, raw)
+    }
+
+    /// As [`Field::typed`], against `ty` in place of the field's own type: a listed value is typed
+    /// as one member.
+    pub(crate) fn typed_as(&self, ty: &Type, raw: &Raw) -> Result<Value<Unresolved>, Misfit> {
+        let v = ty.typed(raw)?;
+        let members = match &v {
+            Value::List(items) => items.iter().collect(),
+            one => vec![one],
+        };
+        for m in members {
+            if let Value::Integer(n) = m
+                && (self.min.is_some_and(|lo| *n < lo) || self.max.is_some_and(|hi| *n > hi))
+            {
+                return Err(Misfit::OutOfBounds(*n));
+            }
+            if !self.values.is_empty()
+                && !matches!(m, Value::Expr(_))
+                && !self.values.contains(&m.text())
+            {
+                return Err(Misfit::NotInSet(m.text()));
+            }
+        }
+        Ok(v)
     }
 }
 
