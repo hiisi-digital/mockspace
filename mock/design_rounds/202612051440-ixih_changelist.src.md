@@ -27,7 +27,7 @@ Seven variants with their finding kinds and texts: `UnnamedSpace`, `SpaceNamedLi
 - `answer.rs`: `Resolver::answer`.
 - `citing.rs`: the one walk of the edges, and `refsto`.
 - `contract.rs`, behind `test-support`: `ResolverFixture`, `OneResolver`, the world, `laws`, `suite` and `Report`.
-- Unit tests beside each file, each with its failing case.
+- `tests.rs`: the unit tests of the id, the spaces, the environment, the check and the visibility of the rows citing a row.
 
 `crate::resolver` is a public module of the crate, re-exported by name and not by glob.
 
@@ -35,15 +35,15 @@ Seven variants with their finding kinds and texts: `UnnamedSpace`, `SpaceNamedLi
 
 `RegistryDecl` gains `resolve: ResolveDecl`; `Declared` reads `project_name`; `Env` gains `space` and `resolve`, and `Env::from_parts` the space's name; `RegistryEnv` gains `space` and `plain_ids`. `REGISTRY_KEYS` takes `resolve`, and the keys of `[registry.resolve]` are checked against `ResolveDecl`'s. `FINDING_KINDS` lists the seven kinds. `check` makes the resolver for the environment and reports its refusals.
 
-## CHANGE: `crates/mockspace-registry/src/refpath.rs`
+## CHANGE: `crates/mockspace-registry/src/refpath.rs`, ADD: `refpath_passage.rs`, `refpath_passage_tests.rs`
 
-`Anchor::passage`, with tests: a heading's passage after lines are put above it, and a line's.
+`Anchor::passage`, in a file of its own beside the citation reader, with tests: a heading's passage after lines are put above it, and a line's.
 
 ## ADD: `crates/mockspace-registry/tests/resolver_contract.rs`
 
 The resolver keeps every law; each law refuses a planted resolver that is `Resolver` but for one change, the second row of one id among them. Run with `test-support`, as the carrier suite is.
 
-## ADD: a test of `fragile-line-citation`
+## ADD: `crates/mockspace-registry/src/validate_fragile_tests.rs`
 
 Beside the provenance check's tests: a line citation into a root not declared frozen is reported, and into a frozen root is not.
 
