@@ -11,6 +11,7 @@ fn finding(kind: &'static str, gate: GateScope) -> RegistryFinding {
         message: "m".into(),
         // Where it prints from. Set on every finding here, to show it decides nothing.
         source: Some(PathBuf::from("/r/a.toml")),
+        line: Some(1),
         gate,
     }
 }

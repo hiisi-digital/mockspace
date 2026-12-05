@@ -104,6 +104,7 @@ fn malformed_slug(row: &TextRow, field: &str, item: &str, hint: String) -> Regis
             row.qualified()
         ),
         source:  Some(row.source.clone()),
+        line:    Some(row.line),
         gate:    GateScope::Always,
     }
 }
@@ -130,6 +131,7 @@ fn dangling(
             row.qualified()
         ),
         source:  Some(row.source.clone()),
+        line:    Some(row.line),
         gate:    GateScope::WhenChanged(row.source.clone()),
     })
 }

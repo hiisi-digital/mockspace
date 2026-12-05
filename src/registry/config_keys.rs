@@ -100,6 +100,7 @@ pub fn root_unknown_keys(config_text: &str) -> Vec<RegistryFinding> {
                 "the config declares `{k}` at its root, which mockspace does not read. It is discarded silently."
             ),
             source:  None,
+            line:    None,
             gate:    GateScope::Always,
         })
         .collect()
@@ -124,6 +125,7 @@ pub fn config_unknown_keys(config_text: &str) -> Vec<RegistryFinding> {
                     kind:    r.kind(),
                     message: r.to_string(),
                     source:  None,
+                    line:    None,
                     gate:    GateScope::Always,
                 }
             }),

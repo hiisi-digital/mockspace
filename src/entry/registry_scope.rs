@@ -140,18 +140,28 @@ pub(crate) fn report(
 ) -> (usize, usize) {
     let (mut gated, mut demoted) = (0, 0);
     for f in findings {
+        let at = at(&f);
         match verdict(&f, changed) {
             Verdict::Error => {
                 gated += 1;
-                eprintln!("  ERROR [{}]: {}", f.kind, f.message);
+                eprintln!("  ERROR [{}]{at}: {}", f.kind, f.message);
             },
             Verdict::Warning => {
                 demoted += 1;
-                eprintln!("  warning [{}]: {}", f.kind, f.message);
+                eprintln!("  warning [{}]{at}: {}", f.kind, f.message);
             },
         }
     }
     (gated, demoted)
+}
+
+/// Where a finding points, as ` file:line`, ` file` with no line, or nothing.
+fn at(f: &RegistryFinding) -> String {
+    match (&f.source, f.line) {
+        (Some(file), Some(line)) => format!(" {}:{line}", file.display()),
+        (Some(file), None) => format!(" {}", file.display()),
+        (None, _) => String::new(),
+    }
 }
 
 /// The findings for the references of one generated document that resolved to nothing and were
@@ -224,6 +234,7 @@ pub(crate) fn dangling(
                 shown.join(", ")
             ),
             source: template.map(Path::to_path_buf),
+            line: None,
             gate,
         });
     }

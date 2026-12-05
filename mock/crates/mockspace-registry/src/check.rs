@@ -86,6 +86,7 @@ pub(crate) fn finding_of(r: &Refusal) -> RegistryFinding {
         kind:    r.kind(),
         message: r.to_string(),
         source:  r.place().map(|p| std::path::PathBuf::from(p.file())),
+        line:    r.place().map(|p| p.line()),
         gate:    GateScope::Always,
     }
 }

@@ -15,7 +15,7 @@ use mockspace_registry::typed::{Capacity, Carried, Carrier, Place, Table};
 #[test]
 fn the_table_carrier_keeps_every_law() {
     let report = contract::suite(&Table).unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(report.ran.len(), 7, "{report:?}");
+    assert_eq!(report.ran.len(), 8, "{report:?}");
     assert!(report.not_applicable.is_empty(), "{report:?}");
 }
 
@@ -161,6 +161,58 @@ fn law_7_refuses_a_carrier_whose_places_move_between_reads() {
         }),
         "two reads of the same bytes differ",
     );
+}
+
+/// Reads only the rows of the first kind a file names, as a carrier that took a file for one kind
+/// would. Every file the laws before law 8 write holds one kind.
+fn first_kind_only(p: &str, b: &[u8]) -> Carried {
+    let mut c = Table.read(p, b);
+    if let Some(kind) = c.rows.first().map(|r| r.kind.clone()) {
+        c.rows.retain(|r| r.kind == kind);
+    }
+    c
+}
+
+#[test]
+fn law_8_refuses_a_carrier_that_reads_one_kind_a_file() {
+    refuses(
+        contract::split,
+        Planted(first_kind_only),
+        "depend on how they are split into files",
+    );
+}
+
+/// The fault law 8 is shown on is one no other law sees, so law 8 is what stands between it and a
+/// carrier that passes.
+#[test]
+fn every_law_before_law_8_passes_the_carrier_that_reads_one_kind_a_file() {
+    let planted = Planted(first_kind_only);
+    for (name, law) in contract::laws::<Planted>() {
+        if name.starts_with('8') {
+            continue;
+        }
+        law(&planted).unwrap_or_else(|e| panic!("law {name}: {e}"));
+    }
+}
+
+/// Every partition of a set of `n` into blocks is drawn once: their counts are the Bell numbers,
+/// each covers the set with no member twice, and no two are the same.
+#[test]
+fn every_partition_is_drawn_once() {
+    for (n, bell) in [(0, 1), (1, 1), (2, 2), (3, 5), (4, 15), (5, 52), (6, 203)] {
+        let all = contract::partitions(n);
+        assert_eq!(all.len(), bell, "n = {n}");
+        for p in &all {
+            let mut members: Vec<usize> = p.iter().flatten().copied().collect();
+            members.sort_unstable();
+            assert_eq!(members, (0 .. n).collect::<Vec<_>>(), "{p:?}");
+            assert!(p.iter().all(|b| !b.is_empty()), "{p:?}");
+        }
+        let mut seen = all.clone();
+        seen.sort();
+        seen.dedup();
+        assert_eq!(seen.len(), all.len(), "n = {n}");
+    }
 }
 
 /// Takes the machine's git environment out of this process before `main`.

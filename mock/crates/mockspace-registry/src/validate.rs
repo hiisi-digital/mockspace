@@ -19,6 +19,8 @@ pub struct RegistryFinding {
     /// Where to print it from: the file the finding is about, when it has one. Says nothing about
     /// whether the finding gates; `gate` does.
     pub source:  Option<PathBuf>,
+    /// The line of `source` the finding is about, set wherever `source` is.
+    pub line:    Option<u32>,
     /// Which runs the finding blocks, set where the finding is made.
     pub gate:    GateScope,
 }
@@ -144,6 +146,7 @@ pub fn config_unknown_keys(config_text: &str) -> Vec<RegistryFinding> {
                          discarded silently; the only key `[ref]` carries is `roots`."
                     ),
                     source:  None,
+                    line:    None,
                     gate:    GateScope::Always,
                 });
             }
@@ -179,6 +182,7 @@ pub fn config_unknown_keys(config_text: &str) -> Vec<RegistryFinding> {
                              of these lands here and has no effect at all."
                         ),
                         source:  None,
+                        line:    None,
                         gate:    GateScope::Always,
                     });
                 }
@@ -200,6 +204,7 @@ pub fn config_unknown_keys(config_text: &str) -> Vec<RegistryFinding> {
                      silently; `[registry]` carries `namespace` and `store`."
                 ),
                 source:  None,
+                line:    None,
                 gate:    GateScope::Always,
             });
         }

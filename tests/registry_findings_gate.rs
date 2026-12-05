@@ -150,6 +150,38 @@ fn a_namespace_key_declared_twice_fails_the_command() {
     );
 }
 
+/// A registry file that does not parse fails the command, and the run names the file and the line
+/// its read stopped on. `a_clean_registry_does_not` is the control, over the same fixture without
+/// the broken file.
+#[test]
+fn a_file_that_does_not_parse_fails_the_command_naming_it() {
+    let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+    let root = tmp.path();
+    fixture(root, false);
+    write(
+        &root.join("mock/registry/broken.toml"),
+        "[[spike]]\nid = \"second\"\nquestion = \"never closed\n",
+    );
+    let out = common::mockspace()
+        .current_dir(root.join("mock"))
+        .output()
+        .unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    let line = text
+        .lines()
+        .find(|l| l.contains("[unreadable-source]"))
+        .unwrap_or_else(|| panic!("no unreadable-source finding:\n{text}"));
+    assert!(
+        line.contains("ERROR") && line.contains("broken.toml:3"),
+        "the finding does not fail the run at the file and line: {line}"
+    );
+}
+
 #[test]
 fn a_clean_registry_does_not() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();

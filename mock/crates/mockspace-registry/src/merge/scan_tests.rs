@@ -76,3 +76,36 @@ fn rows_of_one_namespace_may_be_separated_by_other_tables() {
     assert_eq!(doc.blocks.len(), 3);
     assert_eq!(doc.render(), text);
 }
+
+/// The driver cuts every file the loader reads, so a file the gather reads as TOML 1.1, an inline
+/// table over several lines, is cut into rows and not handed to the text merge.
+#[test]
+fn a_file_the_loader_reads_is_cut_into_rows() {
+    let text = "[[law]]\nid = \"a\"\nmeta = {\n  k = 1,\n}\n\n[[law]]\nid = \"b\"\n";
+    let doc = Doc::parse(text).unwrap_or_else(|e| panic!("{}", e.0));
+    let keys: Vec<String> = doc.keys().iter().map(|k| k.to_string()).collect();
+    assert_eq!(keys, ["[[law]] id = \"a\"", "[[law]] id = \"b\""]);
+    assert_eq!(doc.render(), text);
+}
+
+/// A kind written as a quoted key is the kind written bare, as the gather reads it.
+#[test]
+fn a_quoted_kind_is_the_bare_kind() {
+    let quoted = Doc::parse("[[\"law\"]]\nid = \"a\"\n").unwrap();
+    let bare = Doc::parse("[[law]]\nid = \"a\"\n").unwrap();
+    assert_eq!(quoted.keys(), bare.keys());
+}
+
+/// A table with a header and no pair is a block of its own, as one with pairs is.
+#[test]
+fn an_empty_table_is_a_block() {
+    let text = "[[law]]\nid = \"a\"\n\n[empty]\n\n[[law]]\nid = \"b\"\n";
+    let doc = Doc::parse(text).unwrap();
+    let keys: Vec<String> = doc.keys().iter().map(|k| k.to_string()).collect();
+    assert_eq!(keys, [
+        "[[law]] id = \"a\"",
+        "[empty]",
+        "[[law]] id = \"b\""
+    ]);
+    assert_eq!(doc.render(), text);
+}
