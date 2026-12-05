@@ -124,7 +124,7 @@ fn a_foreign_registry_is_gathered_and_every_finding_listed() {
     let silent = files_read_silently(&stores, &reg);
     assert!(
         silent.is_empty(),
-        "files holding a header that gave neither a row nor a refusal: {silent:?}"
+        "tables that gave neither a row nor a refusal: {silent:?}"
     );
     assert!(
         rows > 0 || !refusals.is_empty(),
@@ -164,8 +164,58 @@ fn a_foreign_registry_is_gathered_and_every_finding_listed() {
     }
 }
 
-/// Every file of `stores` that holds a `[[` header and gave `reg` neither a row nor a refusal
-/// naming it, by its path under the registry root.
+/// A table of a registry file: the name it is written under, and the lines it spans.
+struct FileTable {
+    name:  String,
+    first: u32,
+    last:  u32,
+}
+
+/// The lines of `text` the byte `at` and the end of `range` fall on, counted from 1.
+fn lines_of(text: &str, range: &std::ops::Range<usize>) -> (u32, u32) {
+    let line = |at: usize| {
+        let end = at.min(text.len());
+        u32::try_from(text.as_bytes()[.. end].iter().filter(|b| **b == b'\n').count() + 1)
+            .unwrap_or(u32::MAX)
+    };
+    (line(range.start), line(range.end.saturating_sub(1)))
+}
+
+/// Every table `text` holds at its top level, a `[[kind]]` entry or a `[kind]` table, read as TOML,
+/// so a `[[` inside a string or a comment is none. A text that does not read as TOML is one table
+/// spanning the whole of it.
+fn tables_of(text: &str) -> Vec<FileTable> {
+    let Ok(doc) = toml_edit::ImDocument::parse(text) else {
+        return vec![FileTable {
+            name:  "(the file)".into(),
+            first: 1,
+            last:  u32::MAX,
+        }];
+    };
+    let mut out = Vec::new();
+    for (name, item) in doc.as_table() {
+        let tables: Vec<&toml_edit::Table> = match item {
+            toml_edit::Item::ArrayOfTables(a) => a.iter().collect(),
+            toml_edit::Item::Table(t) => vec![t],
+            _ => Vec::new(),
+        };
+        for t in tables {
+            if let Some(range) = t.span() {
+                let (first, last) = lines_of(text, &range);
+                out.push(FileTable {
+                    name: name.to_string(),
+                    first,
+                    last,
+                });
+            }
+        }
+    }
+    out
+}
+
+/// Every table of every file of `stores` that gave `reg` neither a row nor a refusal at one of its
+/// own lines, as `<path under the registry root>: <table name> at line <n>`. A second table of a
+/// file that was read in part is named, and so is the table of a file read not at all.
 fn files_read_silently(
     stores: &mockspace::registry::RegistryStores,
     reg: &mockspace::registry::Registry<mockspace::registry::Closed>,
@@ -176,21 +226,25 @@ fn files_read_silently(
             .to_string_lossy()
             .into_owned()
     };
-    stores
-        .files()
-        .expect("the registry directory lists")
-        .into_iter()
-        .filter(|rel| {
-            let text = stores.read(rel).ok().flatten().unwrap_or_default();
-            let at = place(rel);
-            String::from_utf8_lossy(&text).contains("[[")
-                && !reg.rows().any(|r| r.place().file() == at)
-                && !reg
-                    .refusals()
-                    .iter()
-                    .any(|r| r.place().is_some_and(|p| p.file() == at))
-        })
-        .collect()
+    let mut silent = Vec::new();
+    for rel in stores.files().expect("the registry directory lists") {
+        let bytes = stores.read(&rel).ok().flatten().unwrap_or_default();
+        let text = String::from_utf8_lossy(&bytes);
+        let at = place(&rel);
+        let given: Vec<u32> = reg
+            .rows()
+            .map(|r| r.place())
+            .chain(reg.refusals().iter().filter_map(|r| r.place()))
+            .filter(|p| p.file() == at)
+            .map(|p| p.line())
+            .collect();
+        for t in tables_of(&text) {
+            if !given.iter().any(|l| (t.first ..= t.last).contains(l)) {
+                silent.push(format!("{rel}: {} at line {}", t.name, t.first));
+            }
+        }
+    }
+    silent
 }
 
 /// The detection the run over a consumer is held to names a file that gave neither a row nor a
@@ -217,7 +271,59 @@ fn a_file_that_gave_neither_a_row_nor_a_refusal_is_named() {
         &a.to_string_lossy(),
         row.as_bytes(),
     );
-    assert_eq!(files_read_silently(&stores, &only_a.close()), ["b/c.toml"]);
+    assert_eq!(files_read_silently(&stores, &only_a.close()), ["b/c.toml: law at line 1"]);
+}
+
+/// The run judges per table: a file whose first table was read and whose second table the gather
+/// never saw is named by the second, at its line. The control hands over both.
+#[test]
+fn a_second_table_of_a_file_that_gave_neither_a_row_nor_a_refusal_is_named() {
+    let first = "[[law]]\nid = \"one\"\nname = \"x\"\n";
+    let both = format!("{first}\n[[law]]\nid = \"two\"\nname = \"y\"\n");
+    let dir = fixture(LAW, &[("a.toml", &both)]);
+    let cfg = mockspace::config::Config::from_dir(dir.path());
+    let stores = mockspace::registry::RegistryEnv::registry_stores(&cfg).unwrap();
+    let whole = mockspace::registry::load_registry_for(&cfg).unwrap();
+    assert!(
+        files_read_silently(&stores, &whole).is_empty(),
+        "the control: both tables read"
+    );
+    let mut in_part = mockspace::registry::Registry::new(cfg.registry_kinds.clone());
+    let a = stores.root().join("a.toml");
+    in_part.gather(
+        &mockspace::registry::Origin::Own,
+        &mockspace::registry::Table,
+        &a.to_string_lossy(),
+        first.as_bytes(),
+    );
+    assert_eq!(files_read_silently(&stores, &in_part.close()), [
+        "a.toml: law at line 5"
+    ]);
+}
+
+/// A `[[` that is no table, in a comment or in a string, is no table that went unread. The control
+/// is the same header written as a table, which is named.
+#[test]
+fn a_header_inside_a_comment_or_a_string_is_no_table() {
+    let dir = fixture(LAW, &[
+        ("notes.toml", "# the `[[law]]` tables are in rows.toml\n"),
+        (
+            "rows.toml",
+            "[[law]]\nid = \"one\"\nname = \"see [[law]] and\\n[[law]]\"\n",
+        ),
+    ]);
+    let cfg = mockspace::config::Config::from_dir(dir.path());
+    let stores = mockspace::registry::RegistryEnv::registry_stores(&cfg).unwrap();
+    let reg = mockspace::registry::load_registry_for(&cfg).unwrap();
+    assert_eq!(files_read_silently(&stores, &reg), Vec::<String>::new());
+
+    let dir = fixture(LAW, &[("notes.toml", "# a comment\n[[law]]\nid = \"one\"\nname = \"x\"\n")]);
+    let cfg = mockspace::config::Config::from_dir(dir.path());
+    let stores = mockspace::registry::RegistryEnv::registry_stores(&cfg).unwrap();
+    let none = mockspace::registry::Registry::new(cfg.registry_kinds.clone()).close();
+    assert_eq!(files_read_silently(&stores, &none), [
+        "notes.toml: law at line 2"
+    ]);
 }
 
 fn fixture(config: &str, files: &[(&str, &str)]) -> tempfile::TempDir {
