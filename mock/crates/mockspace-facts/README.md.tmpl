@@ -1,5 +1,5 @@
 # mockspace-facts
 
-The facts of a tree of rows, printed one to a line and sorted, so two runs over two copies of a tree compare with `diff`. It reads TOML files of rows and files that are one row each, changes nothing, and refuses a file it cannot read by name.
+The facts of a tree of rows, printed one to a line and sorted, so two runs over two copies of a tree compare with `diff`. It reads TOML files of rows and files that are one row each, or table files of rows of declared kinds, changes nothing, and refuses a file it cannot read by name.
 
-A run is a root and a config. The config says which directories hold rows, which fields hold a reference, which paths a value cites and what a stamped name looks like, so the crate names no tree of its own.
+A run is a root and a config. The config says which directories hold rows, which fields hold a reference, which paths a value cites and what a stamped name looks like, or declares the kinds of a registry, so the crate names no tree of its own. The difference of two fact sets names each fact that is gone, new, changed, moved or respelled, and its exit code says whether they differ.
