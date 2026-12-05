@@ -9,10 +9,10 @@ documents are generated.
 
 What stands between the braces is a path of steps joined by `::`, with no space beside a separator
 (`foo::bar::baz`). A step is a name, a line number (`12`), or a span of lines (`3..9`). A name is
-lowercase letters, digits and underscores, and opens on a letter. The syntax is named letkajenkka and
-read by the crate of that name, through the `refpath` module of `mockspace-registry`; what it fixes is
-the shape and the character set, and mockspace fixes what the roots, namespaces and fields mean and
-folds its own names into that character set where it resolves.
+lowercase letters, digits and underscores, and opens on a letter. The syntax is named letkajenkka
+and read by the crate of that name, through the `refpath` module of `mockspace-registry`; what it
+fixes is the shape and the character set, and mockspace fixes what the roots, namespaces and fields
+mean and folds its own names into that character set where it resolves.
 
 | Written | Refers to | Renders as |
 |---|---|---|
@@ -288,15 +288,22 @@ naming no row is reported as `unresolved-reference`, a slug that is not a slug a
 `malformed-row-reference`. Both block every run, the commit gate, the push gate and
 a plain run alike, so a row that is deleted or renamed while anything still cites it
 fails the commit that does it. A placeholder naming no row is the same finding,
-wherever it is written: in a field of a row, in a template, or in a markdown
-document under the mock directory. Every run reads every template and every
-document, from the files git tracks; an untracked or an ignored file is not read.
-A page under `docs/` that the engine did not write is not read, since a page
-teaching the syntax carries examples. An example is left unread by writing it in a
-fenced block, in a document also as an inline code span, and in a document also with
-a backslash before the opening braces. A reference in the spelling before the
-letkajenkka standard is reported the same way until `cargo mock migrate
-references-to-letkajenkka` rewrites it into a link. A root cannot carry the name of a
+wherever it is written: in a field of a row, in a template, in a markdown document
+under the mock directory, or in a page under `docs/` that the engine did not write,
+this one among them. Every run reads every template and every document, from the
+files git tracks and the files the data refs hold; an untracked or an ignored file
+is not read. The text is read from the working tree, so a commit or a push is judged
+by the files as they stand there. A file the run should read and cannot, one missing
+from the working tree or not UTF-8 in its path or its text, is reported as
+`references-not-read` and blocks every run as well. An example is left unread by
+writing it in a fenced block, in a blockquote or a list item too, and in a document
+also in a code span, which may run over the lines of a paragraph, or with a
+backslash before the opening braces that no other backslash escapes. A reference in
+the spelling before the letkajenkka standard is no reference under it: in an item of
+a `ref` field it is `malformed-provenance`, which names `cargo mock migrate
+references-to-letkajenkka`; in a template the generation run reports it as
+`dangling-reference`; in a string field or a document it is not read. The migration
+rewrites each into the standard's spelling. A root cannot carry the name of a
 namespace (`namespace-root-collision`), so a two-segment item is a link exactly when
 it names one. In a table cell a link gives the row's slug as plain text, as any
 reference to a row does.
@@ -361,8 +368,8 @@ failure shape there is. The only case that fails loudly is a line past the end
 of the file, and that is the case that matters least.
 
 A heading fails loudly instead. Rename it and the citation stops resolving,
-which is a report rather than a lie. A heading is named by the slug a forge gives it, folded into the one
-character set (`-` becomes `_`), so `The four lanes` is `the_four_lanes`, and the link
+which is a report rather than a lie. A heading is named by the slug a forge gives
+it, folded into the one character set (`-` becomes `_`), so `The four lanes` is `the_four_lanes`, and the link
 rendered for it carries the forge's own slug, `the-four-lanes`, so the anchor a reader
 clicks is the one the link produces. A heading that opens on a digit is led by `t`, as
 any such name is: `2026 plan` is `t2026_plan`.
@@ -427,20 +434,22 @@ The spelling before this syntax (uppercase, extensions, `::#heading`, spaces aro
 the separator) is refused, and the refusal names the migration that rewrites it:
 `cargo mock migrate references-to-letkajenkka [--dry-run]`. It rewrites a reference
 only where the new spelling resolves to the file and line the old one did, naming an
-extension where two files differ by nothing else, and lists the rest. The same migration folds each preset shorthand of `extends` in the
-`[lints.<name>]` tables of `lints.toml`, `mock/lints.toml` and `mockspace.toml` into
-this syntax's names (`stack-lints::no-heap` becomes `stack_lints::no_heap`), and it reads a registry kept on a ref through the
-registry's own stores and writes it back to that ref, never into the tree.
+extension where two files differ by nothing else, and lists the rest. The same
+migration folds each preset shorthand of `extends` in the `[lints.<name>]` tables of
+`lints.toml`, `mock/lints.toml` and `mockspace.toml` into this syntax's names
+(`stack-lints::no-heap` becomes `stack_lints::no_heap`), and it reads a registry kept
+on a ref through the registry's own stores and writes it back to that ref, never into
+the tree.
 
 ## What the syntax leaves to mockspace
 
-An operation is a name and one query in parentheses. `refsto` is reserved by the syntax, and `pathof` and `sourcesof` are
-mockspace's own, each taking one query: `{{ pathof(mock::design::12) }}`. The postfix
+An operation is a name and one query in parentheses. `refsto` is reserved by the
+syntax, and `pathof` and `sourcesof` are mockspace's own, each taking one query: `{{ pathof(mock::design::12) }}`. The postfix
 chain after a finished operation, `{{ pathof(crates::store).dir() }}`, is mockspace's too
 and is no part of the syntax, which has no step after an operation. `refsto(<id>)`
 answers the rows citing a row, through every field a namespace declares as a
-reference, each with the field it cites in. The
-syntax also has sets (`{a, b}`), wildcards (`*`, `**`) and constraints (`<name>`); a reference here is a plain path of
+reference, each with the field it cites in. The syntax also has sets (`{a, b}`),
+wildcards (`*`, `**`) and constraints (`<name>`); a reference here is a plain path of
 names, so each of those is refused where a row or a citation is expected.
 
 ## What is checked

@@ -12,7 +12,7 @@ The names of a mockspace reference, on the host's side of the `letkajenkka` stan
 | `ExtensionFold` | The kind of a file's extension, everything after its first dot, each further dot folded to an underscore: written only where two files differ by nothing else. |
 | `FoldKind` | The seal on `Fold`, private to the crate, so no third kind can be added from outside. |
 | `Extension` | A `Folded` of the extension kind. |
-| `Fences` | The code fences of a document, inside which nothing is a reference. |
+| `Fences` | The code fences of a document, inside which nothing is a reference; a fence inside a blockquote or a list item counts, the markers of its containers taken off before it is read. |
 | `fold`, `extension`, `entry` | The only ways to make a `Folded`, each refusing a name that cannot fold into an identifier of the standard. |
 | `CONFIG_FILES` | The files a config of lints is read from, in the order the loader tries them, shared by the loader and the migration that rewrites preset shorthands. |
 | `LEAD`, `STAMP_DIGITS` | The letter set before a name that opens on a digit, and the digits of the `YYYYMMDDHHMM` stamp a research file or a round opens on. |
