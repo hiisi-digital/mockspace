@@ -89,7 +89,7 @@ fn dangling_of(found: &str) -> Option<bool> {
 fn what_the_source_reading_does_not_take_is_reported_once_and_the_rest_is_not() {
     let table: [(&str, Option<bool>); 7] = [
         ("{{ spike::no_such_row }}", None),
-        ("{{ ikiuni-renderer::no_such_row }}", None),
+        ("{{ host-space::no_such_row }}", None),
         ("{{ spike :: no_such_row }}", Some(true)),
         ("{{spike ::no_such_row}}", Some(true)),
         ("{{ spike::No-Such }}", Some(true)),
