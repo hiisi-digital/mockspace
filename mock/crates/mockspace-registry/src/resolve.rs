@@ -433,7 +433,7 @@ fn resolve_sourcesof(
     if segs.first() == Some(&REGISTRY_ROOT) {
         segs.remove(0);
     }
-    if segs.len() != 2 || !kinds.get(segs[0]).is_some() {
+    if segs.len() != 2 || kinds.get(segs[0]).is_none() {
         return None;
     }
     let row = reg.get(&format!(
@@ -472,7 +472,7 @@ fn resolve_refsto(
     if segs.first() == Some(&REGISTRY_ROOT) {
         segs.remove(0);
     }
-    if segs.len() != 2 || !kinds.get(segs[0]).is_some() {
+    if segs.len() != 2 || kinds.get(segs[0]).is_none() {
         return None;
     }
     let qualified = format!("{}::{}", crate::typed::fold_name(segs[0]), segs[1]);
@@ -625,9 +625,7 @@ pub fn resolve_typed(
             3 | 4 if parts[1] == "reference" => {
                 let qualified = format!("{}::{}", parts[1], parts[2]);
                 let row = reg.get(&qualified)?;
-                if !kinds.get("reference").is_some() {
-                    return None;
-                }
+                kinds.get("reference")?;
 
                 // `::citation` is a computed field, not one the row declares:
                 // the full form. Everything else is a real field.

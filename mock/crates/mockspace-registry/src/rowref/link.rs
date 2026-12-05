@@ -116,7 +116,7 @@ pub fn links_report(reg: &TextView, kinds: &Kinds, id: &str) -> Result<String, S
         ));
     };
     let qualified = format!("{namespace}::{slug}");
-    if !reg.get(&qualified).is_some() {
+    if reg.get(&qualified).is_none() {
         let near = super::nearest(reg, &namespace, slug);
         return Err(format!("no row `{id}`.{near}"));
     }
