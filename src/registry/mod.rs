@@ -8,7 +8,7 @@
 //! The registry is the crate `mockspace-registry`: rows, their loading, checking, resolving and
 //! writing, usable without this engine. What is here is what the engine adds to it: its config
 //! as the environment the registry reads, the link a `crates::<name>` reference renders as, the
-//! view a lint is handed, and the saved verdicts of a lint run as the schema check's.
+//! view a lint is handed.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -131,7 +131,7 @@ impl Config {
 /// declared field types, which are configuration. Handing over the answer keeps that knowledge
 /// in one place, and a lint asking "what references this" cannot get a different answer from
 /// `refsto` in a document.
-pub fn build_view(reg: &Registry, namespaces: &Kinds) -> mockspace_lint_rules::RegistryView {
+pub fn build_view(reg: &TextView, namespaces: &Kinds) -> mockspace_lint_rules::RegistryView {
     let rows: BTreeMap<String, mockspace_lint_rules::RowFields> = reg
         .rows
         .iter()
@@ -146,9 +146,6 @@ pub const RENDER_FINDING_KINDS: &[&str] = &["dangling-reference"];
 mod config_keys;
 #[cfg(test)]
 pub(crate) mod engine_world;
-#[cfg(test)]
-#[path = "schema_replay_tests.rs"]
-mod schema_replay_tests;
 pub use config_keys::{ROOT_KEYS, config_unknown_keys, root_unknown_keys};
 #[cfg(test)]
 mod parity_tests;
@@ -281,7 +278,36 @@ mod tests {
             .collect()
     }
 
-    fn r_all(text: &str, nss: &[RegistryNamespace], reg: &Registry) -> String {
+    /// `law` with the one field these tests' rows write.
+    fn law_with_statement() -> RegistryNamespace {
+        let mut law = ns("law", None);
+        law.fields = vec![RegistryField {
+            name:        "statement".into(),
+            r#type:      "string".into(),
+            required:    false,
+            description: None,
+            visibility:  FieldVisibility::Public,
+            values:      Vec::new(),
+            min:         None,
+            max:         None,
+        }];
+        law
+    }
+
+    /// The registry of `text`, one table file, gathered against `nss` and closed, every row held fit.
+    fn closed_of(nss: &[RegistryNamespace], text: &str) -> Registry<Closed> {
+        let mut reg = Registry::new(kinds(nss));
+        reg.gather(&Origin::Own, &Table, "t.toml", text.as_bytes());
+        let reg = reg.close();
+        assert!(
+            reg.refusals().is_empty(),
+            "control: every row is fit: {:?}",
+            reg.refusals()
+        );
+        reg
+    }
+
+    fn r_all(text: &str, nss: &[RegistryNamespace], reg: &TextView) -> String {
         let mut cfg = crate::config::Config::from_dir(Path::new("/nonexistent"));
         with_kinds(&mut cfg, nss);
         resolve_all(
@@ -295,19 +321,19 @@ mod tests {
         )
     }
 
-    fn reg_with(slug: &str, namespace: &str, fields: &[(&str, &str)]) -> Registry {
-        let mut reg = Registry::default();
-        let row = RegistryRow {
-            slug:      slug.into(),
-            namespace: namespace.into(),
-            source:    PathBuf::from("t.toml"),
-            fields:    fields
+    fn reg_with(slug: &str, namespace: &str, fields: &[(&str, &str)]) -> TextView {
+        let mut reg = TextView::default();
+        let row = TextRow {
+            key:    slug.into(),
+            kind:   namespace.into(),
+            source: PathBuf::from("t.toml"),
+            fields: fields
                 .iter()
                 .map(|(k, v)| (k.to_string(), v.to_string()))
                 .collect(),
         };
         let q = row.qualified();
-        reg.by_namespace.insert(namespace.into(), vec![q.clone()]);
+        reg.by_kind.insert(namespace.into(), vec![q.clone()]);
         reg.rows.insert(q, row);
         reg
     }
@@ -405,12 +431,12 @@ mod tests {
 
     #[test]
     fn reference_is_builtin_and_renders_as_a_citation() {
-        let mut reg = Registry::default();
-        let row = RegistryRow {
-            slug:      "burns_hunt".into(),
-            namespace: "reference".into(),
-            source:    PathBuf::from("t.toml"),
-            fields:    [
+        let mut reg = TextView::default();
+        let row = TextRow {
+            key:    "burns_hunt".into(),
+            kind:   "reference".into(),
+            source: PathBuf::from("t.toml"),
+            fields: [
                 ("title", "The Visibility Buffer"),
                 ("authors", "Burns and Hunt"),
                 ("venue", "JCGT"),
@@ -420,7 +446,7 @@ mod tests {
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect(),
         };
-        reg.by_namespace
+        reg.by_kind
             .insert("reference".into(), vec![row.qualified()]);
         reg.rows.insert(row.qualified(), row);
         // Short by default: it has to fit a table cell beside hundreds of
@@ -661,7 +687,7 @@ mod tests {
         cfg.registry_roots = [("seed".to_string(), "corpus".to_string())]
             .into_iter()
             .collect();
-        let reg = Registry::default();
+        let reg = TextView::default();
         let r = |s: &str| {
             resolve_all(
                 s,
@@ -853,7 +879,7 @@ mod tests {
         )];
         cfg.doc_index = crate::document::DocIndex::build(&plan, &cfg);
 
-        let reg = Registry::default();
+        let reg = TextView::default();
         let out = resolve_all(
             "see {{ crates::plan_validate }} now",
             &kinds(&[]),
@@ -886,7 +912,7 @@ mod tests {
         cfg.repo_root = tmp.path().to_path_buf();
         cfg.crate_prefix = "proj".into();
 
-        let reg = Registry::default();
+        let reg = TextView::default();
         let out = resolve_all(
             "see {{ crates::plan_validate }} now",
             &kinds(&[]),
@@ -925,7 +951,7 @@ mod tests {
         cfg.docs_dir = docs.clone();
         cfg.repo_root = tmp.path().to_path_buf();
         cfg.crate_prefix = "proj".into();
-        let nss = vec![ns("law", None)];
+        let nss = vec![law_with_statement()];
         with_kinds(&mut cfg, &nss.clone());
 
         let plan = vec![crate::document::Planned::computed(
@@ -940,30 +966,12 @@ mod tests {
 
         // A row whose field references a crate document, which is what resolve_data
         // settles before any document reads it.
-        let mut reg = reg_with("keys", "law", &[("statement", "closed")]);
-        let row = RegistryRow {
-            slug:      "derived".into(),
-            namespace: "law".into(),
-            source:    PathBuf::from("t.toml"),
-            fields:    [(
-                "statement".to_string(),
-                "see {{ crates::plan_validate }}".to_string(),
-            )]
-            .into_iter()
-            .collect(),
-        };
-        let q = row.qualified();
-        reg.by_namespace.get_mut("law").unwrap().push(q.clone());
-        reg.rows.insert(q, row);
-
-        let (resolved, findings) = resolve_data(
-            &kinds(&nss),
-            &reg,
-            &BTreeMap::new(),
-            tmp.path(),
-            &docs,
-            &cfg,
+        let reg = closed_of(
+            &nss,
+            "[[law]]\nid = \"keys\"\nstatement = \"closed\"\n[[law]]\nid = \"derived\"\nstatement = \"see {{ crates::plan_validate }}\"\n",
         );
+
+        let (resolved, findings) = resolve_data(&reg, &BTreeMap::new(), tmp.path(), &docs, &cfg);
         assert!(findings.is_empty(), "{findings:?}");
         let got = resolved
             .get("law::derived")
@@ -985,30 +993,19 @@ mod tests {
     fn resolving_row_data_does_not_scale_with_rows_times_registry() {
         const ROWS: usize = 15_000;
         let mut cfg = crate::config::Config::from_dir(Path::new("/nonexistent"));
-        let nss = vec![ns("law", None)];
+        let nss = vec![law_with_statement()];
         with_kinds(&mut cfg, &nss.clone());
 
-        let mut reg = reg_with("base", "law", &[("statement", "closed")]);
+        let mut text = String::from("[[law]]\nid = \"base\"\nstatement = \"closed\"\n");
         for i in 0 .. ROWS {
-            let row = RegistryRow {
-                slug:      format!("row{i}"),
-                namespace: "law".into(),
-                source:    PathBuf::from("t.toml"),
-                fields:    [(
-                    "statement".to_string(),
-                    "{{ law::base::statement }}".to_string(),
-                )]
-                .into_iter()
-                .collect(),
-            };
-            let q = row.qualified();
-            reg.by_namespace.get_mut("law").unwrap().push(q.clone());
-            reg.rows.insert(q, row);
+            text.push_str(&format!(
+                "[[law]]\nid = \"row{i}\"\nstatement = \"{{{{ law::base::statement }}}}\"\n"
+            ));
         }
+        let reg = closed_of(&nss, &text);
 
         let started = std::time::Instant::now();
         let (resolved, findings) = resolve_data(
-            &kinds(&nss),
             &reg,
             &BTreeMap::new(),
             Path::new("/r"),
@@ -1047,15 +1044,15 @@ mod tests {
     #[test]
     fn pathof_a_row_is_the_file_that_declares_it() {
         // The question a rule telling an agent where to edit is asking.
-        let mut reg = Registry::default();
-        let row = RegistryRow {
-            slug:      "keys".into(),
-            namespace: "law".into(),
-            source:    PathBuf::from("/r/mock/registry/law/seam.toml"),
-            fields:    BTreeMap::new(),
+        let mut reg = TextView::default();
+        let row = TextRow {
+            key:    "keys".into(),
+            kind:   "law".into(),
+            source: PathBuf::from("/r/mock/registry/law/seam.toml"),
+            fields: BTreeMap::new(),
         };
         let q = row.qualified();
-        reg.by_namespace.insert("law".into(), vec![q.clone()]);
+        reg.by_kind.insert("law".into(), vec![q.clone()]);
         reg.rows.insert(q, row);
 
         let cfg = crate::config::Config::from_dir(Path::new("/nonexistent"));
@@ -1074,15 +1071,15 @@ mod tests {
 
     #[test]
     fn a_method_chain_narrows_what_an_expression_resolved_to() {
-        let mut reg = Registry::default();
-        let row = RegistryRow {
-            slug:      "keys".into(),
-            namespace: "law".into(),
-            source:    PathBuf::from("/r/mock/registry/law/seam.toml"),
-            fields:    BTreeMap::new(),
+        let mut reg = TextView::default();
+        let row = TextRow {
+            key:    "keys".into(),
+            kind:   "law".into(),
+            source: PathBuf::from("/r/mock/registry/law/seam.toml"),
+            fields: BTreeMap::new(),
         };
         let q = row.qualified();
-        reg.by_namespace.insert("law".into(), vec![q.clone()]);
+        reg.by_kind.insert("law".into(), vec![q.clone()]);
         reg.rows.insert(q, row);
         let cfg = crate::config::Config::from_dir(Path::new("/nonexistent"));
         let nss = vec![ns("law", None)];
@@ -1167,7 +1164,7 @@ mod tests {
         cfg.registry_roots = [("seed".to_string(), "corpus".to_string())]
             .into_iter()
             .collect();
-        let reg = Registry::default();
+        let reg = TextView::default();
         let out = resolve_all(
             "from {{ pathof(seed::design::844) }}.",
             &kinds(&[]),
@@ -1297,22 +1294,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_schema_check_that_examined_nothing_is_not_a_pass() {
-        // The failure this catches was real and it was mine: a literal path
-        // where a glob was needed matched one entry, excluded it, checked zero
-        // files, and exited zero. Every clean report it gave was vacuous.
-        let zero = " INFO taplo:lint_files:collect_files: found files total=1 excluded=1 files=[]";
-        assert_eq!(files_examined(zero), Some(0));
-        let many = " INFO taplo:lint_files:collect_files: found files total=207 excluded=0";
-        assert_eq!(files_examined(many), Some(207));
-        // Unknown rather than zero when taplo does not say, so a version that
-        // stops logging it does not start failing every run.
-        assert_eq!(files_examined("something else entirely"), None);
-    }
-
-    fn three_laws() -> (Registry, Vec<RegistryNamespace>) {
-        let mut reg = Registry::default();
+    fn three_laws() -> (TextView, Vec<RegistryNamespace>) {
+        let mut reg = TextView::default();
         let mut n = ns("law", None);
         n.fields = vec![
             RegistryField {
@@ -1341,11 +1324,11 @@ mod tests {
             ("seam", "the seam", "seam"),
             ("rank", "the rank law", "store"),
         ] {
-            let row = RegistryRow {
-                slug:      slug.into(),
-                namespace: "law".into(),
-                source:    PathBuf::from("t.toml"),
-                fields:    [
+            let row = TextRow {
+                key:    slug.into(),
+                kind:   "law".into(),
+                source: PathBuf::from("t.toml"),
+                fields: [
                     ("name".to_string(), name.to_string()),
                     ("crates".to_string(), crates.to_string()),
                 ]
@@ -1353,10 +1336,7 @@ mod tests {
                 .collect(),
             };
             let q = row.qualified();
-            reg.by_namespace
-                .entry("law".into())
-                .or_default()
-                .push(q.clone());
+            reg.by_kind.entry("law".into()).or_default().push(q.clone());
             reg.rows.insert(q, row);
         }
         (reg, vec![n])

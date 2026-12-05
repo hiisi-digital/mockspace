@@ -268,11 +268,6 @@ fn carry_out(cfg: &Config, step: &Step) -> Result<(), String> {
                 .map_err(|e| format!("writing {path}: {e}"))
         },
         Step::WriteRegistry(files) => {
-            mockspace_registry::generate_schemas(
-                &cfg.repo_root,
-                &cfg.mock_dir,
-                &cfg.registry_kinds,
-            );
             let stores = mockspace_registry::RegistryStores::from_decls(
                 &cfg.mock_dir,
                 &cfg.repo_root,

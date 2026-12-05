@@ -16,6 +16,7 @@ use mockspace_registry::{
     Env,
     Kinds,
     RegistryEnv,
+    TextView,
     load_registry_for,
     validate,
     validate_row_references,
@@ -63,9 +64,9 @@ fn kinds(env: &Env) -> Kinds {
 
 fn findings(env: &Env) -> Vec<&'static str> {
     let reg = load_registry_for(env).unwrap();
-    validate(&kinds(env), &reg)
+    validate(&reg)
         .into_iter()
-        .chain(validate_row_references(&reg, &kinds(env)))
+        .chain(validate_row_references(&TextView::of(&reg), &kinds(env)))
         .map(|f| f.kind)
         .collect()
 }
@@ -108,7 +109,7 @@ fn rows_are_loaded_and_checked_and_a_reference_to_no_row_is_found() {
     let tmp = project(CONFIG, good);
     let env = Env::from_dir(&tmp.path().join("mock")).unwrap();
     let reg = load_registry_for(&env).unwrap();
-    assert_eq!(reg.rows.keys().collect::<Vec<_>>(), [
+    assert_eq!(TextView::of(&reg).rows.keys().collect::<Vec<_>>(), [
         "ticket::one",
         "ticket::two"
     ]);
@@ -132,7 +133,7 @@ fn an_expression_is_answered_as_a_document_would_have_it() {
     let out = mockspace_registry::resolve_all(
         text,
         &kinds(&env),
-        &reg,
+        &TextView::of(&reg),
         env.roots(),
         env.repo_root(),
         Path::new("/nonexistent"),
@@ -151,7 +152,7 @@ fn one_call_holds_a_registry_to_everything_and_says_what_blocks() {
     let tmp = project(CONFIG, good);
     let env = Env::from_dir(&tmp.path().join("mock")).unwrap();
     let reg = load_registry_for(&env).unwrap();
-    let checked = mockspace_registry::check(&env, &reg, &[], Some(CONFIG), None);
+    let checked = mockspace_registry::check(&env, &reg, &TextView::of(&reg), &[], Some(CONFIG));
     assert!(
         checked.findings.is_empty(),
         "the control: a registry in order has no finding"
@@ -172,7 +173,8 @@ fn one_call_holds_a_registry_to_everything_and_says_what_blocks() {
         gate:    mockspace_registry::GateScope::Always,
     };
     let misspelt = format!("{CONFIG}\n[[registry.namspace]]\nkey = \"lost\"\n");
-    let checked = mockspace_registry::check(&env, &reg, &[cycle], Some(&misspelt), None);
+    let checked =
+        mockspace_registry::check(&env, &reg, &TextView::of(&reg), &[cycle], Some(&misspelt));
     let kinds: Vec<_> = checked.findings.iter().map(|f| f.kind).collect();
     assert_eq!(kinds, ["reference-cycle", "unknown-row-reference"]);
     assert!(
@@ -190,17 +192,15 @@ fn one_call_holds_a_registry_to_everything_and_says_what_blocks() {
 }
 
 #[test]
-fn a_registry_with_no_row_is_never_refused_for_its_shape() {
-    // with a validator installed the shape passes, and with none there is nothing unverified
-    let tmp = project(CONFIG, "");
+fn a_row_the_reader_refuses_is_a_finding_that_blocks_without_any_validator() {
+    // the control is the registry in order above; here a value of the wrong type is refused by the
+    // reader itself, with nothing installed
+    let tmp = project(CONFIG, "[[ticket]]\nid = \"one\"\ntitle = 3\n");
     let env = Env::from_dir(&tmp.path().join("mock")).unwrap();
-    mockspace_registry::generate_schemas(&env.repo_root, &env.mock_dir, &kinds(&env));
     let reg = load_registry_for(&env).unwrap();
-    let checked = mockspace_registry::check(&env, &reg, &[], None, None);
-    assert!(!matches!(
-        checked.shape,
-        mockspace_registry::Shape::Refused(_)
-    ));
+    let checked = mockspace_registry::check(&env, &reg, &TextView::of(&reg), &[], None);
+    let kinds: Vec<_> = checked.blocking().map(|f| f.kind).collect();
+    assert_eq!(kinds, ["wrong-type"]);
 }
 
 #[test]

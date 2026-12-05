@@ -8,9 +8,6 @@ use super::*;
 #[path = "validate_provenance.rs"]
 mod provenance;
 pub use provenance::validate_provenance;
-#[path = "validate_schemas.rs"]
-mod schemas;
-pub use schemas::{SchemaCheck, check_schemas, check_schemas_with, files_examined};
 
 /// One registry validation finding.
 #[derive(Debug, Clone)]
@@ -41,18 +38,17 @@ pub enum GateScope {
 
 /// The finding kinds this validation produces, for per-kind severity config.
 ///
-/// Deliberately short. Everything a JSON Schema can express (required fields,
-/// identifier patterns, types, unknown keys) is checked by running the
-/// generated schemas through a TOML validator, not here: two implementations
-/// of one contract drift, and the schema is the one the editor already uses.
+/// Every check of a row is the reader's, typed in one place: what a declaration, a source, a row
+/// and the whole set are refused for. Beside those, the checks of what rows say about the world
+/// outside them: a citation into a file, a reference to a row, a cycle of references.
 ///
-/// What remains are the checks a schema structurally cannot make. A schema
-/// validates one document, so it cannot see an identifier declared in two
-/// different files. And a reference lives in rendered prose rather than in the
-/// data, so no schema over the data can know whether it resolves.
+/// NOTE: the per-finding severity map (`table.findings`) is a real, working mechanism elsewhere:
+/// ordinary lints registered with `mockspace_lint_rules::run_lint` consult it already. No registry
+/// check is dispatched that way: the engine calls `check` and prints its findings directly.
+/// `unknown-config-key` is the one exception (severity is read at that call site under the lint
+/// name `registry-config-keys`).
 pub const FINDING_KINDS: &[&str] = &[
     "reference-cycle",
-    "duplicate-id",
     "malformed-provenance",
     "unknown-provenance-root",
     "unresolvable-provenance",
@@ -62,39 +58,38 @@ pub const FINDING_KINDS: &[&str] = &[
     "fragile-line-citation",
     "malformed-row-reference",
     "unknown-row-reference",
-    "unknown-field-type",
-    "namespace-shadows-type",
-    "row-reference-to-a-value-namespace",
+    // Refused by the read of a declaration layer and the checks of the folded kinds.
+    "unread-declaration",
+    "unknown-config-key",
+    "duplicate-namespace-key",
     "misplaced-field-bound",
     "unfit-field-value",
-    "unread-declaration",
+    "unknown-field-type",
     "field-without-type",
     "reserved-field",
     "unfit-path-field",
-    "unquoted-time",
-    // Refused by the checks of the folded kinds, as the six above are.
     "namespace-root-collision",
     "namespace-reserved-name",
-    "duplicate-namespace-key",
-    // Not produced by `validate`. Reported by the caller when the schema check
-    // could not run at all, and listed here so the set of kinds stays in one
-    // place. A run that could not check is not a run that passed.
-    //
-    // NOTE: the per-finding severity map (`table.findings`, parsed at
-    // `config.rs:1017`) is a real, working mechanism elsewhere: ordinary lints
-    // registered with `mockspace_lint_rules::run_lint` consult it already. No
-    // registry check is dispatched that way, though: the engine calls
-    // `check` by hand and prints its findings
-    // directly, which is why the map went unconsulted for this whole list.
-    // `unknown-config-key` is now the one exception (severity is read at that
-    // call site under the lint name `registry-config-keys`). Every other kind
-    // here still has no consumer.
-    // a row the generated schema of its namespace refuses, from `check`
-    "schema",
-    "schema-unavailable",
-    // Produced by `config_unknown_keys` over the config's `[ref]` and
-    // `[registry]` tables, and by the read of a declaration layer.
-    "unknown-config-key",
+    "namespace-shadows-type",
+    "row-reference-to-a-value-namespace",
+    // Refused by a carrier, or by the registry as it types a row.
+    "unreadable-source",
+    "not-rows",
+    "undeclared-kind",
+    "missing-id",
+    "malformed-key",
+    "undeclared-field",
+    "duplicate-field",
+    "wrong-type",
+    "missing-field",
+    "value-not-in-set",
+    "value-out-of-bounds",
+    "malformed-expression",
+    "folded-field-written",
+    // Refused by the rules over the whole set.
+    "duplicate-id",
+    "id-is-a-branch",
+    "unfoldable-id",
 ];
 
 /// Keys a `[ref.roots.<name>]` table may carry. Mirrors `RawRefRoot`.
@@ -213,26 +208,13 @@ pub fn config_unknown_keys(config_text: &str) -> Vec<RegistryFinding> {
     out
 }
 
-/// Validate what the generated schemas cannot.
-pub fn validate(kinds: &Kinds, reg: &Registry) -> Vec<RegistryFinding> {
-    let mut out = unquoted_times(kinds, reg);
-    for (id, sources) in &reg.duplicates {
-        out.push(RegistryFinding {
-            kind: "duplicate-id",
-            message: format!(
-                "{id} is declared {} times ({}). An identifier names one row; two rows for one identifier means a reference cannot be resolved. No per-file schema can catch this, because each file is valid on its own.",
-                sources.len(),
-                sources
-                    .iter()
-                    .map(|p| p.display().to_string())
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ),
-            source: sources.first().cloned(),
-            gate:   GateScope::Always,
-        });
-    }
-    out
+/// What the registry refused of its sources, its rows and the whole set, as the findings of
+/// their kinds. The refusals of the declarations are the kinds table's, reported by [`crate::check`].
+pub fn validate(reg: &Registry<Closed>) -> Vec<RegistryFinding> {
+    reg.refusals()
+        .iter()
+        .map(crate::check::finding_of)
+        .collect()
 }
 
 /// Placeholder-shaped tokens still present in a generated document.
@@ -267,41 +249,3 @@ pub fn unresolved_in_generated(text: &str) -> Vec<String> {
 #[cfg(test)]
 #[path = "validate_tests.rs"]
 mod tests;
-
-/// A value in a `date`, `time`, `datetime` or `span` field that the file wrote as a TOML
-/// date or time instead of a string.
-///
-/// The types are strings held to one form. A bare `when = 2026-10-28` is a different
-/// TOML type that happens to read the same, and taplo hands a TOML date to the schema as
-/// a string, so the generated pattern passes it. Only the loader saw the difference, and
-/// it recorded it for this.
-fn unquoted_times(kinds: &Kinds, reg: &Registry) -> Vec<RegistryFinding> {
-    let mut out = Vec::new();
-    for u in &reg.unquoted_times {
-        let Some(ns_key) = crate::names(&u.row).ok().and_then(|n| n.first().copied()) else {
-            continue;
-        };
-        let Some(field) = kinds
-            .iter()
-            .filter(|n| n.name == ns_key)
-            .flat_map(|n| n.fields.iter())
-            .find(|f| f.name == u.field)
-        else {
-            continue;
-        };
-        if time_pattern(&field.ty.to_string()).is_none() {
-            continue;
-        }
-        out.push(RegistryFinding {
-            kind:    "unquoted-time",
-            message: format!(
-                "{}: `{} = {}` is a TOML date or time, not a string, and the field `{}` is a `{}`, \
-                 which holds a string in one form. Quote it: `{} = \"{}\"`.",
-                u.row, u.field, u.text, u.field, field.ty, u.field, u.text
-            ),
-            source:  Some(u.source.clone()),
-            gate:    GateScope::Always,
-        });
-    }
-    out
-}

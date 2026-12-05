@@ -3,9 +3,9 @@
 // SPDX-License-Identifier: MPL-2.0     https://mozilla.org/MPL/2.0        contact@hiisi.digital
 //--------------------------------------------------------------------------------------------------
 
-//! A field typed `date`, `time`, `datetime` or `span` is a string held to its form: the
-//! generated schema carries the form and taplo refuses a row holding one written another
-//! way, while the same text in a `string` field passes.
+//! A field typed `date`, `time`, `datetime` or `span` holds a moment or a span: the reader
+//! types each value, refuses one written another way as `wrong-type`, and the same text in
+//! a `string` field passes.
 
 mod common;
 
@@ -18,13 +18,6 @@ fn write(path: &Path, content: &str) {
         fs::create_dir_all(parent).unwrap();
     }
     fs::write(path, content).unwrap();
-}
-
-fn taplo_present() -> bool {
-    std::env::var("PATH")
-        .unwrap_or_default()
-        .split(':')
-        .any(|d| !d.is_empty() && Path::new(d).join("taplo").exists())
 }
 
 /// A project with one namespace whose `when` is of type `ty`, and one row holding `value`
@@ -74,10 +67,6 @@ fn run(root: &Path) -> Output {
 }
 
 fn outcome(ty: &str, value: &str) -> (bool, String) {
-    assert!(
-        taplo_present(),
-        "the form is enforced by taplo. Install taplo to run this suite."
-    );
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     fixture(tmp.path(), ty, value);
     let out = run(tmp.path());
@@ -141,8 +130,8 @@ fn a_value_written_another_way_is_refused() {
         for v in *bad {
             let (ok, err) = outcome(ty, v);
             assert!(
-                !ok && err.contains(v),
-                "`{v}` is not a {ty} and must be refused, naming it:\n{err}"
+                !ok && err.contains("wrong-type") && err.contains(v),
+                "`{v}` is not a {ty} and must be refused by the reader, naming it:\n{err}"
             );
         }
     }
@@ -159,22 +148,21 @@ fn the_same_text_in_a_string_field_passes() {
     }
 }
 
-/// The form is checked and the calendar is not, which the reference states as a limit. The
-/// second value is the control: a day written in the wrong form is refused, so the first
-/// passing is the calendar going unchecked and not the pattern accepting anything.
+/// A date is a calendar date: a day the calendar lacks is refused although it is in the
+/// form. The second value is the control: the same month with a day it has passes, so the
+/// refusal is the calendar's and not the form's.
 #[test]
-fn a_day_the_calendar_lacks_passes_the_form() {
+fn a_day_the_calendar_lacks_is_refused() {
     let (ok, err) = outcome("date", "2026-02-30");
-    assert!(ok, "`2026-02-30` is in the form of a date:\n{err}");
-    let (ok, _) = outcome("date", "2026-02-3");
-    assert!(!ok, "`2026-02-3` is not in the form of a date");
+    assert!(
+        !ok && err.contains("wrong-type"),
+        "`2026-02-30` is no day of the calendar:\n{err}"
+    );
+    let (ok, err) = outcome("date", "2026-02-28");
+    assert!(ok, "`2026-02-28` is a day of the calendar:\n{err}");
 }
 
 fn outcome_literal(ty: &str, literal: &str) -> (bool, String) {
-    assert!(
-        taplo_present(),
-        "the form is enforced by taplo. Install taplo to run this suite."
-    );
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     fixture_literal(tmp.path(), ty, literal);
     let out = run(tmp.path());
@@ -184,37 +172,40 @@ fn outcome_literal(ty: &str, literal: &str) -> (bool, String) {
     )
 }
 
-/// A bare TOML date, time or datetime is not a string. Taplo hands it to the schema as
-/// one, so the pattern passes it, and the loader is what refuses it, saying to quote it.
-/// A `span` field is refused the same way, for a bare TOML value whatever it reads as, and
-/// a span has no TOML spelling of its own, so its control is a valid span quoted. The
-/// quoted spelling of each, in the same field, is the control.
+/// A bare TOML date, time or datetime is the form's own moment, so a moment field holds it
+/// as it holds the same moment written as text. A `span` has no TOML spelling of its own,
+/// so a bare TOML value in a span field is the wrong type, and a valid span quoted is its
+/// control.
 #[test]
-fn a_toml_date_or_time_is_refused_until_it_is_quoted() {
+fn a_toml_date_or_time_is_a_moment() {
     let cases = [
-        ("date", "2026-10-28", "2026-10-28"),
-        ("time", "18:49:05", "18:49:05"),
-        ("datetime", "2026-10-27T18:49:00Z", "2026-10-27T18:49:00Z"),
-        ("span", "18:49:05", "PT5M"),
+        ("date", "2026-10-28"),
+        ("time", "18:49:05"),
+        ("datetime", "2026-10-27T18:49:00Z"),
     ];
-    for (ty, text, valid) in cases {
+    for (ty, text) in cases {
         let (ok, err) = outcome_literal(ty, text);
-        assert!(!ok, "bare `{text}` in a {ty} field passed:\n{err}");
-        assert!(
-            err.contains("unquoted-time") && err.contains("Quote it"),
-            "`{text}` is refused without saying to quote it:\n{err}"
-        );
-        let (ok, err) = outcome_literal(ty, &format!("\"{valid}\""));
-        assert!(ok, "quoted `{valid}` is a {ty}:\n{err}");
+        assert!(ok, "bare `{text}` in a {ty} field is that moment:\n{err}");
+        let (ok, err) = outcome_literal(ty, &format!("\"{text}\""));
+        assert!(ok, "quoted `{text}` is a {ty}:\n{err}");
     }
+    let (ok, err) = outcome_literal("span", "18:49:05");
+    assert!(
+        !ok && err.contains("wrong-type"),
+        "bare `18:49:05` in a span field passed:\n{err}"
+    );
+    let (ok, err) = outcome_literal("span", "\"PT5M\"");
+    assert!(ok, "quoted `PT5M` is a span:\n{err}");
 }
 
-/// The same bare date in a `string` field is a different matter: the field holds text
-/// and nothing says it is a moment.
+/// The same bare date in a `string` field is the wrong type: the field holds text, and a
+/// TOML date is not text.
 #[test]
-fn a_toml_date_in_a_string_field_is_left_alone() {
+fn a_toml_date_in_a_string_field_is_the_wrong_type() {
     let (ok, err) = outcome_literal("string", "2026-10-28");
-    assert!(ok, "{err}");
+    assert!(!ok && err.contains("wrong-type"), "{err}");
+    let (ok, err) = outcome_literal("string", "\"2026-10-28\"");
+    assert!(ok, "the same date quoted is text:\n{err}");
 }
 
 /// Takes the machine's git environment out of this process before `main`.

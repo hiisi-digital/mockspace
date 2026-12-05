@@ -54,9 +54,9 @@
 
 //! # Layout
 //!
-//! Split along the path a row takes rather than by size: it is loaded, its
-//! references are found, those are resolved, the result is rendered, and what
-//! a schema structurally cannot check is validated.
+//! Split along the path a row takes rather than by size: it is read by a carrier
+//! and typed in the gather, its references are found, those are resolved, the
+//! result is rendered, and what rows say about the world outside them is validated.
 
 pub mod append;
 mod check;
@@ -71,7 +71,6 @@ mod render;
 mod resolve;
 mod resolved;
 mod rowref;
-mod schema_replay;
 mod stores;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_world;
@@ -86,8 +85,6 @@ use std::path::{Path, PathBuf};
 pub use check::*;
 pub use env::*;
 pub use load::*;
-// The registry of text rows, named over the typed one until the loaders move onto the gather.
-pub use model::Registry;
 pub use model::*;
 pub use refpath::*;
 pub use refs::*;
@@ -95,7 +92,6 @@ pub use render::*;
 pub use resolve::*;
 pub use resolved::*;
 pub use rowref::*;
-pub use schema_replay::input_key;
 pub use stores::*;
 pub use typed::*;
 pub use validate::*;
@@ -145,14 +141,12 @@ pub fn cmd_query(cfg: &dyn RegistryEnv, expr: &str) -> std::process::ExitCode {
             return ExitCode::FAILURE;
         },
     };
-    let (registry, _) = resolve_data(
-        &kinds,
-        &registry,
-        cfg.roots(),
-        cfg.repo_root(),
-        cfg.docs_dir(),
-        cfg,
-    );
+    // What the read refused is said beside the answer, as the gate would say it, so an answer
+    // short of a row is never silent about why.
+    for r in registry.refusals() {
+        eprintln!("warning [{}]: {r}", r.kind());
+    }
+    let (registry, _) = resolve_data(&registry, cfg.roots(), cfg.repo_root(), cfg.docs_dir(), cfg);
     match resolve_typed(
         expr.trim(),
         &kinds,

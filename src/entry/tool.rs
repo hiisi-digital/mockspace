@@ -260,7 +260,10 @@ pub(crate) fn run(
             return ExitCode::FAILURE;
         },
     };
-    let view = crate::registry::build_view(&registry, &cfg.registry_kinds);
+    let view = crate::registry::build_view(
+        &crate::registry::TextView::of(&registry),
+        &cfg.registry_kinds,
+    );
     let ctx = ToolContext {
         mock_dir: &cfg.mock_dir,
         repo_root: &cfg.repo_root,

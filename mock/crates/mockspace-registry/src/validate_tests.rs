@@ -16,10 +16,9 @@ use std::collections::BTreeSet;
 use super::FINDING_KINDS;
 
 /// Every file that emits a registry finding kind, as source.
-const PRODUCERS: [&str; 7] = [
+const PRODUCERS: [&str; 6] = [
     include_str!("validate.rs"),
     include_str!("validate_provenance.rs"),
-    include_str!("validate_schemas.rs"),
     include_str!("typed/refusal.rs"),
     include_str!("resolve.rs"),
     include_str!("rowref/mod.rs"),

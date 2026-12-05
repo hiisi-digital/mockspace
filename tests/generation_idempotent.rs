@@ -157,7 +157,12 @@ fn passthrough_templates_expand_placeholders() {
         .expect("the registry directory reads");
     let written = {
         let plan = mockspace::document::plan(&cfg, &Default::default());
-        mockspace::document::render_all(&plan, &ph, &registry, &cfg)
+        mockspace::document::render_all(
+            &plan,
+            &ph,
+            &mockspace::registry::TextView::of(&registry),
+            &cfg,
+        )
     };
     assert_eq!(written.len(), 1, "the one passthrough template renders");
 

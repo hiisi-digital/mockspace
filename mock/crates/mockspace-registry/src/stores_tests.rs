@@ -39,8 +39,16 @@ fn the_directory_stays_the_default_and_reads_as_it_always_did() {
         "ticket::one",
         "ticket::two"
     ]);
+    let walked: Vec<PathBuf> = cfg
+        .registry_stores()
+        .unwrap()
+        .files()
+        .unwrap()
+        .iter()
+        .map(|r| reg_dir.join(r))
+        .collect();
     assert_eq!(
-        reg.files_read,
+        walked,
         [
             reg_dir.join("a/b/y.toml"),
             reg_dir.join("a/x.toml"),
@@ -83,7 +91,10 @@ fn a_mounted_directory_hides_what_the_tree_still_holds_under_its_name() {
         load_registry_from(&s, &crate::Kinds::from_layers(&cfg.declarations()).0, None).unwrap();
     assert_eq!(ids(&reg), ["ticket::fresh", "ticket::kept"]);
     assert!(
-        !reg.files_read.contains(&old),
+        !s.files()
+            .unwrap()
+            .iter()
+            .any(|r| cfg.mock_dir.join("registry").join(r) == old),
         "the tree copy is not even listed as read"
     );
 }
@@ -167,7 +178,7 @@ fn a_registry_directory_that_cannot_be_read_is_an_error_and_never_an_empty_regis
     )
     .unwrap();
     assert!(
-        ok.rows.is_empty(),
+        ok.rows().next().is_none(),
         "control: a project with no rows loads empty"
     );
     // the registry path holds a file where a directory should be, so it cannot be walked

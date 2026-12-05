@@ -162,3 +162,7 @@ fn law_7_refuses_a_carrier_whose_places_move_between_reads() {
         "two reads of the same bytes differ",
     );
 }
+
+/// Takes the machine's git environment out of this process before `main`.
+#[path = "../../../../tests/common/ambient.rs"]
+mod ambient;

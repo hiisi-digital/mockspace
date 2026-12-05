@@ -16,7 +16,7 @@
 //! references its own way, is the shape this codebase has spent a long time
 //! removing: two paths answering one question and drifting.
 
-use super::{Kind, Registry, RegistryRow};
+use super::{Kind, TextRow, TextView};
 
 /// What a reference found.
 #[derive(Debug, Clone, PartialEq)]
@@ -193,7 +193,7 @@ fn unlink(s: &str) -> String {
 ///
 /// Declaration order rather than alphabetical, because the order a project
 /// declared its fields in is the order it thinks about them.
-pub fn row_fields(ns: &Kind, row: &RegistryRow) -> Vec<(String, String)> {
+pub fn row_fields(ns: &Kind, row: &TextRow) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for f in &ns.fields {
         if let Some(v) = row.fields.get(&f.name)
@@ -206,8 +206,8 @@ pub fn row_fields(ns: &Kind, row: &RegistryRow) -> Vec<(String, String)> {
 }
 
 /// The columns and cells a namespace's table shows.
-pub fn table_cells(ns: &Kind, reg: &Registry) -> (Vec<String>, Vec<Vec<String>>) {
-    let ids = reg.by_namespace.get(&ns.name).cloned().unwrap_or_default();
+pub fn table_cells(ns: &Kind, reg: &TextView) -> (Vec<String>, Vec<Vec<String>>) {
+    let ids = reg.by_kind.get(&ns.name).cloned().unwrap_or_default();
     let mut columns = vec!["id".to_string()];
     for f in &ns.fields {
         if f.visibility == super::FieldVisibility::Internal {
@@ -229,7 +229,7 @@ pub fn table_cells(ns: &Kind, reg: &Registry) -> (Vec<String>, Vec<Vec<String>>)
                 .iter()
                 .map(|c| {
                     if c == "id" {
-                        r.slug.clone()
+                        r.key.clone()
                     } else {
                         r.fields.get(c).cloned().unwrap_or_default()
                     }

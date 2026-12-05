@@ -62,15 +62,10 @@ impl World {
         root
     }
 
-    /// Such a clone, as the registry reads it, with its schemas generated.
+    /// Such a clone, as the registry reads it.
     pub fn env_of(&self, name: &str, mounted: bool) -> Env {
         let root = self.project(name, mounted);
         let cfg = Env::from_dir(&root.join("mock")).unwrap();
-        crate::generate_schemas(
-            &cfg.repo_root,
-            &cfg.mock_dir,
-            &crate::Kinds::from_layers(&cfg.declarations()).0,
-        );
         cfg
     }
 
@@ -100,6 +95,6 @@ pub fn put(rel: &str, text: &str) -> Vec<(String, Option<Vec<u8>>)> {
     vec![(rel.to_string(), Some(text.as_bytes().to_vec()))]
 }
 
-pub fn ids(reg: &Registry) -> Vec<String> {
-    reg.rows.keys().cloned().collect()
+pub fn ids(reg: &Registry<Closed>) -> Vec<String> {
+    TextView::of(reg).rows.keys().cloned().collect()
 }

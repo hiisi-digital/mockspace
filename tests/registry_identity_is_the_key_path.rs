@@ -20,8 +20,10 @@ use std::fs;
 use std::path::Path;
 
 use mockspace::registry::{
+    Closed,
     Kinds,
     Registry,
+    TextView,
     load_registry_in_dir,
     referrers,
     render_table,
@@ -149,7 +151,7 @@ fn write(path: &Path, text: &str) {
 
 /// Write `rows` as the registry of a fresh mock directory, one `(file, row indexes)` per entry,
 /// and load it.
-fn load(layout: &[(&str, &[usize])]) -> (tempfile::TempDir, Kinds, Registry) {
+fn load(layout: &[(&str, &[usize])]) -> (tempfile::TempDir, Kinds, Registry<Closed>) {
     let dir = mockspace_manifest::scratch::tempdir().expect("a temporary tree");
     let mock = dir.path();
     write(&mock.join("mockspace.toml"), CONFIG);
@@ -169,13 +171,15 @@ fn load(layout: &[(&str, &[usize])]) -> (tempfile::TempDir, Kinds, Registry) {
 }
 
 /// Everything the registry answers except where a row was written.
-fn answers(namespaces: &Kinds, reg: &Registry) -> String {
+fn answers(namespaces: &Kinds, closed: &Registry<Closed>) -> String {
     let cfg = mockspace::config::Config::from_dir(Path::new("/nonexistent"));
+    let view = TextView::of(closed);
+    let reg = &view;
     let mut out = String::new();
     for (qualified, row) in &reg.rows {
         out.push_str(&format!("{qualified} {:?}\n", row.fields));
     }
-    for (ns, ids) in &reg.by_namespace {
+    for (ns, ids) in &reg.by_kind {
         out.push_str(&format!("order {ns}: {}\n", ids.join(" ")));
     }
     for ns in namespaces.iter() {
@@ -193,7 +197,7 @@ fn answers(namespaces: &Kinds, reg: &Registry) -> String {
             referrers(reg, namespaces, q)
         ));
     }
-    for f in validate(namespaces, reg)
+    for f in validate(closed)
         .into_iter()
         .chain(validate_row_references(reg, namespaces))
     {
@@ -242,7 +246,7 @@ fn the_same_rows_in_one_file_in_many_and_in_nested_directories_are_one_registry(
 fn a_namespace_lists_its_rows_by_key_whichever_files_hold_them() {
     let (_d, _ns, reg) = load(&[("a.toml", &[0]), ("b.toml", &[4, 2])]);
     assert_eq!(
-        reg.by_namespace["subject"],
+        TextView::of(&reg).by_kind["subject"],
         ["subject::planet", "subject::sky", "subject::time"],
         "the order follows the files rather than the key paths"
     );
@@ -261,7 +265,8 @@ fn a_moved_row_keeps_every_relation_pointing_at_it() {
     // `sky` leaves the subject file for a file of its own, under a directory
     let moved =
         load(&[("tenet.toml", &[1, 3, 5, 6]), ("subject.toml", &[0, 4]), ("sky/sky.toml", &[2])]);
-    let (ns, home, away) = (&at_home.1, &at_home.2, &moved.2);
+    let (home, away) = (TextView::of(&at_home.2), TextView::of(&moved.2));
+    let (ns, home, away) = (&at_home.1, &home, &away);
     let want = ["tenet::a_day_has_a_sun", "tenet::nights_follow_days"];
     assert_eq!(referrers(home, ns, "subject::sky"), want);
     assert_eq!(
@@ -287,7 +292,7 @@ fn one_key_path_in_two_files_is_refused_and_both_files_are_named() {
     let reg =
         load_registry_in_dir(mock, &cfg.registry_kinds).expect("the registry directory reads");
 
-    let findings = validate(&cfg.registry_kinds, &reg);
+    let findings = validate(&reg);
     assert_eq!(
         findings.len(),
         1,
@@ -319,8 +324,9 @@ fn the_same_row_id_in_two_namespaces_is_two_rows() {
     let cfg = mockspace::config::Config::from_dir(mock);
     let reg =
         load_registry_in_dir(mock, &cfg.registry_kinds).expect("the registry directory reads");
-    assert!(reg.duplicates.is_empty(), "{:?}", reg.duplicates);
-    assert!(reg.get("subject::sky").is_some() && reg.get("tenet::sky").is_some());
+    assert!(validate(&reg).is_empty(), "{:?}", validate(&reg));
+    let view = TextView::of(&reg);
+    assert!(view.get("subject::sky").is_some() && view.get("tenet::sky").is_some());
 }
 
 #[test]
@@ -331,7 +337,7 @@ fn a_grouped_namespace_renders_its_groups_by_group_value_and_its_rows_by_key_pat
     let (_d, ns, reg) = load(&[("one.toml", &[10, 9, 8, 7])]);
     let term = ns.get("term").expect("the grouped namespace");
     let cfg = mockspace::config::Config::from_dir(Path::new("/nonexistent"));
-    let out = render_table(&ns, term, &reg, &cfg);
+    let out = render_table(&ns, term, &TextView::of(&reg), &cfg);
     let at = |needle: &str| {
         out.find(needle)
             .unwrap_or_else(|| panic!("no `{needle}` in:\n{out}"))
@@ -367,7 +373,7 @@ fn renaming_a_slug_does_not_move_a_group() {
         let reg =
             load_registry_in_dir(mock, &cfg.registry_kinds).expect("the registry directory reads");
         let term = cfg.registry_kinds.get("term").unwrap();
-        render_table(&cfg.registry_kinds, term, &reg, &cfg)
+        render_table(&cfg.registry_kinds, term, &TextView::of(&reg), &cfg)
             .lines()
             .filter(|l| l.starts_with("### "))
             .map(str::to_string)
@@ -413,7 +419,7 @@ text = \"late\"
     let reg =
         load_registry_in_dir(mock, &cfg.registry_kinds).expect("the registry directory reads");
     let term = cfg.registry_kinds.get("term").unwrap();
-    let out = render_table(&cfg.registry_kinds, term, &reg, &cfg);
+    let out = render_table(&cfg.registry_kinds, term, &TextView::of(&reg), &cfg);
     let headings: Vec<&str> = out.lines().filter(|l| l.starts_with("### ")).collect();
     assert_eq!(
         headings.len(),

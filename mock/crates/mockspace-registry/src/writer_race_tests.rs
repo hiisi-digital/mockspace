@@ -26,7 +26,7 @@ fn a_write_lands_on_the_ref_and_reads_back_through_the_loader() {
         load_registry_from(&s, &crate::Kinds::from_layers(&cfg.declarations()).0, None).unwrap();
     assert_eq!(ids(&reg), ["ticket::one"]);
     assert_eq!(
-        reg.rows["ticket::one"].source,
+        TextView::of(&reg).rows["ticket::one"].source,
         cfg.mock_dir.join("registry/ticket/t.toml"),
         "a row says it was declared where it would sit in the tree, whichever store holds it"
     );
@@ -125,8 +125,8 @@ fn a_failed_fetch_is_an_error_and_never_an_empty_registry() {
             None
         )
         .unwrap()
-        .rows
-        .len(),
+        .rows()
+        .count(),
         0
     );
 }

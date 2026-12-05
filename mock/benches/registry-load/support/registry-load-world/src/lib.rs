@@ -6,12 +6,12 @@
 //! fields, rows go to the kinds in turn and fifty to a file, each file holding one kind. The
 //! partial load reads the kind `k0` alone.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
+use mockspace_registry::RegistryStores;
 use mockspace_registry::typed::{Kinds, Layer, Origin, Registry, Table};
-use mockspace_registry::{RegistryStores, load_registry_from};
 
 /// One generated registry.
 pub struct World {
@@ -81,19 +81,6 @@ fn make(n: usize) -> World {
         rows: n,
         rows_one: by_kind[0].len(),
     }
-}
-
-/// Today's loader: the declarations read from the config, every file read and its rows loaded as
-/// text. 1 where it loaded every row it should.
-pub fn today(w: &World, one: bool) -> u64 {
-    let (kinds, _) = Kinds::from_layers(&[Layer {
-        label: "config",
-        text:  &w.config,
-    }]);
-    let stores = RegistryStores::directory(&w.mock_dir);
-    let wanted: BTreeSet<String> = ["k0".to_string()].into();
-    let reg = load_registry_from(&stores, &kinds, one.then_some(&wanted)).expect("a load");
-    u64::from(reg.rows.len() == if one { w.rows_one } else { w.rows })
 }
 
 /// The table carrier: the declarations folded into the kinds, every file read through the carrier

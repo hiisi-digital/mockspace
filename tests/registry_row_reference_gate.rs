@@ -293,7 +293,10 @@ fn the_view_built_from_a_real_directory_carries_the_edges() {
     let cfg = mockspace::config::Config::from_dir(&mock);
     let reg = mockspace::registry::load_registry_in_dir(&cfg.mock_dir, &cfg.registry_kinds)
         .expect("the registry directory reads");
-    let view = mockspace::registry::build_view(&reg, &cfg.registry_kinds);
+    let view = mockspace::registry::build_view(
+        &mockspace::registry::TextView::of(&reg),
+        &cfg.registry_kinds,
+    );
 
     assert_eq!(view.len(), 3, "two slots and one answer");
     assert_eq!(view.rows_in("slot"), ["slot::audio", "slot::display"]);

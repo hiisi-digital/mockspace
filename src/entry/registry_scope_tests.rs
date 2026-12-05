@@ -87,7 +87,7 @@ fn a_duplicate_with_only_its_second_file_staged_still_gates() {
     std::fs::write(dir.join("b.toml"), "[[spike]]\nid = \"one\"\n").unwrap();
     let nss = spike();
     let reg = crate::registry::load_registry_in_dir(d.path(), &nss).unwrap();
-    let found = crate::registry::validate(&nss, &reg);
+    let found = crate::registry::validate(&reg);
     let dup: Vec<_> = found
         .into_iter()
         .filter(|f| f.kind == "duplicate-id")

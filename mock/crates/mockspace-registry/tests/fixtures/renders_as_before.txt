@@ -1,0 +1,54 @@
+## vocab
+
+
+### method
+
+| id | kind | name | what |
+|---|---|---|---|
+| <a id="xpbd"></a>xpbd | method | XPBD | constraint projection |
+
+## reference
+
+
+## constant
+
+| id | value |
+|---|---|
+| <a id="froxel"></a>froxel | 32 km |
+
+## subject
+
+| id | what |
+|---|---|
+| <a id="sky"></a>sky | what hangs above |
+| <a id="time"></a>time | when things happen |
+
+## law
+
+
+### files
+
+| id | statement | domain | subjects |
+|---|---|---|---|
+| <a id="order"></a>order | the order of files changes nothing | files | {{ subject::sky }} |
+
+### identity
+
+| id | statement | domain | subjects | crates | related |
+|---|---|---|---|---|---|
+| <a id="keys"></a>keys | a key reaches 32 km out | identity | {{ subject::time }}, {{ subject::sky }} | store, bake | {{ subject::time }} |
+
+### no group
+
+| id | statement |
+|---|---|
+| <a id="loose"></a>loose | no group of its own |
+
+{{ law::keys::statement }} => a key reaches 32 km out
+{{ law::keys::subjects }} => time, sky
+{{ law::keys::crates }} => store, bake
+{{ constant::froxel }} => 32 km
+{{ refsto(subject::sky) }} => keys, order
+{{ law.where(domain=files).count() }} => 1
+{{ vocab::xpbd::what }} => constraint projection
+{{ law::keys::note }} => {{ law::keys::note }}

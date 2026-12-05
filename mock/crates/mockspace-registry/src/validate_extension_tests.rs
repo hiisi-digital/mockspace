@@ -27,17 +27,17 @@ fn findings(files: &[&str], cited: &str) -> Vec<RegistryFinding> {
         refused.is_empty(),
         "control: the declaration is fit: {refused:?}"
     );
-    let row = RegistryRow {
-        slug:      "seam".into(),
-        namespace: "law".into(),
-        source:    PathBuf::from("t.toml"),
-        fields:    [("rests_on".to_string(), cited.to_string())]
+    let row = TextRow {
+        key:    "seam".into(),
+        kind:   "law".into(),
+        source: PathBuf::from("t.toml"),
+        fields: [("rests_on".to_string(), cited.to_string())]
             .into_iter()
             .collect(),
     };
-    let mut reg = Registry::default();
+    let mut reg = TextView::default();
     let q = row.qualified();
-    reg.by_namespace.insert("law".into(), vec![q.clone()]);
+    reg.by_kind.insert("law".into(), vec![q.clone()]);
     reg.rows.insert(q, row);
     let roots = BTreeMap::from([("panel".to_string(), "panel".to_string())]);
     let frozen = BTreeSet::from(["panel".to_string()]);

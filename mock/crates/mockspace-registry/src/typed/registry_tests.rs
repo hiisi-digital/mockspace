@@ -203,12 +203,7 @@ fn the_text_view_gives_todays_strings() {
     let rows: Vec<(String, Vec<(String, String)>)> = view
         .rows
         .iter()
-        .map(|(id, _, f)| {
-            (
-                format!("{}::{}", id.kind(), id.key()),
-                f.clone().into_iter().collect(),
-            )
-        })
+        .map(|(q, r)| (q.clone(), r.fields.clone().into_iter().collect()))
         .collect();
     assert_eq!(rows, [
         ("note::a".to_string(), vec![(

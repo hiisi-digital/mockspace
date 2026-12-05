@@ -92,7 +92,7 @@ fn a_field_that_is_not_a_list_is_refused() {
 fn the_arguments_are_a_target_a_field_and_a_value() {
     let a = parse(&["ticket::first", "answers", "v"]).unwrap();
     assert_eq!(
-        (a.ns, a.id, a.field, a.value, a.local),
+        (a.ns, a.id.as_str(), a.field, a.value, a.local),
         ("ticket", "first", "answers", "v", false)
     );
     assert!(
@@ -177,11 +177,6 @@ fn project(remote: &mockspace_store::test_support::Remote, mounted: bool) -> cra
     let decl = if mounted { "\n[[registry.store]]\ndir = \"ticket\"\n" } else { "" };
     std::fs::write(root.join("mock/mockspace.toml"), format!("{CONFIG}{decl}")).unwrap();
     let cfg = crate::Env::from_dir(&root.join("mock")).unwrap();
-    crate::generate_schemas(
-        &cfg.repo_root,
-        &cfg.mock_dir,
-        &crate::Kinds::from_layers(&cfg.declarations()).0,
-    );
     cfg
 }
 
@@ -239,5 +234,33 @@ fn an_append_in_the_tree_asks_the_delegate_and_without_one_writes_the_file() {
     assert!(
         !std::fs::read_to_string(&file).unwrap().contains("by hook"),
         "and it took the step whole"
+    );
+}
+
+/// A key is a path of one or more names, so the target's names after its kind are the key whole.
+/// The control is the one-name key above; a target of a kind alone names no row.
+#[test]
+fn a_target_takes_a_key_of_several_names() {
+    let a = parse(&["ticket::question::engine::allowed", "answers", "v"]).unwrap();
+    assert_eq!(
+        (a.ns, a.id.as_str()),
+        ("ticket", "question::engine::allowed")
+    );
+    assert!(parse(&["ticket", "answers", "v"]).is_err());
+}
+
+/// The value is written in the one spelling a value has, so a quote or a backslash in it reads
+/// back as it was given.
+#[test]
+fn an_appended_value_reads_back_as_given() {
+    let text = "[[ticket]]\nid = \"first\"\nanswers = [\"a\"]\n";
+    let next = append(text, "ticket", "first", "answers", "say \"hi\" \\ there")
+        .unwrap()
+        .unwrap();
+    let doc: toml_edit::DocumentMut = next.parse().unwrap();
+    let answers = doc["ticket"][0]["answers"].as_array().unwrap();
+    assert_eq!(
+        answers.get(1).and_then(|v| v.as_str()),
+        Some("say \"hi\" \\ there")
     );
 }

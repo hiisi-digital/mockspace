@@ -234,7 +234,7 @@ impl DocIndex {
 pub fn render(
     content: &str,
     ph: &crate::render_design::Placeholders,
-    registry: &crate::registry::Registry,
+    registry: &crate::registry::TextView,
     cfg: &Config,
 ) -> String {
     crate::registry::resolve_all(
@@ -255,7 +255,7 @@ pub fn render(
 pub fn render_all(
     planned: &[Planned],
     ph: &crate::render_design::Placeholders,
-    registry: &crate::registry::Registry,
+    registry: &crate::registry::TextView,
     cfg: &Config,
 ) -> Vec<PathBuf> {
     // The single writer owns its output directory rather than assuming a
@@ -593,7 +593,7 @@ mod tests {
         let written = render_all(
             &planned,
             &crate::render_design::Placeholders::compute(&Default::default(), cfg),
-            &crate::registry::Registry::default(),
+            &crate::registry::TextView::default(),
             cfg,
         );
         assert_eq!(written.len(), 1);
@@ -703,7 +703,7 @@ mod tests {
         let written = render_all(
             &planned,
             &crate::render_design::Placeholders::compute(&Default::default(), &cfg),
-            &crate::registry::Registry::default(),
+            &crate::registry::TextView::default(),
             &cfg,
         );
 

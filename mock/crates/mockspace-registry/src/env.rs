@@ -111,11 +111,6 @@ impl RegistryEnv for Env {
     }
 }
 
-/// Where saved verdicts of the schema check live, so a run over the same inputs replays its
-/// verdict: the one trait every check that replays shares. A tool with nowhere to keep them
-/// passes none.
-pub use mockspace_verdicts::VerdictCache;
-
 /// `<root>/target`, where what the registry generates and its scratch copies are kept.
 pub(crate) fn target_dir(root: &Path) -> PathBuf {
     root.join("target")

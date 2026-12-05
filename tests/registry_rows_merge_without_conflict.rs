@@ -57,9 +57,9 @@ fn append(r: &Repo, file: &str, branch: &str, add: &str) {
 /// Two branches off `dev`, each appending one row to `file` (the same spot).
 fn two_additions(r: &Repo, file: &str) {
     r.git(&["switch", "-q", "-c", "a"]);
-    append(r, file, "a", &row("from-a", "x"));
+    append(r, file, "a", &row("from_a", "x"));
     r.git(&["switch", "-q", "dev"]);
-    append(r, file, "dev", &row("from-dev", "y"));
+    append(r, file, "dev", &row("from_dev", "y"));
 }
 
 fn merge(r: &Repo) -> std::process::Output {
@@ -95,7 +95,7 @@ fn two_rows_added_at_the_same_spot_both_stay_with_no_conflict() {
             .unwrap_or_else(|| panic!("{id} missing: {text}"))
     };
     assert!(
-        at("a") < at("b") && at("b") < at("from-a") && at("from-a") < at("from-dev"),
+        at("a") < at("b") && at("b") < at("from_a") && at("from_a") < at("from_dev"),
         "{text}"
     );
     // the registry file itself is committed as merged; the generated page that lists
@@ -137,13 +137,13 @@ fn the_row_is_what_counts_and_the_file_is_not() {
     assert!(merged.status.success(), "{}", Repo::failure(&merged));
     let text = fs::read_to_string(r.root.join("mock/registry/deep/er/anything.toml")).unwrap();
     assert!(
-        text.contains("from-a") && text.contains("from-dev") && !text.contains("<<<<"),
+        text.contains("from_a") && text.contains("from_dev") && !text.contains("<<<<"),
         "{text}"
     );
 }
 
 /// The registry as the merged tree loads it, and the rows' key paths.
-fn loaded(r: &Repo) -> mockspace::registry::Registry {
+fn loaded(r: &Repo) -> mockspace::registry::Registry<mockspace::registry::Closed> {
     let mock = r.root.join("mock");
     let cfg = mockspace::config::Config::from_dir(&mock);
     mockspace::registry::load_registry_in_dir(&mock, &cfg.registry_kinds)
@@ -168,16 +168,20 @@ fn additions_to_different_files(r: &Repo, id_a: &str, id_dev: &str) {
 #[test]
 fn rows_added_to_different_files_under_one_table_all_load_after_the_merge() {
     let r = repo();
-    additions_to_different_files(&r, "from-a", "from-dev");
+    additions_to_different_files(&r, "from_a", "from_dev");
     let merged = merge(&r);
     assert!(merged.status.success(), "{}", Repo::failure(&merged));
     let reg = loaded(&r);
-    let want: Vec<String> = ["a", "b", "from-a", "from-dev"]
+    let want: Vec<String> = ["a", "b", "from_a", "from_dev"]
         .iter()
         .map(|i| format!("probe::{i}"))
         .collect();
-    assert_eq!(reg.by_namespace["probe"], want);
-    assert!(reg.duplicates.is_empty(), "{:?}", reg.duplicates);
+    assert_eq!(
+        mockspace::registry::TextView::of(&reg).by_kind["probe"],
+        want
+    );
+    let found = mockspace::registry::validate(&reg);
+    assert!(found.is_empty(), "{found:?}");
 }
 
 /// The driver sees one file at a time, so one id added in two files by two branches merges
@@ -189,22 +193,14 @@ fn one_key_path_added_to_two_files_by_two_branches_is_refused_after_the_merge() 
     let merged = merge(&r);
     assert!(merged.status.success(), "{}", Repo::failure(&merged));
     let reg = loaded(&r);
-    let files: Vec<String> = reg.duplicates["probe::same"]
-        .iter()
-        .map(|p| {
-            p.strip_prefix(r.root.join("mock"))
-                .unwrap()
-                .display()
-                .to_string()
-        })
-        .collect();
-    assert_eq!(files, ["registry/dev.toml", "registry/from/a/rows.toml"]);
-    let found =
-        mockspace::registry::validate(&mockspace::registry::Kinds::from_layers(&[]).0, &reg);
+    let found = mockspace::registry::validate(&reg);
     assert!(
-        found
-            .iter()
-            .any(|f| f.kind == "duplicate-id" && f.message.contains("probe::same")),
+        found.iter().any(|f| {
+            f.kind == "duplicate-id"
+                && f.message.contains("probe::same")
+                && f.message.contains("registry/dev.toml")
+                && f.message.contains("registry/from/a/rows.toml")
+        }),
         "{:?}",
         found.iter().map(|f| &f.message).collect::<Vec<_>>()
     );
@@ -401,14 +397,14 @@ fn rows_added_to_a_crlf_file_merge_with_crlf_throughout() {
         r.git(&["commit", "-q", "--no-verify", "-am", &format!("chore: edit on {branch}")]);
     };
     r.git(&["switch", "-q", "-c", "a"]);
-    add("a", "from-a");
+    add("a", "from_a");
     r.git(&["switch", "-q", "dev"]);
-    add("dev", "from-dev");
+    add("dev", "from_dev");
     let merged = merge(&r);
     assert!(merged.status.success(), "{}", Repo::failure(&merged));
     let text = fs::read_to_string(r.root.join(FILE)).unwrap();
     assert!(
-        text.contains("from-a") && text.contains("from-dev"),
+        text.contains("from_a") && text.contains("from_dev"),
         "{text:?}"
     );
     assert!(all_crlf(&text), "a bare LF got into a CRLF file: {text:?}");

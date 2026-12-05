@@ -247,7 +247,8 @@ fn what_was_rewritten_resolves_to_what_it_did_and_the_old_spelling_is_refused_be
     let r = repo();
     let cfg = &r.cfg;
     let check = |cfg: &Config| {
-        let reg = mockspace_registry::load_registry_for(cfg).unwrap();
+        let reg =
+            mockspace_registry::TextView::of(&mockspace_registry::load_registry_for(cfg).unwrap());
         mockspace_registry::validate_provenance(
             &cfg.repo_root,
             &cfg.registry_roots,
@@ -264,7 +265,8 @@ fn what_was_rewritten_resolves_to_what_it_did_and_the_old_spelling_is_refused_be
         "the old spelling is refused naming the migration: {before:?}"
     );
     let doc = |cfg: &Config| {
-        let reg = mockspace_registry::load_registry_for(cfg).unwrap();
+        let reg =
+            mockspace_registry::TextView::of(&mockspace_registry::load_registry_for(cfg).unwrap());
         mockspace_registry::resolve_all(
             &read(cfg, "docs/DOC.md.tmpl"),
             &cfg.registry_kinds,
@@ -390,7 +392,7 @@ fn a_config_that_does_not_read_as_toml_after_the_rewrite_is_never_written() {
     );
 }
 
-const ROW_ON_A_REF: &str = "[[ruling]]\nid = \"first\"\ntitle = \"First\"\nprovenance = \"seed::DESIGN::#the-four-lanes, ruling::first\"\n";
+const ROW_ON_A_REF: &str = "[[ruling]]\nid = \"first\"\ntitle = \"First\"\nprovenance = [\"seed::DESIGN::#the-four-lanes\", \"ruling::first\"]\n";
 
 // A registry kept on a ref is read and written through the registry's own stores, and its file is
 // never written into the tree.
@@ -407,7 +409,6 @@ fn a_registry_held_on_a_data_ref_is_rewritten_on_the_ref_and_not_in_the_tree() {
     )
     .unwrap();
     let cfg = Config::from_dir(&root);
-    mockspace_registry::generate_schemas(&cfg.repo_root, &cfg.mock_dir, &cfg.registry_kinds);
     // The old spelling is refused by the writer, so the ref is made by hand, as a repository written
     // before the standard would have it.
     let seeder = remote.clone_dir("seeder");

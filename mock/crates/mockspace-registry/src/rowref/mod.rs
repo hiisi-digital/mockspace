@@ -38,13 +38,13 @@ pub fn row_reference_fields(kinds: &Kinds) -> BTreeMap<String, Vec<(String, Stri
 /// to disagree, and a qualified value is refused rather than accepted as a
 /// second spelling: one thing written two ways needs normalising everywhere it
 /// is read, and the normalisations drift.
-pub fn validate_row_references(reg: &Registry, kinds: &Kinds) -> Vec<RegistryFinding> {
+pub fn validate_row_references(reg: &TextView, kinds: &Kinds) -> Vec<RegistryFinding> {
     let bearing = row_reference_fields(kinds);
     let mut out = Vec::new();
 
     for row in reg.rows.values() {
         let empty = Vec::new();
-        let fields = bearing.get(&row.namespace).unwrap_or(&empty);
+        let fields = bearing.get(&row.kind).unwrap_or(&empty);
         for (name, target) in fields {
             let Some(raw) = row.fields.get(name) else {
                 continue;
@@ -96,7 +96,7 @@ pub fn validate_row_references(reg: &Registry, kinds: &Kinds) -> Vec<RegistryFin
 
 /// A row-reference item that is not a slug, said once for the typed fields and
 /// the links alike.
-fn malformed_slug(row: &RegistryRow, field: &str, item: &str, hint: String) -> RegistryFinding {
+fn malformed_slug(row: &TextRow, field: &str, item: &str, hint: String) -> RegistryFinding {
     RegistryFinding {
         kind:    "malformed-row-reference",
         message: format!(
@@ -112,8 +112,8 @@ fn malformed_slug(row: &RegistryRow, field: &str, item: &str, hint: String) -> R
 /// nothing when one does. Shared by the typed fields and the links, so a
 /// dangling reference reads the same whichever field held it.
 fn dangling(
-    reg: &Registry,
-    row: &RegistryRow,
+    reg: &TextView,
+    row: &TextRow,
     field: &str,
     target: &str,
     slug: &str,
@@ -137,9 +137,9 @@ fn dangling(
 /// The closest existing slug in the target namespace, when one is close enough
 /// to be worth naming. A typo and a genuinely absent row are different
 /// problems, and the message should not make them read alike.
-fn nearest(reg: &Registry, namespace: &str, slug: &str) -> String {
+fn nearest(reg: &TextView, namespace: &str, slug: &str) -> String {
     let empty = Vec::new();
-    let ids = reg.by_namespace.get(namespace).unwrap_or(&empty);
+    let ids = reg.by_kind.get(namespace).unwrap_or(&empty);
     if ids.is_empty() {
         return format!(" Namespace `{namespace}` has no rows at all.");
     }
@@ -189,7 +189,7 @@ fn edit_distance(a: &str, b: &str) -> usize {
 /// as `unknown-row-reference`; treating it as an edge would answer a question
 /// about a row that does not exist, and it is what made a lint disagree with
 /// `refsto` about the same data.
-fn for_each_edge(reg: &Registry, kinds: &Kinds, mut emit: impl FnMut(String, String)) {
+fn for_each_edge(reg: &TextView, kinds: &Kinds, mut emit: impl FnMut(String, String)) {
     for_each_edge_by_field(reg, kinds, |target, source, _| emit(target, source));
 }
 
@@ -202,7 +202,7 @@ fn for_each_edge(reg: &Registry, kinds: &Kinds, mut emit: impl FnMut(String, Str
 /// function, so `refsto`, the lint view and `links_of` cannot disagree about
 /// what a link is.
 fn for_each_edge_by_field(
-    reg: &Registry,
+    reg: &TextView,
     kinds: &Kinds,
     mut emit: impl FnMut(String, String, &str),
 ) {
@@ -211,7 +211,7 @@ fn for_each_edge_by_field(
     let keys = link::namespace_keys(kinds);
     for row in reg.rows.values() {
         let empty = Vec::new();
-        for (name, target) in bearing.get(&row.namespace).unwrap_or(&empty) {
+        for (name, target) in bearing.get(&row.kind).unwrap_or(&empty) {
             let Some(raw) = row.fields.get(name) else {
                 continue;
             };
@@ -223,7 +223,7 @@ fn for_each_edge_by_field(
             }
         }
         let none = Vec::new();
-        for name in citing.get(&row.namespace).unwrap_or(&none) {
+        for name in citing.get(&row.kind).unwrap_or(&none) {
             let Some(raw) = row.fields.get(name) else {
                 continue;
             };
@@ -249,7 +249,7 @@ fn for_each_edge_by_field(
 ///
 /// Returned as `namespace::slug`, sorted, each appearing once however many of
 /// its fields point at the target.
-pub fn referrers(reg: &Registry, kinds: &Kinds, qualified: &str) -> Vec<String> {
+pub fn referrers(reg: &TextView, kinds: &Kinds, qualified: &str) -> Vec<String> {
     let mut out = BTreeSet::new();
     for_each_edge(reg, kinds, |target, source| {
         if target == qualified {
@@ -272,7 +272,7 @@ mod tests;
 /// corpus of a few thousand rows. Same definition of an edge either way, because both go
 /// through `for_each_edge`, so a check asking "what references this" cannot get a different
 /// answer from `refsto` in a document.
-pub fn reverse_edges(reg: &Registry, kinds: &Kinds) -> BTreeMap<String, Vec<String>> {
+pub fn reverse_edges(reg: &TextView, kinds: &Kinds) -> BTreeMap<String, Vec<String>> {
     let mut edges: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for_each_edge(reg, kinds, |target, source| {
         edges.entry(target).or_default().push(source);

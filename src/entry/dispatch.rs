@@ -378,7 +378,13 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
     // before the gate is reinstalled, both of which cost far more than the check.
     if first_positional(&args) == Some("rows-gate") {
         return super::rows_gate::run(&cfg, |reg| {
-            registry_gate(&cfg, reg, &[], LintMode::Commit, pack)
+            registry_gate(
+                &cfg,
+                reg,
+                &registry::TextView::of(reg),
+                &[],
+                LintMode::Commit,
+            )
         });
     }
 
@@ -1243,7 +1249,8 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
                 return ExitCode::FAILURE;
             },
         };
-        let lint_registry_view = registry::build_view(&lint_registry, &cfg.registry_kinds);
+        let lint_registry_view =
+            registry::build_view(&registry::TextView::of(&lint_registry), &cfg.registry_kinds);
         // The panel ledger lives here rather than in the lint crate, so the answer
         // is computed once and handed over, the same way the registry view is.
         let open_panels: Vec<String> = crate::panel::load_all(&cfg.mock_dir)
@@ -1290,7 +1297,13 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
         //     than a weaker check.
         if lint_only {
             let registry_errors = mockspace_lint_rules::timing::time("phase:registry-gate", || {
-                registry_gate(&cfg, &lint_registry, &[], mode, pack)
+                registry_gate(
+                    &cfg,
+                    &lint_registry,
+                    &registry::TextView::of(&lint_registry),
+                    &[],
+                    mode,
+                )
             });
             if registry_errors > 0 {
                 eprintln!("registry check failed: {registry_errors} error(s)");
@@ -1623,9 +1636,9 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
 
     // Settle references held inside the data before any document renders, so
     // every consumer of a row sees final values rather than templates.
+    let loaded = registry;
     let (registry, cycle_findings) = registry::resolve_data(
-        &cfg.registry_kinds,
-        &registry,
+        &loaded,
         &cfg.registry_roots,
         &cfg.repo_root,
         &cfg.docs_dir,
@@ -1648,7 +1661,7 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
     let mut registry_errors = 0usize;
 
     // Printed and counted by one function, shared with the commit gate.
-    registry_errors += registry_gate(&cfg, &registry, &cycle_findings, mode, pack);
+    registry_errors += registry_gate(&cfg, &loaded, &registry, &cycle_findings, mode);
 
     // --- Every markdown document, through one pipeline ---
     //
@@ -2282,10 +2295,10 @@ mod auto_commit_tests {
 /// them in reference fields, so the case is reachable rather than theoretical.
 fn registry_gate(
     cfg: &Config,
-    registry: &registry::Registry,
+    registry: &registry::Registry<registry::Closed>,
+    view: &registry::TextView,
     cycles: &[registry::RegistryFinding],
     mode: LintMode,
-    pack: &LintPack,
 ) -> usize {
     if cfg.registry_kinds.iter().next().is_none() {
         return 0;
@@ -2305,19 +2318,15 @@ fn registry_gate(
     }
     eprintln!(
         "  {} rows across {} namespaces",
-        registry.rows.len(),
-        registry.by_namespace.len()
+        view.rows.len(),
+        view.by_kind.len()
     );
     // What a registry is held to is the registry crate's to say (`registry::check`), so a tool that
     // keeps one without this engine holds it to the same. What is the engine's here: the keys of the
-    // config's root, the store saved verdicts replay from, the level an inert key is reported at,
+    // config's root, the level an inert key is reported at,
     // and which findings this run blocks on.
     let config_text = std::fs::read_to_string(&cfg.config_path);
-    // The store lint verdicts live in, opened here as well because this phase runs before the lint
-    // run opens its own; both are the same directory, salted by the same engine and pack.
-    let verdicts = crate::lint::verdicts::DiskVerdicts::open(&cfg.repo_root, &pack.identity);
-    let saved = verdicts.as_ref().map(|v| v as &dyn registry::VerdictCache);
-    let checked = registry::check(cfg, registry, cycles, config_text.as_deref().ok(), saved);
+    let checked = registry::check(cfg, registry, view, cycles, config_text.as_deref().ok());
     let (gated, warned) = registry_scope::report(checked.findings, &changed);
     errors += gated;
     demoted += warned;
@@ -2366,16 +2375,6 @@ fn registry_gate(
                  keys: {e}",
                 cfg.config_path.display()
             );
-        },
-    }
-    match checked.shape {
-        registry::Shape::Passed => eprintln!("  schema check passed"),
-        registry::Shape::NothingToVerify => eprintln!("  schema check skipped: no rows to verify"),
-        registry::Shape::Refused(found) => {
-            for f in found {
-                errors += 1;
-                eprintln!("  ERROR [{}]: {}", f.kind, f.message);
-            }
         },
     }
     if demoted > 0 {

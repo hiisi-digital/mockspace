@@ -187,26 +187,26 @@ fn a_clean_registry_does_not() {
     );
 }
 
-/// A run that could not check row shape is not a run that passed.
+/// Every check of a row is the reader's, so the gate needs no validator installed: with no
+/// `taplo` on PATH a sound registry passes and a lying one fails, as they do with it.
 ///
-/// The schema check shells out to `taplo`. When it is absent the check cannot
-/// run, and until 2026-08-22 that printed `SKIPPED` and exited 0: every
-/// required field, every type and every slug pattern went unverified and the
-/// command reported success. That is the two-valued-outcome problem in the one
-/// place it is most dangerous, because the registry looks checked.
-///
-/// Gating applies only where namespaces are declared, which is the only place
-/// row shape exists to verify. The control below is the same tree with the same
-/// empty `PATH` and no namespace, and it must still pass.
+/// Until the reader typed rows, the shape of a row was held by `taplo` alone, and a run without
+/// it could not check and had to fail; that run now checks.
 #[test]
-fn an_unverifiable_schema_check_fails_the_command() {
+fn the_gate_holds_a_registry_with_no_validator_installed() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     fixture(tmp.path(), false);
     assert_eq!(
         run_without_taplo(tmp.path()),
+        Some(0),
+        "the control: a sound registry passes with no validator"
+    );
+    let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+    fixture(tmp.path(), true);
+    assert_eq!(
+        run_without_taplo(tmp.path()),
         Some(1),
-        "with no taplo on PATH the row shape is unchecked, and an unchecked \
-         registry must not report success"
+        "a registry the reader refuses fails with no validator"
     );
 }
 

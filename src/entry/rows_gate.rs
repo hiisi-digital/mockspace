@@ -30,43 +30,39 @@ pub(crate) const RECORD: &str = "mockspace/gated-rows";
 /// How many recorded trees are kept; the oldest are dropped past it.
 const KEPT: usize = 256;
 
-/// The keys of every `[[registry.namespace]]` the config marks `console_direct = true`.
-pub(crate) fn direct_namespaces(config_text: &str) -> Vec<String> {
-    let Ok(doc) = config_text.parse::<toml_edit::DocumentMut>() else {
-        return Vec::new();
-    };
-    let Some(namespaces) = doc
-        .get("registry")
-        .and_then(|r| r.get("namespace"))
-        .and_then(|n| n.as_array_of_tables())
-    else {
-        return Vec::new();
-    };
-    namespaces
+/// The kinds the declarations mark `console_direct = true`, in a later layer as much as in the
+/// config.
+pub(crate) fn direct_namespaces(kinds: &crate::registry::Kinds) -> Vec<String> {
+    kinds
         .iter()
-        .filter(|t| t.get("console_direct").and_then(|v| v.as_bool()) == Some(true))
-        .filter_map(|t| t.get("key").and_then(|k| k.as_str()).map(str::to_string))
+        .filter(|k| k.console_direct)
+        .map(|k| k.name.clone())
         .collect()
 }
 
-/// Whether the file at `path` (relative to the repository root) holding `text` is a registry
-/// file whose every top-level key is an array of tables of a direct namespace.
+/// Whether the file at `path` (relative to the repository root) holding `bytes` is a registry
+/// file the carrier of table files reads as rows of direct kinds alone.
 ///
-/// A file outside `<mock>/registry/`, a file that is not TOML, an empty one, or one carrying
-/// any other key is not.
-pub(crate) fn is_direct_row(path: &str, text: &str, mock_rel: &str, direct: &[String]) -> bool {
+/// A file outside `<mock>/registry/`, a file the carrier cannot read, one with no row, or one
+/// carrying a row of any other kind or a key that holds no rows, is not.
+pub(crate) fn is_direct_row(
+    path: &str,
+    bytes: &[u8],
+    mock_rel: &str,
+    kinds: &crate::registry::Kinds,
+) -> bool {
+    use crate::registry::Carrier as _;
     let prefix = format!("{}/registry/", mock_rel.trim_end_matches('/'));
     if !path.starts_with(&prefix) || !path.ends_with(".toml") {
         return false;
     }
-    let Ok(doc) = text.parse::<toml_edit::DocumentMut>() else {
-        return false;
-    };
-    let table = doc.as_table();
-    !table.is_empty()
-        && table.iter().all(|(key, item)| {
-            direct.iter().any(|d| d == key) && item.as_array_of_tables().is_some()
-        })
+    let carried = crate::registry::Table.read(path, bytes);
+    carried.refusals.is_empty()
+        && !carried.rows.is_empty()
+        && carried
+            .rows
+            .iter()
+            .all(|r| kinds.get(&r.kind).is_some_and(|k| k.console_direct))
 }
 
 fn git(root: &Path, args: &[&str]) -> Option<String> {
@@ -117,14 +113,14 @@ fn record(root: &Path) -> Option<()> {
 /// count; it is the lint path's own registry gate, so the rows are held to exactly that.
 pub(crate) fn run(
     cfg: &Config,
-    gate: impl FnOnce(&crate::registry::Registry) -> usize,
+    gate: impl FnOnce(&crate::registry::Registry<crate::registry::Closed>) -> usize,
 ) -> ExitCode {
     let mock_rel = cfg
         .mock_dir
         .strip_prefix(&cfg.repo_root)
         .map(|p| p.display().to_string())
         .unwrap_or_else(|_| "mock".to_string());
-    let direct = direct_namespaces(&fs::read_to_string(&cfg.config_path).unwrap_or_default());
+    let direct = direct_namespaces(&cfg.registry_kinds);
     let not_rows = |why: &str| {
         eprintln!("rows-gate: {why}");
         ExitCode::from(NOT_ROWS)
@@ -141,7 +137,7 @@ pub(crate) fn run(
     for (status, path) in &changes {
         let spec = if *status == 'D' { format!("HEAD:{path}") } else { format!(":{path}") };
         let text = git(&cfg.repo_root, &["show", &spec]).unwrap_or_default();
-        if !is_direct_row(path, &text, &mock_rel, &direct) {
+        if !is_direct_row(path, text.as_bytes(), &mock_rel, &cfg.registry_kinds) {
             return not_rows(&format!(
                 "{path} is not a row of a console_direct namespace"
             ));

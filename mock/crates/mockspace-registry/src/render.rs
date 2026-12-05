@@ -160,7 +160,7 @@ pub fn generate_schemas(repo_root: &Path, mock_dir: &Path, kinds: &Kinds) -> usi
     }
 
     let schema = format!(
-        "{{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Registry\",\n  \"description\": \"Generated from the declared kinds. Every kind is an optional root property, so a file validates against whichever it declares. It is for an editor and gates nothing.\",\n  \"type\": \"object\",\n  \"properties\": {{\n{}\n  }},\n  \"additionalProperties\": false\n}}\n",
+        "{{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"TextView\",\n  \"description\": \"Generated from the declared kinds. Every kind is an optional root property, so a file validates against whichever it declares. It is for an editor and gates nothing.\",\n  \"type\": \"object\",\n  \"properties\": {{\n{}\n  }},\n  \"additionalProperties\": false\n}}\n",
         ns_props.join(",\n")
     );
     if write_if_changed(&dir.join("registry.schema.json"), &schema) {
@@ -230,8 +230,8 @@ fn enum_member(ty: &Scalar, value: &str) -> String {
 }
 
 /// The form a value of a time type is written in, as the pattern the generated schema
-/// holds it to, and `None` for any other type. Each is written once, here, and taplo
-/// enforces it on every row.
+/// gives an editor, and `None` for any other type. The reader holds a row to its type; this
+/// pattern gates nothing.
 ///
 /// - `date`: `2026-10-28`.
 /// - `time`: `18:49`, with seconds and a fraction of one where wanted.
@@ -318,8 +318,8 @@ fn write_taplo_if_ours(path: &Path, content: &str) -> bool {
 /// Column order follows the namespace's declared field order rather than the
 /// rows' own key order, so the table reads the way the project described the
 /// namespace and stays stable when a row happens to omit an optional field.
-pub fn render_table(kinds: &Kinds, ns: &Kind, reg: &Registry, cfg: &dyn RegistryEnv) -> String {
-    let Some(ids) = reg.by_namespace.get(&ns.name) else {
+pub fn render_table(kinds: &Kinds, ns: &Kind, reg: &TextView, cfg: &dyn RegistryEnv) -> String {
+    let Some(ids) = reg.by_kind.get(&ns.name) else {
         return String::new();
     };
 
@@ -384,7 +384,7 @@ fn visible_value(raw: &str, cfg: &dyn RegistryEnv) -> String {
 fn render_rows(
     kinds: &Kinds,
     ns: &Kind,
-    reg: &Registry,
+    reg: &TextView,
     ids: &[String],
     cfg: &dyn RegistryEnv,
 ) -> String {
@@ -454,7 +454,7 @@ fn render_rows(
                     // Markdown has no per-row anchor of its own, and the
                     // alternative of a separate anchor block below the table
                     // duplicates every row to say nothing new.
-                    return format!("<a id=\"{}\"></a>{}", row.anchor(), row.slug);
+                    return format!("<a id=\"{}\"></a>{}", row.anchor(), row.key);
                 }
                 // A row reference is stored as a bare slug and rendered as a
                 // reference, which the pass that follows turns into the row's slug.
@@ -494,13 +494,13 @@ fn render_rows(
 /// What a reader needs at a glance, and what fits in a table cell beside four
 /// hundred others. The full citation is one reference away, `::citation`, which is
 /// the whole reason the short form is safe.
-pub fn short_citation(row: &RegistryRow) -> String {
+pub fn short_citation(row: &TextRow) -> String {
     let f = |k: &str| row.fields.get(k).filter(|v| !v.is_empty()).cloned();
     match (f("authors"), f("year")) {
         (Some(a), Some(y)) => format!("{a} {y}"),
         (Some(a), None) => a,
-        (None, Some(y)) => format!("{}, {y}", f("title").unwrap_or_else(|| row.slug.clone())),
-        (None, None) => f("title").unwrap_or_else(|| row.slug.clone()),
+        (None, Some(y)) => format!("{}, {y}", f("title").unwrap_or_else(|| row.key.clone())),
+        (None, None) => f("title").unwrap_or_else(|| row.key.clone()),
     }
 }
 
@@ -511,14 +511,14 @@ pub fn short_citation(row: &RegistryRow) -> String {
 /// a journal paper. The format is deliberately plain: the value is that one
 /// work cited in twenty places renders identically in all twenty, not that it
 /// matches any particular house style.
-pub fn format_citation(row: &RegistryRow) -> String {
+pub fn format_citation(row: &TextRow) -> String {
     let f = |k: &str| row.fields.get(k).filter(|v| !v.is_empty()).cloned();
     let mut out = String::new();
     if let Some(a) = f("authors") {
         out.push_str(&a);
         out.push_str(", ");
     }
-    out.push_str(&f("title").unwrap_or_else(|| row.slug.clone()));
+    out.push_str(&f("title").unwrap_or_else(|| row.key.clone()));
     if let Some(v) = f("venue") {
         let year = f("year").map(|y| format!(" {y}")).unwrap_or_default();
         out.push_str(&format!(" ({v}{year})"));

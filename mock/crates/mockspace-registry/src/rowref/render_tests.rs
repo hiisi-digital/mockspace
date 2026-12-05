@@ -66,7 +66,7 @@ fn an_untyped_cell_holding_the_same_value_stays_text() {
     assert!(table.contains("| display |"), "{table}");
 }
 
-fn resolved(text: &str, nss: &[String], r: &Registry) -> String {
+fn resolved(text: &str, nss: &[String], r: &TextView) -> String {
     let cfg = env_of(nss);
     resolve_all(
         text,
@@ -79,7 +79,7 @@ fn resolved(text: &str, nss: &[String], r: &Registry) -> String {
     )
 }
 
-fn answered() -> (Vec<String>, Registry) {
+fn answered() -> (Vec<String>, TextView) {
     let nss = vec![ns("slot", &[]), ns("answer", &[("slot", "slot")])];
     let r = reg(&[
         ("slot", "display", &[]),

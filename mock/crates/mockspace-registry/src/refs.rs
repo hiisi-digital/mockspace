@@ -99,7 +99,7 @@ pub fn find_registry_refs(
 /// useful, the second renders as empty.
 pub fn dangling_references(
     text: &str,
-    reg: &Registry,
+    reg: &TextView,
     namespaces: &BTreeSet<String>,
 ) -> BTreeSet<String> {
     let mut out = BTreeSet::new();

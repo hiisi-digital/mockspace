@@ -27,7 +27,7 @@ pub fn validate_provenance(
     repo_root: &Path,
     roots: &BTreeMap<String, String>,
     frozen: &BTreeSet<String>,
-    reg: &Registry,
+    reg: &TextView,
     kinds: &super::Kinds,
 ) -> Vec<RegistryFinding> {
     let _scope = crate::refpath::cache_scope();
@@ -42,7 +42,7 @@ pub fn validate_provenance(
 
     for row in reg.rows.values() {
         let empty = Vec::new();
-        let names = bearing.get(&row.namespace).unwrap_or(&empty);
+        let names = bearing.get(&row.kind).unwrap_or(&empty);
         for raw in names.iter().filter_map(|n| row.fields.get(n)) {
             for item in crate::refpath::list(raw) {
                 // A link to a row shares the field with the file citations and

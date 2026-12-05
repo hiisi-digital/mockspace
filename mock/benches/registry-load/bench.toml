@@ -1,13 +1,14 @@
-# Today's loader against the table carrier with the gather and `close`, each over the whole
-# registry and over the partial load of the kind `k0`. Points are rows: 100, 1000 and 10000 over
+# The table carrier with the gather and `close`, over the whole registry and over the partial
+# load of the kind `k0`. Its arms of the text loader it replaced ran before that loader was
+# deleted, and their results stay under `results/registry-load/`. Points are rows: 100, 1000 and 10000 over
 # three kinds, and 3000 over fifteen kinds, the shape of the largest registry a consumer keeps.
 # Each arm outputs 1 where its load gave every row it should, so the arms agree by construction
 # and a wrong load fails validation. The world is generated on disk in the untimed setup.
-title = "registry-load: today's loader against the table carrier and the gather"
+title = "registry-load: the table carrier and the gather"
 workload = "default"
-arms = ["today_all", "today_one", "table_all", "table_one"]
+arms = ["table_all", "table_one"]
 points = [100, 1000, 3000, 10000]
-baseline = "today_all"
+baseline = "table_all"
 may_differ = false
 required = true
 

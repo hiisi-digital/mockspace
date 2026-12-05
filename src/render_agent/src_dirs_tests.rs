@@ -72,7 +72,7 @@ fn a_crate_under_a_second_source_directory_gets_a_rule_that_reaches_its_files() 
         &copilot,
         &[],
         "",
-        &crate::registry::Registry::default(),
+        &crate::registry::TextView::default(),
     );
     assert_eq!(
         n, 4,
@@ -168,8 +168,15 @@ fn the_forbidden_imports_check_reaches_a_crate_under_each_source_directory() {
         .get_mut("forbidden-imports")
         .unwrap()
         .insert("rule.no-dyn.forbidden".to_string(), "std::*".to_string());
-    for krate in ["mock/applets/console/crates/console-core", "mock/crates/console-sim", "mock/crates/other"] {
-        write(&repo.join(krate).join("Cargo.toml"), "[package]\nname = \"x\"\n");
+    for krate in [
+        "mock/applets/console/crates/console-core",
+        "mock/crates/console-sim",
+        "mock/crates/other",
+    ] {
+        write(
+            &repo.join(krate).join("Cargo.toml"),
+            "[package]\nname = \"x\"\n",
+        );
         write(&repo.join(krate).join("src/lib.rs"), "pub fn f() {}\n");
     }
     let crates = crate::parse::discover_crates_in(&cfg.src_dirs, &cfg.crate_prefix);
@@ -191,10 +198,21 @@ fn the_forbidden_imports_check_reaches_a_crate_under_each_source_directory() {
         )
         .map(|found| !found.is_empty())
     };
-    assert_eq!(blocked("mock/applets/console/crates/console-core/src/lib.rs"), Some(true));
+    assert_eq!(
+        blocked("mock/applets/console/crates/console-core/src/lib.rs"),
+        Some(true)
+    );
     assert_eq!(blocked("mock/crates/console-sim/src/lib.rs"), Some(true));
-    assert_eq!(blocked("mock/crates/other/src/lib.rs"), Some(false), "out of scope");
-    assert_eq!(blocked("mock/elsewhere/crates/x/src/lib.rs"), None, "in no declared directory");
+    assert_eq!(
+        blocked("mock/crates/other/src/lib.rs"),
+        Some(false),
+        "out of scope"
+    );
+    assert_eq!(
+        blocked("mock/elsewhere/crates/x/src/lib.rs"),
+        None,
+        "in no declared directory"
+    );
 }
 
 /// A source file under the second directory is phase-gated like one under the

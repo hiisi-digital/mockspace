@@ -18,7 +18,7 @@ use super::*;
 pub fn resolve_all(
     text: &str,
     kinds: &Kinds,
-    reg: &Registry,
+    reg: &TextView,
     roots: &BTreeMap<String, String>,
     repo_root: &Path,
     docs_dir: &Path,
@@ -35,7 +35,7 @@ pub fn resolve_all(
 fn resolve_once(
     text: &str,
     kinds: &Kinds,
-    reg: &Registry,
+    reg: &TextView,
     roots: &BTreeMap<String, String>,
     repo_root: &Path,
     docs_dir: &Path,
@@ -379,7 +379,7 @@ fn parse_predicate(arg: &str) -> Option<(String, String, bool)> {
 fn resolve_pathof(
     expr: &str,
     kinds: &Kinds,
-    reg: &Registry,
+    reg: &TextView,
     repo_root: &Path,
     cfg: &dyn RegistryEnv,
 ) -> Option<String> {
@@ -419,7 +419,7 @@ fn resolve_pathof(
 fn resolve_sourcesof(
     expr: &str,
     kinds: &Kinds,
-    reg: &Registry,
+    reg: &TextView,
     roots: &BTreeMap<String, String>,
     repo_root: &Path,
     docs_dir: &Path,
@@ -454,7 +454,7 @@ fn resolve_sourcesof(
 fn resolve_refsto(
     expr: &str,
     kinds: &Kinds,
-    reg: &Registry,
+    reg: &TextView,
     roots: &BTreeMap<String, String>,
     repo_root: &Path,
     docs_dir: &Path,
@@ -491,7 +491,7 @@ fn rel_to_repo(path: &Path, repo_root: &Path) -> String {
 fn resolve_expr(
     expr: &str,
     kinds: &Kinds,
-    reg: &Registry,
+    reg: &TextView,
     roots: &BTreeMap<String, String>,
     repo_root: &Path,
     docs_dir: &Path,
@@ -501,7 +501,7 @@ fn resolve_expr(
 }
 
 /// A namespace's whole table, as a value.
-fn table_of(ns: &Kind, reg: &Registry) -> Found {
+fn table_of(ns: &Kind, reg: &TextView) -> Found {
     let (columns, rows) = table_cells(ns, reg);
     Found::Table {
         namespace: ns.name.clone(),
@@ -518,7 +518,7 @@ fn table_of(ns: &Kind, reg: &Registry) -> Found {
 pub fn resolve_typed(
     expr: &str,
     kinds: &Kinds,
-    reg: &Registry,
+    reg: &TextView,
     roots: &BTreeMap<String, String>,
     repo_root: &Path,
     docs_dir: &Path,
@@ -639,10 +639,10 @@ pub fn resolve_typed(
             3 | 4 => {
                 let qualified = format!("{}::{}", parts[1], parts[2]);
                 let row = reg.get(&qualified)?;
-                let ns = kinds.get(row.namespace.as_str())?;
+                let ns = kinds.get(row.kind.as_str())?;
                 if parts.len() == 4 {
                     if parts[3] == "id" {
-                        return Some(Found::Field(row.slug.clone()));
+                        return Some(Found::Field(row.key.clone()));
                     }
                     // An internal field does not resolve. Returning None leaves
                     // the reference visibly unresolved and reports it, which is
@@ -696,8 +696,8 @@ pub fn resolve_typed(
                     return Some(Found::Field(v.clone()));
                 }
                 Some(Found::Row {
-                    namespace: row.namespace.clone(),
-                    slug:      row.slug.clone(),
+                    namespace: row.kind.clone(),
+                    slug:      row.key.clone(),
                     fields:    row_fields(ns, row),
                 })
             },
@@ -780,13 +780,15 @@ pub fn resolve_typed(
 /// alternative is a document that ships with unexplained placeholders and no
 /// clue which rows caused it.
 pub fn resolve_data(
-    kinds: &Kinds,
-    reg: &Registry,
+    registry: &Registry<Closed>,
     roots: &BTreeMap<String, String>,
     repo_root: &Path,
     docs_dir: &Path,
     cfg: &dyn RegistryEnv,
-) -> (Registry, Vec<RegistryFinding>) {
+) -> (TextView, Vec<RegistryFinding>) {
+    let kinds = registry.kinds();
+    let text = TextView::of(registry);
+    let reg = &text;
     let mut done: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
     let mut findings = Vec::new();
 
@@ -795,14 +797,10 @@ pub fn resolve_data(
     // registry. An ad-hoc spike on a real registry (outside the bench harness, no committed artifact) put it at seconds a run.
     let ns_keys: BTreeSet<String> = kinds.iter().map(|k| k.name.clone()).collect();
     // The view a row resolves against: the namespace index, and the rows it cites, put in and
-    // taken out for each row. Deliberately without the corpus-level `files_read`,
-    // `unquoted_times` and `duplicates`, which nothing reads off a per-row view.
-    let mut view = Registry {
-        rows:           BTreeMap::new(),
-        by_namespace:   reg.by_namespace.clone(),
-        duplicates:     BTreeMap::new(),
-        files_read:     Vec::new(),
-        unquoted_times: Vec::new(),
+    // taken out for each row.
+    let mut view = TextView {
+        rows:    BTreeMap::new(),
+        by_kind: reg.by_kind.clone(),
     };
 
     for id in reg.rows.keys() {
@@ -823,13 +821,9 @@ pub fn resolve_data(
         );
     }
 
-    let mut out = Registry {
-        rows:           BTreeMap::new(),
-        by_namespace:   reg.by_namespace.clone(),
-        duplicates:     reg.duplicates.clone(),
-        // The same corpus, resolved, so it was read from the same files.
-        files_read:     reg.files_read.clone(),
-        unquoted_times: reg.unquoted_times.clone(),
+    let mut out = TextView {
+        rows:    BTreeMap::new(),
+        by_kind: reg.by_kind.clone(),
     };
     for (id, row) in &reg.rows {
         let mut r = row.clone();
@@ -844,10 +838,10 @@ pub fn resolve_data(
 #[allow(clippy::too_many_arguments)]
 fn resolve_row(
     id: &str,
-    reg: &Registry,
+    reg: &TextView,
     kinds: &Kinds,
     ns_keys: &BTreeSet<String>,
-    view: &mut Registry,
+    view: &mut TextView,
     roots: &BTreeMap<String, String>,
     repo_root: &Path,
     docs_dir: &Path,

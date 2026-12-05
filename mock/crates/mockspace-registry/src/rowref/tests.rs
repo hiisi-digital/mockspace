@@ -48,20 +48,20 @@ pub(super) fn refused(decls: &[String]) -> Vec<&'static str> {
 
 /// A registry of several rows across several namespaces, which the shared
 /// single-row helper cannot express and every check here needs.
-pub(super) fn reg(rows: &[(&str, &str, &[(&str, &str)])]) -> Registry {
-    let mut reg = Registry::default();
+pub(super) fn reg(rows: &[(&str, &str, &[(&str, &str)])]) -> TextView {
+    let mut reg = TextView::default();
     for (namespace, slug, fields) in rows {
-        let row = RegistryRow {
-            slug:      (*slug).into(),
-            namespace: crate::typed::fold_name(namespace),
-            source:    PathBuf::from("t.toml"),
-            fields:    fields
+        let row = TextRow {
+            key:    (*slug).into(),
+            kind:   crate::typed::fold_name(namespace),
+            source: PathBuf::from("t.toml"),
+            fields: fields
                 .iter()
                 .map(|(k, v)| (k.to_string(), v.to_string()))
                 .collect(),
         };
         let q = row.qualified();
-        reg.by_namespace
+        reg.by_kind
             .entry(crate::typed::fold_name(namespace))
             .or_default()
             .push(q.clone());
@@ -338,7 +338,7 @@ fn a_partial_slug_match_is_not_a_referrer() {
 
 /// The referrers of `q` as the reverse edges give them, which is what the view a lint and a
 /// tool are handed is built from.
-fn by_edges(r: &Registry, nss: &Kinds, q: &str) -> Vec<String> {
+fn by_edges(r: &TextView, nss: &Kinds, q: &str) -> Vec<String> {
     reverse_edges(r, nss).get(q).cloned().unwrap_or_default()
 }
 

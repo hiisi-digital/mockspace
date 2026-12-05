@@ -75,13 +75,13 @@ pub fn render_links(raw: &str, namespaces: &BTreeSet<&str>) -> String {
 /// writer's check in `registry/writer.rs`) run, so a link is checked wherever a
 /// typed row reference is and neither caller has to remember it. Calling this
 /// instead of that checks links and skips the typed fields.
-pub fn validate_links(reg: &Registry, kinds: &Kinds) -> Vec<RegistryFinding> {
+pub fn validate_links(reg: &TextView, kinds: &Kinds) -> Vec<RegistryFinding> {
     let keys = namespace_keys(kinds);
     let citing = reference_fields(kinds);
     let mut out = Vec::new();
     for row in reg.rows.values() {
         let empty = Vec::new();
-        for name in citing.get(&row.namespace).unwrap_or(&empty) {
+        for name in citing.get(&row.kind).unwrap_or(&empty) {
             let Some(raw) = row.fields.get(name) else {
                 continue;
             };
@@ -105,7 +105,7 @@ pub fn validate_links(reg: &Registry, kinds: &Kinds) -> Vec<RegistryFinding> {
 /// An argument that is not a row of a declared namespace is an error saying
 /// which of the two it failed, with the nearest slug when one is close, since a
 /// typo and an absent row call for different next steps.
-pub fn links_report(reg: &Registry, kinds: &Kinds, id: &str) -> Result<String, String> {
+pub fn links_report(reg: &TextView, kinds: &Kinds, id: &str) -> Result<String, String> {
     let id = id.trim();
     let keys = namespace_keys(kinds);
     let Some((namespace, slug)) = link_target(id, &keys) else {
@@ -170,7 +170,7 @@ pub struct Links {
 /// Sorted and without repeats. A link stated in two fields of one row is two
 /// entries, since the fields differ, and the same field listing the same row
 /// twice is one.
-pub fn links_of(reg: &Registry, kinds: &Kinds, qualified: &str) -> Links {
+pub fn links_of(reg: &TextView, kinds: &Kinds, qualified: &str) -> Links {
     let mut outgoing = BTreeSet::new();
     let mut incoming = BTreeSet::new();
     super::for_each_edge_by_field(reg, kinds, |target, source, field| {
@@ -206,7 +206,7 @@ pub fn cmd_links(cfg: &dyn RegistryEnv, id: &str) -> std::process::ExitCode {
         },
     };
     let (kinds, _) = Kinds::from_layers(&cfg.declarations());
-    match links_report(&registry, &kinds, id) {
+    match links_report(&TextView::of(&registry), &kinds, id) {
         Ok(text) => {
             print!("{text}");
             ExitCode::SUCCESS
