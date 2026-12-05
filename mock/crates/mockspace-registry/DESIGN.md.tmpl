@@ -82,7 +82,7 @@ A caller that wants the rows one expression reads asks for the kinds it names an
 
 ## The registry as text
 
-`TextView` is every row of a closed registry with its fields through `Value::text`. A `TextRow` is one row of it: its kind, its key, the file and the line of its place, and its fields. Resolving references takes a closed registry and gives a `TextView` with the references put in, with its findings; every renderer, citation and lint view reads a `TextView`. A `TextView` keeps its rows and its index of kinds to itself: a row is reached by `get` and a kind's rows by `rows_of`, and both fold the kind they are handed, so a reader never indexes by a kind it has not folded. Whatever files a row in a view, `insert`, `lend_row` or `set_fields`, folds its kind the same way, so a row put in under a kind as declared is reached under it as declared and as folded. What one reference found, a table, a row, a field or a count, is `Found`.
+`TextView` is every row of a closed registry with its fields through `Value::text`. A `TextRow` is one row of it: its kind, its key, the file and the line of its place, and its fields. Resolving references takes a closed registry and gives a `TextView` with the references put in, with its findings; every renderer, citation and lint view reads a `TextView`. A `TextView` keeps its rows and its index of kinds to itself: a row is reached by `get` and a kind's rows by `rows_of`, and both fold the kind they are handed, so a reader never indexes by a kind it has not folded. Whatever files a row in a view, `insert`, `lend_row` or `set_fields`, folds its kind the same way, in the key it files under and in the row, so a row put in under a kind as declared is reached under it as declared and as folded. What one reference found, a table, a row, a field or a count, is `Found`.
 
 ## Keys
 
@@ -100,7 +100,9 @@ A key is a path of one or more names joined `::`, written whole in `id`. A kind'
 
 ## Findings
 
-`RegistryFinding` is what a check reports: its kind, its message, the runs it blocks, and where it points, `source`, the file, and `line`, the line in it. Every finding made from a refusal takes both from the refusal's place, and every finding made from a row takes both from the row's, so a reader can sort findings by place and open each at its line. A finding about a key of the config names no file, since the config's text is read without its path.
+`RegistryFinding` is what a check reports: its kind, its message, the runs it blocks, and where it points, `source`, the file, and `line`, the line in it. Every finding made from a refusal takes both from the refusal's place, and every finding made from a row takes both from the row's, so a reader can sort findings by place and open each at its line. A finding about a whole file, such as a template, has a file and no line; a finding about a key of the config names no file, since the config's text is read without its path.
+
+The place stands once. A finding's message is the refusal's `detail`, its text without its first place; a refusal that names several places names the others there. The `Refusal` itself still displays with its place first, for a reader that shows it alone. A finding is printed by one function, as `ERROR [kind] file:line: message`, `warning` for one that does not block, with no line where it has none and no place where it has no file.
 
 A file that does not parse is one `unreadable-source` at the file and the line where the read stopped, and fails every run.
 
@@ -115,7 +117,7 @@ Behind the feature `test-support`, `contract::suite` holds a carrier to eight la
 5. A file the form cannot read gives one refusal naming the file and no row.
 6. The rows read are the same whatever order the rows and the files come in.
 7. The same bytes give the same rows, places included.
-8. The rows read do not depend on how they are split into files: five rows of two kinds, read in every partition of them into files, each with its files in order and reversed and each file's rows reversed, give the same rows, by id and fields, and the same kinds of refusal. A carrier of one row a file is held to the one partition its capacity allows, in every order.
+8. The rows read do not depend on how they are split into files: five rows of two kinds, one of them refused, read in every split of them into files, every partition in every order of its files and of each file's rows (`splits`, `5! * 2^4` of them), give the same rows, by id and fields, and the same refusals, by kind and the row they name, as the rows read one a file in the order written, which are first checked against what was written. A carrier of one row a file is held to every order of its five files.
 
 The run's `Report` names the laws that ran and those the carrier's capacity makes inapplicable; a law is never passed in silence. Each law is checked against a carrier that breaks it; law 8 against one that reads only the rows of the first kind a file names, which every other law passes.
 
@@ -127,7 +129,11 @@ The writer writes text, keeping the file as written. What it writes it reads bac
 
 Two branches that each added a row at one spot of a table file conflict as text and not as rows. The merge driver, `merge_text` behind `mock merge-registry`, merges three versions of a file by what each row is: a `Doc` is the file cut into a head and a run of `Block`s, each one row with its subtables or one plain table, keyed by `Key`, a row by its kind and `id` and a table by its dotted path, never by where it sits or what the file is called. A block is a stretch of the original bytes, with the comment lines right above its header, so the head and the blocks put back together are the file byte for byte.
 
-The cut reads the file through `tomlfuse-parse`, the reader of every row, and takes from it only where each table's header and content lie and each row's `id`. A kind and a path are named as decoded, so a quoted name and a bare one are one kind. Each block is decided on its own: one side's change is taken, both sides' same change is kept once, and a block changed two ways is a conflict marked around that block alone. A file the parse refuses, or one whose blocks cannot be keyed, an entry with no `id` or one key twice, is merged by git's text merge, so the driver is never worse than none. It sees one file, so one id added in two files is two additions, and `duplicate-id` reports it.
+The cut reads the file through `tomlfuse-parse`, the reader of every row, and takes from it only where each table's header and content lie and each row's `id`. A kind and a path are named as decoded, so a quoted name and a bare one are one kind. Each block is decided on its own: one side's change is taken, both sides' same change is kept once, and a block changed two ways is a conflict marked around that block alone. A file the parse refuses, named at its line and column, or one whose blocks cannot be keyed, an entry with no `id` or one key twice, is merged by git's text merge, so the driver is never worse than none. It sees one file, so one id added in two files is two additions, and `duplicate-id` reports it.
+
+## The strings a file writes
+
+A tool that rewrites strings of a table file in place, such as a migration of references, reads them through `strings_written`, which reads the file through `tomlfuse-parse` as every row is read. Each `WrittenString` is one string: the top-level key it sits under, the keys from there down to it, its span as written, quotes and escapes included, and its value. A file that does not parse is refused at its line.
 
 ## The schema an editor reads
 

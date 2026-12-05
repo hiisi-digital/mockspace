@@ -1,6 +1,6 @@
 # Table files of any number merging into rows: what the trunk holds at `639368c`
 
-Written before the round that builds what is missing. Each line of the plan is read against the source of `origin/dev` at `639368c`, with the file and line it rests on and the test that goes red if it stops holding, or what is missing. Round `202612050145-wbph` took part of this work (its topic `the-cut-after-two-reviews`, section "What it does to the jobs that build on it", line 27): the reader of table files and the bench moved into it. What stayed: the merge of rows across files, the law over every partition of rows into files, and the merge driver of `src/merge/` moved onto `tomlfuse-parse`.
+Written before the round that builds what is missing. Each line of what the work builds, and of what shows it finished, is read against the source of `origin/dev` at `639368c`, with the file and line it rests on and the test that goes red if it stops holding, or what is missing. Round `202612050145-wbph` took part of this work (its topic `the-cut-after-two-reviews`, section "What it does to the jobs that build on it", line 27): the reader of table files and the bench moved into it. What stayed: the merge of rows across files, the law over every partition of rows into files, and the merge driver of `src/merge/` moved onto `tomlfuse-parse`.
 
 ## Builds
 
@@ -8,7 +8,7 @@ Written before the round that builds what is missing. Each line of the plan is r
 
 Held. `load.rs:43-70` (`gathered`) hands every file of the stores to `Registry::gather` through the carrier `Table`, and `close` (`typed/registry.rs:81-130`) runs the rules over the whole set. A row's identity is its origin, kind and key (`RowId`), never its file. Tests: `typed/registry_tests.rs:62` `one_id_read_twice_is_refused_naming_every_place_across_files_and_gives_no_row`; the contract suite's law 2, `contract.rs:257` `file_is_no_part`, with its planted carrier at `tests/table_carrier_contract.rs:73`.
 
-"Merged on resolution" in the sense of one row assembled from parts written in several files is not built, and the locked design says so: `DESIGN.md.tmpl:126`, "What the crate does not do: Merge two rows of one id", and `typed/registry.rs:84-89`, a second copy of one id is `duplicate-id`. That is the open call below, not a gap of this round.
+"Merged on resolution" in the sense of one row assembled from parts written in several files is not built, and the locked design says so: `DESIGN.md.tmpl:127`, "What the crate does not do: Merge two rows of one id", and `typed/registry.rs:84-89`, a second copy of one id is `duplicate-id`. That is the open call below, not a gap of this round.
 
 ### Read through `tomlfuse-parse` and nothing else
 
