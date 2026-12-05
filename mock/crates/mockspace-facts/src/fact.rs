@@ -33,6 +33,18 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// Every kind, the set of this format.
+    pub const ALL: [Self; 8] = [
+        Self::Row,
+        Self::Id,
+        Self::File,
+        Self::Field,
+        Self::Reference,
+        Self::Citation,
+        Self::Stamp,
+        Self::Loose,
+    ];
+
     /// The word a line opens on.
     #[must_use]
     pub const fn name(self) -> &'static str {

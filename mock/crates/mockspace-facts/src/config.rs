@@ -49,17 +49,10 @@ pub struct Root {
     pub under: String,
 }
 
-/// Every setting of a run.
+/// What both shapes of a tree are read with: where a rooted reference starts, which paths a value
+/// cites, what a stamped name looks like and how long a field prints whole.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Config {
-    /// The directories read, each with its readers.
-    pub sources:           Vec<Source>,
-    /// The fields that name a row, the first one a row has wins.
-    pub identity_fields:   Vec<String>,
-    /// The fields whose plain strings are references to the id of a row.
-    pub reference_fields:  Vec<String>,
-    /// The words after which a name in a string is a reference to the id of a row.
-    pub reference_markers: Vec<String>,
+pub struct Settings {
     /// What a path cited inside a string begins with.
     pub citation_prefixes: Vec<String>,
     /// The fields whose whole value is a path.
@@ -72,6 +65,58 @@ pub struct Config {
     pub inline_max:        usize,
 }
 
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            citation_prefixes: Vec::new(),
+            citation_fields:   Vec::new(),
+            roots:             Vec::new(),
+            stamp_forms:       DEFAULT_FORMS.iter().map(|f| (*f).to_string()).collect(),
+            inline_max:        80,
+        }
+    }
+}
+
+impl Settings {
+    /// Take `key` where it is one of these settings, and say whether it was.
+    ///
+    /// # Errors
+    ///
+    /// A [`ConfigRefusal`] where the key is one of these and its value is not what it holds.
+    pub(crate) fn take(&mut self, key: &str, value: &Value) -> Result<bool, ConfigRefusal> {
+        match key {
+            "citation_prefixes" => self.citation_prefixes = strings(key, value)?,
+            "citation_fields" => self.citation_fields = strings(key, value)?,
+            "stamp_forms" => self.stamp_forms = strings(key, value)?,
+            "inline_max" => {
+                let Value::Int(n) = value else { return Err(wrong(key, "an integer")) };
+                self.inline_max = usize::try_from(*n)
+                    .ok()
+                    .filter(|n| *n > 0)
+                    .ok_or_else(|| wrong(key, "a count above zero"))?;
+            },
+            "root" => self.roots = tables(key, value, root_of)?,
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+}
+
+/// Every setting of a run over a tree read as the header of each table says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Config {
+    /// The directories read, each with its readers.
+    pub sources:           Vec<Source>,
+    /// The fields that name a row, the first one a row has wins.
+    pub identity_fields:   Vec<String>,
+    /// The fields whose plain strings are references to the id of a row.
+    pub reference_fields:  Vec<String>,
+    /// The words after which a name in a string is a reference to the id of a row.
+    pub reference_markers: Vec<String>,
+    /// What both shapes are read with.
+    pub settings:          Settings,
+}
+
 impl Default for Config {
     fn default() -> Self {
         Self {
@@ -79,11 +124,7 @@ impl Default for Config {
             identity_fields:   vec!["id".to_string(), "key".to_string()],
             reference_fields:  Vec::new(),
             reference_markers: Vec::new(),
-            citation_prefixes: Vec::new(),
-            citation_fields:   Vec::new(),
-            roots:             Vec::new(),
-            stamp_forms:       DEFAULT_FORMS.iter().map(|f| (*f).to_string()).collect(),
-            inline_max:        80,
+            settings:          Settings::default(),
         }
     }
 }
@@ -116,30 +157,23 @@ impl Config {
                 "identity_fields" => cfg.identity_fields = strings(key, value)?,
                 "reference_fields" => cfg.reference_fields = strings(key, value)?,
                 "reference_markers" => cfg.reference_markers = strings(key, value)?,
-                "citation_prefixes" => cfg.citation_prefixes = strings(key, value)?,
-                "citation_fields" => cfg.citation_fields = strings(key, value)?,
-                "stamp_forms" => cfg.stamp_forms = strings(key, value)?,
-                "inline_max" => {
-                    let Value::Int(n) = value else { return Err(wrong(key, "an integer")) };
-                    cfg.inline_max = usize::try_from(*n)
-                        .ok()
-                        .filter(|n| *n > 0)
-                        .ok_or_else(|| wrong(key, "a count above zero"))?;
-                },
                 "source" => cfg.sources = tables(key, value, source)?,
-                "root" => cfg.roots = tables(key, value, root_of)?,
-                other => return Err(ConfigRefusal(format!("unknown key `{other}`"))),
+                other => {
+                    if !cfg.settings.take(other, value)? {
+                        return Err(ConfigRefusal(format!("unknown key `{other}`")));
+                    }
+                },
             }
         }
         Ok(cfg)
     }
 }
 
-fn wrong(key: &str, wants: &str) -> ConfigRefusal {
+pub(crate) fn wrong(key: &str, wants: &str) -> ConfigRefusal {
     ConfigRefusal(format!("`{key}` holds {wants}"))
 }
 
-fn strings(key: &str, value: &Value) -> Result<Vec<String>, ConfigRefusal> {
+pub(crate) fn strings(key: &str, value: &Value) -> Result<Vec<String>, ConfigRefusal> {
     let Value::Array(items) = value else {
         return Err(wrong(key, "an array of strings"));
     };
@@ -154,7 +188,7 @@ fn strings(key: &str, value: &Value) -> Result<Vec<String>, ConfigRefusal> {
         .collect()
 }
 
-fn text(key: &str, value: &Value) -> Result<String, ConfigRefusal> {
+pub(crate) fn text(key: &str, value: &Value) -> Result<String, ConfigRefusal> {
     match value {
         Value::Text(s) => Ok(s.clone()),
         _ => Err(wrong(key, "a string")),
@@ -221,7 +255,7 @@ fn root_of(pairs: &[(String, Value)]) -> Result<Root, ConfigRefusal> {
 /// A directory of the config, from the root of the run, in its normal form: no empty step, no `.`
 /// step, `.` where nothing is left. One that is absolute or steps up with `..` is refused, so a
 /// run never reads outside its root and no fact carries a `./`.
-fn directory(key: &str, value: &Value) -> Result<String, ConfigRefusal> {
+pub(crate) fn directory(key: &str, value: &Value) -> Result<String, ConfigRefusal> {
     let given = text(key, value)?;
     if given.starts_with('/') {
         return Err(ConfigRefusal(format!("`{key}` is absolute: `{given}`")));

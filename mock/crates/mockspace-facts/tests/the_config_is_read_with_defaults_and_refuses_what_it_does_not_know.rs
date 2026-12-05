@@ -29,9 +29,13 @@ fn an_empty_config_is_the_default() {
     assert_eq!(d.sources[0].extension, "toml");
     assert_eq!(d.identity_fields, ["id", "key"]);
     assert!(d.reference_fields.is_empty() && d.reference_markers.is_empty());
-    assert!(d.citation_prefixes.is_empty() && d.citation_fields.is_empty() && d.roots.is_empty());
-    assert_eq!(d.stamp_forms.len(), DEFAULT_FORMS.len());
-    assert_eq!(d.inline_max, 80);
+    assert!(
+        d.settings.citation_prefixes.is_empty()
+            && d.settings.citation_fields.is_empty()
+            && d.settings.roots.is_empty()
+    );
+    assert_eq!(d.settings.stamp_forms.len(), DEFAULT_FORMS.len());
+    assert_eq!(d.settings.inline_max, 80);
 }
 
 #[test]
@@ -61,16 +65,16 @@ under = "documents"
     assert_eq!(c.identity_fields, ["name"]);
     assert_eq!(c.reference_fields, ["a"]);
     assert_eq!(c.reference_markers, ["see: "]);
-    assert_eq!(c.citation_prefixes, ["docs/"]);
-    assert_eq!(c.citation_fields, ["doc"]);
-    assert_eq!(c.stamp_forms, ["NNNN$"]);
-    assert_eq!(c.inline_max, 5);
+    assert_eq!(c.settings.citation_prefixes, ["docs/"]);
+    assert_eq!(c.settings.citation_fields, ["doc"]);
+    assert_eq!(c.settings.stamp_forms, ["NNNN$"]);
+    assert_eq!(c.settings.inline_max, 5);
     assert_eq!(c.sources[0].under, "rows");
     assert_eq!(c.sources[0].readers, ["file-row"]);
     assert_eq!(c.sources[0].extension, "");
     assert_eq!(c.sources[0].space, "closed");
-    assert_eq!(c.roots[0].name, "docs");
-    assert_eq!(c.roots[0].under, "documents");
+    assert_eq!(c.settings.roots[0].name, "docs");
+    assert_eq!(c.settings.roots[0].under, "documents");
 }
 
 #[test]
