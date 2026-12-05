@@ -2345,14 +2345,14 @@ fn registry_gate(
                     Level::Info | Level::Warn => {
                         eprintln!(
                             "{}",
-                            registry_report::printed(&f, registry_report::Verdict::Warning)
+                            registry_report::printed(&f, registry_report::Label::Warning)
                         );
                     },
                     Level::Error => {
                         errors += 1;
                         eprintln!(
                             "{}",
-                            registry_report::printed(&f, registry_report::Verdict::Error)
+                            registry_report::printed(&f, registry_report::Label::Error)
                         );
                     },
                 }

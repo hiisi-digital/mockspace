@@ -122,14 +122,14 @@ fn a_finding_is_printed_with_its_place_once() {
     let mut f = finding("wrong-type");
     f.line = Some(7);
     assert_eq!(
-        printed(&f, Verdict::Error),
+        printed(&f, Label::Error),
         "  ERROR [wrong-type] /r/a.toml:7: m"
     );
     f.line = None;
     assert_eq!(
-        printed(&f, Verdict::Warning),
+        printed(&f, Label::Warning),
         "  warning [wrong-type] /r/a.toml: m"
     );
     f.source = None;
-    assert_eq!(printed(&f, Verdict::Error), "  ERROR [wrong-type]: m");
+    assert_eq!(printed(&f, Label::Error), "  ERROR [wrong-type]: m");
 }

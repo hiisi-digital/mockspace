@@ -16,9 +16,10 @@ use std::path::Path;
 
 use crate::registry::RegistryFinding;
 
-/// How a printed finding is labelled.
+/// What a printed finding is labelled: every finding of the registry is an error, and the one
+/// warning is a key of the config that nothing reads, at the level its lint setting gives it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Verdict {
+pub(crate) enum Label {
     Error,
     Warning,
 }
@@ -28,17 +29,17 @@ pub(crate) fn report(findings: impl IntoIterator<Item = RegistryFinding>) -> usi
     let mut errors = 0;
     for f in findings {
         errors += 1;
-        eprintln!("{}", printed(&f, Verdict::Error));
+        eprintln!("{}", printed(&f, Label::Error));
     }
     errors
 }
 
 /// The one printed line of a finding: `  ERROR [kind] file:line: message`, or `warning` for one
 /// that does not block, with ` file` where it has no line and no place where it has no file.
-pub(crate) fn printed(f: &RegistryFinding, level: Verdict) -> String {
+pub(crate) fn printed(f: &RegistryFinding, level: Label) -> String {
     let label = match level {
-        Verdict::Error => "ERROR",
-        Verdict::Warning => "warning",
+        Label::Error => "ERROR",
+        Label::Warning => "warning",
     };
     let at = match (&f.source, f.line) {
         (Some(file), Some(line)) => format!(" {}:{line}", file.display()),

@@ -11,31 +11,45 @@ use std::path::{Path, PathBuf};
 use super::{Reading, References, finding, read_by_the_resolver};
 use crate::{Kinds, RegistryFinding, TextRow};
 
-/// The text of the files rows were read from, each asked for once.
+/// A file rows were read from: its text, and where each field of each row stands in it.
+struct Placed {
+    text:   String,
+    ranges: BTreeMap<(u32, String), core::ops::Range<usize>>,
+}
+
+/// The files rows were read from, each asked for once and read once.
 struct Texts<'f, F: Fn(&Path) -> Option<String>> {
     read: &'f F,
-    kept: BTreeMap<PathBuf, Option<String>>,
+    kept: BTreeMap<PathBuf, Option<Placed>>,
 }
 
 impl<F: Fn(&Path) -> Option<String>> Texts<'_, F> {
-    fn of(&mut self, file: &Path) -> Option<&str> {
+    fn of(&mut self, file: &Path) -> Option<&Placed> {
         self.kept
             .entry(file.to_path_buf())
-            .or_insert_with(|| (self.read)(file))
-            .as_deref()
+            .or_insert_with(|| {
+                (self.read)(file).map(|text| {
+                    let ranges = crate::typed::value_ranges(text.as_bytes());
+                    Placed {
+                        text,
+                        ranges,
+                    }
+                })
+            })
+            .as_ref()
     }
 
     /// The line of `file` the `nth` placeholder written as `whole` in the value of `field` of the
     /// row that starts on `row_line` stands on, counted in a multi-line string. The row's own line
     /// where the text of the file is not to be had or does not hold it.
     fn line_of(&mut self, row: &TextRow, field: &str, whole: &str, nth: usize) -> u32 {
-        let Some(text) = self.of(&row.source) else { return row.line };
-        let Some(value) = crate::typed::value_range(text.as_bytes(), row.line, field) else {
+        let Some(placed) = self.of(&row.source) else { return row.line };
+        let Some(value) = placed.ranges.get(&(row.line, field.to_string())) else {
             return row.line;
         };
-        let held = &text[value.clone()];
+        let held = &placed.text[value.clone()];
         let at = held.match_indices(whole).nth(nth).map_or(0, |(at, _)| at);
-        crate::typed::line_of(text.as_bytes(), value.start + at)
+        crate::typed::line_of(placed.text.as_bytes(), value.start + at)
     }
 }
 

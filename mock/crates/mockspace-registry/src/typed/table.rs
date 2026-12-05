@@ -54,31 +54,30 @@ impl Carrier for Table {
     }
 }
 
-/// Where the value of `field` stands in the bytes of a table file, for the row that starts on
-/// `row_line`: the byte range of the written value, quotes and a multi-line string included.
-pub(crate) fn value_range(
+/// Where the value of each field stands in the bytes of a table file, by the line its row starts on
+/// and the name of the field: the byte range of the written value, quotes and a multi-line string
+/// included. Empty where the bytes are no table file.
+pub(crate) fn value_ranges(
     bytes: &[u8],
-    row_line: u32,
-    field: &str,
-) -> Option<core::ops::Range<usize>> {
-    with_toml(bytes, |root| {
+) -> std::collections::BTreeMap<(u32, String), core::ops::Range<usize>> {
+    let mut out = std::collections::BTreeMap::new();
+    let _ = with_toml(bytes, |root| {
         for top in root
             .children()
             .filter(|t| t.holds() == Holds::ArrayOfTables)
         {
-            for table in top.children().filter(|t| line_at(bytes, t) == row_line) {
+            for table in top.children() {
+                let row_line = line_at(bytes, &table);
                 for c in table.children() {
                     let name = c.key().map(|k| text_of(k.name())).unwrap_or_default();
-                    if name == field {
-                        return c.value_span();
+                    if let Some(span) = c.value_span() {
+                        out.entry((row_line, name)).or_insert(span);
                     }
                 }
             }
         }
-        None
-    })
-    .ok()
-    .flatten()
+    });
+    out
 }
 
 /// The first line an entry is written on.
