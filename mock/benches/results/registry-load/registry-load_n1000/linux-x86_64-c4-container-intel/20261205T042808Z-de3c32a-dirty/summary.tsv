@@ -1,0 +1,5 @@
+# schema_v1	timestamp	git_commit	benchmark	variant	n	mode	median_ns	ci_lo_ns	ci_hi_ns
+1796445056	de3c32a-dirty	registry-load_n1000	table_all	1000	warm	5522174.8	5522174.8	5661574.5
+1796445056	de3c32a-dirty	registry-load_n1000	table_one	1000	warm	2839439.9	2839439.9	3054337.1
+1796445056	de3c32a-dirty	registry-load_n1000	today_all	1000	warm	7316555.9	7316555.9	7579469.0
+1796445056	de3c32a-dirty	registry-load_n1000	today_one	1000	warm	1736248.6	1736248.6	1785104.0

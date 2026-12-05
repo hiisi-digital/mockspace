@@ -29,11 +29,11 @@ Verification: `cargo test -p mockspace-registry typed::table`: rows with their p
 
 Verification: `cargo test -p mockspace-registry --features test-support typed` and the test binary `tests/table_carrier_contract.rs`: all seven laws over `Table`, each law also run against a planted carrier that breaks it and refused for what it names; the four compile-fail doc tests pinned to E0451, E0599, E0599 and E0308, each beside a control that builds; duplicates, branches past a key that sorts between, the fold, a refused row's id counted and a withheld id giving no row.
 
-## CHANGE: step 5, the bench `registry-load`: `benches/registry-load/`
+## CHANGE: step 5, the bench `registry-load`: `mock/benches/registry-load/`
 
-Arms: today's loader, and the table carrier with the gather and `close`, each also for the partial load of one kind, over generated registries of 100, 1000 and 10000 rows and one of fifteen kinds over 3000 rows. Run with `cargo mock bench run registry-load`, results committed.
+Arms: today's loader, and the table carrier with the gather and `close`, each also for the partial load of one kind, over generated registries of 100, 1000 and 10000 rows of three kinds and one of fifteen kinds over 3000 rows, made by the support crate `registry-load-world` in the untimed setup. The harness reads `<mock>/benches/` only, so the bench tree is `mock/benches/`, made by `cargo mock bench init`, and not the older `benches/` the doc changelist names. Run with `cargo mock bench run registry-load`, results committed with a findings note in `mock/research/`.
 
-Verification: the run directory exists under `benches/results/registry-load/` and is committed before step 6.
+Verification: the run directory exists under `mock/benches/results/registry-load/` and is committed before step 6.
 
 ## CHANGE: step 6, the switch, in the crate and the engine
 
