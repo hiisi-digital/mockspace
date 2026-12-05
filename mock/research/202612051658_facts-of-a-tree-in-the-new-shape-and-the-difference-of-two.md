@@ -71,7 +71,7 @@ Everything else is gone and new. The exit code is 0 for no difference, 1 for a d
 
 ## What the runs over a real registry directory showed
 
-Holds for: the release binary built from the branch head, read-only over the working tree of one member repository's registry directory (420 rows in 22 files, no file that is no row, no row without an `id`), on 5 December 2026.
+Holds for: the release binary built from the branch head, read-only over the working tree of one member repository's registry directory (420 rows in 7 files, no `loose` fact, every row with an `id`), on 5 December 2026.
 
 - Read as the header of each table says, with the member's own list of reference fields: 5439 lines (3960 `field`, 420 each of `row`, `id` and `file`, 26 `reference`, 193 `stamp`), exit 0, nothing on stderr. Two runs print equal bytes, and the binary's own difference of the two outputs is empty with exit 0. The 5439 lines are the lines the binary printed before the change that folds the place's space.
 - Read as a declared tree, with the member's own `[[registry.namespace]]` declarations as the config's kinds: 5452 lines, exit 0, nothing on stderr, so the registry types and closes all 420 rows without a refusal.
