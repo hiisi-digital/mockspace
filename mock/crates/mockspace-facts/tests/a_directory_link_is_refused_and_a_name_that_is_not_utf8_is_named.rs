@@ -102,3 +102,19 @@ fn a_file_name_that_is_not_utf8_is_a_refusal_and_the_rest_is_read() {
             .any(|f| f.line().starts_with("row\tk::a\t"))
     );
 }
+
+#[test]
+fn the_refusals_come_sorted_by_file_whatever_order_the_directory_lists_in() {
+    let tmp = scratch::tempdir().unwrap();
+    write(tmp.path(), "reg/a.toml", "[[k]]\nid = \"a\"\n");
+    let names = ["k", "b", "z", "a", "m", "c", "y", "d", "x", "e", "w", "f", "q", "h", "u"];
+    for name in names {
+        symlink("..", tmp.path().join("reg").join(name)).unwrap();
+    }
+    let run = run(tmp.path(), REG);
+    let files: Vec<&str> = run.refusals.iter().map(|r| r.file.as_str()).collect();
+    assert_eq!(files.len(), names.len());
+    let mut sorted = files.clone();
+    sorted.sort_unstable();
+    assert_eq!(files, sorted);
+}

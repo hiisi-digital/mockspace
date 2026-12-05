@@ -51,7 +51,7 @@ impl Value {
             Self::Table(pairs) => {
                 let parts: Vec<String> = pairs
                     .iter()
-                    .map(|(k, v)| format!("{k} = {}", v.render_inner()))
+                    .map(|(k, v)| format!("{} = {}", toml_key(k), v.render_inner()))
                     .collect();
                 format!("{{{}}}", parts.join(", "))
             },
@@ -94,6 +94,15 @@ fn toml_float(x: f64) -> String {
     } else {
         format!("{x:?}")
     }
+}
+
+/// A key of a table as TOML writes it: bare where it is letters, digits, `_` and `-`, else a quoted
+/// string, so a key that holds `=` or `,` cannot be taken for what it is not.
+fn toml_key(k: &str) -> String {
+    let bare = !k.is_empty()
+        && k.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+    if bare { k.to_string() } else { quoted(k) }
 }
 
 fn quoted(s: &str) -> String {

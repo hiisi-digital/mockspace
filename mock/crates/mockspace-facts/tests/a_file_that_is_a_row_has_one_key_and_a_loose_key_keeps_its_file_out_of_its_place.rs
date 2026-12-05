@@ -110,7 +110,7 @@ fn a_loose_key_is_no_path_and_its_file_is_a_file_fact() {
         "{all:?}"
     );
     assert!(
-        all.contains(&"file\tloose::title\ta.toml".to_string()),
+        all.contains(&"file\tloose::title\ta.toml\tholds=scalar".to_string()),
         "{all:?}"
     );
     for line in all
@@ -142,21 +142,82 @@ fn a_moved_file_with_a_loose_key_changes_its_file_facts_and_nothing_else() {
             .chain(kinds(&new).iter())
             .all(|k| *k == "file")
     );
-    assert!(new.iter().all(|l| l.ends_with("sub/b.toml")));
+    assert!(new.iter().all(|l| l.contains("\tsub/b.toml")));
+}
+
+/// A tree of two files, `a.toml` and `b.toml`, each holding the loose key `meta`.
+fn two_loose(a: &str, b: &str) -> Vec<String> {
+    let tmp = scratch::tempdir().unwrap();
+    write(tmp.path(), "a.toml", a);
+    write(tmp.path(), "b.toml", b);
+    lines(tmp.path(), "")
 }
 
 #[test]
-fn two_files_with_one_loose_key_print_two_loose_lines_and_two_file_lines() {
-    let tmp = scratch::tempdir().unwrap();
-    write(tmp.path(), "a.toml", "title = \"x\"\n");
-    write(tmp.path(), "b.toml", "title = \"y\"\n");
-    let all = lines(tmp.path(), "");
+fn two_files_with_their_loose_keys_swapped_print_different_bytes() {
+    let one = two_loose("meta = \"x\"\n", "[meta]\nk = 1\n");
+    let other = two_loose("[meta]\nk = 1\n", "meta = \"x\"\n");
+    assert_ne!(one, other);
+    assert!(
+        one.contains(&"file\tloose::meta\ta.toml\tholds=scalar".to_string()),
+        "{one:?}"
+    );
+    assert!(
+        one.contains(&"file\tloose::meta\tb.toml\tholds=table".to_string()),
+        "{one:?}"
+    );
+    assert!(
+        other.contains(&"file\tloose::meta\ta.toml\tholds=table".to_string()),
+        "{other:?}"
+    );
+}
+
+#[test]
+fn the_loose_line_holds_no_path_and_the_pair_is_told_by_the_file_line() {
+    let all = two_loose("meta = \"x\"\n", "[meta]\nk = 1\n");
+    let loose: Vec<&String> = all.iter().filter(|l| l.starts_with("loose\t")).collect();
+    assert_eq!(loose.len(), 2);
+    assert!(loose.iter().all(|l| !l.contains(".toml")), "{loose:?}");
+}
+
+#[test]
+fn two_files_with_one_loose_key_in_one_shape_print_two_file_lines() {
+    let all = two_loose("meta = \"x\"\n", "meta = \"y\"\n");
     assert_eq!(
         all.iter()
-            .filter(|l| l.as_str() == "loose\tloose::title\tscalar")
+            .filter(|l| l.as_str() == "loose\tloose::meta\tscalar")
             .count(),
         2
     );
-    assert!(all.contains(&"file\tloose::title\ta.toml".to_string()));
-    assert!(all.contains(&"file\tloose::title\tb.toml".to_string()));
+    assert!(all.contains(&"file\tloose::meta\ta.toml\tholds=scalar".to_string()));
+    assert!(all.contains(&"file\tloose::meta\tb.toml\tholds=scalar".to_string()));
+}
+
+#[test]
+fn a_moved_file_with_a_loose_key_in_two_shapes_changes_only_its_file_fact() {
+    let tmp = scratch::tempdir().unwrap();
+    write(tmp.path(), "a.toml", "meta = \"x\"\n");
+    write(tmp.path(), "b.toml", "[meta]\nk = 1\n");
+    let before = lines(tmp.path(), "");
+    fs::create_dir_all(tmp.path().join("sub")).unwrap();
+    fs::rename(tmp.path().join("b.toml"), tmp.path().join("sub/c.toml")).unwrap();
+    let (gone, new) = diff(&before, &lines(tmp.path(), ""));
+    assert_eq!(gone, ["file\tloose::meta\tb.toml\tholds=table"]);
+    assert_eq!(new, ["file\tloose::meta\tsub/c.toml\tholds=table"]);
+}
+
+#[test]
+fn of_forty_files_of_one_key_the_first_in_sorted_order_is_the_one_read() {
+    let tmp = scratch::tempdir().unwrap();
+    for i in (0 .. 40).rev() {
+        write(tmp.path(), &format!("closed/d{i:02}/same"), "x\n");
+    }
+    let run = run(tmp.path(), FILE_ROWS);
+    assert_eq!(run.refusals.len(), 39);
+    let all: Vec<String> = run.facts.iter().map(|f| f.line()).collect();
+    assert!(
+        all.contains(&"file\tclosed::same\tclosed/d00/same".to_string()),
+        "{all:?}"
+    );
+    assert!(run.refusals.iter().all(|r| r.file != "closed/d00/same"));
 }

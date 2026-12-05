@@ -16,9 +16,11 @@ pub enum Kind {
     Row,
     /// A row names itself.
     Id,
-    /// Where a row is written.
+    /// Where a row, or a key of a file that is no row, is written. The only fact with a path in it
+    /// besides a citation; a loose key's carries `holds=` with the key's shape.
     File,
-    /// One field of a row.
+    /// One field of a row. A value that is not a string carries `type=`, and one above the config's
+    /// length is its digest, with `digest=` and `len=`.
     Field,
     /// A written reference and what it points at.
     Reference,

@@ -84,7 +84,7 @@ pub struct Tree {
 pub struct Reached {
     /// `exists`, `missing` or `ambiguous`.
     pub state:  &'static str,
-    /// The names after the file the reference reached, which this job does not check.
+    /// The names after the file the reference reached, which are not checked.
     pub anchor: Option<String>,
 }
 

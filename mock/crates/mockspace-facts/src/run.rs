@@ -127,6 +127,9 @@ pub fn facts(root: &Path, config: &Config, readers: &[&dyn RowReader]) -> Run {
         emit_item(it, &lookup, &mut out);
     }
     out.sort_by_cached_key(Fact::line);
+    // Sorted, so the order a run reports in does not depend on the order a directory lists in.
+    got.refusals
+        .sort_by(|a, b| (&a.file, &a.reason).cmp(&(&b.file, &b.reason)));
     Run {
         facts:    out,
         refusals: got.refusals,
@@ -156,7 +159,8 @@ fn read_file(read: &SourceRead, file: &str, got: &mut Gathered) {
         // The place of a loose key holds no path: the file it is written in is a `file` fact.
         let place = format!("loose::{}", l.key);
         got.loose.push(Fact::new(Kind::Loose, &place, l.holds));
-        got.loose.push(Fact::new(Kind::File, &place, file));
+        got.loose
+            .push(Fact::new(Kind::File, &place, file).with("holds", l.holds));
     }
     let all_read = oks.len() == read.readers.len();
     let same_count = oks.iter().all(|o| o.1.rows.len() == first.1.rows.len());

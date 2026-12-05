@@ -117,3 +117,68 @@ fn a_float_that_is_nan_is_equal_to_itself_and_a_reading_names_no_reader_for_it()
     let all = of("[[k]]\nid = \"a\"\nn = nan\n");
     assert!(all.iter().all(|l| !l.contains("reader=")), "{all:?}");
 }
+
+#[test]
+fn a_table_key_is_quoted_as_toml_needs_and_two_tables_that_differ_print_differently() {
+    let joined = of("[[k]]\nid = \"a\"\nt = { a = 1, b = 2 }\n");
+    let single = of("[[k]]\nid = \"a\"\nt = { \"a = 1, b\" = 2 }\n");
+    assert_eq!(
+        field(&joined, "t"),
+        "field\tk::a::t\t{a = 1, b = 2}\ttype=table"
+    );
+    assert_eq!(
+        field(&single, "t"),
+        "field\tk::a::t\t{\"a = 1, b\" = 2}\ttype=table"
+    );
+    let spaced = of("[[k]]\nid = \"a\"\nt = { \"x y\" = 1, \"\" = 2, z-1_ = 3 }\n");
+    assert_eq!(
+        field(&spaced, "t"),
+        "field\tk::a::t\t{\"x y\" = 1, \"\" = 2, z-1_ = 3}\ttype=table"
+    );
+}
+
+/// What a line holds for the one character `c` between two letters: the escape the format names.
+fn escaped(c: char) -> String {
+    match c {
+        '\t' => "\\t".to_string(),
+        '\n' => "\\n".to_string(),
+        '\r' => "\\r".to_string(),
+        c => format!("\\u{:04x}", u32::from(c)),
+    }
+}
+
+#[test]
+fn every_control_character_and_both_line_separators_are_escaped() {
+    let chars: Vec<char> = (0x00 ..= 0x1F)
+        .chain(0x7F ..= 0x9F)
+        .chain([0x2028, 0x2029])
+        .map(|n| char::from_u32(n).unwrap())
+        .collect();
+    let mut rows = String::new();
+    for c in &chars {
+        rows.push_str(&format!(
+            "[[k]]\nid = \"c{:04x}\"\nv = \"x\\u{:04x}y\"\n\n",
+            u32::from(*c),
+            u32::from(*c)
+        ));
+    }
+    let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+    write(tmp.path(), "a.toml", &rows);
+    let all = lines(tmp.path(), "");
+    for c in &chars {
+        let want = format!("field\tk::c{:04x}::v\tx{}y", u32::from(*c), escaped(*c));
+        assert!(
+            all.contains(&want),
+            "U+{:04X}: {want:?} not in the lines",
+            u32::from(*c)
+        );
+    }
+    for line in &all {
+        assert!(
+            !line
+                .chars()
+                .any(|ch| (ch.is_control() && ch != '\t') || ch == '\u{2028}' || ch == '\u{2029}'),
+            "{line:?}"
+        );
+    }
+}
