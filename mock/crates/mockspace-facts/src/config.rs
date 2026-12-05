@@ -1,0 +1,217 @@
+//--------------------------------------------------------------------------------------------------
+// Copyright (c) 2026                   orgrinrt                 ort@hiisi.digital
+// SPDX-License-Identifier: MPL-2.0     https://mozilla.org/MPL/2.0        contact@hiisi.digital
+//--------------------------------------------------------------------------------------------------
+
+//! What a run is told: where the rows are, and what in them is a reference, a citation or a stamp.
+//!
+//! The crate names no tree. Every value that differs from tree to tree is here, with a default
+//! that finds nothing of its own, and a key the config does not know is refused by name.
+
+use core::fmt;
+
+use crate::row::Value;
+use crate::stamp::DEFAULT_FORMS;
+use crate::toml::{value_of, with_toml};
+
+/// A directory of rows and how its files are read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Source {
+    /// The directory, from the root of the run. `.` is the root.
+    pub under:     String,
+    /// The names of the readers each file is read by, from the readers the run is handed. More
+    /// than one is a check that they read the file alike.
+    pub readers:   Vec<String>,
+    /// The files read: those whose name ends in `.` and this. Empty takes the files whose name has
+    /// no dot.
+    pub extension: String,
+    /// What a reader that files rows under no space of its own calls this source's rows.
+    pub space:     String,
+}
+
+impl Default for Source {
+    fn default() -> Self {
+        Self {
+            under:     ".".to_string(),
+            readers:   vec!["table-file".to_string()],
+            extension: "toml".to_string(),
+            space:     String::new(),
+        }
+    }
+}
+
+/// A name a rooted reference starts at, and the directory it stands for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Root {
+    /// The first name of the reference, as written.
+    pub name:  String,
+    /// The directory, from the root of the run.
+    pub under: String,
+}
+
+/// Every setting of a run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Config {
+    /// The directories read, each with its readers.
+    pub sources:           Vec<Source>,
+    /// The fields that name a row, the first one a row has wins.
+    pub identity_fields:   Vec<String>,
+    /// The fields whose plain strings are references to the id of a row.
+    pub reference_fields:  Vec<String>,
+    /// The words after which a name in a string is a reference to the id of a row.
+    pub reference_markers: Vec<String>,
+    /// What a path cited inside a string begins with.
+    pub citation_prefixes: Vec<String>,
+    /// The fields whose whole value is a path.
+    pub citation_fields:   Vec<String>,
+    /// Where a rooted reference starts.
+    pub roots:             Vec<Root>,
+    /// The forms a stamped name takes, tried in order.
+    pub stamp_forms:       Vec<String>,
+    /// The longest value a `field` fact prints whole.
+    pub inline_max:        usize,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            sources:           vec![Source::default()],
+            identity_fields:   vec!["id".to_string(), "key".to_string()],
+            reference_fields:  Vec::new(),
+            reference_markers: Vec::new(),
+            citation_prefixes: Vec::new(),
+            citation_fields:   Vec::new(),
+            roots:             Vec::new(),
+            stamp_forms:       DEFAULT_FORMS.iter().map(|f| (*f).to_string()).collect(),
+            inline_max:        80,
+        }
+    }
+}
+
+/// Why a config was refused.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConfigRefusal(pub String);
+
+impl fmt::Display for ConfigRefusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl Config {
+    /// Read a config from TOML text. A key left out keeps its default.
+    ///
+    /// # Errors
+    ///
+    /// A [`ConfigRefusal`] naming the key, where the text is no TOML, a key is not one the config
+    /// has, or a value is not what its key holds.
+    pub fn from_text(text: &str) -> Result<Self, ConfigRefusal> {
+        let root = with_toml(text.as_bytes(), value_of).map_err(ConfigRefusal)?;
+        let Value::Table(top) = root else {
+            return Err(ConfigRefusal("the config is no table".to_string()));
+        };
+        let mut cfg = Self::default();
+        for (key, value) in &top {
+            match key.as_str() {
+                "identity_fields" => cfg.identity_fields = strings(key, value)?,
+                "reference_fields" => cfg.reference_fields = strings(key, value)?,
+                "reference_markers" => cfg.reference_markers = strings(key, value)?,
+                "citation_prefixes" => cfg.citation_prefixes = strings(key, value)?,
+                "citation_fields" => cfg.citation_fields = strings(key, value)?,
+                "stamp_forms" => cfg.stamp_forms = strings(key, value)?,
+                "inline_max" => {
+                    let Value::Int(n) = value else { return Err(wrong(key, "an integer")) };
+                    cfg.inline_max =
+                        usize::try_from(*n).map_err(|_| wrong(key, "a count above zero"))?;
+                },
+                "source" => cfg.sources = tables(key, value, source)?,
+                "root" => cfg.roots = tables(key, value, root_of)?,
+                other => return Err(ConfigRefusal(format!("unknown key `{other}`"))),
+            }
+        }
+        Ok(cfg)
+    }
+}
+
+fn wrong(key: &str, wants: &str) -> ConfigRefusal {
+    ConfigRefusal(format!("`{key}` holds {wants}"))
+}
+
+fn strings(key: &str, value: &Value) -> Result<Vec<String>, ConfigRefusal> {
+    let Value::Array(items) = value else {
+        return Err(wrong(key, "an array of strings"));
+    };
+    items
+        .iter()
+        .map(|i| {
+            match i {
+                Value::Text(s) => Ok(s.clone()),
+                _ => Err(wrong(key, "an array of strings")),
+            }
+        })
+        .collect()
+}
+
+fn text(key: &str, value: &Value) -> Result<String, ConfigRefusal> {
+    match value {
+        Value::Text(s) => Ok(s.clone()),
+        _ => Err(wrong(key, "a string")),
+    }
+}
+
+fn tables<T>(
+    key: &str,
+    value: &Value,
+    each: fn(&[(String, Value)]) -> Result<T, ConfigRefusal>,
+) -> Result<Vec<T>, ConfigRefusal> {
+    let Value::Array(items) = value else {
+        return Err(wrong(key, "an array of tables"));
+    };
+    items
+        .iter()
+        .map(|i| {
+            match i {
+                Value::Table(pairs) => each(pairs),
+                _ => Err(wrong(key, "an array of tables")),
+            }
+        })
+        .collect()
+}
+
+fn source(pairs: &[(String, Value)]) -> Result<Source, ConfigRefusal> {
+    let mut out = Source::default();
+    for (key, value) in pairs {
+        match key.as_str() {
+            "under" => out.under = text("source.under", value)?,
+            "readers" => out.readers = strings("source.readers", value)?,
+            "extension" => out.extension = text("source.extension", value)?,
+            "space" => out.space = text("source.space", value)?,
+            other => return Err(ConfigRefusal(format!("unknown key `source.{other}`"))),
+        }
+    }
+    Ok(out)
+}
+
+fn root_of(pairs: &[(String, Value)]) -> Result<Root, ConfigRefusal> {
+    let (mut name, mut under) = (None, None);
+    for (key, value) in pairs {
+        match key.as_str() {
+            "name" => name = Some(text("root.name", value)?),
+            "under" => under = Some(text("root.under", value)?),
+            other => return Err(ConfigRefusal(format!("unknown key `root.{other}`"))),
+        }
+    }
+    match (name, under) {
+        (Some(name), Some(under)) => {
+            Ok(Root {
+                name,
+                under,
+            })
+        },
+        _ => {
+            Err(ConfigRefusal(
+                "a `root` has a `name` and an `under`".to_string(),
+            ))
+        },
+    }
+}

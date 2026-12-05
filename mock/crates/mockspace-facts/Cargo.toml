@@ -22,3 +22,7 @@ sha2 = "0.10"
 [dev-dependencies]
 mockspace-registry = { path = "../mockspace-registry" }
 mockspace-manifest = { path = "../../../mockspace-manifest", features = ["_internal-test-scratch"] }
+
+[[bin]]
+name = "mockspace-facts"
+path = "src/main.rs"
