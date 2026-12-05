@@ -55,19 +55,40 @@ impl Item {
     }
 }
 
+/// What a source says of how its files are read.
+struct SourceRead<'a> {
+    root:    &'a Path,
+    readers: &'a [&'a dyn RowReader],
+    space:   &'a str,
+    config:  &'a Config,
+}
+
+/// What reading adds to: the rows, the loose facts and the refusals of a run.
+#[derive(Default)]
+struct Gathered {
+    items:    Vec<Item>,
+    loose:    Vec<Fact>,
+    refusals: Vec<Refusal>,
+}
+
+/// What a value is resolved against: the config, the rows of the run and the files under its root.
+struct Lookup<'a> {
+    config: &'a Config,
+    index:  &'a Index,
+    tree:   &'a Tree,
+}
+
 /// Read `root` as `config` says, through `readers`, and give its facts. Nothing is written.
 #[must_use]
 pub fn facts(root: &Path, config: &Config, readers: &[&dyn RowReader]) -> Run {
-    let mut refusals = Vec::new();
-    let mut loose = Vec::new();
-    let mut items = Vec::new();
+    let mut got = Gathered::default();
     for source in &config.sources {
         let mut chosen: Vec<&dyn RowReader> = Vec::new();
         for name in &source.readers {
             match readers.iter().find(|r| r.name() == name) {
                 Some(r) => chosen.push(*r),
                 None => {
-                    refusals.push(Refusal {
+                    got.refusals.push(Refusal {
                         file:   source.under.clone(),
                         reason: format!("no reader named `{name}` was given to the run"),
                     });
@@ -77,54 +98,46 @@ pub fn facts(root: &Path, config: &Config, readers: &[&dyn RowReader]) -> Run {
         if chosen.len() != source.readers.len() {
             continue;
         }
-        let start = items.len();
-        for file in files_of(root, source, &mut refusals) {
-            read_file(
-                root,
-                &file,
-                &chosen,
-                &source.space,
-                config,
-                &mut items,
-                &mut loose,
-                &mut refusals,
-            );
+        let start = got.items.len();
+        let read = SourceRead {
+            root,
+            readers: &chosen,
+            space: &source.space,
+            config,
+        };
+        for file in files_of(root, source, &mut got.refusals) {
+            read_file(&read, &file, &mut got);
         }
         if chosen.iter().any(|r| r.keyed_by_file()) {
-            refuse_repeated_keys(&mut items, start, &mut refusals);
+            refuse_repeated_keys(&mut got.items, start, &mut got.refusals);
         }
     }
     let mut index = Index::default();
-    for it in &items {
+    for it in &got.items {
         index.add(&it.row.space, &it.key);
     }
     let tree = Tree::new(root);
-    let mut out: Vec<Fact> = loose;
-    for it in &items {
-        emit_item(it, config, &index, &tree, &mut out);
+    let lookup = Lookup {
+        config,
+        index: &index,
+        tree: &tree,
+    };
+    let mut out: Vec<Fact> = std::mem::take(&mut got.loose);
+    for it in &got.items {
+        emit_item(it, &lookup, &mut out);
     }
     out.sort_by_cached_key(Fact::line);
     Run {
-        facts: out,
-        refusals,
+        facts:    out,
+        refusals: got.refusals,
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn read_file(
-    root: &Path,
-    file: &str,
-    readers: &[&dyn RowReader],
-    space: &str,
-    config: &Config,
-    items: &mut Vec<Item>,
-    loose: &mut Vec<Fact>,
-    refusals: &mut Vec<Refusal>,
-) {
-    let bytes = match fs::read(root.join(file)) {
+fn read_file(read: &SourceRead, file: &str, got: &mut Gathered) {
+    let bytes = match fs::read(read.root.join(file)) {
         Ok(b) => b,
         Err(e) => {
-            refusals.push(Refusal {
+            got.refusals.push(Refusal {
                 file:   file.to_string(),
                 reason: format!("cannot read: {e}"),
             });
@@ -132,24 +145,24 @@ fn read_file(
         },
     };
     let mut oks = Vec::new();
-    for r in readers {
-        match r.read(file, &bytes, space) {
-            Ok(read) => oks.push((r.name().to_string(), read)),
-            Err(refusal) => refusals.push(refusal),
+    for r in read.readers {
+        match r.read(file, &bytes, read.space) {
+            Ok(rows) => oks.push((r.name().to_string(), rows)),
+            Err(refusal) => got.refusals.push(refusal),
         }
     }
     let Some(first) = oks.first() else { return };
     for l in &first.1.loose {
         // The place of a loose key holds no path: the file it is written in is a `file` fact.
         let place = format!("loose::{}", l.key);
-        loose.push(Fact::new(Kind::Loose, &place, l.holds));
-        loose.push(Fact::new(Kind::File, &place, file));
+        got.loose.push(Fact::new(Kind::Loose, &place, l.holds));
+        got.loose.push(Fact::new(Kind::File, &place, file));
     }
-    let all_read = oks.len() == readers.len();
+    let all_read = oks.len() == read.readers.len();
     let same_count = oks.iter().all(|o| o.1.rows.len() == first.1.rows.len());
     let mut push = |row: &Row, reader: Option<&str>| {
-        let (key, id_of) = key_of(row, &config.identity_fields);
-        items.push(Item {
+        let (key, id_of) = key_of(row, &read.config.identity_fields);
+        got.items.push(Item {
             file: file.to_string(),
             reader: reader.map(str::to_string),
             key,
@@ -165,12 +178,12 @@ fn read_file(
                 push(row, None);
             } else {
                 oks.iter()
-                    .for_each(|(name, read)| push(&read.rows[i], Some(name)));
+                    .for_each(|(name, rows)| push(&rows.rows[i], Some(name)));
             }
         }
     } else {
         oks.iter()
-            .for_each(|(name, read)| read.rows.iter().for_each(|row| push(row, Some(name))));
+            .for_each(|(name, rows)| rows.rows.iter().for_each(|row| push(row, Some(name))));
     }
 }
 
@@ -202,7 +215,8 @@ fn key_of(row: &Row, identity: &[String]) -> (String, Option<String>) {
     (format!("~{}", digest(&bytes)), None)
 }
 
-fn emit_item(it: &Item, config: &Config, index: &Index, tree: &Tree, out: &mut Vec<Fact>) {
+fn emit_item(it: &Item, lookup: &Lookup, out: &mut Vec<Fact>) {
+    let config = lookup.config;
     let place = it.place();
     let tag = |f: Fact| {
         match &it.reader {
@@ -226,7 +240,7 @@ fn emit_item(it: &Item, config: &Config, index: &Index, tree: &Tree, out: &mut V
         let mut strings = Vec::new();
         value.strings(&mut strings);
         for s in strings {
-            string_facts(&field_place, name, s, config, index, tree, &tag, out);
+            string_facts(lookup, &field_place, name, s, &tag, out);
         }
     }
 }
@@ -256,17 +270,19 @@ fn stamps(place: &str, s: &str, config: &Config, tag: &dyn Fn(Fact) -> Fact, out
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn string_facts(
+    lookup: &Lookup,
     place: &str,
     field: &str,
     s: &str,
-    config: &Config,
-    index: &Index,
-    tree: &Tree,
     tag: &dyn Fn(Fact) -> Fact,
     out: &mut Vec<Fact>,
 ) {
+    let Lookup {
+        config,
+        index,
+        tree,
+    } = *lookup;
     if let Some(segs) = shape_segments(s) {
         out.push(tag(shaped(place, s, &segs, config, index, tree)));
     } else if config.reference_fields.iter().any(|f| f == field)

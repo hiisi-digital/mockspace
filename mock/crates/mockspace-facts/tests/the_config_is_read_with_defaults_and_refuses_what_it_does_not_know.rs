@@ -8,7 +8,14 @@
 #[path = "../../../../tests/common/ambient.rs"]
 mod ambient;
 
-mod common;
+#[path = "common/lines.rs"]
+mod helper_lines;
+
+#[path = "common/run.rs"]
+mod helper_run;
+
+#[path = "common/write.rs"]
+mod helper_write;
 
 use mockspace_facts::{Config, DEFAULT_FORMS};
 
@@ -121,8 +128,8 @@ fn a_directory_is_normalised_and_a_fact_carries_the_normal_form() {
     assert_eq!(c.sources[1].under, "a/b/c");
     assert_eq!(c.sources[2].under, ".");
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
-    common::write(tmp.path(), "reg/a.toml", "[[k]]\nid = \"a\"\n");
-    let lines = common::lines(tmp.path(), "[[source]]\nunder = \"./reg/\"\n");
+    helper_write::write(tmp.path(), "reg/a.toml", "[[k]]\nid = \"a\"\n");
+    let lines = helper_lines::lines(tmp.path(), "[[source]]\nunder = \"./reg/\"\n");
     assert!(
         lines.contains(&"file\tk::a\treg/a.toml".to_string()),
         "{lines:?}"

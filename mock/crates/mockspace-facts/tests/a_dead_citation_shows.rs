@@ -8,9 +8,25 @@
 #[path = "../../../../tests/common/ambient.rs"]
 mod ambient;
 
-mod common;
+#[path = "common/diff.rs"]
+mod helper_diff;
 
-use common::{CFG, diff, lines, sample, write};
+#[path = "common/lines.rs"]
+mod helper_lines;
+
+#[path = "common/run.rs"]
+mod helper_run;
+
+#[path = "common/sample.rs"]
+mod helper_sample;
+
+#[path = "common/write.rs"]
+mod helper_write;
+
+use helper_diff::diff;
+use helper_lines::lines;
+use helper_sample::{CFG, sample};
+use helper_write::write;
 use mockspace_manifest::scratch;
 
 fn planted(extra: &str) -> (Vec<String>, Vec<String>) {

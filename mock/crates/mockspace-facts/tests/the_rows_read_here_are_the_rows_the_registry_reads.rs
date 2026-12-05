@@ -10,8 +10,6 @@
 #[path = "../../../../tests/common/ambient.rs"]
 mod ambient;
 
-mod common;
-
 use mockspace_facts::{Row, RowReader, TableFile, Value};
 use mockspace_registry::{Carrier, Moment, Raw, Table};
 

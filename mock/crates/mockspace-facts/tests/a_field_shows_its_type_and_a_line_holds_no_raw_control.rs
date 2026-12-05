@@ -9,9 +9,17 @@
 #[path = "../../../../tests/common/ambient.rs"]
 mod ambient;
 
-mod common;
+#[path = "common/lines.rs"]
+mod helper_lines;
 
-use common::{lines, write};
+#[path = "common/run.rs"]
+mod helper_run;
+
+#[path = "common/write.rs"]
+mod helper_write;
+
+use helper_lines::lines;
+use helper_write::write;
 use mockspace_manifest::scratch;
 
 fn of(rows: &str) -> Vec<String> {

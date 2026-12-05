@@ -9,11 +9,28 @@
 #[path = "../../../../tests/common/ambient.rs"]
 mod ambient;
 
-mod common;
+#[path = "common/diff.rs"]
+mod helper_diff;
+
+#[path = "common/kinds.rs"]
+mod helper_kinds;
+
+#[path = "common/lines.rs"]
+mod helper_lines;
+
+#[path = "common/run.rs"]
+mod helper_run;
+
+#[path = "common/write.rs"]
+mod helper_write;
 
 use std::fs;
 
-use common::{diff, kinds, lines, run, write};
+use helper_diff::diff;
+use helper_kinds::kinds;
+use helper_lines::lines;
+use helper_run::run;
+use helper_write::write;
 use mockspace_manifest::scratch;
 
 const FILE_ROWS: &str = "[[source]]\nunder = \"closed\"\nreaders = [\"file-row\"]\nextension = \"\"\nspace = \"closed\"\n";

@@ -13,7 +13,14 @@
 #[path = "../../../../tests/common/ambient.rs"]
 mod ambient;
 
-mod common;
+#[path = "common/run.rs"]
+mod helper_run;
+
+#[path = "common/sample.rs"]
+mod helper_sample;
+
+#[path = "common/write.rs"]
+mod helper_write;
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
@@ -21,7 +28,9 @@ use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, SystemTime};
 
-use common::{CFG, run, sample, write};
+use helper_run::run;
+use helper_sample::{CFG, sample};
+use helper_write::write;
 use mockspace_manifest::scratch;
 
 /// What a path holds and when it was last modified: the bytes for a file, nothing for a directory.

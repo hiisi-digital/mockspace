@@ -10,12 +10,17 @@
 #[path = "../../../../tests/common/ambient.rs"]
 mod ambient;
 
-mod common;
+#[path = "common/run.rs"]
+mod helper_run;
+
+#[path = "common/write.rs"]
+mod helper_write;
 
 use std::fs;
 use std::process::{Command, Output};
 
-use common::{run, write};
+use helper_run::run;
+use helper_write::write;
 use mockspace_manifest::scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_mockspace-facts");

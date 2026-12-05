@@ -11,11 +11,20 @@
 #[path = "../../../../tests/common/ambient.rs"]
 mod ambient;
 
-mod common;
+#[path = "common/lines.rs"]
+mod helper_lines;
+
+#[path = "common/run.rs"]
+mod helper_run;
+
+#[path = "common/write.rs"]
+mod helper_write;
 
 use std::path::Path;
 
-use common::{lines, run, write};
+use helper_lines::lines;
+use helper_run::run;
+use helper_write::write;
 use mockspace_facts::{Config, Read, Refusal, RowReader, Run, TableFile, Value, facts};
 use mockspace_manifest::scratch;
 

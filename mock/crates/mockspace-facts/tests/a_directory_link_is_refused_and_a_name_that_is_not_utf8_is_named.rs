@@ -11,14 +11,19 @@
 #[path = "../../../../tests/common/ambient.rs"]
 mod ambient;
 
-mod common;
+#[path = "common/run.rs"]
+mod helper_run;
+
+#[path = "common/write.rs"]
+mod helper_write;
 
 use std::ffi::OsStr;
 use std::fs;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::symlink;
 
-use common::{run, write};
+use helper_run::run;
+use helper_write::write;
 use mockspace_manifest::scratch;
 
 const REG: &str = "[[source]]\nunder = \"reg\"\n";
