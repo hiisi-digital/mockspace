@@ -1,0 +1,125 @@
+# mockspace-registry
+
+The registry of one space: rows read from its sources by carriers, typed against the kinds its declarations give, checked over the whole set, resolved to text and written back. It stands without the engine, so any tool that keeps a registry depends on this crate and on the store it writes through.
+
+## The declarations
+
+A kind is declared as `[[registry.namespace]]` with its fields as `[[registry.namespace.field]]`, in the config of the space. The declaration types, `KindDecl` and `FieldDecl`, are read by serde and are the one list of the keys a kind and a field take:
+
+- a kind: `key`, `title`, `description`, `value_field`, `group_by`, `console_direct`, `path`, `field`;
+- a field: `name`, `type`, `required`, `description`, `visibility`, `values`, `min`, `max`.
+
+`fields_of` reads that list from what serde's derive hands to the deserializer, so no second list of keys is kept anywhere. A key neither type takes is the finding `unknown-config-key`, naming its layer, its kind, its field and the key, and is passed over: the kind is read without it. Every key but `key` and `name` may be left out, so a layer can leave a key to the layer below.
+
+A `Layer` is a label and its text. The layers of a space, lowest first, are the kinds this crate ships, written as a layer of the same text, and those `RegistryEnv::declarations` hands over. `Env` hands over the config, which `Env::from_dir` reads.
+
+## The fold
+
+Two declarations of one `key` in one layer are refused as `duplicate-namespace-key`. Across layers they fold, the lower first, and each key is answered by `renki_config::meet` for the shape the declaration types give it:
+
+- a key holding one value: the higher layer's value;
+- `values`: the higher's items after the lower's;
+- `field`: appended.
+
+Entries of one `key`, and fields of one `name`, are one entry, and two such entries meet key by key. That rule is this crate's; the rest is the merge rule's. Field order is the order of first appearance, the lower layer first, each layer in document order. A layer adds and replaces. It does not take a field or a kind out, and it does not narrow a closed set.
+
+## The kinds table
+
+`Kinds` is made only from layers, and holds each `Kind` with its fields as `Field`. Every check of a declaration runs once, on the folded kinds, where a bound declared in one layer and a type in another meet:
+
+- a bound on anything but an integer or a list of integers, and `min` above `max`;
+- a listed value no value of the field's type holds, typed by the same function a row's value is;
+- a field with no `type` in any layer, and a type that is neither one of the fixed set nor a declared kind;
+- `value_field` and `group_by` naming no field, and `path` naming a field that does not hold one row;
+- a field named `id`, which every carrier spells as the key;
+- the reserved roots and the collisions between roots.
+
+The roots addressed bare, `vocab::` and `reference::`, are the kinds the shipped layer declares.
+
+## Values
+
+`Type` is a scalar of the fixed set, `Scalar`, or a list of one, written with `[]`: `string`, `integer`, `boolean`, `date`, `time`, `datetime`, `span`, `ref`, and the name of a declared kind. The set is the engine's own vocabulary and is fixed where it is declared, in `SCALARS`. There is no float type.
+
+`Value<X>` holds one value. `X` stands for what a value not yet resolved can be: `Unresolved` for a row as read, where it is an `Expr`, and `Resolved`, an empty type, for a resolved value, so no resolved value can hold an expression. `Date`, `Time`, `Datetime` and `Span` are held only when valid: a date is a calendar date, and a span is an ISO 8601 duration.
+
+An `Expr` is a whole value written as one expression of the reference syntax, in a field of any type, held when its inside parses as a letkajenkka query; a list's members may each be one, or one expression may stand for the whole list. In a `string` field, braces among other text are templating, and the value is text.
+
+`Value::text` is the one text projection: what rendered documents show, a list joined with a comma and a space, a moment as written, an expression as written. `Value::toml` is the one spelling a value is written in. The typed reads `as_integer`, `as_bool`, `as_str`, `as_list` and `as_expr` let a reader of a field of a known type skip the match.
+
+## The raw form and the carrier
+
+A carrier hands back what a form wrote, tagged by the form's own types and by nothing a kind says: `Raw`, with a `Moment` for a date or a time before anyone says which of the three it is. `RawRow` is one row as read: its kind and its key as the form spells them, every field as written, a second of one name included, and its `Place`, the file and the line. `Carried` is what one read gave: the raw rows, and the refusals of what could not be read as the form. `Capacity` says whether a file of the form holds one row or many.
+
+The trait `Carrier` has three methods: `form`, what the form is called in a refusal; `capacity`; and `read`, which is handed the path of the file in its space and its bytes and nothing else. What a carrier keeps:
+
+- it spells a row's kind and key by its form's structure, never by a field a kind may declare;
+- it hands back every row and every field it read;
+- a file it cannot read as its form gives one refusal naming the file and the reason, and no row;
+- a row that does not fit its kind is the registry's to refuse, alone, and the other rows of its file stand.
+
+`Table` is the carrier of table files, read through `tomlfuse-parse`. Every top-level key is an array of tables named for its kind, each table a row whose key is its `id`; a top-level key that is no array of tables is refused as `not-rows`, by name.
+
+## The registry
+
+`Registry<S>` owns its kinds table and every row. It has two states. `Registry<Gathering>` takes sources: `gather` reads one source through a carrier under an `Origin` its caller names, and types every raw row against the kinds. It keeps every copy of an id, and the id of a row refused for a field, so the rules over the whole set count it. `close` runs those rules and gives `Registry<Closed>`:
+
+- a second copy of one id is refused as `duplicate-id`, naming every place;
+- a key that is a proper prefix of another of its kind is refused as `id-is-a-branch`, found in one pass over the keys ordered name by name;
+- a key with no single fold into its kind's `path` fields, within its origin, is refused as `unfoldable-id`.
+
+A closed registry takes no source and gives only rows that passed every rule; an id a rule refused gives no row, and the registry names it as withheld. `RowRef` is the only way to a row, a borrow of the closed registry that holds it, and `RowId` is a row's origin, kind and key.
+
+What each guarantee holds over: the fields of `RowRef` are private and only a closed registry makes one, so a row never leaves the registry that typed it; `Kinds` has no constructor but the layers; a registry still gathering has no way to give a row, and a closed one no way to take a source. `Place` has a public constructor, since a carrier outside the crate builds one; forging one moves where a reader looks, never what a row is.
+
+## Reading part of a registry
+
+A caller that wants the rows one expression reads asks for the kinds it names and those they reach, to a fixed point over row-typed fields and the kind names in the text of the rows read, and passes over a file whose text names no wanted kind's header before handing it to a carrier.
+
+## The registry as text
+
+`TextView` is every row of a closed registry with its fields through `Value::text`. Resolving references takes a closed registry and gives a `TextView` with the references put in, with its findings; every renderer, citation and lint view reads a `TextView`. What one reference found, a table, a row, a field or a count, is `Found`.
+
+## Keys
+
+A key is a path of one or more names joined `::`, written whole in `id`. A kind's `path` names fields that each hold one row of a kind; the leading names of a key fold into those fields in order, each taking the leading names that are a key of its target kind, and the last name is the leaf. A folded field is never written, and one written is refused as `folded-field-written`. Because no key of a kind is a proper prefix of another, the names after a kind have one reading: at most one leading run is a key, and the names after it select a field.
+
+`NotAReference` says why a text is no reference at all. It is asked before any registry is read.
+
+## Refusals
+
+`Refusal` is one vocabulary of what the declarations and the registry refuse. Each refusal carries everything it names, the kind, the key, the field, the value as written and the place, and reports as a finding of its kind, gating every run:
+
+- of a declaration: `unread-declaration`, `unknown-config-key`, `duplicate-namespace-key`, `misplaced-field-bound`, `unfit-field-value`, `unknown-field-type`, `field-without-type`, `reserved-field`, `unfit-path-field`, `namespace-root-collision`, `namespace-reserved-name`, `namespace-shadows-type`, `row-reference-to-a-value-namespace`;
+- of a source or a row: `unreadable-source`, `not-rows`, `undeclared-kind`, `missing-id`, `malformed-key`, `undeclared-field`, `duplicate-field`, `wrong-type`, `missing-field`, `value-not-in-set`, `value-out-of-bounds`, `malformed-expression`, `folded-field-written`;
+- over the whole set: `duplicate-id`, `id-is-a-branch`, `unfoldable-id`.
+
+## The contract suite
+
+Behind the feature `test-support`, `contract::suite` holds a carrier to seven laws, and a carrier inside or outside the crate instantiates it as one test. A fixture, `CarrierFixture`, is the carrier and two methods: `write`, rows given as `Spec` written as one file of its form, and `unreadable`, bytes its form cannot read. Every carrier is read against one world: the shipped kinds and a kind with a field of every fixed type and its list, a required field, a bounded integer and a closed set.
+
+1. Round trip: every field of every type read back typed, with its file as its place.
+2. The file is no part of a row: one row in two files is one id, and read together, one `duplicate-id` with both places.
+3. A second row of one id is handed back.
+4. Refusals by name: each names what it is about and its file, and no row is kept beside it.
+5. A file the form cannot read gives one refusal naming the file and no row.
+6. The rows read are the same whatever order the rows and the files come in.
+7. The same bytes give the same rows, places included.
+
+The run's `Report` names the laws that ran and those the carrier's capacity makes inapplicable; a law is never passed in silence. Each law is checked against a carrier that breaks it.
+
+## The writer
+
+The writer writes text, keeping the file as written. What it writes it reads back through the carrier and the gather before it is committed.
+
+## The schema an editor reads
+
+The JSON Schema generated from `Kinds` is for an editor: its patterns are a path of names, each listed value written once. It gates nothing; the reader is the one check of a row.
+
+## What the crate does not do
+
+- Find a config's layers beyond the config: `Env::from_dir` reads that one, with `toml_edit`.
+- Say which files hold which kind.
+- Merge two rows of one id.
+- Give a place per field.
+- Resolve an expression to a typed value.
+- Keep an index.
