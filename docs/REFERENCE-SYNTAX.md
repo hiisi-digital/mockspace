@@ -25,9 +25,8 @@ The registry writes no page into the docs directory. A namespace is read, valida
 queried, and a table of it is written wherever a template asks for one with
 `{{ reg::spike }}`, in that template's own document. A row
 reference has no document to link to, so it renders as the row's slug. A page an
-earlier version wrote is removed by the sweep of `docs/`. Row text is checked where a
-template or a table renders it; a row nothing renders is not scanned for references
-that resolve to nothing.
+earlier version wrote is removed by the sweep of `docs/`. Row text is checked on every run, whether
+or not anything renders it, for references that resolve to nothing.
 
 The braces are required, and they are not ceremony. They make a reference
 something the author states rather than something the renderer guesses from a
@@ -286,18 +285,21 @@ related = ["slot::display", "ruling::wayland_first", "research::notes::niri::til
 
 The first segment of a link is checked against the declared namespaces, and a slug
 naming no row is reported as `unresolved-reference`, a slug that is not a slug as
-`malformed-row-reference`. Only the first is scoped: it gates the commit or push that
-changes the file holding the link, and is a warning on a plain run or one that leaves
-that file alone, so a row can be retired before every citation of it is gone. A
-template or a document under the mock directory citing a row is scoped the same way, to its file, and so is one written in
-the spelling before the letkajenkka standard that `cargo mock migrate
-references-to-letkajenkka` rewrites into a link, until it is rewritten. A slug that is
-not a slug, any other text the standard refuses, and every other finding gate every
-run. A root cannot carry the name of a
-namespace
-(`namespace-root-collision`), so a two-segment item is a link exactly when it names
-one. In a table cell a link gives the row's slug as plain text, as any reference to
-a row does.
+`malformed-row-reference`. Both block every run, the commit gate, the push gate and
+a plain run alike, so a row that is deleted or renamed while anything still cites it
+fails the commit that does it. A placeholder naming no row is the same finding,
+wherever it is written: in a field of a row, in a template, or in a markdown
+document under the mock directory. Every run reads every template and every
+document, from the files git tracks; an untracked or an ignored file is not read.
+A page under `docs/` that the engine did not write is not read, since a page
+teaching the syntax carries examples. An example is left unread by writing it in a
+fenced block, in a document also as an inline code span, and in a document also with
+a backslash before the opening braces. A reference in the spelling before the
+letkajenkka standard is reported the same way until `cargo mock migrate
+references-to-letkajenkka` rewrites it into a link. A root cannot carry the name of a
+namespace (`namespace-root-collision`), so a two-segment item is a link exactly when
+it names one. In a table cell a link gives the row's slug as plain text, as any
+reference to a row does.
 
 **A field per target namespace is the wrong shape.** A schema with a field for each
 namespace a row can relate to is a list of places a relation could be written, and a
