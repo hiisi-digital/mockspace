@@ -278,3 +278,12 @@ The third reader's verdict was lock after six fixes. Each is taken; none was fou
 - L3, the bench's consumer-tree point: taken. A generated registry of fifteen kinds over 3000 rows (`cut`, appended; changelist).
 - L5, "the merge rule's owner" in the backlog: taken, named `renki-config`.
 - L1 and L4: no change to the round; the owed suite checks each refusal for what it names, as the carrier topic says.
+
+## Decided by the round in the source phase, 5 December
+
+Four details the design left open, met by the source. He asked on 5 December that details of implementation not be put to him ("things that aren't my domain (impl details) over what is (intents, canonical calls of design direction and broad strokes)"), so each is decided by the round, not by him, and is his to strike.
+
+- A `value_field` or `group_by` naming no field of its kind: refused as `unfit-named-field`, by the vocabulary of `unfit-path-field` (`decl`, appended; changelist, the design document).
+- A kind's key: folded by `mockspace-refnames`' fold of a name, at every lookup; a key that fold makes no name of is refused as `malformed-namespace-key`, by the vocabulary of `duplicate-namespace-key`; what a consumer with a hyphenated kind sees (`kind`, appended; `day`, appended; changelist, the design document).
+- A kind a check of its declaration refuses: out of the table whole, its rows `undeclared-kind` (`decl`, appended).
+- `RowRef::kind`: an `Option` (`held`, appended).

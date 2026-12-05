@@ -11,6 +11,8 @@ A kind is declared as `[[registry.namespace]]` with its fields as `[[registry.na
 
 `fields_of` reads that list from what serde's derive hands to the deserializer, so no second list of keys is kept anywhere. A key neither type takes is the finding `unknown-config-key`, naming its layer, its kind, its field and the key, and is passed over: the kind is read without it. Every key but `key` and `name` may be left out, so a layer can leave a key to the layer below.
 
+A kind's key is folded as every name a reference reads is folded, by `mockspace-refnames`: a hyphen is an underscore, a capital its lower case, and a name opening on a digit is led as that fold leads one. The kinds table holds the folded key, and every lookup of a kind folds the same way, a row's header, a reference's root and a field's type among them, so a kind declared `ikiuni-renderer` is the kind `ikiuni_renderer`, its rows may be written `[[ikiuni-renderer]]`, and a reference may still name it as declared.
+
 A `Layer` is a label and its text. The layers of a space, lowest first, are the kinds this crate ships, written as a layer of the same text, and those `RegistryEnv::declarations` hands over. `Env` hands over the config, which `Env::from_dir` reads.
 
 ## The fold
@@ -31,8 +33,11 @@ Entries of one `key`, and fields of one `name`, are one entry, and two such entr
 - a listed value no value of the field's type holds, typed by the same function a row's value is;
 - a field with no `type` in any layer, and a type that is neither one of the fixed set nor a declared kind;
 - `value_field` and `group_by` naming no field, and `path` naming a field that does not hold one row;
+- a key the fold of names makes no name of;
 - a field named `id`, which every carrier spells as the key;
 - the reserved roots and the collisions between roots.
+
+A kind a check refuses is out of the table whole, so each of its rows is refused as `undeclared-kind`, and the refusal of its declaration says why.
 
 The roots addressed bare, `vocab::` and `reference::`, are the kinds the shipped layer declares.
 
@@ -67,7 +72,7 @@ The trait `Carrier` has three methods: `form`, what the form is called in a refu
 - a key that is a proper prefix of another of its kind is refused as `id-is-a-branch`, found in one pass over the keys ordered name by name;
 - a key with no single fold into its kind's `path` fields, within its origin, is refused as `unfoldable-id`.
 
-A closed registry takes no source and gives only rows that passed every rule; an id a rule refused gives no row, and the registry names it as withheld. `RowRef` is the only way to a row, a borrow of the closed registry that holds it, and `RowId` is a row's origin, kind and key.
+A closed registry takes no source and gives only rows that passed every rule; an id a rule refused gives no row, and the registry names it as withheld. `RowRef` is the only way to a row, a borrow of the closed registry that holds it, and `RowId` is a row's origin, kind and key. `RowRef::kind` gives the row's kind as an `Option`, though a closed registry holds a row only of a kind its table has.
 
 What each guarantee holds over: the fields of `RowRef` are private and only a closed registry makes one, so a row never leaves the registry that typed it; `Kinds` has no constructor but the layers; a registry still gathering has no way to give a row, and a closed one no way to take a source. `Place` has a public constructor, since a carrier outside the crate builds one; forging one moves where a reader looks, never what a row is.
 
@@ -89,7 +94,7 @@ A key is a path of one or more names joined `::`, written whole in `id`. A kind'
 
 `Refusal` is one vocabulary of what the declarations and the registry refuse. Each refusal carries everything it names, the kind, the key, the field, the value as written and the place, and reports as a finding of its kind, gating every run:
 
-- of a declaration: `unread-declaration`, `unknown-config-key`, `duplicate-namespace-key`, `misplaced-field-bound`, `unfit-field-value`, `unknown-field-type`, `field-without-type`, `reserved-field`, `unfit-path-field`, `namespace-root-collision`, `namespace-reserved-name`, `namespace-shadows-type`, `row-reference-to-a-value-namespace`;
+- of a declaration: `unread-declaration`, `unknown-config-key`, `duplicate-namespace-key`, `misplaced-field-bound`, `unfit-field-value`, `unknown-field-type`, `field-without-type`, `reserved-field`, `unfit-path-field`, `unfit-named-field`, `malformed-namespace-key`, `namespace-root-collision`, `namespace-reserved-name`, `namespace-shadows-type`, `row-reference-to-a-value-namespace`;
 - of a source or a row: `unreadable-source`, `not-rows`, `undeclared-kind`, `missing-id`, `malformed-key`, `undeclared-field`, `duplicate-field`, `wrong-type`, `missing-field`, `value-not-in-set`, `value-out-of-bounds`, `malformed-expression`, `folded-field-written`;
 - over the whole set: `duplicate-id`, `id-is-a-branch`, `unfoldable-id`.
 
