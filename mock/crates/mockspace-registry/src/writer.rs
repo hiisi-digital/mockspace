@@ -154,6 +154,8 @@ impl<'a> RegistryWriter<'a> {
             let (view, cycles) =
                 resolve_data(&reg, cfg.roots(), cfg.repo_root(), cfg.docs_dir(), cfg);
             found.extend(validate_row_references(&view, &kinds));
+            let resolver = Resolver::for_env(&reg, cfg);
+            found.extend(References::new(&resolver, &view, cfg.roots()).in_rows(&kinds));
             found.extend(validate_provenance(
                 cfg.repo_root(),
                 cfg.roots(),

@@ -60,7 +60,7 @@ pub const FINDING_KINDS: &[&str] = &[
     "unresolvable-heading",
     "fragile-line-citation",
     "malformed-row-reference",
-    "unknown-row-reference",
+    "unresolved-reference",
     // Refused by the read of a declaration layer and the checks of the folded kinds.
     "unread-declaration",
     "unknown-config-key",

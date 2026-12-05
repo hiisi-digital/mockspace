@@ -131,7 +131,7 @@ fn resolve_crate_ref(name: &str, cfg: &dyn RegistryEnv, docs_dir: &Path) -> Opti
 /// call. And a chain only starts where a dot is followed by an identifier and
 /// an opening parenthesis, so a field holding `seam.toml` is left alone. That
 /// second rule is what keeps this from eating ordinary values.
-fn split_methods(expr: &str) -> Option<(String, Vec<String>)> {
+pub(crate) fn split_methods(expr: &str) -> Option<(String, Vec<String>)> {
     let chars: Vec<char> = expr.chars().collect();
     let mut depth = 0usize;
     let mut split_at = None;

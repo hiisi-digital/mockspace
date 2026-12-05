@@ -15,7 +15,9 @@ use std::path::Path;
 use mockspace_registry::{
     Env,
     Kinds,
+    References,
     RegistryEnv,
+    Resolver,
     TextView,
     load_registry_for,
     validate,
@@ -64,9 +66,12 @@ fn kinds(env: &Env) -> Kinds {
 
 fn findings(env: &Env) -> Vec<&'static str> {
     let reg = load_registry_for(env).unwrap();
+    let view = TextView::of(&reg);
+    let resolver = Resolver::for_env(&reg, env);
     validate(&reg)
         .into_iter()
-        .chain(validate_row_references(&TextView::of(&reg), &kinds(env)))
+        .chain(validate_row_references(&view, &kinds(env)))
+        .chain(References::new(&resolver, &view, env.roots()).in_rows(&kinds(env)))
         .map(|f| f.kind)
         .collect()
 }
@@ -121,7 +126,7 @@ fn rows_are_loaded_and_checked_and_a_reference_to_no_row_is_found() {
 
     let dangling = good.replace("needs = [\"one\"]", "needs = [\"gone\"]");
     std::fs::write(tmp.path().join("mock/registry/ticket/open.toml"), dangling).unwrap();
-    assert_eq!(findings(&env), ["unknown-row-reference"]);
+    assert_eq!(findings(&env), ["unresolved-reference"]);
 }
 
 #[test]
@@ -177,7 +182,7 @@ fn one_call_holds_a_registry_to_everything_and_says_what_blocks() {
     let checked =
         mockspace_registry::check(&env, &reg, &TextView::of(&reg), &[cycle], Some(&misspelt));
     let kinds: Vec<_> = checked.findings.iter().map(|f| f.kind).collect();
-    assert_eq!(kinds, ["reference-cycle", "unknown-row-reference"]);
+    assert_eq!(kinds, ["reference-cycle", "unresolved-reference"]);
     assert!(
         checked.blocking().count() >= 2,
         "both are among what blocks"
@@ -273,8 +278,8 @@ fn every_finding_about_a_file_points_at_its_line() {
     at.sort();
     assert_eq!(at, [
         ("duplicate-id", "again.toml".to_string(), 2),
-        ("unknown-row-reference", "open.toml".to_string(), 9),
         ("unreadable-source", "bad.toml".to_string(), 3),
+        ("unresolved-reference", "open.toml".to_string(), 9),
         ("wrong-type", "crlf.toml".to_string(), 5),
         ("wrong-type", "open.toml".to_string(), 14),
     ]);

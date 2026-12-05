@@ -70,12 +70,54 @@ pub(super) fn kinds(found: &[RegistryFinding]) -> Vec<&str> {
     found.iter().map(|f| f.kind).collect()
 }
 
+/// The registry `view` stands for, written as the file its rows would be and read back, so a test
+/// that holds rows as text can ask the resolver about them.
+fn closed_of(view: &TextView, kinds: &Kinds) -> crate::typed::Registry<crate::typed::Closed> {
+    let mut file = String::new();
+    for row in view.rows() {
+        file.push_str(&format!("[[{}]]\nid = \"{}\"\n", row.kind, row.key));
+        for (name, value) in &row.fields {
+            let list = kinds
+                .get(&row.kind)
+                .and_then(|k| k.field(name))
+                .is_some_and(|f| f.ty.list);
+            if list {
+                let items: Vec<String> = value
+                    .split(", ")
+                    .filter(|i| !i.trim().is_empty())
+                    .map(|i| format!("\"{}\"", i.trim()))
+                    .collect();
+                file.push_str(&format!("{name} = [{}]\n", items.join(", ")));
+            } else {
+                file.push_str(&format!("{name} = \"{value}\"\n"));
+            }
+        }
+        file.push('\n');
+    }
+    let mut reg = crate::typed::Registry::new(kinds.clone());
+    reg.gather(
+        &crate::typed::Origin::Own,
+        &crate::typed::Table,
+        "t.toml",
+        file.as_bytes(),
+    );
+    reg.close()
+}
+
+/// What the reader of references to rows reports of the rows of `view`, asked of the resolver.
+pub(super) fn unresolved(view: &TextView, kinds: &Kinds) -> Vec<RegistryFinding> {
+    let closed = closed_of(view, kinds);
+    let resolver = crate::Resolver::new(&closed, Some("home"), &[]);
+    let text = TextView::of(&closed);
+    crate::References::new(&resolver, &text, &BTreeMap::new()).in_rows(kinds)
+}
+
 #[test]
 fn a_slug_naming_a_row_that_exists_is_accepted() {
     let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("slot", "slot")])]);
     let r = reg(&[("slot", "display", &[]), ("answer", "niri", &[("slot", "display")])]);
     assert!(
-        validate_row_references(&r, &nss).is_empty(),
+        unresolved(&r, &nss).is_empty(),
         "a reference to a row that exists must be accepted"
     );
 }
@@ -89,8 +131,8 @@ fn a_slug_naming_a_row_that_exists_is_accepted() {
 fn a_slug_naming_no_row_is_reported() {
     let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("slot", "slot")])]);
     let r = reg(&[("slot", "display", &[]), ("answer", "niri", &[("slot", "audio")])]);
-    let found = validate_row_references(&r, &nss);
-    assert_eq!(kinds(&found), ["unknown-row-reference"], "{found:?}");
+    let found = unresolved(&r, &nss);
+    assert_eq!(kinds(&found), ["unresolved-reference"], "{found:?}");
     assert!(
         found[0].message.contains("slot::audio"),
         "the message must name what was not found: {}",
@@ -178,7 +220,7 @@ fn a_qualified_value_is_refused_and_the_message_says_what_to_write() {
 fn a_near_miss_names_the_slug_it_is_near() {
     let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("slot", "slot")])]);
     let r = reg(&[("slot", "compositor", &[]), ("answer", "niri", &[("slot", "compositer")])]);
-    let found = validate_row_references(&r, &nss);
+    let found = unresolved(&r, &nss);
     assert!(
         found[0].message.contains("Did you mean `compositor`?"),
         "{}",
@@ -193,7 +235,7 @@ fn a_near_miss_names_the_slug_it_is_near() {
 fn an_unrelated_slug_is_not_offered_as_a_correction() {
     let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("slot", "slot")])]);
     let r = reg(&[("slot", "at", &[]), ("answer", "x", &[("slot", "on")])]);
-    let found = validate_row_references(&r, &nss);
+    let found = unresolved(&r, &nss);
     assert!(
         !found[0].message.contains("Did you mean"),
         "an unrelated slug was offered as a correction: {}",
@@ -275,7 +317,7 @@ fn an_array_field_validates_every_element() {
         ("slot", "display", &[]),
         ("answer", "niri", &[("slots", "display, audio, input")]),
     ]);
-    let found = validate_row_references(&r, &nss);
+    let found = unresolved(&r, &nss);
     assert_eq!(
         found.len(),
         2,
@@ -383,7 +425,7 @@ fn an_untyped_field_contributes_no_edge_to_the_view() {
 /// one thing the view exists to prevent.
 ///
 /// Dangling references are a live state rather than a hypothetical: the loader
-/// has an `unknown-row-reference` finding because they occur, and the view is
+/// has an `unresolved-reference` finding because they occur, and the view is
 /// built before that finding can stop anything.
 #[test]
 fn a_dangling_reference_is_not_an_edge_in_either_direction() {

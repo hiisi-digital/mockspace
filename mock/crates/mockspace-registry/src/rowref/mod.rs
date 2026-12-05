@@ -31,7 +31,9 @@ pub fn row_reference_fields(kinds: &Kinds) -> BTreeMap<String, Vec<(String, Stri
         .collect()
 }
 
-/// Check every row reference against the rows that exist.
+/// Check the shape of every row reference.
+///
+/// Whether the row a slug names exists is `References::in_rows`'s to say, from the resolver.
 ///
 /// A row reference is a bare slug. The field's type already names the
 /// namespace, so repeating it in the value would be a second place for the two
@@ -69,33 +71,28 @@ pub fn validate_row_references(reg: &TextView, kinds: &Kinds) -> Vec<RegistryFin
             // meant a trailing comma was reported while a leading one was not,
             // which is an arbitrary difference for an author to run into.
             for item in raw.split(", ").map(str::trim) {
-                if !is_valid_slug(item) {
-                    let hint = match crate::names(item).ok().as_deref() {
-                        Some(&[ns, slug]) if ns == target => {
-                            format!(" Write `{slug}`: the field's type already says `{target}`.")
-                        },
-                        Some(&[ns, _]) => {
-                            format!(
-                                " It names namespace `{ns}`, but this field is typed `{target}`; a field references one namespace and the type is where that is stated."
-                            )
-                        },
-                        _ => String::new(),
-                    };
-                    out.push(malformed_slug(row, name, item, hint));
+                if is_valid_slug(item) {
                     continue;
                 }
-                out.extend(dangling(reg, row, name, target, item));
+                let hint = match crate::names(item).ok().as_deref() {
+                    Some(&[ns, slug]) if ns == target => {
+                        format!(" Write `{slug}`: the field's type already says `{target}`.")
+                    },
+                    Some(&[ns, _]) => {
+                        format!(
+                            " It names namespace `{ns}`, but this field is typed `{target}`; a field references one namespace and the type is where that is stated."
+                        )
+                    },
+                    _ => String::new(),
+                };
+                out.push(malformed_slug(row, name, item, hint));
             }
         }
     }
-    // The row links held in `ref` fields are checked beside the typed ones, in
-    // the same call, so neither caller has a second function to remember.
-    out.extend(validate_links(reg, kinds));
     out
 }
 
-/// A row-reference item that is not a slug, said once for the typed fields and
-/// the links alike.
+/// A row-reference item that is not a slug.
 fn malformed_slug(row: &TextRow, field: &str, item: &str, hint: String) -> RegistryFinding {
     RegistryFinding {
         kind:    "malformed-row-reference",
@@ -109,37 +106,10 @@ fn malformed_slug(row: &TextRow, field: &str, item: &str, hint: String) -> Regis
     }
 }
 
-/// The finding for a reference to `target::slug` when no row declares it, and
-/// nothing when one does. Shared by the typed fields and the links, so a
-/// dangling reference reads the same whichever field held it.
-fn dangling(
-    reg: &TextView,
-    row: &TextRow,
-    field: &str,
-    target: &str,
-    slug: &str,
-) -> Option<RegistryFinding> {
-    let qualified = format!("{target}::{slug}");
-    if reg.get(&qualified).is_some() {
-        return None;
-    }
-    let near = nearest(reg, target, slug);
-    Some(RegistryFinding {
-        kind:    "unknown-row-reference",
-        message: format!(
-            "{}: field `{field}` references `{qualified}`, which no row declares.{near}",
-            row.qualified()
-        ),
-        source:  Some(row.source.clone()),
-        line:    Some(row.line),
-        gate:    GateScope::WhenChanged(row.source.clone()),
-    })
-}
-
 /// The closest existing slug in the target namespace, when one is close enough
 /// to be worth naming. A typo and a genuinely absent row are different
 /// problems, and the message should not make them read alike.
-fn nearest(reg: &TextView, namespace: &str, slug: &str) -> String {
+pub(crate) fn nearest(reg: &TextView, namespace: &str, slug: &str) -> String {
     let ids = reg.rows_of(namespace);
     if ids.is_empty() {
         return format!(" Namespace `{namespace}` has no rows at all.");
@@ -187,7 +157,7 @@ fn edit_distance(a: &str, b: &str) -> usize {
 ///
 /// **An edge whose target is not a row is not emitted.** A field naming a slug
 /// nothing declares is a dangling reference, which the loader already reports
-/// as `unknown-row-reference`; treating it as an edge would answer a question
+/// as `unresolved-reference`; treating it as an edge would answer a question
 /// about a row that does not exist, and it is what made a lint disagree with
 /// `refsto` about the same data.
 fn for_each_edge(reg: &TextView, kinds: &Kinds, mut emit: impl FnMut(String, String)) {

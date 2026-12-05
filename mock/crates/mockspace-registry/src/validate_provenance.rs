@@ -46,9 +46,11 @@ pub fn validate_provenance(
         for raw in names.iter().filter_map(|n| row.fields.get(n)) {
             for item in crate::refpath::list(raw) {
                 // A link to a row shares the field with the file citations and
-                // is checked by `validate_links`, which resolves it against the
-                // rows rather than against a root.
-                if super::link_target(item, &keys).is_some() {
+                // is read by `References::in_rows`, which asks the resolver for it
+                // rather than reading it against a root. So is an item of two
+                // names whose first is no root: it names a namespace nothing
+                // declares, and the resolver says so.
+                if super::link_target(item, &keys).is_some() || names_no_root(item, roots) {
                     continue;
                 }
                 let p = match FileRef::read(item) {
@@ -184,6 +186,15 @@ pub fn validate_provenance(
         }
     }
     out
+}
+
+/// Whether `item` is a path of two names whose first is no root of the project, so it is no
+/// citation by path and the resolver is the one to say what it names.
+fn names_no_root(item: &str, roots: &BTreeMap<String, String>) -> bool {
+    match crate::names(item.trim()).ok().as_deref() {
+        Some(&[first, _]) => !roots.contains_key(first),
+        _ => false,
+    }
 }
 
 #[cfg(test)]

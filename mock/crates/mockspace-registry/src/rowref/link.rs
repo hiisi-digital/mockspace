@@ -64,41 +64,6 @@ pub fn render_links(raw: &str, namespaces: &BTreeSet<&str>) -> String {
         .join(", ")
 }
 
-/// Check every row link against the rows that exist.
-///
-/// A link naming no row is reported as `unknown-row-reference` and one whose
-/// slug is not a slug as `malformed-row-reference`, the two kinds a typed
-/// row-reference field reports.
-///
-/// Not meant to be called alone. [`validate_row_references`] ends with it, and
-/// that is what its two callers (the gate in `entry/dispatch.rs` and the
-/// writer's check in `registry/writer.rs`) run, so a link is checked wherever a
-/// typed row reference is and neither caller has to remember it. Calling this
-/// instead of that checks links and skips the typed fields.
-pub fn validate_links(reg: &TextView, kinds: &Kinds) -> Vec<RegistryFinding> {
-    let keys = namespace_keys(kinds);
-    let citing = reference_fields(kinds);
-    let mut out = Vec::new();
-    for row in reg.rows() {
-        let empty = Vec::new();
-        for name in citing.get(&row.kind).unwrap_or(&empty) {
-            let Some(raw) = row.fields.get(name) else {
-                continue;
-            };
-            if raw.trim().is_empty() {
-                continue;
-            }
-            for item in raw.split(", ").map(str::trim) {
-                let Some((target, slug)) = link_target(item, &keys) else {
-                    continue;
-                };
-                out.extend(super::dangling(reg, row, name, &target, slug));
-            }
-        }
-    }
-    out
-}
-
 /// What `cargo mock links <namespace>::<slug>` prints: the row's links from both
 /// ends, each with the field that states it.
 ///

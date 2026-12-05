@@ -76,6 +76,7 @@ mod stores;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_world;
 pub mod typed;
+mod unresolved;
 pub mod validate;
 mod writer;
 
@@ -96,6 +97,7 @@ pub use resolver::Resolver;
 pub use rowref::*;
 pub use stores::*;
 pub use typed::*;
+pub use unresolved::{Reading, References, names_a_row};
 pub use validate::*;
 pub use writer::*;
 

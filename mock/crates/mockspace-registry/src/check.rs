@@ -66,13 +66,10 @@ pub fn check(
             .map(finding_of),
     );
     findings.extend(crate::validate(registry));
-    findings.extend(
-        crate::Resolver::for_env(registry, env)
-            .refusals()
-            .iter()
-            .map(finding_of),
-    );
+    let resolver = crate::Resolver::for_env(registry, env);
+    findings.extend(resolver.refusals().iter().map(finding_of));
     findings.extend(crate::validate_row_references(view, &kinds));
+    findings.extend(crate::References::new(&resolver, view, env.roots()).in_rows(&kinds));
 
     let mut inert_keys: Vec<RegistryFinding> = inert.iter().map(finding_of).collect();
     inert_keys.extend(

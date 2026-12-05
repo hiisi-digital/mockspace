@@ -8,7 +8,7 @@
 
 use std::collections::BTreeSet;
 
-use super::tests::{kinds, kinds_of, ns, reg};
+use super::tests::{kinds, kinds_of, ns, reg, unresolved};
 use super::*;
 
 fn keys<'a>(names: &[&'a str]) -> BTreeSet<&'a str> {
@@ -47,7 +47,7 @@ fn two_segments_naming_no_namespace_are_not_a_link() {
 fn a_link_naming_a_row_that_exists_is_accepted() {
     let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("related", "ref[]")])]);
     let r = reg(&[("slot", "display", &[]), ("answer", "niri", &[("related", "slot::display")])]);
-    assert!(validate_links(&r, &nss).is_empty());
+    assert!(unresolved(&r, &nss).is_empty());
 }
 
 /// The case that must fail: a validator that walked no field would pass the
@@ -56,8 +56,8 @@ fn a_link_naming_a_row_that_exists_is_accepted() {
 fn a_link_naming_no_row_is_reported() {
     let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("related", "ref[]")])]);
     let r = reg(&[("slot", "display", &[]), ("answer", "niri", &[("related", "slot::audio")])]);
-    let found = validate_links(&r, &nss);
-    assert_eq!(kinds(&found), ["unknown-row-reference"], "{found:?}");
+    let found = unresolved(&r, &nss);
+    assert_eq!(kinds(&found), ["unresolved-reference"], "{found:?}");
     assert!(
         found[0].message.contains("slot::audio"),
         "{}",
@@ -73,7 +73,7 @@ fn a_link_with_a_bad_slug_is_no_link_and_the_citation_check_names_the_rule() {
     let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("related", "ref[]")])]);
     let r =
         reg(&[("slot", "display", &[]), ("answer", "niri", &[("related", "slot::Not-A-Slug")])]);
-    assert!(validate_links(&r, &nss).is_empty());
+    assert!(unresolved(&r, &nss).is_empty());
     let found = validate_provenance(
         Path::new("/nonexistent"),
         &BTreeMap::new(),
@@ -105,8 +105,8 @@ fn one_dangling_link_among_good_ones_is_the_only_finding() {
             "slot::display, slot::gone, slot::audio",
         )]),
     ]);
-    let found = validate_links(&r, &nss);
-    assert_eq!(kinds(&found), ["unknown-row-reference"], "{found:?}");
+    let found = unresolved(&r, &nss);
+    assert_eq!(kinds(&found), ["unresolved-reference"], "{found:?}");
 }
 
 /// A `string[]` field is prose, and prose that happens to look like a link is
@@ -115,25 +115,14 @@ fn one_dangling_link_among_good_ones_is_the_only_finding() {
 fn an_untyped_field_is_not_checked_for_links() {
     let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("related", "string[]")])]);
     let r = reg(&[("answer", "niri", &[("related", "slot::gone")])]);
-    assert!(validate_links(&r, &nss).is_empty());
+    assert!(unresolved(&r, &nss).is_empty());
 }
 
 #[test]
 fn an_explicitly_empty_link_list_is_no_links() {
     let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("related", "ref[]")])]);
     let r = reg(&[("answer", "niri", &[("related", "")])]);
-    assert!(validate_links(&r, &nss).is_empty());
-}
-
-/// `validate_row_references` is the entry point both callers use, so the links
-/// are checked through it and no caller has a second function to remember.
-#[test]
-fn the_row_reference_check_covers_links() {
-    let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("related", "ref[]")])]);
-    let r = reg(&[("answer", "niri", &[("related", "slot::gone")])]);
-    assert_eq!(kinds(&validate_row_references(&r, &nss)), [
-        "unknown-row-reference"
-    ]);
+    assert!(unresolved(&r, &nss).is_empty());
 }
 
 /// A link is not a file citation, so the provenance check must not report it
@@ -152,15 +141,41 @@ fn the_provenance_check_leaves_a_link_alone() {
     assert!(found.is_empty(), "{found:?}");
 }
 
-/// The control: a two-segment item naming no namespace is still a malformed
-/// citation, so the skip above is for links and not for every short item.
+/// A two-segment item naming no namespace and no root is the resolver's to report, once: the
+/// provenance check leaves it, and the reader of references names the namespace nothing declares.
 #[test]
-fn the_provenance_check_still_reports_a_short_item_naming_no_namespace() {
+fn a_short_item_naming_no_namespace_is_reported_once_by_the_resolver() {
     let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("related", "ref[]")])]);
     let r = reg(&[("answer", "niri", &[("related", "nothing::display")])]);
-    let found = validate_provenance(
+    let provenance = validate_provenance(
         Path::new("/nonexistent"),
         &BTreeMap::new(),
+        &BTreeSet::new(),
+        &r,
+        &nss,
+    );
+    assert!(provenance.is_empty(), "{provenance:?}");
+    let found = unresolved(&r, &nss);
+    assert_eq!(kinds(&found), ["unresolved-reference"], "{found:?}");
+    assert!(
+        found[0]
+            .message
+            .contains("`nothing` names no space and no kind"),
+        "{}",
+        found[0].message
+    );
+}
+
+/// The same two names under a root of the project are a citation too short to read, and stay
+/// `malformed-provenance`.
+#[test]
+fn a_short_item_naming_a_root_is_still_a_malformed_citation() {
+    let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("related", "ref[]")])]);
+    let r = reg(&[("answer", "niri", &[("related", "mock::page")])]);
+    let roots = BTreeMap::from([("mock".to_string(), "mock".to_string())]);
+    let found = validate_provenance(
+        Path::new("/nonexistent"),
+        &roots,
         &BTreeSet::new(),
         &r,
         &nss,
@@ -327,8 +342,8 @@ fn a_namespace_named_like_a_root_is_a_link_and_the_setup_is_reported() {
         Some(("research".to_string(), "dir"))
     );
     let r = reg(&[("answer", "niri", &[("related", "research::dir")])]);
-    let found = validate_links(&r, &nss);
-    assert_eq!(kinds(&found), ["unknown-row-reference"], "{found:?}");
+    let found = unresolved(&r, &nss);
+    assert_eq!(kinds(&found), ["unresolved-reference"], "{found:?}");
     let roots = BTreeMap::from([("research".to_string(), "research".to_string())]);
     let setup = nss.root_collisions(roots.keys().map(String::as_str));
     let named: Vec<&str> = setup.iter().map(Refusal::kind).collect();
@@ -354,7 +369,7 @@ fn a_root_no_namespace_shares_is_no_collision_and_its_short_item_is_no_link() {
 fn a_row_linking_itself_is_listed_at_both_ends() {
     let nss = kinds_of(&[ns("answer", &[("related", "ref[]")])]);
     let r = reg(&[("answer", "niri", &[("related", "answer::niri")])]);
-    assert!(validate_links(&r, &nss).is_empty());
+    assert!(unresolved(&r, &nss).is_empty());
     let both = links_of(&r, &nss, "answer::niri");
     assert_eq!(both.outgoing, [Link::new("related", "answer::niri")]);
     assert_eq!(both.incoming, [Link::new("related", "answer::niri")]);
@@ -431,7 +446,7 @@ fn a_reference_into_a_hyphenated_namespace_resolves() {
         ("ikiuni-renderer", "c_one", &[]),
         ("answer", "niri", &[("related", "ikiuni-renderer::c_one")]),
     ]);
-    assert!(validate_links(&r, &nss).is_empty());
+    assert!(unresolved(&r, &nss).is_empty());
     assert!(
         links_report(&r, &nss, "ikiuni-renderer::c_one").is_ok_and(|t| t.contains("answer::niri"))
     );

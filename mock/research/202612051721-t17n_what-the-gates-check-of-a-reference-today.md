@@ -61,3 +61,11 @@ What a commit does not reread: unchanged files. What it still reads: the whole r
 
 - A reference in a comment of source and a marker citing a ticket are read by lints in another repository, not here.
 - A backticked `namespace::slug` in prose is not a reference by the syntax's own rule, and no gate here reads it as one. Whether prose naming a row must be a reference is a second rule over the registry's titles and ids, and is not taken by this work.
+
+## Observed after the work
+
+Written after the round, as observations and not as the ground of a choice, as the third section said it would be. They are ad hoc timings and are not from the bench harness.
+
+The engine before the work and after, each run twice over a copy of a real project's tree (24737 rows of 20 namespaces, its mock directory without the scenes), `--lint-only --scope infra`, a run that changes nothing, so every template and document under the mock directory is read: before 22.8 s and 21.6 s, after 21.7 s and 25.7 s. The difference is inside the spread of the runs; the lints are most of the time. The commit and push gates read only the files they change, so their cost on the references is bounded by the change.
+
+What the new reading found there: no error, and 2812 warnings, each a reference that answers nothing in a file nobody changed. 1724 are in the fields of rows, 1704 of them in one field that quotes text written in another project: 1012 name a namespace nothing here declares and 712 a row that is not there. 1088 are in documents under the research directory that are copies of another project's, 1024 naming a namespace nothing here declares and 64 a row that is not there. The same run before the work was green. A second project's tree gave no finding: its registry was not instantiable in the copy, so only the documents under its mock directory were read.
