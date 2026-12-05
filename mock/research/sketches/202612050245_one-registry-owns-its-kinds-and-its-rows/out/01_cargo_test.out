@@ -1,0 +1,63 @@
+    Finished `test` profile [unoptimized] target(s) in 0.01s
+     Running unittests src/lib.rs (<target>/debug/deps/sketch_one_registry_owns_its_kinds_and_its_rows-0bf6f708713788d3)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/laws.rs (<target>/debug/deps/laws-2830507e03f1378b)
+
+running 10 tests
+test law_3_refuses_a_carrier_that_drops_a_second_row_of_one_id ... ok
+test law_2_refuses_a_carrier_that_builds_the_key_from_the_path ... ok
+test law_1_refuses_a_carrier_that_turns_values_to_text ... ok
+test law_5_refuses_a_carrier_that_is_silent_on_an_unreadable_file ... ok
+test law_7_refuses_a_carrier_that_reads_the_same_bytes_two_ways ... ok
+test law_6_refuses_a_carrier_whose_rows_depend_on_their_order ... ok
+test each_law_holds_for_the_unbroken_carrier ... ok
+test the_table_carrier_keeps_every_law ... ok
+test law_4_refuses_a_carrier_that_skips_a_row_with_no_key ... ok
+test the_header_carrier_keeps_every_law_its_capacity_allows ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/registry.rs (<target>/debug/deps/registry-52f91150556ffaad)
+
+running 17 tests
+test a_folded_field_written_and_a_key_with_no_reading_are_refused ... ok
+test a_header_carries_a_field_named_kind ... ok
+test a_bad_row_is_refused_and_the_good_rows_of_its_file_stay ... ok
+test a_key_folds_into_the_fields_its_kind_names ... ok
+test a_bare_date_in_a_text_field_and_a_float_anywhere_are_the_wrong_type ... ok
+test a_project_layer_adds_to_a_shipped_kind_and_removes_nothing ... ok
+test a_key_that_is_a_proper_prefix_of_another_of_its_kind_is_refused ... ok
+test a_key_a_declaration_does_not_take_is_refused_by_name ... ok
+test a_top_level_key_that_is_no_array_of_tables_is_refused_by_name ... ok
+test a_whole_value_in_braces_is_an_expression_except_in_a_text_field ... ok
+test an_undeclared_kind_names_the_nearest_declared_one ... ok
+test every_type_is_typed_and_projects_to_todays_text ... ok
+test layers_fold_key_by_key_the_higher_over_the_lower_and_lists_appended ... ok
+test one_id_from_a_table_and_a_header_is_one_row_reported_with_both_places ... ok
+test two_declarations_of_one_key_in_one_layer_are_refused ... ok
+test every_unfit_declaration_is_refused_when_the_kinds_are_read ... ok
+test one_key_from_two_repositories_is_two_rows ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+   Doc-tests sketch_one_registry_owns_its_kinds_and_its_rows
+
+running 1 test
+test src/lib.rs - (line 46) ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 4 tests
+test src/lib.rs - (line 38) - compile fail ... ok
+test src/lib.rs - (line 29) - compile fail ... ok
+test src/lib.rs - (line 10) - compile fail ... ok
+test src/lib.rs - (line 19) - compile fail ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+all doctests ran in 0.25s; merged doctests compilation took 0.18s

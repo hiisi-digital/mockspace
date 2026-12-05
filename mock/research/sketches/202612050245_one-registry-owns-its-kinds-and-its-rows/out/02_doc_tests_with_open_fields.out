@@ -1,0 +1,41 @@
+warning: type `RowData` is more private than the item `RowRef::data`
+   --> src/registry.rs:272:5
+    |
+272 |     pub data: &'r RowData,
+    |     ^^^^^^^^^^^^^^^^^^^^^ field `RowRef::data` is reachable at visibility `pub`
+    |
+note: but type `RowData` is only usable at visibility `pub(self)`
+   --> src/registry.rs:97:1
+    |
+ 97 | struct RowData {
+    | ^^^^^^^^^^^^^^
+    = note: `#[warn(private_interfaces)]` on by default
+
+warning: `sketch-one-registry-owns-its-kinds-and-its-rows` (lib) generated 1 warning
+    Finished `test` profile [unoptimized] target(s) in 0.79s
+   Doc-tests sketch_one_registry_owns_its_kinds_and_its_rows
+
+running 1 test
+test src/lib.rs - (line 46) ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 4 tests
+test src/lib.rs - (line 38) - compile fail ... ok
+test src/lib.rs - (line 19) - compile fail ... ok
+test src/lib.rs - (line 29) - compile fail ... ok
+test src/lib.rs - (line 10) - compile fail ... FAILED
+
+failures:
+
+---- src/lib.rs - (line 10) stdout ----
+Test compiled successfully, but it's marked `compile_fail`.
+
+failures:
+    src/lib.rs - (line 10)
+
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+all doctests ran in 0.26s; merged doctests compilation took 0.19s
+error: doctest failed, to rerun pass `--doc`
