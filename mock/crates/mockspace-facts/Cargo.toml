@@ -1,0 +1,24 @@
+[package]
+name = "mockspace-facts"
+version = "0.1.0"
+edition = "2024"
+description = "The facts of a tree: every row, id, reference, citation by path and stamped name of a directory of rows, printed as sorted lines a diff compares."
+license = "MPL-2.0"
+repository = "https://github.com/hiisi-digital/mockspace"
+publish = false
+workspace = "../../.."
+
+# Reads a tree and writes nothing, and takes no mockspace crate but the one that folds names. The
+# registry is a dev-dependency only, the reader the tests compare this crate's rows against.
+[dependencies]
+# The stack's one TOML reader.
+tomlfuse-parse = "=0.0.1-rc.1"
+# The fold of a name into a reference, held once for both cargo workspaces.
+mockspace-refnames = { path = "../mockspace-refnames" }
+# The digest of a row that names itself by nothing, and of a value too long to print. Already a
+# dependency of the engine, which keys its test cache on it.
+sha2 = "0.10"
+
+[dev-dependencies]
+mockspace-registry = { path = "../mockspace-registry" }
+mockspace-manifest = { path = "../../../mockspace-manifest", features = ["_internal-test-scratch"] }
