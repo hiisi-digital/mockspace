@@ -28,7 +28,7 @@ use std::collections::HashSet;
 
 use tomlfuse_parse::{Entry, Holds, Scalar};
 
-use crate::typed::{text_of, with_toml};
+use crate::typed::{line_start, not_valid_toml, text_of, with_toml};
 
 /// What identifies a block.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -159,22 +159,6 @@ struct Raw {
     end:   usize,
 }
 
-/// The line and the column, both counted from one, of byte `at` of `text`; the column counts
-/// characters. A byte past the end is the end.
-fn line_and_column(text: &str, at: usize) -> (usize, usize) {
-    let mut at = at.min(text.len());
-    while !text.is_char_boundary(at) {
-        at -= 1;
-    }
-    let line = text[.. at].matches('\n').count() + 1;
-    let column = text[line_start(text, at) .. at].chars().count() + 1;
-    (line, column)
-}
-
-fn line_start(text: &str, at: usize) -> usize {
-    text[.. at].rfind('\n').map_or(0, |i| i + 1)
-}
-
 /// The end of the line `at` sits on, before its line break.
 fn line_end(text: &str, at: usize) -> usize {
     let end = text[at ..].find('\n').map_or(text.len(), |i| at + i);
@@ -201,12 +185,7 @@ impl Doc {
         with_toml(text.as_bytes(), |root| {
             collect(&mut Vec::new(), root, &mut headers)
         })
-        .map_err(|(at, why)| {
-            let (line, column) = line_and_column(text, at);
-            Unsupported(format!(
-                "not valid TOML at line {line}, column {column}: {why}"
-            ))
-        })??;
+        .map_err(|(at, why)| Unsupported(not_valid_toml(text, at, &why)))??;
         headers.sort_by_key(|h| h.start);
 
         let mut raws: Vec<Raw> = Vec::new();

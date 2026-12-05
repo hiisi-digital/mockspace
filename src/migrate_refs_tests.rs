@@ -787,3 +787,21 @@ fn a_row_file_the_registry_reads_is_rewritten_by_the_same_reader() {
     );
     assert_eq!(found.len(), 1, "{found:?}");
 }
+
+// A key inside an inline table counts on the way to a string, as one of a table does: a reference
+// held under `provenance` in an inline table is rewritten, and the same text under a key no kind
+// declares to hold references is left as written.
+//
+// Mutation: dropping the key of an inline table from the keys down to its strings leaves the
+// reference under `meta = { provenance = ... }` as written.
+#[test]
+fn a_reference_in_an_inline_table_under_a_reference_field_is_rewritten() {
+    let (new, found) = in_rulings(
+        "[[ruling]]\nid = \"a\"\nmeta = { provenance = \"crates::Foo\", note = \"crates::Foo\" }\n",
+    );
+    assert_eq!(
+        new,
+        "[[ruling]]\nid = \"a\"\nmeta = { provenance = \"crates::foo\", note = \"crates::Foo\" }\n"
+    );
+    assert_eq!(found.len(), 1, "{found:?}");
+}

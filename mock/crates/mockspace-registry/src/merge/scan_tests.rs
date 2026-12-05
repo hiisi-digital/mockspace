@@ -181,21 +181,36 @@ fn every_file_the_cut_refuses_is_refused_as_before() {
     }
 }
 
-/// A file that does not parse is refused at the line and the column the read stopped on.
+/// The refusal of a text that does not parse.
+fn refusal_of(text: &str) -> String {
+    Doc::parse(text).unwrap_err().0
+}
+
+/// A file that does not parse is refused at the line and the column the read stopped on: here the
+/// line end after the string that never closes, the twenty-first character of its line.
 #[test]
 fn a_parse_refusal_names_the_line_and_the_column() {
-    let err = Doc::parse("[[law]]\nid = \"a\"\ntext = \"never closed\n").unwrap_err();
-    assert!(
-        err.0.contains("not valid TOML at line 3, column "),
-        "{}",
-        err.0
+    assert_eq!(
+        refusal_of("[[law]]\nid = \"a\"\ntext = \"never closed\n"),
+        "not valid TOML at line 3, column 21: a string with no end"
     );
-    let at = err.0.split("column ").nth(1).unwrap_or_default();
-    let column: usize = at
-        .split(':')
-        .next()
-        .unwrap_or_default()
-        .parse()
-        .unwrap_or(0);
-    assert!(column > 1, "{}", err.0);
+}
+
+/// A CRLF file counts a line by its line feed; the read stops on the carriage return that ends the
+/// string's line, still the twenty-first character of it, and names it a control character.
+#[test]
+fn a_parse_refusal_in_a_crlf_file_names_the_line_and_the_column() {
+    assert_eq!(
+        refusal_of("[[law]]\r\nid = \"a\"\r\ntext = \"never closed\r\n"),
+        "not valid TOML at line 3, column 21: a control character"
+    );
+}
+
+/// The column counts characters, so a multibyte character before the fault counts once.
+#[test]
+fn a_parse_refusal_after_a_multibyte_character_counts_characters() {
+    assert_eq!(
+        refusal_of("# ä\n[[law]]\nid = \"é\" 2\n"),
+        "not valid TOML at line 3, column 10: expected newline"
+    );
 }

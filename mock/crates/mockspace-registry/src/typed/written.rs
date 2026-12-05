@@ -9,7 +9,7 @@ use std::ops::Range;
 
 use tomlfuse_parse::{Entry, Holds, Scalar};
 
-use super::raw::{text_of, with_toml};
+use super::raw::{not_valid_toml, text_of, with_toml};
 
 /// One string a table file writes: the top-level key it sits under, the keys from there down to
 /// it, the span of the string as written, quotes included, and its value.
@@ -22,7 +22,8 @@ pub struct WrittenString {
 }
 
 /// Every string of `text`, read through the reader of every row, in the order the text has them;
-/// the parser's refusal, with its line, where it does not parse.
+/// the parser's refusal, worded as the merge driver words it, with its line and column, where it
+/// does not parse.
 pub fn strings_written(text: &str) -> Result<Vec<WrittenString>, String> {
     let mut out = Vec::new();
     with_toml(text.as_bytes(), |root| {
@@ -31,10 +32,7 @@ pub fn strings_written(text: &str) -> Result<Vec<WrittenString>, String> {
             walk(&name, &mut Vec::new(), top, &mut out);
         }
     })
-    .map_err(|(at, why)| {
-        let line = text[.. at.min(text.len())].matches('\n').count() + 1;
-        format!("line {line}: {why}")
-    })?;
+    .map_err(|(at, why)| not_valid_toml(text, at, &why))?;
     Ok(out)
 }
 
