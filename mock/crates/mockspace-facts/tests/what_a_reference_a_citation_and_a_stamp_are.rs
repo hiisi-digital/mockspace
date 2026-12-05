@@ -12,7 +12,7 @@ mod ambient;
 mod common;
 
 use common::{lines, write};
-use mockspace_facts::{DEFAULT_FORMS, first_form, inline, stamp_len};
+use mockspace_facts::{DEFAULT_FORMS, Inlined, first_form, inline, stamp_len};
 use mockspace_manifest::scratch;
 
 fn one(rows: &str, cfg: &str) -> Vec<String> {
@@ -314,10 +314,10 @@ fn a_long_value_is_its_length_and_a_digest_and_a_short_one_is_whole() {
         .find(|l| l.starts_with("field\tk::a::long\t"))
         .unwrap();
     assert!(
-        line.contains("\tsha256:") && line.ends_with("/200"),
+        line.contains("\tdigest=sha256") && line.ends_with("\tlen=200"),
         "{line}"
     );
-    assert_eq!(inline(&long, 200), long);
+    assert_eq!(inline(&long, 200), Inlined::Whole(long.clone()));
     assert_ne!(inline(&long, 199), inline(&format!("{long}y"), 199));
     let other = format!("{}y", &long[1 ..]);
     assert_ne!(inline(&long, 10), inline(&other, 10));
@@ -330,14 +330,64 @@ fn every_kind_of_value_is_a_field_fact() {
         "",
     );
     for want in [
-        "field\tk::a::n\t3",
-        "field\tk::a::f\t1.5",
-        "field\tk::a::b\ttrue",
-        "field\tk::a::d\t2026-11-04T10:00:00Z",
-        "field\tk::a::l\t[\"x\", 2]",
-        "field\tk::a::t\t{p = \"q\"}",
+        "field\tk::a::n\t3\ttype=integer",
+        "field\tk::a::f\t1.5\ttype=float",
+        "field\tk::a::b\ttrue\ttype=boolean",
+        "field\tk::a::d\t2026-11-04T10:00:00Z\ttype=datetime",
+        "field\tk::a::l\t[\"x\", 2]\ttype=array",
+        "field\tk::a::t\t{p = \"q\"}\ttype=table",
     ] {
         assert!(all.contains(&want.to_string()), "{want} not in {all:?}");
     }
     assert!(all.contains(&"row\tk::a\t7".to_string()));
+}
+
+#[test]
+fn a_space_in_to_is_written_folded_whichever_spelling_was_read_first() {
+    let write_tree = |first: &str, second: &str| {
+        let tmp = scratch::tempdir().unwrap();
+        write(
+            tmp.path(),
+            "reg/a.toml",
+            &format!("[[{first}]]\nid = \"x\"\n"),
+        );
+        write(
+            tmp.path(),
+            "reg/b.toml",
+            &format!("[[{second}]]\nid = \"y\"\n"),
+        );
+        write(
+            tmp.path(),
+            "reg/c.toml",
+            "[[k]]\nid = \"z\"\nneeds = \"x\"\nrelated = [\"ikiuni-renderer::y\"]\n",
+        );
+        lines(
+            tmp.path(),
+            "reference_fields = [\"needs\"]\n[[source]]\nunder = \"reg\"\n",
+        )
+    };
+    let hyphen_first = write_tree("ikiuni-renderer", "ikiuni_renderer");
+    let underscore_first = write_tree("ikiuni_renderer", "ikiuni-renderer");
+    assert_eq!(
+        hyphen_first
+            .iter()
+            .filter(|l| l.starts_with("reference\t"))
+            .collect::<Vec<_>>(),
+        underscore_first
+            .iter()
+            .filter(|l| l.starts_with("reference\t"))
+            .collect::<Vec<_>>()
+    );
+    assert!(
+        hyphen_first
+            .iter()
+            .any(|l| l.contains("to=ikiuni_renderer::x") && l.contains("state=resolved")),
+        "{hyphen_first:?}"
+    );
+    assert!(
+        hyphen_first
+            .iter()
+            .any(|l| l.contains("to=ikiuni_renderer::y") && l.contains("state=resolved")),
+        "{hyphen_first:?}"
+    );
 }

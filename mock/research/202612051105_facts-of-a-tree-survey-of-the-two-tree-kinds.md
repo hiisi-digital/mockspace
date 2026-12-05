@@ -97,8 +97,6 @@ space = "closed"
 | kaski `mock/registry` | 317025 | 0 | 0 | 24737 | 9323 | 1963 / 5201 | 14565 / 0 / 4270 / 0 |
 | lane files and closed rows | 77040 | 0 | 0 | 6980 (6192 `action`, 788 `closed`) | 2780 | 1402 / 4529 | 3935 / 25 / 3 / 200 |
 
-Times in release, one run each: kaski 2.2 s (8.7 s in the debug build), the lane files and closed rows 0.3 s, the others under a second.
-
 What the numbers say about the trees, which the facts only state:
 
 - Every row of every tree has an identity: `id` facts equal `row` facts, no key is a digest, and no id is written twice in one space (`row` lines with a duplicate: 0 in all five).
@@ -107,7 +105,7 @@ What the numbers say about the trees, which the facts only state:
 - The lane files' 200 ambiguous references are a `part_of` or `needs` key that is both an `action` row and a `closed` row: the one ticket in two spaces.
 - kaski's 5201 missing citations are the paths in prose into directories of research that its tree does not hold at that path (the census of 3 December counts 19550 such citations).
 
-Planted changes, on a copy of the lane files and the closed rows with one present note in `.shared/research/` (`/tmp` scratch copy, real data, the same binary and config): the base run 77040 lines, exit 0.
+Planted changes, on a copy of the lane files and the closed rows with one present note in `.shared/research/` (a copy under the session's scratch directory, real data, the same binary and config; the copy is not kept): the base run 77040 lines, exit 0.
 
 - Moving `tickets-ante.toml` one directory down: `diff` of the two outputs is one changed line, a `file` fact of one row, `.shared/scripts/life/tickets-ante.toml` against `.shared/scripts/life/sub/tickets-ante.toml`. Nothing else differs. Exit 0.
 - Appending a row of 5 fields that cites a present path and a dead one in its `note`: 77052 lines, twelve more than the base: the row's `row`, `id`, `file` and five `field` facts, a `citation` fact `state=exists` for the present path and one `state=missing` for the dead path, and the two `stamp` facts of the two stamped directory names. Exit 0.
@@ -128,3 +126,28 @@ Three runs over a source edited for the run: the first two with one edit each, t
 - A refusal of a reader dropped and the `reader=` attribute never set (the third run, the same edit as the sort): `a_reader_that_refuses_is_a_refusal_and_the_one_that_read_is_named`, `a_row_two_readers_read_differently_names_both_readers`, `a_run_over_a_tree_leaves_the_tree_as_it_found_it` and three of the tests of the empty-tree binary (a file that is not UTF-8, a file-row source with no space, a file that is no TOML) fail.
 
 A stamp form shadowed another in the first run (a bare round name `202612050954-h2ot` matched the `NNNNNNNNNNNN-` form before a form of its own), which the test of the forms showed; the form of its own was taken out, as `rw-p7` has none.
+
+## Corrections of the review of `fea83f3`, and what was run for them
+
+The first version of this note gave run times taken outside the bench harness; they are taken out, since nothing here is a benchmark, and the runs above are counts and exit codes only. Its section on mutations described three runs of edited source in prose; they were run as written and are not committed evidence beyond this note. Holds for: the branch at the source lock of round `202612051106` (first section) and of the found-defects round (below).
+
+The review of the branch found sixteen defects, all of which held when checked against the source. Each fix has a test; the tests were written first and run against the source as it stood at `fea83f3`; they use only the public surface that source had, so they compiled against it as it stood.
+
+Red before the fix, per test (all `FAILED` in that run):
+
+- digest key of a row with no id: `a_value_holding_the_old_separators_does_not_make_two_rows_one`, `a_string_and_an_integer_that_print_alike_are_two_rows`, `a_float_and_an_integer_that_print_alike_are_two_rows`. Passing before and after, as controls: `a_name_that_runs_into_a_value_does_not_make_two_rows_one`, `the_same_row_written_twice_has_one_key`.
+- type of a `field` fact, TOML floats, digest form, control characters: all six tests of `a_field_shows_its_type_and_a_line_holds_no_raw_control` (the integer, float and string matrix; boolean; float forms; date, array and table; short literal that reads like a digest; control characters).
+- a file that is a row: `two_files_with_one_key_are_refused_naming_both_and_the_first_is_read`. Passing before and after, as controls: `files_with_different_keys_are_all_read`, `a_table_file_that_writes_one_id_twice_keeps_its_equal_pair_of_lines`.
+- a loose key: `a_loose_key_is_no_path_and_its_file_is_a_file_fact`, `a_moved_file_with_a_loose_key_changes_its_file_facts_and_nothing_else`, `two_files_with_one_loose_key_print_two_loose_lines_and_two_file_lines`.
+- links: `a_link_to_a_parent_is_refused_and_makes_no_row_twice`, `a_link_to_a_directory_that_is_no_cycle_is_refused_too`. Passing before and after, as controls: `a_link_to_a_file_is_read_as_the_file_it_points_at`, `a_file_name_that_is_not_utf8_is_a_refusal_and_the_rest_is_read` (the second is behaviour that was right and had no test).
+- the spelling in `to=`: `a_space_in_to_is_written_folded_whichever_spelling_was_read_first`.
+- the config: `an_inline_max_of_zero_is_refused_as_the_message_says`, `a_directory_that_is_absolute_or_steps_up_is_refused_by_name`, `a_directory_is_normalised_and_a_fact_carries_the_normal_form`.
+
+Not red before, by their nature, shown by an edit of the source instead:
+
+- `a_run_writes_nothing` (all three tests, the times of every path aged to 2001 before the run): with a line added to `read_file` that appends to and touches every file read, `a_run_over_a_tree_leaves_the_tree_and_its_times_as_it_found_them` and `the_binary_leaves_the_tree_and_its_times_as_it_found_them` fail; the edit was taken out. The earlier version of that test, which made the files read-only, was not run against that edit; as root it proves nothing, which is why it was replaced.
+- `sixty_files_in_nested_directories_print_the_same_bytes_whatever_the_order_of_writing_and_of_sources`: with the final sort of the facts taken out, it fails together with `the_lines_are_sorted_and_each_is_one_line`. Writing the files in two orders alone did not make it fail on this machine's file system, which lists a directory in an order that does not follow the order of creation, so the test also reverses the order of the config's sources.
+
+One defect the new tests found that the review did not: a float that is `nan` is not equal to itself, so a reading of a row that held one was taken for a disagreement between readers and the row's facts carried `reader=table-file` with one reader configured. `Value` now compares a float by its bits, and `a_float_that_is_nan_is_equal_to_itself_and_a_reading_names_no_reader_for_it` holds it (it failed through `a_float_is_written_as_toml_writes_it` before the fix).
+
+After the fixes: `cargo test -p mockspace-facts`: 82 passed, 0 failed. The binary built in release over the member registry directory of muisti with the config above, run twice: 5572 lines each time, exit 0, nothing on stderr, `cmp` equal; the same line count as before the fixes, since the fixes add attributes and no line to it, and 837 of its `field` facts carry a `type`.

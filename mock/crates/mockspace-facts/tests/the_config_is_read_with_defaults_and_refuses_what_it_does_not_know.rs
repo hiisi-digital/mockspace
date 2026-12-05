@@ -92,3 +92,39 @@ fn a_value_of_the_wrong_kind_and_a_text_that_is_no_toml_are_refused() {
     assert!(Config::from_text("[[root]]\nname = \"only\"\n").is_err());
     assert!(Config::from_text("= broken\n").is_err());
 }
+
+#[test]
+fn an_inline_max_of_zero_is_refused_as_the_message_says() {
+    let refusal = Config::from_text("inline_max = 0\n").unwrap_err();
+    assert!(refusal.to_string().contains("above zero"), "{refusal}");
+    assert!(Config::from_text("inline_max = 1\n").is_ok());
+}
+
+#[test]
+fn a_directory_that_is_absolute_or_steps_up_is_refused_by_name() {
+    for text in [
+        "[[source]]\nunder = \"../x\"\n",
+        "[[source]]\nunder = \"a/../../x\"\n",
+        "[[source]]\nunder = \"/etc\"\n",
+        "[[root]]\nname = \"r\"\nunder = \"../x\"\n",
+        "[[root]]\nname = \"r\"\nunder = \"/x\"\n",
+    ] {
+        let refusal = Config::from_text(text).unwrap_err();
+        assert!(refusal.to_string().contains("under"), "{text}: {refusal}");
+    }
+}
+
+#[test]
+fn a_directory_is_normalised_and_a_fact_carries_the_normal_form() {
+    let c = Config::from_text("[[source]]\nunder = \"./reg/\"\n[[source]]\nunder = \"a//b/./c\"\n[[source]]\nunder = \"./\"\n").unwrap();
+    assert_eq!(c.sources[0].under, "reg");
+    assert_eq!(c.sources[1].under, "a/b/c");
+    assert_eq!(c.sources[2].under, ".");
+    let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+    common::write(tmp.path(), "reg/a.toml", "[[k]]\nid = \"a\"\n");
+    let lines = common::lines(tmp.path(), "[[source]]\nunder = \"./reg/\"\n");
+    assert!(
+        lines.contains(&"file\tk::a\treg/a.toml".to_string()),
+        "{lines:?}"
+    );
+}

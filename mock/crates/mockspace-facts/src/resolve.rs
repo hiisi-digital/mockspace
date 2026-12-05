@@ -16,12 +16,14 @@ pub fn folded(name: &str) -> String {
     mockspace_refnames::fold(name).map_or_else(|| name.to_string(), |f| f.to_string())
 }
 
-/// The rows a run read, by space and id, for a reference to land on.
+/// The rows a run read, by space and id, for a reference to land on. Spaces are held folded, so
+/// what a reference says of a space does not depend on how a file spelled it or which was read
+/// first.
 #[derive(Default)]
 pub struct Index {
     rows:   BTreeSet<(String, String)>,
     by_id:  BTreeMap<String, BTreeSet<String>>,
-    spaces: BTreeMap<String, String>,
+    spaces: BTreeSet<String>,
 }
 
 /// What a plain id lands on across the spaces of the run.
@@ -29,9 +31,9 @@ pub struct Index {
 pub enum Plain {
     /// No row has the id.
     None,
-    /// Exactly one space has a row with the id, named as written.
+    /// Exactly one space has a row with the id, folded.
     One(String),
-    /// Several spaces do; the first by name.
+    /// Several spaces do; the first by folded name.
     Many(String),
 }
 
@@ -39,20 +41,16 @@ impl Index {
     /// Take in one row.
     pub fn add(&mut self, space: &str, id: &str) {
         let f = folded(space);
-        self.spaces
-            .entry(f.clone())
-            .or_insert_with(|| space.to_string());
-        self.rows.insert((f, id.to_string()));
-        self.by_id
-            .entry(id.to_string())
-            .or_default()
-            .insert(space.to_string());
+        self.spaces.insert(f.clone());
+        self.rows.insert((f.clone(), id.to_string()));
+        self.by_id.entry(id.to_string()).or_default().insert(f);
     }
 
-    /// The space of the run whose folded name is `name` folded, as it was first written.
+    /// `name` folded, where it names a space of the run.
     #[must_use]
-    pub fn space(&self, name: &str) -> Option<&str> {
-        self.spaces.get(&folded(name)).map(String::as_str)
+    pub fn space(&self, name: &str) -> Option<String> {
+        let f = folded(name);
+        self.spaces.contains(&f).then_some(f)
     }
 
     /// Whether a row `id` lies in the space `space`.
@@ -66,8 +64,7 @@ impl Index {
     pub fn plain(&self, id: &str) -> Plain {
         let Some(spaces) = self.by_id.get(id) else { return Plain::None };
         let first = spaces.iter().next().cloned().unwrap_or_default();
-        let distinct: BTreeSet<String> = spaces.iter().map(|s| folded(s)).collect();
-        if distinct.len() == 1 { Plain::One(first) } else { Plain::Many(first) }
+        if spaces.len() == 1 { Plain::One(first) } else { Plain::Many(first) }
     }
 }
 

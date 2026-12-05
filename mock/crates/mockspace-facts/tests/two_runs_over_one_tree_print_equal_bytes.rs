@@ -72,3 +72,41 @@ fn a_changed_value_changes_the_bytes() {
     );
     assert_ne!(before, run(tmp.path(), CFG).text());
 }
+
+#[test]
+fn sixty_files_in_nested_directories_print_the_same_bytes_whatever_the_order_of_writing_and_of_sources()
+ {
+    let dirs = ["alpha", "beta/inner", "gamma/deep/er", "delta"];
+    let files: Vec<(String, String)> = (0 .. 60)
+        .map(|i| {
+            (
+                format!("reg/{}/f{i:02}.toml", dirs[i % 4]),
+                format!(
+                    "[[k{}]]\nid = \"r{i}\"\nneeds = \"r{}\"\nwhat = \"see notes/x{i}\"\n",
+                    i % 3,
+                    (i + 1) % 60
+                ),
+            )
+        })
+        .collect();
+    let forward = scratch::tempdir().unwrap();
+    let backward = scratch::tempdir().unwrap();
+    for (path, text) in &files {
+        write(forward.path(), path, text);
+    }
+    for (path, text) in files.iter().rev() {
+        write(backward.path(), path, text);
+    }
+    let config = |order: &[&str]| {
+        let sources: String = order
+            .iter()
+            .map(|d| format!("[[source]]\nunder = \"reg/{d}\"\n"))
+            .collect();
+        format!("reference_fields = [\"needs\"]\ncitation_prefixes = [\"notes/\"]\n{sources}")
+    };
+    let mut reversed = dirs;
+    reversed.reverse();
+    let one = run(forward.path(), &config(&dirs)).text();
+    assert!(one.lines().count() > 400);
+    assert_eq!(one, run(backward.path(), &config(&reversed)).text());
+}

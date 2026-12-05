@@ -118,11 +118,11 @@ fn a_top_level_key_that_is_no_array_of_tables_is_a_loose_fact_and_never_dropped(
     );
     let lines: Vec<String> = run(tmp.path(), "").facts.iter().map(|f| f.line()).collect();
     assert!(
-        lines.contains(&"loose\ta.toml::title\tscalar".to_string()),
+        lines.contains(&"loose\tloose::title\tscalar".to_string()),
         "{lines:?}"
     );
     assert!(
-        lines.contains(&"loose\ta.toml::tool\ttable".to_string()),
+        lines.contains(&"loose\tloose::tool\ttable".to_string()),
         "{lines:?}"
     );
     assert!(lines.contains(&"row\tk::a\t1".to_string()));

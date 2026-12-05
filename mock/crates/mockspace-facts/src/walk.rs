@@ -60,10 +60,18 @@ fn walk(
             continue;
         };
         let path = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
+        let linked = entry.file_type().is_ok_and(|t| t.is_symlink());
         let is_dir = fs::metadata(entry.path())
             .map(|m| m.is_dir())
             .unwrap_or(false);
-        if is_dir {
+        if linked && is_dir {
+            // A link to a directory is never followed: one to a parent would give every row of
+            // the tree again at each depth. A link to a file is read as the file.
+            refusals.push(Refusal {
+                file:   path,
+                reason: "a link to a directory, which is not followed".to_string(),
+            });
+        } else if is_dir {
             walk(root, &path, source, out, refusals);
         } else if matches_extension(&name, &source.extension) {
             out.push(path);

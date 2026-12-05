@@ -24,7 +24,7 @@ mod toml;
 mod walk;
 
 pub use config::{Config, ConfigRefusal, Root, Source};
-pub use fact::{Fact, Kind, digest, inline};
+pub use fact::{Fact, Inlined, Kind, digest, inline};
 pub use filerow::FileRow;
 pub use row::{Loose, Read, Refusal, Row, RowReader, Value};
 pub use run::{Run, facts};

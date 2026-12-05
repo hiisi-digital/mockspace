@@ -128,6 +128,9 @@ fn escape_into(s: &str, out: &mut String) {
             '\t' => out.push_str("\\t"),
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
+            c if c.is_control() || c == '\u{2028}' || c == '\u{2029}' => {
+                let _ = write!(out, "\\u{:04x}", u32::from(c));
+            },
             c => out.push(c),
         }
     }
@@ -144,14 +147,31 @@ pub fn digest(bytes: &[u8]) -> String {
     out
 }
 
-/// `value` as a `field` fact carries it: whole up to `max` characters, above that `sha256:` and
-/// the digest of it and `/` and its length in characters.
+/// A value as a `field` fact carries it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Inlined {
+    /// The value whole, up to the length the config allows.
+    Whole(String),
+    /// A value above that length: the sixteen hex digits of its SHA-256 and its length in
+    /// characters. The fact tells it from a short value that reads alike by `digest=sha256`.
+    Digest {
+        /// The digits.
+        hex: String,
+        /// The length of the value in characters.
+        len: usize,
+    },
+}
+
+/// `value` whole up to `max` characters, else its digest and length.
 #[must_use]
-pub fn inline(value: &str, max: usize) -> String {
+pub fn inline(value: &str, max: usize) -> Inlined {
     let len = value.chars().count();
     if len <= max {
-        value.to_string()
+        Inlined::Whole(value.to_string())
     } else {
-        format!("sha256:{}/{len}", digest(value.as_bytes()))
+        Inlined::Digest {
+            hex: digest(value.as_bytes()),
+            len,
+        }
     }
 }

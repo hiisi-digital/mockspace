@@ -121,8 +121,10 @@ impl Config {
                 "stamp_forms" => cfg.stamp_forms = strings(key, value)?,
                 "inline_max" => {
                     let Value::Int(n) = value else { return Err(wrong(key, "an integer")) };
-                    cfg.inline_max =
-                        usize::try_from(*n).map_err(|_| wrong(key, "a count above zero"))?;
+                    cfg.inline_max = usize::try_from(*n)
+                        .ok()
+                        .filter(|n| *n > 0)
+                        .ok_or_else(|| wrong(key, "a count above zero"))?;
                 },
                 "source" => cfg.sources = tables(key, value, source)?,
                 "root" => cfg.roots = tables(key, value, root_of)?,
@@ -182,7 +184,7 @@ fn source(pairs: &[(String, Value)]) -> Result<Source, ConfigRefusal> {
     let mut out = Source::default();
     for (key, value) in pairs {
         match key.as_str() {
-            "under" => out.under = text("source.under", value)?,
+            "under" => out.under = directory("source.under", value)?,
             "readers" => out.readers = strings("source.readers", value)?,
             "extension" => out.extension = text("source.extension", value)?,
             "space" => out.space = text("source.space", value)?,
@@ -197,7 +199,7 @@ fn root_of(pairs: &[(String, Value)]) -> Result<Root, ConfigRefusal> {
     for (key, value) in pairs {
         match key.as_str() {
             "name" => name = Some(text("root.name", value)?),
-            "under" => under = Some(text("root.under", value)?),
+            "under" => under = Some(directory("root.under", value)?),
             other => return Err(ConfigRefusal(format!("unknown key `root.{other}`"))),
         }
     }
@@ -214,4 +216,24 @@ fn root_of(pairs: &[(String, Value)]) -> Result<Root, ConfigRefusal> {
             ))
         },
     }
+}
+
+/// A directory of the config, from the root of the run, in its normal form: no empty step, no `.`
+/// step, `.` where nothing is left. One that is absolute or steps up with `..` is refused, so a
+/// run never reads outside its root and no fact carries a `./`.
+fn directory(key: &str, value: &Value) -> Result<String, ConfigRefusal> {
+    let given = text(key, value)?;
+    if given.starts_with('/') {
+        return Err(ConfigRefusal(format!("`{key}` is absolute: `{given}`")));
+    }
+    let mut steps = Vec::new();
+    for step in given.split('/').filter(|s| !s.is_empty() && *s != ".") {
+        if step == ".." {
+            return Err(ConfigRefusal(format!(
+                "`{key}` steps out of the root: `{given}`"
+            )));
+        }
+        steps.push(step);
+    }
+    Ok(if steps.is_empty() { ".".to_string() } else { steps.join("/") })
 }

@@ -8,7 +8,7 @@
 use core::fmt::Write as _;
 
 /// One value of a field, as a reader read it. A datetime is kept as the text it is written as.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub enum Value {
     /// A string.
     Text(String),
@@ -41,7 +41,7 @@ impl Value {
         match self {
             Self::Text(s) => quoted(s),
             Self::Int(n) => n.to_string(),
-            Self::Float(x) => x.to_string(),
+            Self::Float(x) => toml_float(*x),
             Self::Bool(b) => b.to_string(),
             Self::Moment(m) => m.clone(),
             Self::Array(items) => {
@@ -58,6 +58,21 @@ impl Value {
         }
     }
 
+    /// What type the value is: `string`, `integer`, `float`, `boolean`, `datetime`, `array` or
+    /// `table`. A `field` fact carries it for every type but a string.
+    #[must_use]
+    pub const fn kind(&self) -> &'static str {
+        match self {
+            Self::Text(_) => "string",
+            Self::Int(_) => "integer",
+            Self::Float(_) => "float",
+            Self::Bool(_) => "boolean",
+            Self::Moment(_) => "datetime",
+            Self::Array(_) => "array",
+            Self::Table(_) => "table",
+        }
+    }
+
     /// Every string the value holds, at any depth, in the order written.
     pub fn strings<'a>(&'a self, out: &mut Vec<&'a str>) {
         match self {
@@ -66,6 +81,18 @@ impl Value {
             Self::Table(pairs) => pairs.iter().for_each(|(_, v)| v.strings(out)),
             Self::Int(_) | Self::Float(_) | Self::Bool(_) | Self::Moment(_) => {},
         }
+    }
+}
+
+/// A float as TOML writes it: `1.0` stays `1.0`, a large or small one takes an exponent, and the
+/// two that are no number are `nan` and `inf`.
+fn toml_float(x: f64) -> String {
+    if x.is_nan() {
+        "nan".to_string()
+    } else if x.is_infinite() {
+        (if x > 0.0 { "inf" } else { "-inf" }).to_string()
+    } else {
+        format!("{x:?}")
     }
 }
 
@@ -147,4 +174,26 @@ pub trait RowReader {
     ///
     /// A [`Refusal`] naming `file` where the bytes are not what the reader reads.
     fn read(&self, file: &str, bytes: &[u8], space: &str) -> Result<Read, Refusal>;
+
+    /// Whether the key of a row this reader gives is its file's: two files of one source with
+    /// one key are then a refusal of the later, since the rows are one place and two files.
+    fn keyed_by_file(&self) -> bool {
+        false
+    }
+}
+
+/// Two values are equal when they are the same type and the same value; a float is compared by its
+/// bits, so a value that is `nan` is equal to itself and a reading is never unequal to itself.
+impl PartialEq for Value {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Text(a), Self::Text(b)) | (Self::Moment(a), Self::Moment(b)) => a == b,
+            (Self::Int(a), Self::Int(b)) => a == b,
+            (Self::Float(a), Self::Float(b)) => a.to_bits() == b.to_bits(),
+            (Self::Bool(a), Self::Bool(b)) => a == b,
+            (Self::Array(a), Self::Array(b)) => a == b,
+            (Self::Table(a), Self::Table(b)) => a == b,
+            _ => false,
+        }
+    }
 }

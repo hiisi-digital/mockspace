@@ -11,6 +11,8 @@ use tomlfuse_parse::Holds;
 use crate::row::{Loose, Read, Refusal, Row, RowReader};
 use crate::toml::{key_of, value_of, with_toml};
 
+// FIXME(the_facts_crate_s_own_reader_of_table_files_may_be_replaced): the registry's reader of rows may
+// replace this one, with the differential test kept, once it stands apart from the registry's row type.
 /// A TOML file of arrays of tables, `[[space]]`, each table one row of that space. A top-level key
 /// that is no array of tables is a [`Loose`], never dropped.
 pub struct TableFile;

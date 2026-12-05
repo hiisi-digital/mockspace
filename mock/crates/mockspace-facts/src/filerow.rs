@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: MPL-2.0     https://mozilla.org/MPL/2.0        contact@hiisi.digital
 //--------------------------------------------------------------------------------------------------
 
-//! The reader of a file that is one row: the closed rows of a workspace are files with no
-//! structure, named for what they close.
+//! The reader of a file that is one row: a tree of files with no structure, each named for what it
+//! holds.
 
 use crate::row::{Read, Refusal, Row, RowReader, Value};
 
@@ -15,6 +15,10 @@ pub struct FileRow;
 impl RowReader for FileRow {
     fn name(&self) -> &str {
         "file-row"
+    }
+
+    fn keyed_by_file(&self) -> bool {
+        true
     }
 
     fn read(&self, file: &str, bytes: &[u8], space: &str) -> Result<Read, Refusal> {

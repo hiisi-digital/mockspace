@@ -10,7 +10,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::config::Config;
-use crate::fact::{Fact, Kind, digest, inline};
+use crate::fact::{Fact, Inlined, Kind, digest, inline};
 use crate::resolve::{Index, Plain, Tree, folded};
 use crate::row::{Refusal, Row, RowReader, Value};
 use crate::scan::{Cited, after_markers, name_tokens, prefixed_paths, shape_segments, whole_path};
@@ -77,6 +77,7 @@ pub fn facts(root: &Path, config: &Config, readers: &[&dyn RowReader]) -> Run {
         if chosen.len() != source.readers.len() {
             continue;
         }
+        let start = items.len();
         for file in files_of(root, source, &mut refusals) {
             read_file(
                 root,
@@ -88,6 +89,9 @@ pub fn facts(root: &Path, config: &Config, readers: &[&dyn RowReader]) -> Run {
                 &mut loose,
                 &mut refusals,
             );
+        }
+        if chosen.iter().any(|r| r.keyed_by_file()) {
+            refuse_repeated_keys(&mut items, start, &mut refusals);
         }
     }
     let mut index = Index::default();
@@ -136,11 +140,10 @@ fn read_file(
     }
     let Some(first) = oks.first() else { return };
     for l in &first.1.loose {
-        loose.push(Fact::new(
-            Kind::Loose,
-            format!("{file}::{}", l.key),
-            l.holds,
-        ));
+        // The place of a loose key holds no path: the file it is written in is a `file` fact.
+        let place = format!("loose::{}", l.key);
+        loose.push(Fact::new(Kind::Loose, &place, l.holds));
+        loose.push(Fact::new(Kind::File, &place, file));
     }
     let all_read = oks.len() == readers.len();
     let same_count = oks.iter().all(|o| o.1.rows.len() == first.1.rows.len());
@@ -187,12 +190,14 @@ fn key_of(row: &Row, identity: &[String]) -> (String, Option<String>) {
             }
         }
     }
+    // Every name, type word and text is led by its length, so no two rows with different fields
+    // are hashed from the same bytes, whatever a value contains.
     let mut bytes = Vec::new();
     for (name, value) in &row.fields {
-        bytes.extend_from_slice(name.as_bytes());
-        bytes.push(0x1F);
-        bytes.extend_from_slice(value.render().as_bytes());
-        bytes.push(0x1E);
+        for part in [name.as_str(), value.kind(), value.render().as_str()] {
+            bytes.extend_from_slice(&(part.len() as u64).to_be_bytes());
+            bytes.extend_from_slice(part.as_bytes());
+        }
     }
     (format!("~{}", digest(&bytes)), None)
 }
@@ -217,11 +222,7 @@ fn emit_item(it: &Item, config: &Config, index: &Index, tree: &Tree, out: &mut V
     }
     for (name, value) in &it.row.fields {
         let field_place = format!("{place}::{name}");
-        out.push(tag(Fact::new(
-            Kind::Field,
-            &field_place,
-            inline(&value.render(), config.inline_max),
-        )));
+        out.push(tag(field_fact(&field_place, value, config.inline_max)));
         let mut strings = Vec::new();
         value.strings(&mut strings);
         for s in strings {
@@ -272,10 +273,10 @@ fn string_facts(
         && !s.is_empty()
         && !s.contains(char::is_whitespace)
     {
-        out.push(tag(plain(place, s, s, index)));
+        out.push(tag(plain(place, s, index)));
     }
     for name in after_markers(s, &config.reference_markers) {
-        out.push(tag(plain(place, s, name, index)));
+        out.push(tag(plain(place, name, index)));
     }
     for cited in prefixed_paths(s, &config.citation_prefixes) {
         out.push(tag(path_fact(place, &cited, tree)));
@@ -300,7 +301,7 @@ fn shaped(
 ) -> Fact {
     if let Some(space) = index.space(segs[0]) {
         let id = segs[1 ..].join("::");
-        let state = if index.has(space, &id) { "resolved" } else { "dead" };
+        let state = if index.has(&space, &id) { "resolved" } else { "dead" };
         return Fact::new(Kind::Reference, place, s)
             .with("to", format!("{space}::{id}"))
             .with("state", state);
@@ -323,14 +324,13 @@ fn shaped(
 }
 
 /// A name that is the id of a row, wherever the row lies.
-fn plain(place: &str, written: &str, id: &str, index: &Index) -> Fact {
+fn plain(place: &str, id: &str, index: &Index) -> Fact {
     let (to, state) = match index.plain(id) {
         Plain::None => ("-".to_string(), "dead"),
         Plain::One(space) => (format!("{space}::{id}"), "resolved"),
         Plain::Many(space) => (format!("{space}::{id}"), "ambiguous"),
     };
-    let value = if written == id { written } else { id };
-    Fact::new(Kind::Reference, place, value)
+    Fact::new(Kind::Reference, place, id)
         .with("to", to)
         .with("state", state)
 }
@@ -341,5 +341,49 @@ fn path_fact(place: &str, cited: &Cited, tree: &Tree) -> Fact {
     match &cited.line {
         Some(line) => fact.with("line", line.as_str()),
         None => fact,
+    }
+}
+
+/// One field of a row: its text, or its digest where the text is longer than `max`, and its type
+/// where it is not a string, so a value retyped is a changed fact.
+fn field_fact(place: &str, value: &Value, max: usize) -> Fact {
+    let fact = match inline(&value.render(), max) {
+        Inlined::Whole(text) => Fact::new(Kind::Field, place, text),
+        Inlined::Digest {
+            hex,
+            len,
+        } => {
+            Fact::new(Kind::Field, place, hex)
+                .with("digest", "sha256")
+                .with("len", len.to_string())
+        },
+    };
+    match value.kind() {
+        "string" => fact,
+        kind => fact.with("type", kind),
+    }
+}
+
+/// Of the rows read from `start` on, which a reader keyed by file gave, keep the first of each
+/// key and refuse the file of every later one, naming the first. Two files of one key would be one
+/// place with two files and two texts nobody could tell apart.
+fn refuse_repeated_keys(items: &mut Vec<Item>, start: usize, refusals: &mut Vec<Refusal>) {
+    let tail = items.split_off(start);
+    let mut first: BTreeMap<(String, String), String> = BTreeMap::new();
+    for it in tail {
+        let key = (it.row.space.clone(), it.key.clone());
+        match first.get(&key) {
+            Some(file) if *file != it.file => {
+                refusals.push(Refusal {
+                    file:   it.file.clone(),
+                    reason: format!("the key `{}` is also the key of {file}", it.key),
+                });
+            },
+            Some(_) => items.push(it),
+            None => {
+                first.insert(key, it.file.clone());
+                items.push(it);
+            },
+        }
     }
 }
