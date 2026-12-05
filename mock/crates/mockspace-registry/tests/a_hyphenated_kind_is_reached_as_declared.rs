@@ -19,12 +19,19 @@ use mockspace_registry::{
 };
 
 const CONFIG: &str = r#"
+[ref.roots.notes]
+path = "notes"
+
 [[registry.namespace]]
 key = "ikiuni-renderer"
 
 [[registry.namespace.field]]
 name = "n"
 type = "string"
+
+[[registry.namespace.field]]
+name = "provenance"
+type = "ref[]"
 
 [[registry.namespace]]
 key = "answer"
@@ -34,12 +41,20 @@ name = "target"
 type = "ikiuni-renderer"
 "#;
 
-const ROWS: &str = "[[ikiuni-renderer]]\nid = \"a_row\"\nn = \"the n\"\n\n[[answer]]\nid = \"one\"\ntarget = \"a_row\"\n";
+const CITED: &str = "[notes/present#a-heading](../notes/present.md#a-heading)";
+
+const ROWS: &str = "[[ikiuni-renderer]]\nid = \"a_row\"\nn = \"the n\"\nprovenance = [\"notes::present::a_heading\"]\n\n[[answer]]\nid = \"one\"\ntarget = \"a_row\"\n";
 
 fn project() -> tempfile::TempDir {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     let mock = tmp.path().join("mock");
     std::fs::create_dir_all(mock.join("registry")).unwrap();
+    std::fs::create_dir_all(tmp.path().join("notes")).unwrap();
+    std::fs::write(
+        tmp.path().join("notes/present.md"),
+        "# A heading\n\nSomething to cite.\n",
+    )
+    .unwrap();
     std::fs::create_dir(tmp.path().join(".git")).unwrap();
     std::fs::write(mock.join("mockspace.toml"), CONFIG).unwrap();
     std::fs::write(mock.join("registry/rows.toml"), ROWS).unwrap();
@@ -98,6 +113,33 @@ fn a_reference_written_with_the_declared_root_resolves() {
     assert_eq!(say("{{ ikiuni-renderer::a_row::n }}"), "the n");
     assert!(say("{{ pathof(ikiuni-renderer::a_row) }}").contains("rows.toml"));
     assert_eq!(say("{{ refsto(ikiuni-renderer::a_row) }}"), "one");
+}
+
+/// `sourcesof` through the declared root names what the row cites. The control is the folded root,
+/// and the row cites a file that is there, so an empty answer is the lookup missing the row.
+#[test]
+fn sourcesof_through_the_declared_root_names_what_the_row_cites() {
+    let tmp = project();
+    let env = Env::from_dir(&tmp.path().join("mock")).unwrap();
+    let (kinds, _) = Kinds::from_layers(&env.declarations());
+    let view = TextView::of(&load_registry_for(&env).unwrap());
+    let say = |text: &str| {
+        resolve_all(
+            text,
+            &kinds,
+            &view,
+            env.roots(),
+            env.repo_root(),
+            env.docs_dir(),
+            &env,
+        )
+    };
+    assert_eq!(
+        say("{{ sourcesof(ikiuni_renderer::a_row) }}"),
+        CITED,
+        "the control: the folded root"
+    );
+    assert_eq!(say("{{ sourcesof(ikiuni-renderer::a_row) }}"), CITED);
 }
 
 /// Takes the machine's git environment out of this process before `main`.
