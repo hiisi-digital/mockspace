@@ -15,18 +15,68 @@ use crate::stamp::DEFAULT_FORMS;
 use crate::toml::{value_of, with_toml};
 
 /// A directory of rows and how its files are read.
+///
+/// It is made by reading a config text or by [`Default`], and holds its fields private, so no
+/// value of it holds a directory the reading refused:
+///
+/// ```compile_fail,E0451
+/// let _ = mockspace_facts::Source {
+///     under:     "../outside".to_string(),
+///     readers:   Vec::new(),
+///     extension: String::new(),
+///     space:     String::new(),
+/// };
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Source {
+    under:     String,
+    readers:   Vec<String>,
+    extension: String,
+    space:     String,
+}
+
+impl Source {
+    /// A source of the directory `under`, which the reading of a config has already put in its
+    /// normal form, or the shape that has a directory of its own has checked.
+    pub(crate) const fn new(
+        under: String,
+        readers: Vec<String>,
+        extension: String,
+        space: String,
+    ) -> Self {
+        Self {
+            under,
+            readers,
+            extension,
+            space,
+        }
+    }
+
     /// The directory, from the root of the run. `.` is the root.
-    pub under:     String,
+    #[must_use]
+    pub fn under(&self) -> &str {
+        &self.under
+    }
+
     /// The names of the readers each file is read by, from the readers the run is handed. More
     /// than one is a check that they read the file alike.
-    pub readers:   Vec<String>,
+    #[must_use]
+    pub fn readers(&self) -> &[String] {
+        &self.readers
+    }
+
     /// The files read: those whose name ends in `.` and this. Empty takes the files whose name has
     /// no dot.
-    pub extension: String,
+    #[must_use]
+    pub fn extension(&self) -> &str {
+        &self.extension
+    }
+
     /// What a reader that files rows under no space of its own calls this source's rows.
-    pub space:     String,
+    #[must_use]
+    pub fn space(&self) -> &str {
+        &self.space
+    }
 }
 
 impl Default for Source {
@@ -41,35 +91,179 @@ impl Default for Source {
 }
 
 /// A name a rooted reference starts at, and the directory it stands for.
+///
+/// It is made by reading a config text and holds its fields private:
+///
+/// ```compile_fail,E0451
+/// let _ = mockspace_facts::Root {
+///     name:  "docs".to_string(),
+///     under: "/etc".to_string(),
+/// };
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Root {
-    /// The first name of the reference, as written.
-    pub name:  String,
-    /// The directory, from the root of the run.
-    pub under: String,
+    name:  String,
+    under: String,
 }
 
-/// Every setting of a run.
+impl Root {
+    /// The first name of the reference, as written.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The directory, from the root of the run.
+    #[must_use]
+    pub fn under(&self) -> &str {
+        &self.under
+    }
+}
+
+/// What both shapes of a tree are read with: where a rooted reference starts, which paths a value
+/// cites, what a stamped name looks like and how long a field prints whole.
+///
+/// It is made by reading a config text or by [`Default`], and holds its fields private, so no
+/// value of it holds an `inline_max` of zero or a root the reading refused:
+///
+/// ```compile_fail,E0451
+/// let _ = mockspace_facts::Settings {
+///     citation_prefixes: Vec::new(),
+///     citation_fields:   Vec::new(),
+///     roots:             Vec::new(),
+///     stamp_forms:       Vec::new(),
+///     inline_max:        0,
+/// };
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Settings {
+    citation_prefixes: Vec<String>,
+    citation_fields:   Vec<String>,
+    roots:             Vec<Root>,
+    stamp_forms:       Vec<String>,
+    inline_max:        usize,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            citation_prefixes: Vec::new(),
+            citation_fields:   Vec::new(),
+            roots:             Vec::new(),
+            stamp_forms:       DEFAULT_FORMS.iter().map(|f| (*f).to_string()).collect(),
+            inline_max:        80,
+        }
+    }
+}
+
+impl Settings {
+    /// What a path cited inside a string begins with.
+    #[must_use]
+    pub fn citation_prefixes(&self) -> &[String] {
+        &self.citation_prefixes
+    }
+
+    /// The fields whose whole value is a path.
+    #[must_use]
+    pub fn citation_fields(&self) -> &[String] {
+        &self.citation_fields
+    }
+
+    /// Where a rooted reference starts.
+    #[must_use]
+    pub fn roots(&self) -> &[Root] {
+        &self.roots
+    }
+
+    /// The forms a stamped name takes, tried in order.
+    #[must_use]
+    pub fn stamp_forms(&self) -> &[String] {
+        &self.stamp_forms
+    }
+
+    /// The longest value a `field` fact prints whole, a count above zero.
+    #[must_use]
+    pub const fn inline_max(&self) -> usize {
+        self.inline_max
+    }
+
+    /// Take `key` where it is one of these settings, and say whether it was.
+    ///
+    /// # Errors
+    ///
+    /// A [`ConfigRefusal`] where the key is one of these and its value is not what it holds.
+    pub(crate) fn take(&mut self, key: &str, value: &Value) -> Result<bool, ConfigRefusal> {
+        match key {
+            "citation_prefixes" => self.citation_prefixes = strings(key, value)?,
+            "citation_fields" => self.citation_fields = strings(key, value)?,
+            "stamp_forms" => self.stamp_forms = strings(key, value)?,
+            "inline_max" => {
+                let Value::Int(n) = value else { return Err(wrong(key, "an integer")) };
+                self.inline_max = usize::try_from(*n)
+                    .ok()
+                    .filter(|n| *n > 0)
+                    .ok_or_else(|| wrong(key, "a count above zero"))?;
+            },
+            "root" => self.roots = tables(key, value, root_of)?,
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+}
+
+/// Every setting of a run over a tree read as the header of each table says.
+///
+/// It is made by reading a config text or by [`Default`], and holds its fields private, so no
+/// value of it holds what the reading refuses:
+///
+/// ```compile_fail,E0451
+/// let _ = mockspace_facts::Config {
+///     sources:           Vec::new(),
+///     identity_fields:   Vec::new(),
+///     reference_fields:  Vec::new(),
+///     reference_markers: Vec::new(),
+///     settings:          mockspace_facts::Settings::default(),
+/// };
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Config {
+    sources:           Vec<Source>,
+    identity_fields:   Vec<String>,
+    reference_fields:  Vec<String>,
+    reference_markers: Vec<String>,
+    settings:          Settings,
+}
+
+impl Config {
     /// The directories read, each with its readers.
-    pub sources:           Vec<Source>,
+    #[must_use]
+    pub fn sources(&self) -> &[Source] {
+        &self.sources
+    }
+
     /// The fields that name a row, the first one a row has wins.
-    pub identity_fields:   Vec<String>,
+    #[must_use]
+    pub fn identity_fields(&self) -> &[String] {
+        &self.identity_fields
+    }
+
     /// The fields whose plain strings are references to the id of a row.
-    pub reference_fields:  Vec<String>,
+    #[must_use]
+    pub fn reference_fields(&self) -> &[String] {
+        &self.reference_fields
+    }
+
     /// The words after which a name in a string is a reference to the id of a row.
-    pub reference_markers: Vec<String>,
-    /// What a path cited inside a string begins with.
-    pub citation_prefixes: Vec<String>,
-    /// The fields whose whole value is a path.
-    pub citation_fields:   Vec<String>,
-    /// Where a rooted reference starts.
-    pub roots:             Vec<Root>,
-    /// The forms a stamped name takes, tried in order.
-    pub stamp_forms:       Vec<String>,
-    /// The longest value a `field` fact prints whole.
-    pub inline_max:        usize,
+    #[must_use]
+    pub fn reference_markers(&self) -> &[String] {
+        &self.reference_markers
+    }
+
+    /// What both shapes are read with.
+    #[must_use]
+    pub const fn settings(&self) -> &Settings {
+        &self.settings
+    }
 }
 
 impl Default for Config {
@@ -79,11 +273,7 @@ impl Default for Config {
             identity_fields:   vec!["id".to_string(), "key".to_string()],
             reference_fields:  Vec::new(),
             reference_markers: Vec::new(),
-            citation_prefixes: Vec::new(),
-            citation_fields:   Vec::new(),
-            roots:             Vec::new(),
-            stamp_forms:       DEFAULT_FORMS.iter().map(|f| (*f).to_string()).collect(),
-            inline_max:        80,
+            settings:          Settings::default(),
         }
     }
 }
@@ -116,30 +306,23 @@ impl Config {
                 "identity_fields" => cfg.identity_fields = strings(key, value)?,
                 "reference_fields" => cfg.reference_fields = strings(key, value)?,
                 "reference_markers" => cfg.reference_markers = strings(key, value)?,
-                "citation_prefixes" => cfg.citation_prefixes = strings(key, value)?,
-                "citation_fields" => cfg.citation_fields = strings(key, value)?,
-                "stamp_forms" => cfg.stamp_forms = strings(key, value)?,
-                "inline_max" => {
-                    let Value::Int(n) = value else { return Err(wrong(key, "an integer")) };
-                    cfg.inline_max = usize::try_from(*n)
-                        .ok()
-                        .filter(|n| *n > 0)
-                        .ok_or_else(|| wrong(key, "a count above zero"))?;
-                },
                 "source" => cfg.sources = tables(key, value, source)?,
-                "root" => cfg.roots = tables(key, value, root_of)?,
-                other => return Err(ConfigRefusal(format!("unknown key `{other}`"))),
+                other => {
+                    if !cfg.settings.take(other, value)? {
+                        return Err(ConfigRefusal(format!("unknown key `{other}`")));
+                    }
+                },
             }
         }
         Ok(cfg)
     }
 }
 
-fn wrong(key: &str, wants: &str) -> ConfigRefusal {
+pub(crate) fn wrong(key: &str, wants: &str) -> ConfigRefusal {
     ConfigRefusal(format!("`{key}` holds {wants}"))
 }
 
-fn strings(key: &str, value: &Value) -> Result<Vec<String>, ConfigRefusal> {
+pub(crate) fn strings(key: &str, value: &Value) -> Result<Vec<String>, ConfigRefusal> {
     let Value::Array(items) = value else {
         return Err(wrong(key, "an array of strings"));
     };
@@ -154,7 +337,7 @@ fn strings(key: &str, value: &Value) -> Result<Vec<String>, ConfigRefusal> {
         .collect()
 }
 
-fn text(key: &str, value: &Value) -> Result<String, ConfigRefusal> {
+pub(crate) fn text(key: &str, value: &Value) -> Result<String, ConfigRefusal> {
     match value {
         Value::Text(s) => Ok(s.clone()),
         _ => Err(wrong(key, "a string")),
@@ -198,7 +381,13 @@ fn root_of(pairs: &[(String, Value)]) -> Result<Root, ConfigRefusal> {
     let (mut name, mut under) = (None, None);
     for (key, value) in pairs {
         match key.as_str() {
-            "name" => name = Some(text("root.name", value)?),
+            "name" => {
+                let given = text("root.name", value)?;
+                if given.is_empty() {
+                    return Err(ConfigRefusal("`root.name` is empty".to_string()));
+                }
+                name = Some(given);
+            },
             "under" => under = Some(directory("root.under", value)?),
             other => return Err(ConfigRefusal(format!("unknown key `root.{other}`"))),
         }
@@ -221,7 +410,7 @@ fn root_of(pairs: &[(String, Value)]) -> Result<Root, ConfigRefusal> {
 /// A directory of the config, from the root of the run, in its normal form: no empty step, no `.`
 /// step, `.` where nothing is left. One that is absolute or steps up with `..` is refused, so a
 /// run never reads outside its root and no fact carries a `./`.
-fn directory(key: &str, value: &Value) -> Result<String, ConfigRefusal> {
+pub(crate) fn directory(key: &str, value: &Value) -> Result<String, ConfigRefusal> {
     let given = text(key, value)?;
     if given.starts_with('/') {
         return Err(ConfigRefusal(format!("`{key}` is absolute: `{given}`")));

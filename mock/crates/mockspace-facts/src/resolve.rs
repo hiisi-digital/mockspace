@@ -68,6 +68,58 @@ impl Index {
     }
 }
 
+/// Where a reference lands and whether a row is there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Landed {
+    /// The row it names as `<space>::<key>`.
+    pub to:    String,
+    /// `resolved`, `dead` or `ambiguous`.
+    pub state: &'static str,
+}
+
+/// What a run asks of the rows it holds: where a written reference lands. Each shape answers it
+/// from the rows it read, the first from an index of its own and the other from the registry's
+/// resolver.
+pub trait Targets {
+    /// Where a string of two names or more lands, where its first name is a space of the run;
+    /// `None` where it is not, and the string is a rooted citation or names what the run does not
+    /// read.
+    fn landed(&self, segs: &[&str]) -> Option<Landed>;
+}
+
+/// Where a plain name that stands for the id of a row lands. Only a shape whose config lists the
+/// fields and markers a plain name is a reference by has any; the other never asks.
+pub trait Names {
+    /// Where the plain name `id` lands.
+    fn named(&self, id: &str) -> Landed;
+}
+
+impl Targets for Index {
+    fn landed(&self, segs: &[&str]) -> Option<Landed> {
+        let space = self.space(segs[0])?;
+        let id = segs[1 ..].join("::");
+        let state = if self.has(&space, &id) { "resolved" } else { "dead" };
+        Some(Landed {
+            to: format!("{space}::{id}"),
+            state,
+        })
+    }
+}
+
+impl Names for Index {
+    fn named(&self, id: &str) -> Landed {
+        let (to, state) = match Index::plain(self, id) {
+            Plain::None => ("-".to_string(), "dead"),
+            Plain::One(space) => (format!("{space}::{id}"), "resolved"),
+            Plain::Many(space) => (format!("{space}::{id}"), "ambiguous"),
+        };
+        Landed {
+            to,
+            state,
+        }
+    }
+}
+
 struct Entry {
     folded: String,
     dir:    bool,

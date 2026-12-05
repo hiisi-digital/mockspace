@@ -17,21 +17,25 @@ mod helper_run;
 #[path = "common/write.rs"]
 mod helper_write;
 
-use mockspace_facts::{Config, DEFAULT_FORMS};
+use mockspace_facts::{Config, DEFAULT_FORMS, Described};
 
 #[test]
 fn an_empty_config_is_the_default() {
     assert_eq!(Config::from_text("").unwrap(), Config::default());
     let d = Config::default();
-    assert_eq!(d.sources.len(), 1);
-    assert_eq!(d.sources[0].under, ".");
-    assert_eq!(d.sources[0].readers, ["table-file"]);
-    assert_eq!(d.sources[0].extension, "toml");
-    assert_eq!(d.identity_fields, ["id", "key"]);
-    assert!(d.reference_fields.is_empty() && d.reference_markers.is_empty());
-    assert!(d.citation_prefixes.is_empty() && d.citation_fields.is_empty() && d.roots.is_empty());
-    assert_eq!(d.stamp_forms.len(), DEFAULT_FORMS.len());
-    assert_eq!(d.inline_max, 80);
+    assert_eq!(d.sources().len(), 1);
+    assert_eq!(d.sources()[0].under(), ".");
+    assert_eq!(d.sources()[0].readers(), ["table-file"]);
+    assert_eq!(d.sources()[0].extension(), "toml");
+    assert_eq!(d.identity_fields(), ["id", "key"]);
+    assert!(d.reference_fields().is_empty() && d.reference_markers().is_empty());
+    assert!(
+        d.settings().citation_prefixes().is_empty()
+            && d.settings().citation_fields().is_empty()
+            && d.settings().roots().is_empty()
+    );
+    assert_eq!(d.settings().stamp_forms().len(), DEFAULT_FORMS.len());
+    assert_eq!(d.settings().inline_max(), 80);
 }
 
 #[test]
@@ -58,19 +62,19 @@ under = "documents"
 "#,
     )
     .unwrap();
-    assert_eq!(c.identity_fields, ["name"]);
-    assert_eq!(c.reference_fields, ["a"]);
-    assert_eq!(c.reference_markers, ["see: "]);
-    assert_eq!(c.citation_prefixes, ["docs/"]);
-    assert_eq!(c.citation_fields, ["doc"]);
-    assert_eq!(c.stamp_forms, ["NNNN$"]);
-    assert_eq!(c.inline_max, 5);
-    assert_eq!(c.sources[0].under, "rows");
-    assert_eq!(c.sources[0].readers, ["file-row"]);
-    assert_eq!(c.sources[0].extension, "");
-    assert_eq!(c.sources[0].space, "closed");
-    assert_eq!(c.roots[0].name, "docs");
-    assert_eq!(c.roots[0].under, "documents");
+    assert_eq!(c.identity_fields(), ["name"]);
+    assert_eq!(c.reference_fields(), ["a"]);
+    assert_eq!(c.reference_markers(), ["see: "]);
+    assert_eq!(c.settings().citation_prefixes(), ["docs/"]);
+    assert_eq!(c.settings().citation_fields(), ["doc"]);
+    assert_eq!(c.settings().stamp_forms(), ["NNNN$"]);
+    assert_eq!(c.settings().inline_max(), 5);
+    assert_eq!(c.sources()[0].under(), "rows");
+    assert_eq!(c.sources()[0].readers(), ["file-row"]);
+    assert_eq!(c.sources()[0].extension(), "");
+    assert_eq!(c.sources()[0].space(), "closed");
+    assert_eq!(c.settings().roots()[0].name(), "docs");
+    assert_eq!(c.settings().roots()[0].under(), "documents");
 }
 
 #[test]
@@ -124,9 +128,9 @@ fn a_directory_that_is_absolute_or_steps_up_is_refused_by_name() {
 #[test]
 fn a_directory_is_normalised_and_a_fact_carries_the_normal_form() {
     let c = Config::from_text("[[source]]\nunder = \"./reg/\"\n[[source]]\nunder = \"a//b/./c\"\n[[source]]\nunder = \"./\"\n").unwrap();
-    assert_eq!(c.sources[0].under, "reg");
-    assert_eq!(c.sources[1].under, "a/b/c");
-    assert_eq!(c.sources[2].under, ".");
+    assert_eq!(c.sources()[0].under(), "reg");
+    assert_eq!(c.sources()[1].under(), "a/b/c");
+    assert_eq!(c.sources()[2].under(), ".");
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     helper_write::write(tmp.path(), "reg/a.toml", "[[k]]\nid = \"a\"\n");
     let lines = helper_lines::lines(tmp.path(), "[[source]]\nunder = \"./reg/\"\n");
@@ -134,4 +138,24 @@ fn a_directory_is_normalised_and_a_fact_carries_the_normal_form() {
         lines.contains(&"file\tk::a\treg/a.toml".to_string()),
         "{lines:?}"
     );
+}
+
+#[test]
+fn a_root_with_an_empty_name_is_refused_by_name_in_both_shapes() {
+    let root = "[[root]]\nname = \"\"\nunder = \"x\"\n";
+    let first = Config::from_text(root).unwrap_err().to_string();
+    assert!(
+        first.contains("root.name") && first.contains("empty"),
+        "{first}"
+    );
+    let declared = format!("space = \"here\"\n[registry]\ndir = \"r\"\n{root}");
+    let second = Described::from_text(&declared)
+        .err()
+        .expect("accepted")
+        .to_string();
+    assert!(
+        second.contains("root.name") && second.contains("empty"),
+        "{second}"
+    );
+    assert!(Config::from_text("[[root]]\nname = \"n\"\nunder = \"x\"\n").is_ok());
 }

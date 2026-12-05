@@ -1,0 +1,50 @@
+27a5dbb chore: lock src changelist 202612051752-bdu0
+b1195d1 fix: say each reference of a declared tree once and check each shape
+0fccc09 docs: open the source changelist of the facts fix round
+ab6816a chore: lock doc changelist 202612051752-bdu0
+d05961a docs: design the references by declaration and the edges of the facts
+7b40581 docs: add the topics and doc changelist of the facts fix round
+9faf521 chore: close design round 202612051700
+764c289 docs: correct the file count in the note
+68de619 docs: add the runs over a real registry to the note
+81383f9 chore: lock src changelist 202612051719
+fb7510b docs: compare the source changelist to the deprecated one
+62210a2 docs: open the source changelist of the round
+26442bc chore: lock doc changelist 202612051700
+6d399b5 docs: settle the subject of a difference and the refusals of a config
+538b203 feat: read the declared shape and difference two fact sets
+38582a6 chore: lock doc changelist 202612051700
+2d36c43 docs: design the facts of the declared shape and their difference
+da6488e docs: add the topics of the facts of the new shape and their difference
+268cedb docs: add the note on the facts of a tree in the new shape
+b4d40d4 feat: answer every id by one resolver over the spaces a registry reads
+e1f4aa6 chore: drop branch names from the history of round 202612051626
+307035d chore: close design round 202612051626
+108a8cb docs: regenerate the registry document
+6acee5e chore: lock src changelist 202612051637
+cd2f5d2 fix: name a span's last line and hold the resolver edges
+8e2ea4f chore: lock doc changelist 202612051626
+8271b43 docs: describe what the check reports of a line span
+a1dd648 chore: lock doc changelist 202612051626
+ee89ae7 docs: say only what a plain id means in the registry design
+da443f0 chore: close design round 202612051536-pqcv
+4d79d72 chore: lock src changelist 202612051536-pqcv
+bc19c15 docs: regenerate the registry document
+4bebbcf fix: give a plain id one meaning and close the resolver's gaps
+0c3a120 chore: lock doc changelist 202612051536-pqcv
+53136de docs: give a plain id one meaning and say what the check reports
+0e47565 docs: file the topics that amend one resolver of ids
+7d79825 chore: close design round 202612051440-ixih
+383fef2 chore: lock src changelist 202612051440-ixih
+e6bb65c docs: name the files the source changelist adds
+a135569 docs: regenerate the registry document
+e6f82c6 feat: answer every id by one resolver over the spaces a registry reads
+c082271 docs: write the source changelist of one resolver of ids
+e2b4d1a chore: lock doc changelist 202612051440-ixih
+51c35c1 docs: design one resolver of ids and the spaces it reads
+62454d1 docs: open the round of one resolver of ids
+ef99625 docs: record what the trunk holds of one resolver of ids
+80ef137 feat: give a registry finding its line and read rows by one reader
+0c93321 docs: regenerate the registry document
+020c2e2 chore: close design round 202612051407
+5a5da31 chore: lock src changelist 202612051407
