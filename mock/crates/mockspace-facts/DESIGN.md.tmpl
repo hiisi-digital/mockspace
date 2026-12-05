@@ -2,38 +2,38 @@
 
 The facts of a tree of rows: one line for each thing a tree says, sorted, so a tree and a copy of it print the same bytes and two trees compare with `diff`. It reads and never writes. It names no tree: what to read, which field holds a reference, which paths a value cites and what a stamp looks like come from the config it is handed.
 
-The migration of the workspace's trees into closed units (`rw-04b`, `rw-24c`, `rw-25`) is proven by two fact sets taken before and after, compared by program. This crate is the fact set; `rw-22b` reads a tree of the new shape into the same format and takes the difference of two sets.
+A tree moved, closed or rewritten into another shape is proved to say what it said by two fact sets, taken before and after, compared by program. This crate is the fact set of a tree of table files and of files that are one row each; a reader of a tree of another shape prints the same format, and the difference of two sets is a line-by-line comparison of two runs.
 
 ## The run
 
-`facts` takes a root, a `Config` and a list of `RowReader`s, and gives a `Run`: the `Fact`s, sorted, and the `Refusal`s of the files it could not read. It touches no file but to read it. The binary prints the facts, prints each refusal on stderr, and exits 0 for a run with no refusal, 1 for one with some, 2 for a usage fault.
+`facts` takes a root, a `Config` and a list of `RowReader`s, and gives a `Run`: the `Fact`s, sorted, and the `Refusal`s of what it could not read. It touches no file but to read it. The binary prints the facts, prints each refusal on stderr, and exits 0 for a run with no refusal, 1 for one with some, 2 for a usage fault.
 
-A tree with no rows gives no facts and exit 0. A file that cannot be read is never passed over: its refusal names the file, the reason and the place in it, and the facts of every other file are still printed.
+A tree with no rows gives no facts and exit 0. A file that cannot be read, a directory that cannot be listed and a directory that is a symbolic link are never passed over: each is a refusal naming it and the reason, and the facts of everything else are still printed. A directory link is not followed, so no cycle makes a row appear twice; a link to a file is read as the file.
 
 ## The fact
 
-A `Fact` is a `Kind`, a place, a value and attributes, written as one line, tab-separated (`kind`, `place`, `value`, then `key=value` for each attribute). A value is escaped so a line is one line, and a value longer than the config's `inline_max` is its length and a SHA-256 prefix. Lines are sorted by bytes; equal lines are kept.
+A `Fact` is a `Kind`, a place, a value and attributes, written as one line, tab-separated (`kind`, `place`, `value`, then `key=value` for each attribute). A backslash, a tab, a line end and every other control character, and the two Unicode line separators, are escaped, so a line is one line and decodes back to its value. Lines are sorted by bytes; equal lines are kept.
 
 The kinds, a fixed set of this format:
 
 - `row`, place `<space>::<key>`, value its number of fields.
 - `id`, the same place, value the field that holds the identity. A row without one has none.
-- `file`, the same place, value the file it is written in, from the root. The only fact about a row that carries where it lies.
-- `field`, place `<space>::<key>::<field>`, value the field's text.
-- `reference`, place the field, value as written, `to` the row it names and `state` one of `resolved`, `dead`, `foreign`, `ambiguous`.
+- `file`, the same place, value the file it is written in, from the root. With the `citation` facts, the only place a path stands.
+- `field`, place `<space>::<key>::<field>`, value the field's text. A value that is not a string carries `type=integer`, `float`, `boolean`, `datetime`, `array` or `table`, so a value retyped is a changed fact; a float is written as TOML writes it. A value longer than the config's `inline_max` is its sixteen-hex SHA-256 with `digest=sha256` and `len=<characters>`; a short value that reads like a digest is a literal, having no `digest` attribute.
+- `reference`, place the field, value as written, `to` the row it names, its space folded (`ikiuni_renderer`, whichever spelling was read first), and `state` one of `resolved`, `dead`, `foreign`, `ambiguous`.
 - `citation`, place the field, value the path or rooted reference as written, `state` one of `exists`, `missing`, `outside`, `ambiguous`, with `line` or `anchor` where the text carried one.
 - `stamp`, place the field or the row, value the name as written, `form` the index of the stamp form that matched, `rest` what is left once the stamp is off, `folded` the name a reference writes it as.
-- `loose`, place `<file>::<key>`, value what a top-level key that is no array of tables holds.
+- `loose`, place `loose::<key>`, value what a top-level key that is no array of tables holds. The file it is written in is a `file` fact of the same place. Two files with one loose key print two equal `loose` lines and two `file` lines.
 
-A row's `<key>` is its id; a row with none is `~` and sixteen hex digits of a digest over its fields, so it keeps its name where its file moves. Two rows written alike have one key and print an equal pair of lines. A row two readers read differently prints its `row`, `id` and `field` facts once for each reader, each with `reader=<name>`; where the readers agree no fact names one.
+A row's `<key>` is its id; a row with none is `~` and sixteen hex digits of a digest over its fields, each field's name, the type of its value and its text, every one led by its length, so two rows with different fields never hash from the same bytes and the row keeps its name where its file moves. Two rows written alike have one key and print an equal pair of lines. A row two readers read differently prints its facts once for each reader, each with `reader=<name>`; where the readers agree no fact names one.
 
 ## The rows
 
-A `RowReader` reads the bytes of one file into `Row`s or refuses. A `Row` has a space (what its table is called, or the config's name for a file that is one row), its fields and their `Value`s. Two readers ship. `TableFile` reads a TOML file of arrays of tables through `tomlfuse-parse`, each table a row, the way the registry's own carrier does; a top-level key that is no array of tables is a `loose` fact. `FileRow` reads a whole file as one row, its name the id and its text the field `text`. The set of readers is open: a run is handed whichever the caller has, and a source names its readers by `RowReader::name`.
+A `RowReader` reads the bytes of one file into `Row`s or refuses, and says whether it keys its rows by the file they are in. A `Row` has a space (what its table is called, or the config's name for a file that is one row), its fields and their `Value`s. Two readers ship. `TableFile` reads a TOML file of arrays of tables through `tomlfuse-parse`, each table a row, the way the registry's own carrier does; a top-level key that is no array of tables is a `loose` fact. `FileRow` reads a whole file as one row, its name up to the first dot the key and its text the field `text`; it keys by the file, so two files of one source with one key refuse the later, naming both. The set of readers is open: a run is handed whichever the caller has, and a source names its readers by `RowReader::name`.
 
 ## The config
 
-A `Config` is read from TOML and has a default for every key; a key it does not know is refused by name. It holds the `Source`s (a directory under the root, the readers' names, an extension, the space a file-row reader files its rows under), the identity fields, the reference fields, the reference markers, the citation prefixes and fields, the `Root`s a rooted reference starts at, the stamp forms and `inline_max`. The default is one source, the whole root, read as table files, with no reference field, marker, prefix, root or citation field, the stamp forms `rw-p7` measured, identity `id` then `key`, and `inline_max` 80.
+A `Config` is read from TOML and has a default for every key; a key it does not know is refused by name. It holds the `Source`s (a directory under the root, the readers' names, an extension, the space a file-row reader files its rows under), the identity fields, the reference fields, the reference markers, the citation prefixes and fields, the `Root`s a rooted reference starts at, the stamp forms and `inline_max`, a count above zero. A directory named in the config is normalised (`./x/` is `x`) and one that is absolute or steps up with `..` is refused, so no run reads outside its root. The default is one source, the whole root, read as table files, with no reference field, marker, prefix, root or citation field, the common stamp forms of dated names, identity `id` then `key`, and `inline_max` 80.
 
 ## What a reference, a citation and a stamp are
 
@@ -43,4 +43,4 @@ A stamped name is any name token of any value, or an id, that opens on one of th
 
 ## What it does not do
 
-It does not resolve an alias, check an anchor, read a tree of another shape, write a file or gate anything. Resolving an old name to its id is `rw-02c`; the tree of another shape is `rw-22b`.
+It does not resolve an old name to what replaced it, check an anchor, read a tree of another shape, write a file or gate anything.
