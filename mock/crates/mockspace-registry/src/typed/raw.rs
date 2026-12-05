@@ -113,3 +113,56 @@ pub(crate) fn moment_of_text(t: &str) -> Option<Moment> {
             }
         })
 }
+
+/// The TOML spelling of a raw value, as a refusal names what was written.
+pub(crate) fn toml_of(raw: &Raw) -> String {
+    match raw {
+        Raw::Str(s) => toml_edit::Value::from(s.as_str()).to_string(),
+        Raw::Int(n) => n.to_string(),
+        Raw::Float(x) => format!("{x:?}"),
+        Raw::Bool(b) => b.to_string(),
+        Raw::Moment(m) => {
+            let mut s = String::new();
+            if let Some((y, mo, d)) = m.date {
+                s.push_str(&format!("{y:04}-{mo:02}-{d:02}"));
+            }
+            if let Some((h, mi, se, ns)) = m.time {
+                if !s.is_empty() {
+                    s.push('T');
+                }
+                s.push_str(&format!("{h:02}:{mi:02}:{se:02}"));
+                if ns != 0 {
+                    s.push_str(format!(".{ns:09}").trim_end_matches('0'));
+                }
+            }
+            match m.offset {
+                Some(0) => s.push('Z'),
+                Some(o) => {
+                    s.push_str(&format!(
+                        "{}{:02}:{:02}",
+                        if o < 0 { '-' } else { '+' },
+                        o.abs() / 60,
+                        o.abs() % 60
+                    ))
+                },
+                None => {},
+            }
+            s
+        },
+        Raw::Array(items) => {
+            format!(
+                "[{}]",
+                items.iter().map(toml_of).collect::<Vec<_>>().join(", ")
+            )
+        },
+        Raw::Table(kv) => {
+            format!(
+                "{{ {} }}",
+                kv.iter()
+                    .map(|(k, v)| format!("{k} = {}", toml_of(v)))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        },
+    }
+}

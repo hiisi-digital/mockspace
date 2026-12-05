@@ -1,0 +1,223 @@
+//--------------------------------------------------------------------------------------------------
+// Copyright (c) 2026                   orgrinrt                 ort@hiisi.digital
+// SPDX-License-Identifier: MPL-2.0     https://mozilla.org/MPL/2.0        contact@hiisi.digital
+//--------------------------------------------------------------------------------------------------
+
+//! The rules over the whole set, over planted cases.
+
+use super::super::carrier::Place;
+use super::super::decl::Layer;
+use super::super::kinds::Kinds;
+use super::super::refusal::Refusal;
+use super::super::row::{Origin, RowId};
+use super::super::table::Table;
+use super::super::text::TextView;
+use super::super::value::Value;
+use super::{Closed, Registry};
+
+const KINDS: &str = "
+[[registry.namespace]]
+key = \"area\"
+
+[[registry.namespace]]
+key = \"note\"
+[[registry.namespace.field]]
+name = \"n\"
+type = \"integer\"
+
+[[registry.namespace]]
+key = \"question\"
+path = \"area\"
+[[registry.namespace.field]]
+name = \"area\"
+type = \"area\"
+required = true
+[[registry.namespace.field]]
+name = \"status\"
+type = \"string\"
+";
+
+fn read(files: &[(&Origin, &str, &str)]) -> Registry<Closed> {
+    let (kinds, refused) = Kinds::from_layers(&[Layer {
+        label: "test",
+        text:  KINDS,
+    }]);
+    assert!(refused.is_empty(), "{refused:?}");
+    let mut reg = Registry::new(kinds);
+    for (origin, path, text) in files {
+        reg.gather(origin, &Table, path, text.as_bytes());
+    }
+    reg.close()
+}
+
+fn id(kind: &str, key: &str) -> RowId {
+    RowId::new(Origin::Own, kind.into(), key.into())
+}
+
+fn kinds_of(reg: &Registry<Closed>) -> Vec<&'static str> {
+    reg.refusals().iter().map(Refusal::kind).collect()
+}
+
+#[test]
+fn one_id_read_twice_is_refused_naming_every_place_across_files_and_gives_no_row() {
+    let row = "[[note]]\nid = \"a\"\nn = 1\n";
+    let reg = read(&[(&Origin::Own, "x.toml", row), (&Origin::Own, "deep/y.toml", row)]);
+    assert_eq!(reg.refusals(), [Refusal::DuplicateId {
+        id:     id("note", "a"),
+        places: vec![Place::new("x.toml", 1), Place::new("deep/y.toml", 1)],
+    }]);
+    assert!(reg.row("note", "a").is_none());
+    assert_eq!(reg.withheld().collect::<Vec<_>>(), [&id("note", "a")]);
+}
+
+#[test]
+fn a_second_copy_refused_for_a_field_still_counts_as_a_copy_of_its_id() {
+    let reg = read(&[(
+        &Origin::Own,
+        "x.toml",
+        "[[note]]\nid = \"a\"\nn = 1\n[[note]]\nid = \"a\"\nn = \"one\"\n",
+    )]);
+    assert_eq!(kinds_of(&reg), ["wrong-type", "duplicate-id"]);
+    assert!(reg.rows().next().is_none());
+}
+
+#[test]
+fn the_same_key_under_two_origins_is_two_rows() {
+    let row = "[[note]]\nid = \"a\"\nn = 1\n";
+    let other = Origin::Named("elsewhere".into());
+    let reg = read(&[(&Origin::Own, "x.toml", row), (&other, "x.toml", row)]);
+    assert!(reg.refusals().is_empty(), "{:?}", reg.refusals());
+    assert!(reg.row("note", "a").is_some());
+    assert!(reg.row_of(&other, "note", "a").is_some());
+    assert_eq!(reg.rows().count(), 2);
+}
+
+#[test]
+fn the_prefix_rule_finds_a_branch_past_a_key_that_sorts_between() {
+    let text = "[[note]]\nid = \"a\"\n[[note]]\nid = \"a0\"\n[[note]]\nid = \"a::b\"\n";
+    let reg = read(&[(&Origin::Own, "x.toml", text)]);
+    assert_eq!(reg.refusals(), [Refusal::IdIsABranch {
+        id:     id("note", "a"),
+        of:     id("note", "a::b"),
+        places: vec![Place::new("x.toml", 1), Place::new("x.toml", 5)],
+    }]);
+    assert_eq!(
+        reg.rows()
+            .map(|r| r.id().key().to_string())
+            .collect::<Vec<_>>(),
+        ["a0"]
+    );
+}
+
+#[test]
+fn a_key_folds_its_leading_names_into_the_path_fields_and_a_written_one_is_refused() {
+    let text = "[[area]]\nid = \"engine\"\n";
+    let qs = "[[question]]\nid = \"engine::core::allowed\"\nstatus = \"open\"\n";
+    let reg = read(&[(&Origin::Own, "a.toml", text), (&Origin::Own, "q.toml", qs)]);
+    assert_eq!(kinds_of(&reg), ["unfoldable-id"], "{:?}", reg.refusals());
+    let q = reg.row("question", "engine::core::allowed");
+    assert!(
+        q.is_none(),
+        "`engine::core` is no key of `area`, so the key has no reading"
+    );
+    let reg = read(&[
+        (&Origin::Own, "a.toml", "[[area]]\nid = \"engine\"\n"),
+        (
+            &Origin::Own,
+            "q.toml",
+            "[[question]]\nid = \"engine::allowed\"\n",
+        ),
+    ]);
+    assert!(reg.refusals().is_empty(), "{:?}", reg.refusals());
+    let q = reg.row("question", "engine::allowed").expect("folded");
+    assert_eq!(q.field("area"), Some(&Value::Row("engine".into())));
+    let reg = read(&[
+        (&Origin::Own, "a.toml", text),
+        (
+            &Origin::Own,
+            "q.toml",
+            "[[question]]\nid = \"engine::allowed\"\narea = \"engine\"\n",
+        ),
+    ]);
+    assert_eq!(
+        kinds_of(&reg),
+        ["folded-field-written"],
+        "{:?}",
+        reg.refusals()
+    );
+}
+
+#[test]
+fn a_key_with_no_reading_or_with_two_is_unfoldable() {
+    let reg = read(&[(
+        &Origin::Own,
+        "q.toml",
+        "[[question]]\nid = \"nowhere::allowed\"\n",
+    )]);
+    assert_eq!(reg.refusals(), [Refusal::UnfoldableId {
+        id:       id("question", "nowhere::allowed"),
+        readings: 0,
+        place:    Place::new("q.toml", 1),
+    }]);
+    assert!(reg.rows().next().is_none());
+}
+
+#[test]
+fn a_key_folds_through_a_target_refused_for_a_field_and_the_fold_is_within_its_origin() {
+    let areas = "[[area]]\nid = \"engine\"\nstray = 1\n";
+    let reg = read(&[
+        (&Origin::Own, "a.toml", areas),
+        (
+            &Origin::Own,
+            "q.toml",
+            "[[question]]\nid = \"engine::allowed\"\n",
+        ),
+    ]);
+    assert_eq!(
+        kinds_of(&reg),
+        ["undeclared-field"],
+        "the question still folds: {:?}",
+        reg.refusals()
+    );
+    assert!(reg.row("question", "engine::allowed").is_some());
+    let other = Origin::Named("elsewhere".into());
+    let reg = read(&[
+        (&other, "a.toml", "[[area]]\nid = \"engine\"\n"),
+        (
+            &Origin::Own,
+            "q.toml",
+            "[[question]]\nid = \"engine::allowed\"\n",
+        ),
+    ]);
+    assert_eq!(kinds_of(&reg), ["unfoldable-id"]);
+}
+
+#[test]
+fn the_text_view_gives_todays_strings() {
+    let reg = read(&[(
+        &Origin::Own,
+        "x.toml",
+        "[[note]]\nid = \"a\"\nn = 3\n[[vocab]]\nid = \"m\"\nname = \"M\"\nwhat = \"{{ reg::note::a }}\"\n",
+    )]);
+    let view = TextView::of(&reg);
+    let rows: Vec<(String, Vec<(String, String)>)> = view
+        .rows
+        .iter()
+        .map(|(id, _, f)| {
+            (
+                format!("{}::{}", id.kind(), id.key()),
+                f.clone().into_iter().collect(),
+            )
+        })
+        .collect();
+    assert_eq!(rows, [
+        ("note::a".to_string(), vec![(
+            "n".to_string(),
+            "3".to_string()
+        )]),
+        ("vocab::m".to_string(), vec![
+            ("name".into(), "M".into()),
+            ("what".into(), "{{ reg::note::a }}".into())
+        ]),
+    ]);
+}

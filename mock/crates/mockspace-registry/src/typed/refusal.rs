@@ -6,6 +6,7 @@
 //! One vocabulary of what the declarations and the registry refuse.
 
 use super::carrier::Place;
+use super::row::RowId;
 
 /// A refusal, carrying everything it names. [`Refusal::kind`] is the finding kind it reports as.
 #[derive(Clone, Debug, PartialEq)]
@@ -90,6 +91,101 @@ pub enum Refusal {
         name:  String,
         place: Place,
     },
+    /// A row of a kind no layer declares, with the declared kind nearest it.
+    UndeclaredKind {
+        kind:    String,
+        nearest: Option<String>,
+        place:   Place,
+    },
+    /// A row with no key.
+    MissingId {
+        kind:  String,
+        place: Place,
+    },
+    /// A key that is no path of names.
+    MalformedKey {
+        kind:  String,
+        key:   String,
+        place: Place,
+    },
+    /// A field the kind does not declare.
+    UndeclaredField {
+        kind:  String,
+        key:   String,
+        field: String,
+        place: Place,
+    },
+    /// A field written twice on one row.
+    DuplicateField {
+        kind:  String,
+        key:   String,
+        field: String,
+        place: Place,
+    },
+    /// A field the kind folds from the key, written on the row.
+    FoldedFieldWritten {
+        kind:  String,
+        key:   String,
+        field: String,
+        place: Place,
+    },
+    /// A value of another type than the field declares, as written.
+    WrongType {
+        kind:     String,
+        key:      String,
+        field:    String,
+        declared: String,
+        written:  String,
+        place:    Place,
+    },
+    /// A required field left out.
+    MissingField {
+        kind:  String,
+        key:   String,
+        field: String,
+        place: Place,
+    },
+    /// A value outside the field's closed set.
+    NotInSet {
+        kind:  String,
+        key:   String,
+        field: String,
+        value: String,
+        place: Place,
+    },
+    /// An integer outside the field's `min` and `max`.
+    OutOfBounds {
+        kind:  String,
+        key:   String,
+        field: String,
+        value: i64,
+        place: Place,
+    },
+    /// A whole value in braces whose inside does not parse, with the reason.
+    MalformedExpression {
+        kind:  String,
+        key:   String,
+        field: String,
+        why:   String,
+        place: Place,
+    },
+    /// One id read more than once, with every place.
+    DuplicateId {
+        id:     RowId,
+        places: Vec<Place>,
+    },
+    /// A key that is a proper prefix of another of its kind, with the places of both.
+    IdIsABranch {
+        id:     RowId,
+        of:     RowId,
+        places: Vec<Place>,
+    },
+    /// A key with no single fold into its kind's `path` fields, with how many it has.
+    UnfoldableId {
+        id:       RowId,
+        readings: usize,
+        place:    Place,
+    },
 }
 
 impl Refusal {
@@ -141,6 +237,48 @@ impl Refusal {
             Refusal::NotRows {
                 ..
             } => "not-rows",
+            Refusal::UndeclaredKind {
+                ..
+            } => "undeclared-kind",
+            Refusal::MissingId {
+                ..
+            } => "missing-id",
+            Refusal::MalformedKey {
+                ..
+            } => "malformed-key",
+            Refusal::UndeclaredField {
+                ..
+            } => "undeclared-field",
+            Refusal::DuplicateField {
+                ..
+            } => "duplicate-field",
+            Refusal::FoldedFieldWritten {
+                ..
+            } => "folded-field-written",
+            Refusal::WrongType {
+                ..
+            } => "wrong-type",
+            Refusal::MissingField {
+                ..
+            } => "missing-field",
+            Refusal::NotInSet {
+                ..
+            } => "value-not-in-set",
+            Refusal::OutOfBounds {
+                ..
+            } => "value-out-of-bounds",
+            Refusal::MalformedExpression {
+                ..
+            } => "malformed-expression",
+            Refusal::DuplicateId {
+                ..
+            } => "duplicate-id",
+            Refusal::IdIsABranch {
+                ..
+            } => "id-is-a-branch",
+            Refusal::UnfoldableId {
+                ..
+            } => "unfoldable-id",
         }
     }
 }

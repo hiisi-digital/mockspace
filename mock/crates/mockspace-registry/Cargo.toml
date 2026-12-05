@@ -36,3 +36,8 @@ mockspace-manifest = { path = "../../../mockspace-manifest", features = ["_inter
 # The world the registry-on-a-ref tests share, for the crates that test against a registry.
 [features]
 test-support = ["mockspace-store/test-support"]
+
+# The contract suite is behind `test-support`, as a carrier outside the crate reaches it.
+[[test]]
+name = "table_carrier_contract"
+required-features = ["test-support"]

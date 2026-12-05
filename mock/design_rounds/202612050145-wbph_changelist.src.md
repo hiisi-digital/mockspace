@@ -27,7 +27,7 @@ Verification: `cargo test -p mockspace-registry typed::table`: rows with their p
 
 `Refusal`, the one vocabulary; `Origin`, `RowId`, `Registry<S>` with `Gathering` and `Closed`, `gather` and `close`; `RowRef`; `TextView`; behind `test-support`, `contract::suite`, `CarrierFixture`, `Spec` and `Report`, with the fixture of `Table`.
 
-Verification: `cargo test -p mockspace-registry --features test-support typed` and the test binary `tests/table_carrier_contract.rs`: all seven laws over `Table`, each law also run against a planted carrier that breaks it and refused for what it names; the four compile-fail doc tests pinned to E0451, E0599, E0599 and E0308; duplicates, branches past a key that sorts between, the fold, a refused row's id counted and a withheld id giving no row.
+Verification: `cargo test -p mockspace-registry --features test-support typed` and the test binary `tests/table_carrier_contract.rs`: all seven laws over `Table`, each law also run against a planted carrier that breaks it and refused for what it names; the four compile-fail doc tests pinned to E0451, E0599, E0599 and E0308, each beside a control that builds; duplicates, branches past a key that sorts between, the fold, a refused row's id counted and a withheld id giving no row.
 
 ## CHANGE: step 5, the bench `registry-load`: `benches/registry-load/`
 
