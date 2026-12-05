@@ -5,8 +5,10 @@
 
 //! The read of a declaration and its fold across layers.
 
+use renki_config::Meet;
+
 use super::super::refusal::Refusal;
-use super::{FieldDecl, KindDecl, Layer, fields_of, fold_layers};
+use super::{FieldDecl, KindDecl, Layer, Rules, fields_of, fold_layers, fold_with};
 
 fn layer<'a>(label: &'a str, text: &'a str) -> Layer<'a> {
     Layer {
@@ -240,4 +242,36 @@ fn a_field_written_twice_in_the_layer_that_declares_its_kind_is_one_field() {
     assert_eq!(d.field.len(), 1, "{:?}", d.field);
     assert_eq!(d.field[0].ty.as_deref(), Some("string"));
     assert_eq!(d.field[0].required, Some(true));
+}
+
+/// A kind whose first declaration the fold refuses is not kept as an empty entry beside the
+/// refusal. The refusal is the merge rule's answer for tables being one it cannot take, reachable
+/// only under a rule that replaces tables, so the test hands the fold that rule. The control is the
+/// rule the crate asks for, under which the same text folds into the kind.
+#[test]
+fn a_kind_whose_first_declaration_is_refused_does_not_stay_behind_empty() {
+    let text = "[[registry.namespace]]\nkey = \"k\"\n[[registry.namespace.field]]\nname = \"f\"\n";
+    let layers = [layer("the config", text)];
+    let replaces = Rules {
+        scalar: Meet::Over,
+        list:   Meet::Append,
+        tables: Meet::Over,
+    };
+    let (folded, refused) = fold_with(&replaces, &layers);
+    assert!(
+        matches!(&refused[..], [Refusal::DeclarationUnread { layer, .. }] if layer == "the config"),
+        "{refused:?}"
+    );
+    assert!(
+        folded.is_empty(),
+        "an empty entry stayed behind: {folded:?}"
+    );
+
+    let keeps = Rules {
+        tables: Meet::Append,
+        ..replaces
+    };
+    let (folded, refused) = fold_with(&keeps, &layers);
+    assert!(refused.is_empty(), "{refused:?}");
+    assert_eq!(folded.len(), 1, "the control: the kind folds in");
 }

@@ -249,17 +249,21 @@ pub(crate) fn fold_name(name: &str) -> String {
 /// The declarations of `layers`, lowest first, folded into one entry per kind in the order each
 /// kind first appears, with every refusal of the read and the fold.
 pub(crate) fn fold_layers(layers: &[Layer<'_>]) -> (Vec<KindDecl>, Vec<Refusal>) {
-    let mut refusals = Vec::new();
-    let rules = match Rules::ask() {
-        Ok(r) => r,
+    match Rules::ask() {
+        Ok(rules) => fold_with(&rules, layers),
         Err(why) => {
             let why = format!("the merge rule refuses a shape a declaration has: {why}");
-            return (Vec::new(), vec![Refusal::DeclarationUnread {
+            (Vec::new(), vec![Refusal::DeclarationUnread {
                 layer: "(every layer)".into(),
                 why,
-            }]);
+            }])
         },
-    };
+    }
+}
+
+/// `fold_layers` under the answers of the merge rule it is handed.
+fn fold_with(rules: &Rules, layers: &[Layer<'_>]) -> (Vec<KindDecl>, Vec<Refusal>) {
+    let mut refusals = Vec::new();
     let mut folded: Vec<KindDecl> = Vec::new();
     for layer in layers {
         refusals.extend(unknown_keys(layer.label, layer.text));
@@ -283,27 +287,27 @@ pub(crate) fn fold_layers(layers: &[Layer<'_>]) -> (Vec<KindDecl>, Vec<Refusal>)
                 });
                 continue;
             }
-            // A kind first declared in this layer folds onto an empty entry of its key, so its own
-            // fields of one name meet as those of two layers do.
-            if !folded.iter().any(|k| k.key == d.key) {
-                folded.push(KindDecl {
-                    key: d.key.clone(),
-                    ..KindDecl::default()
-                });
-            }
-            match folded.iter_mut().find(|k| k.key == d.key) {
-                None => {},
-                Some(lower) => {
-                    let key = d.key.clone();
-                    if let Err(answer) = fold(&rules, lower, d) {
-                        let why = format!(
-                            "the merge rule answers {answer:?} for a key of `{key}` that cannot take it"
-                        );
-                        refusals.push(Refusal::DeclarationUnread {
-                            layer: layer.label.into(),
-                            why,
-                        });
-                    }
+            let key = d.key.clone();
+            // A kind first declared in this layer folds onto a fresh entry of its key, so its own
+            // fields of one name meet as those of two layers do, and the entry joins the table
+            // only once the fold has taken it: a refused first declaration leaves no empty kind.
+            let slot = folded.iter().position(|k| k.key == key);
+            let mut fresh = KindDecl {
+                key: key.clone(),
+                ..KindDecl::default()
+            };
+            let lower = slot.map_or(&mut fresh, |i| &mut folded[i]);
+            match fold(rules, lower, d) {
+                Ok(()) if slot.is_none() => folded.push(fresh),
+                Ok(()) => {},
+                Err(answer) => {
+                    let why = format!(
+                        "the merge rule answers {answer:?} for a key of `{key}` that cannot take it"
+                    );
+                    refusals.push(Refusal::DeclarationUnread {
+                        layer: layer.label.into(),
+                        why,
+                    });
                 },
             }
         }
