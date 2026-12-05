@@ -283,8 +283,16 @@ pub(crate) fn fold_layers(layers: &[Layer<'_>]) -> (Vec<KindDecl>, Vec<Refusal>)
                 });
                 continue;
             }
+            // A kind first declared in this layer folds onto an empty entry of its key, so its own
+            // fields of one name meet as those of two layers do.
+            if !folded.iter().any(|k| k.key == d.key) {
+                folded.push(KindDecl {
+                    key: d.key.clone(),
+                    ..KindDecl::default()
+                });
+            }
             match folded.iter_mut().find(|k| k.key == d.key) {
-                None => folded.push(d),
+                None => {},
                 Some(lower) => {
                     let key = d.key.clone();
                     if let Err(answer) = fold(&rules, lower, d) {

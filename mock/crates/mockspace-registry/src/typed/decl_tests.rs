@@ -229,3 +229,15 @@ fn a_layer_that_does_not_read_is_refused_by_its_label_and_the_others_stand() {
     );
     assert_eq!(folded.len(), 1);
 }
+
+/// Fields of one name are one field, and meet key by key, in the layer that first declares their
+/// kind as much as across layers. The control is the same two keys written in one entry.
+#[test]
+fn a_field_written_twice_in_the_layer_that_declares_its_kind_is_one_field() {
+    let twice = "[[registry.namespace]]\nkey = \"k\"\n[[registry.namespace.field]]\nname = \"f\"\ntype = \"string\"\n\
+                 [[registry.namespace.field]]\nname = \"f\"\nrequired = true\n";
+    let d = one(&[layer("the config", twice)]);
+    assert_eq!(d.field.len(), 1, "{:?}", d.field);
+    assert_eq!(d.field[0].ty.as_deref(), Some("string"));
+    assert_eq!(d.field[0].required, Some(true));
+}

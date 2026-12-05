@@ -319,9 +319,10 @@ fn write_taplo_if_ours(path: &Path, content: &str) -> bool {
 /// rows' own key order, so the table reads the way the project described the
 /// namespace and stays stable when a row happens to omit an optional field.
 pub fn render_table(kinds: &Kinds, ns: &Kind, reg: &TextView, cfg: &dyn RegistryEnv) -> String {
-    let Some(ids) = reg.by_kind.get(&ns.name) else {
+    let ids = reg.rows_of(&ns.name);
+    if ids.is_empty() {
         return String::new();
-    };
+    }
 
     if let Some(group) = &ns.group_by {
         // Groups are ordered by the group value. First-seen order would be

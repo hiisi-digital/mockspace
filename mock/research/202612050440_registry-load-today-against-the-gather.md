@@ -29,3 +29,7 @@ The gather costs about what today's loader costs while also typing every value a
 ## What it does not decide
 
 One machine class, one run. The world is uniform, five fields a kind and fifty rows a file, so a registry of a few very large files, or long text fields, is not priced. Today's loader checks nothing, so the comparison prices typing and the whole-set rules together against no check at all; the separate cost of today's schema check through taplo is not in it.
+
+## Since the switch
+
+The arms `today_all` and `today_one` measured the loader the switch of round `202612050145-wbph` deleted, so they are gone with it; the bench keeps `table_all` and `table_one`, and the results of the run above stay as they were committed.

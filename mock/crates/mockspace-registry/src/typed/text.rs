@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use super::decl::fold_name;
 use super::registry::{Closed, Registry};
 use super::row::Origin;
 
@@ -66,8 +67,21 @@ impl TextView {
         view
     }
 
+    /// The row of `kind::key`, its kind as declared or folded. Every reader of the text looks a row
+    /// up here, so the kind is folded in this one place.
     pub fn get(&self, qualified: &str) -> Option<&TextRow> {
-        self.rows.get(qualified)
+        let folded = match qualified.split_once("::") {
+            Some((kind, key)) => format!("{}::{key}", fold_name(kind)),
+            None => fold_name(qualified),
+        };
+        self.rows.get(&folded)
+    }
+
+    /// The ids of `kind`'s rows, as declared or folded, in the order of their ids.
+    pub fn rows_of(&self, kind: &str) -> &[String] {
+        self.by_kind
+            .get(&fold_name(kind))
+            .map_or(&[], Vec::as_slice)
     }
 
     pub fn is_empty(&self) -> bool {

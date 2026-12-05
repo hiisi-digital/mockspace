@@ -118,6 +118,14 @@ fn a_foreign_registry_is_gathered_and_every_finding_listed() {
     for r in refusals {
         eprintln!("  [{}] {r}", r.kind());
     }
+    // Every file is read as rows or refused by name, never passed over in silence: the drop the
+    // loader before the gather made without a word.
+    let stores = mockspace::registry::RegistryEnv::registry_stores(&cfg).expect("the stores");
+    let silent = files_read_silently(&stores, &reg);
+    assert!(
+        silent.is_empty(),
+        "files holding a header that gave neither a row nor a refusal: {silent:?}"
+    );
     assert!(
         rows > 0 || !refusals.is_empty(),
         "nothing was read and nothing refused, so the registry directory holds no source"
@@ -154,6 +162,62 @@ fn a_foreign_registry_is_gathered_and_every_finding_listed() {
             eprintln!("  {}", f.message);
         }
     }
+}
+
+/// Every file of `stores` that holds a `[[` header and gave `reg` neither a row nor a refusal
+/// naming it, by its path under the registry root.
+fn files_read_silently(
+    stores: &mockspace::registry::RegistryStores,
+    reg: &mockspace::registry::Registry<mockspace::registry::Closed>,
+) -> Vec<String> {
+    let place = |rel: &str| {
+        rel.split('/')
+            .fold(stores.root().to_path_buf(), |p, part| p.join(part))
+            .to_string_lossy()
+            .into_owned()
+    };
+    stores
+        .files()
+        .expect("the registry directory lists")
+        .into_iter()
+        .filter(|rel| {
+            let text = stores.read(rel).ok().flatten().unwrap_or_default();
+            let at = place(rel);
+            String::from_utf8_lossy(&text).contains("[[")
+                && !reg.rows().any(|r| r.place().file() == at)
+                && !reg
+                    .refusals()
+                    .iter()
+                    .any(|r| r.place().is_some_and(|p| p.file() == at))
+        })
+        .collect()
+}
+
+/// The detection the run over a consumer is held to names a file that gave neither a row nor a
+/// refusal: here one never handed to the gather. The control hands both files over.
+#[test]
+fn a_file_that_gave_neither_a_row_nor_a_refusal_is_named() {
+    let row = "[[law]]\nid = \"one\"\nname = \"x\"\n";
+    let dir = fixture(LAW, &[
+        ("a.toml", row),
+        ("b/c.toml", &row.replace("one", "two")),
+    ]);
+    let cfg = mockspace::config::Config::from_dir(dir.path());
+    let stores = mockspace::registry::RegistryEnv::registry_stores(&cfg).unwrap();
+    let both = mockspace::registry::load_registry_for(&cfg).unwrap();
+    assert!(
+        files_read_silently(&stores, &both).is_empty(),
+        "the control: both files read"
+    );
+    let mut only_a = mockspace::registry::Registry::new(cfg.registry_kinds.clone());
+    let a = stores.root().join("a.toml");
+    only_a.gather(
+        &mockspace::registry::Origin::Own,
+        &mockspace::registry::Table,
+        &a.to_string_lossy(),
+        row.as_bytes(),
+    );
+    assert_eq!(files_read_silently(&stores, &only_a.close()), ["b/c.toml"]);
 }
 
 fn fixture(config: &str, files: &[(&str, &str)]) -> tempfile::TempDir {

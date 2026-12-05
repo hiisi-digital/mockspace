@@ -236,7 +236,42 @@ fn rows_written_under_a_hyphenated_key_are_read_under_the_folded_kind() {
     let reg = reg.close();
     assert!(reg.refusals().is_empty(), "{:?}", reg.refusals());
     assert!(reg.row("ikiuni_renderer", "a_row").is_some());
+    assert!(
+        reg.row("Ikiuni-Renderer", "a_row").is_some(),
+        "the kind as declared reaches the row"
+    );
     assert_eq!(TextView::of(&reg).rows.keys().collect::<Vec<_>>(), [
         "ikiuni_renderer::a_row"
     ]);
+}
+
+/// Every key that is a proper prefix of another of its kind is a branch, held against every open
+/// prefix and not its neighbour alone: `a` with `a::b` and `a::c`, and `b` with `b::c::d` and
+/// `b::e`, are all withheld, and `x::y`, a prefix of nothing and extending nothing, stands.
+#[test]
+fn every_branch_is_found_with_several_extensions_at_several_depths() {
+    let keys = ["a", "a::b", "a::c", "b", "b::c::d", "b::e", "x::y"];
+    let text: String = keys
+        .iter()
+        .map(|k| format!("[[note]]\nid = \"{k}\"\n"))
+        .collect();
+    let reg = read(&[(&Origin::Own, "x.toml", &text)]);
+    let withheld: Vec<&str> = reg.withheld().map(RowId::key).collect();
+    assert_eq!(
+        withheld,
+        ["a", "a::b", "a::c", "b", "b::c::d", "b::e"],
+        "{:?}",
+        reg.refusals()
+    );
+    assert!(
+        kinds_of(&reg).iter().all(|k| *k == "id-is-a-branch"),
+        "{:?}",
+        reg.refusals()
+    );
+    assert_eq!(
+        reg.rows()
+            .map(|r| r.id().key().to_string())
+            .collect::<Vec<_>>(),
+        ["x::y"]
+    );
 }

@@ -38,7 +38,7 @@ pub struct Type {
 }
 
 impl Type {
-    /// The type `spelled` names, where `is_kind` says which names are declared kinds. `None`
+    /// The type `spelled` names, where `is_kind` says which folded names are declared kinds. `None`
     /// where it names neither a scalar of the fixed set nor a declared kind.
     pub fn parse(spelled: &str, is_kind: impl Fn(&str) -> bool) -> Option<Type> {
         let (name, list) = match spelled.strip_suffix("[]") {
@@ -54,8 +54,15 @@ impl Type {
             "datetime" => Scalar::Datetime,
             "span" => Scalar::Span,
             "ref" => Scalar::Ref,
-            k if is_kind(k) => Scalar::Row(k.to_string()),
-            _ => return None,
+            // A kind is named as its key is folded, so a type written with the key as declared
+            // names the same kind.
+            k => {
+                let kind = super::decl::fold_name(k);
+                if !is_kind(&kind) {
+                    return None;
+                }
+                Scalar::Row(kind)
+            },
         };
         Some(Type {
             scalar,

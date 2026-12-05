@@ -12,32 +12,34 @@
 //! gap is only visible against an enumeration.
 //!
 //! Data lives under `<mock>/registry/`, arbitrarily nested, every `*.toml`
-//! beneath it loaded. **A file's namespace is the array-of-tables key it
-//! declares, never its path.** That is what makes the nesting free: a project
-//! may file by subject (`registry/water.toml` holding `[[spike]]`, `[[bench]]`,
-//! and `[[constant]]` rows) and still query by kind.
+//! beneath it read by the carrier of table files. **A row's kind is the
+//! array-of-tables key it is written under, never its file's path.** That is what
+//! makes the nesting free: a project may file by subject (`registry/water.toml`
+//! holding `[[spike]]`, `[[bench]]`, and `[[constant]]` rows) and still query by
+//! kind. Every value is typed against the kinds the declaration layers give, and a
+//! row that does not fit is refused by name.
 //!
 //! # Identity
 //!
-//! A row is identified by its namespace and a slug: `vocab::xpbd`,
-//! `spike::actuator_fit_converges`. Slugs are snake_case and unique within
-//! their namespace.
+//! A row is identified by its origin, its kind and its key: `vocab::xpbd`,
+//! `question::engine::allowed`. A key is a path of one or more names of the
+//! standard, written whole in `id`, and no key of a kind is a proper prefix of
+//! another. A kind is named as its declared key is folded, so `ikiuni-renderer`
+//! is the kind `ikiuni_renderer`.
 //!
-//! That pair is the row's key path, and it is the whole of the row's identity.
-//! The files a registry is written in are no part of it: any number of
-//! `*.toml` files under any names and directories make one registry, and
-//! splitting a file, merging two, renaming one or moving a row to another
-//! changes nothing a reader, a check or a relation sees, except what `pathof`
-//! answers, which is that file. A namespace lists its
-//! rows by key path, never by the order of the files that hold them. One key
-//! path declared in two files is refused, with both files named, and where a
-//! row lives is only ever given as a place to look.
+//! The files a registry is written in are no part of a row's identity: any number
+//! of `*.toml` files under any names and directories make one registry, and
+//! splitting a file, merging two, renaming one or moving a row to another changes
+//! nothing a reader, a check or a relation sees, except what `pathof` answers,
+//! which is that file. A kind lists its rows by key, never by the order of the
+//! files that hold them. One id read twice is refused as `duplicate-id`, naming
+//! every place, and where a row lives is only ever given as a place to look.
 //!
-//! Slugs rather than numbers because a number carries no meaning, and an
+//! Names rather than numbers because a number carries no meaning, and an
 //! identifier carrying no meaning has to be *managed*: never reused, never
 //! renumbered, never reordered, since any of those silently repoints every
-//! reference to it. A slug needs none of that discipline. It says what it
-//! refers to, it survives reordering, and it stays readable in prose.
+//! reference to it. A name needs none of that discipline. It says what it refers
+//! to, it survives reordering, and it stays readable in prose.
 //!
 //! # References
 //!
@@ -47,9 +49,7 @@
 //! - `seed::design::844` selects a line in a file, under a declared root.
 //!
 //! Both resolve at generation and both are checked, so a reference pointing
-//! nowhere is reported rather than rendered as something that looks fine.
-//!
-//! Designed for v2, prototyped here in v1. See
+//! nowhere is reported rather than rendered as something that looks fine. See
 //! `docs/REFERENCE-SYNTAX.md`.
 
 //! # Layout

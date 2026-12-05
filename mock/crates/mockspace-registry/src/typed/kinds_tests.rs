@@ -245,9 +245,10 @@ fn a_value_field_or_a_group_by_naming_no_field_is_refused() {
 }
 
 /// A kind's key is folded by the fold of names every reference reads by: a hyphen is an
-/// underscore and a capital its lower case, and every lookup folds the same way.
+/// underscore and a capital its lower case, and the table is looked up by the key as declared or
+/// folded. Every other lookup is held by `tests/a_hyphenated_kind_is_reached_as_declared.rs`.
 #[test]
-fn a_kinds_key_is_folded_as_a_name_and_every_lookup_folds_alike() {
+fn a_kinds_key_is_folded_as_a_name_and_the_table_is_looked_up_by_either() {
     let (k, refused) = kinds("[[registry.namespace]]\nkey = \"Ikiuni-Renderer\"\n");
     assert!(refused.is_empty(), "{refused:?}");
     let kind = k.get("ikiuni_renderer").expect("the folded key");

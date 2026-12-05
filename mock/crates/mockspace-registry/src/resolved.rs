@@ -207,7 +207,7 @@ pub fn row_fields(ns: &Kind, row: &TextRow) -> Vec<(String, String)> {
 
 /// The columns and cells a namespace's table shows.
 pub fn table_cells(ns: &Kind, reg: &TextView) -> (Vec<String>, Vec<Vec<String>>) {
-    let ids = reg.by_kind.get(&ns.name).cloned().unwrap_or_default();
+    let ids = reg.rows_of(&ns.name).to_vec();
     let mut columns = vec!["id".to_string()];
     for f in &ns.fields {
         if f.visibility == super::FieldVisibility::Internal {

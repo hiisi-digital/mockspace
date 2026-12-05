@@ -396,7 +396,11 @@ fn resolve_pathof(
         segs.remove(0);
     }
     if segs.len() == 2 && kinds.get(segs[0]).is_some() {
-        let row = reg.get(&format!("{}::{}", segs[0], segs[1]))?;
+        let row = reg.get(&format!(
+            "{}::{}",
+            crate::typed::fold_name(segs[0]),
+            segs[1]
+        ))?;
         return Some(rel_to_repo(&row.source, repo_root));
     }
 
@@ -432,7 +436,11 @@ fn resolve_sourcesof(
     if segs.len() != 2 || !kinds.get(segs[0]).is_some() {
         return None;
     }
-    let row = reg.get(&format!("{}::{}", segs[0], segs[1]))?;
+    let row = reg.get(&format!(
+        "{}::{}",
+        crate::typed::fold_name(segs[0]),
+        segs[1]
+    ))?;
     let raw = row.fields.get("provenance")?;
     let rendered: Vec<String> = crate::refpath::list(raw)
         .filter_map(|c| resolve_expr(c, kinds, reg, roots, repo_root, docs_dir, cfg))
@@ -467,7 +475,7 @@ fn resolve_refsto(
     if segs.len() != 2 || !kinds.get(segs[0]).is_some() {
         return None;
     }
-    let qualified = format!("{}::{}", segs[0], segs[1]);
+    let qualified = format!("{}::{}", crate::typed::fold_name(segs[0]), segs[1]);
     // A row that does not exist is not a row with no referrers. Returning an
     // empty list for it would answer a question about nothing, and the empty
     // answer is the one a reader is most likely to act on.
@@ -602,7 +610,10 @@ pub fn resolve_typed(
     }
 
     if parts.first().is_some_and(|p| kinds.get(p).is_some()) && parts.len() >= 2 {
-        let rewritten = format!("{}::{}", REGISTRY_ROOT, parts.join("::"));
+        // The kind goes behind the registry's root folded: only a root may be written in the
+        // host's naming, and past `reg` the kind is no root.
+        let kind = crate::typed::fold_name(parts[0]);
+        let rewritten = format!("{}::{kind}::{}", REGISTRY_ROOT, parts[1 ..].join("::"));
         return resolve_typed(&rewritten, kinds, reg, roots, repo_root, docs_dir, cfg);
     }
 
@@ -891,7 +902,7 @@ fn resolve_row(
     view.rows.clear();
     for value in row.fields.values() {
         for (dep, _) in find_registry_refs(value, ns_keys) {
-            if view.rows.contains_key(&dep) {
+            if view.get(&dep).is_some() {
                 continue;
             }
             if let Some(v) = reg.get(&dep) {

@@ -92,10 +92,17 @@ impl Registry<Gathering> {
                 refused.insert(id.clone());
             }
         }
-        let ids: Vec<&RowId> = self.entries.keys().collect();
-        for pair in ids.windows(2) {
-            let (a, b) = (pair[0], pair[1]);
-            if b.extends(a) {
+        // The keys still open as prefixes, nearest last: a key's extensions come right after it, so
+        // a key that extends none of them closes them, and one that extends one is a branch of the
+        // nearest.
+        let mut open: Vec<&RowId> = Vec::new();
+        for b in self.entries.keys() {
+            while open.last().is_some_and(|a| !b.extends(a)) {
+                open.pop();
+            }
+            let nearest = open.last().copied();
+            open.push(b);
+            if let Some(a) = nearest {
                 let mut places = self.entries[a].places();
                 places.extend(self.entries[b].places());
                 self.refusals.push(Refusal::IdIsABranch {
@@ -215,13 +222,17 @@ fn readings_of<'a>(
 }
 
 impl Registry<Closed> {
-    /// The row of `kind` and `key` read under the registry's own origin.
+    /// The row of `kind`, as declared or folded, and `key`, read under the registry's own origin.
     pub fn row(&self, kind: &str, key: &str) -> Option<RowRef<'_>> {
         self.row_of(&Origin::Own, kind, key)
     }
 
     pub fn row_of(&self, origin: &Origin, kind: &str, key: &str) -> Option<RowRef<'_>> {
-        let id = RowId::new(origin.clone(), kind.to_string(), key.to_string());
+        let id = RowId::new(
+            origin.clone(),
+            super::decl::fold_name(kind),
+            key.to_string(),
+        );
         self.entries
             .get_key_value(&id)
             .and_then(|(id, e)| self.row_ref(id, e))

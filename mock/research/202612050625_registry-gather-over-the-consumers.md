@@ -21,3 +21,15 @@ The 16 findings of muisti are all `unresolvable-provenance`: citations into `moc
 ## Declaring no kind
 
 Read on `origin/dev` of each clone in the workspace, `[[registry.namespace]]` in `mockspace.toml` or `mock/mockspace.toml`: git-shook (`008033e`), homma (`c6b6bea`), kolli (`ca3347f`), mockspace-extra-lints (`9947166`), notko (`1e00b61`), renki (`327176a`), tomlfuse (`9600f25`), nutshell (`4883a35`) and the-whole-shebang (`45e6cbe`) declare none; claude-shook, which has no `origin/dev`, declares none at its checked-out commit. The voice corpus has no clone here and was not read.
+
+## Appended: kaski, and every file read or refused
+
+Kaski was cloned into the workspace after the run above, and its registry was read the same way, from `origin/dev` at `37c555979af0d6c37bc3ba65e126c21f2b841b8e` (3 December), exported with `git archive` as `mockspace.toml` and `mock/registry` alone (an empty `mock/crates` made beside them, since its config names that source directory).
+
+| Repository | Commit | Kinds (with the shipped two) | Rows typed | Refused | Withheld | Cycles | Row references | Unknown config keys |
+|---|---|---|---|---|---|---|---|---|
+| kaski | `37c555979af0d6c37bc3ba65e126c21f2b841b8e` | 33 | 24737 | 0 | 0 | 0 | 0 | 0 |
+
+Kaski declares `ikiuni-renderer`, and its rows written `[[ikiuni-renderer]]` are read under the kind `ikiuni_renderer` with nothing refused. Its 1249 `unresolvable-provenance` findings are citations into files this export left out, and say nothing of the reader; read over its whole tree they are owed by a run that exports it whole. The comment in `validate.rs` on a `prefix` key on twelve kinds no longer holds of kaski's config: no key of a declaration is unknown.
+
+The run now also holds that every registry file holding a header gave a row or a refusal naming it, the drop the loader before the gather made in silence; it held for arvo, hilavitkutin, muisti and kaski, read again from their registries alone with the same row counts as above (808, 1038, 420).

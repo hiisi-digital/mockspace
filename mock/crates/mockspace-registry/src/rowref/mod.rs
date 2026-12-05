@@ -119,7 +119,7 @@ fn dangling(
     slug: &str,
 ) -> Option<RegistryFinding> {
     let qualified = format!("{target}::{slug}");
-    if reg.rows.contains_key(&qualified) {
+    if reg.get(&qualified).is_some() {
         return None;
     }
     let near = nearest(reg, target, slug);
@@ -138,8 +138,7 @@ fn dangling(
 /// to be worth naming. A typo and a genuinely absent row are different
 /// problems, and the message should not make them read alike.
 fn nearest(reg: &TextView, namespace: &str, slug: &str) -> String {
-    let empty = Vec::new();
-    let ids = reg.by_kind.get(namespace).unwrap_or(&empty);
+    let ids = reg.rows_of(namespace);
     if ids.is_empty() {
         return format!(" Namespace `{namespace}` has no rows at all.");
     }
@@ -217,7 +216,7 @@ fn for_each_edge_by_field(
             };
             for slug in raw.split(", ").map(str::trim).filter(|s| !s.is_empty()) {
                 let q = format!("{target}::{slug}");
-                if reg.rows.contains_key(&q) {
+                if reg.get(&q).is_some() {
                     emit(q, row.qualified(), name.as_str());
                 }
             }
@@ -232,7 +231,7 @@ fn for_each_edge_by_field(
                     continue;
                 };
                 let q = format!("{target}::{slug}");
-                if reg.rows.contains_key(&q) {
+                if reg.get(&q).is_some() {
                     emit(q, row.qualified(), name.as_str());
                 }
             }
