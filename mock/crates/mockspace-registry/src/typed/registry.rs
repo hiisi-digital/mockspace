@@ -252,6 +252,15 @@ impl Registry<Closed> {
         }
     }
 
+    /// Every origin a row or a withheld id was gathered under, once each, in order.
+    pub fn origins(&self) -> impl Iterator<Item = &Origin> {
+        let mut seen: BTreeSet<&Origin> = BTreeSet::new();
+        for id in self.entries.keys().chain(self.withheld.keys()) {
+            seen.insert(id.origin());
+        }
+        seen.into_iter()
+    }
+
     /// The ids a rule over the whole set refused, which give no row.
     pub fn withheld(&self) -> impl Iterator<Item = &RowId> {
         self.withheld.keys()

@@ -189,3 +189,7 @@ pub fn validate_provenance(
 #[cfg(test)]
 #[path = "validate_extension_tests.rs"]
 mod extension_tests;
+
+#[cfg(test)]
+#[path = "validate_fragile_tests.rs"]
+mod fragile_tests;

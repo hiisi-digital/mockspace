@@ -132,6 +132,8 @@ pub struct Config {
     /// The `[[registry.store]]` declarations: directories of the registry kept on a git ref.
     /// Empty means the whole registry is the directory, as it is for every project today.
     pub registry_stores:        Vec<crate::registry::RefDecl>,
+    /// The `[registry.resolve]` table: what an id with no space's name in front means.
+    pub registry_resolve:       crate::registry::ResolveDecl,
     /// The `[[data_ref]]` declarations. Empty means every directory of the mock directory is in the tree.
     pub data_refs:              Vec<crate::data_refs::DataRefDecl>,
     /// The namespaces the registry stores and the test history write, which no data ref may share.
@@ -1106,6 +1108,7 @@ impl Config {
             (toml_path.display().to_string(), toml_content.clone()),
             raw.registry.take().unwrap_or_default(),
             raw.ref_cfg.as_ref().map_or(&no_roots, |r| &r.roots),
+            Some(project_name.clone()),
         );
         Ok(Config {
             mock_dir,
@@ -1132,6 +1135,7 @@ impl Config {
             .0,
             registry_declarations: registry_env.config,
             registry_stores: registry_env.stores,
+            registry_resolve: registry_env.resolve,
             data_refs: raw.data_refs.clone(),
             data_ref_taken: taken,
             deep_dive_index: raw.deep_dive_index.unwrap_or(false),

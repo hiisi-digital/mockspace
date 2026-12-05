@@ -58,6 +58,14 @@ impl RegistryEnv for Config {
         &self.internal_roots
     }
 
+    fn space(&self) -> Option<&str> {
+        Some(&self.project_name)
+    }
+
+    fn plain_ids(&self) -> crate::registry::PlainIds {
+        self.registry_resolve.plain_id
+    }
+
     /// Accepts the short name or the full directory name, since the prefix is stable and
     /// repeating it at every reference buys nothing.
     fn crate_link(&self, name: &str, docs_dir: &Path) -> Option<String> {

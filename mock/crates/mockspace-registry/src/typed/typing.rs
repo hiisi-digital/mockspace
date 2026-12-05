@@ -25,7 +25,7 @@ pub(crate) enum Misfit {
 
 /// A row's key: one or more names of the standard joined `::`.
 pub(crate) fn is_key(s: &str) -> bool {
-    s.split("::").all(crate::is_valid_slug)
+    mockspace_refnames::standard_names(s).is_some()
 }
 
 impl Type {
@@ -59,7 +59,19 @@ impl Field {
     /// as one member.
     pub(crate) fn typed_as(&self, ty: &Type, raw: &Raw) -> Result<Value<Unresolved>, Misfit> {
         let v = ty.typed(raw)?;
-        let members = match &v {
+        self.hold(&v, |m| (!matches!(m, Value::Expr(_))).then(|| m.text()))?;
+        Ok(v)
+    }
+
+    /// Whether `v` keeps the field's bounds and its closed set over each member: the one check of
+    /// both, for a value as written and for an expression's answer. `text` is a member as the set
+    /// lists it, `None` for a member the set does not judge.
+    pub(crate) fn hold<X>(
+        &self,
+        v: &Value<X>,
+        text: impl Fn(&Value<X>) -> Option<String>,
+    ) -> Result<(), Misfit> {
+        let members = match v {
             Value::List(items) => items.iter().collect(),
             one => vec![one],
         };
@@ -69,14 +81,13 @@ impl Field {
             {
                 return Err(Misfit::OutOfBounds(*n));
             }
-            if !self.values.is_empty()
-                && !matches!(m, Value::Expr(_))
-                && !self.values.contains(&m.text())
+            if let Some(t) = text(m).filter(|_| !self.values.is_empty())
+                && !self.values.contains(&t)
             {
-                return Err(Misfit::NotInSet(m.text()));
+                return Err(Misfit::NotInSet(t));
             }
         }
-        Ok(v)
+        Ok(())
     }
 }
 

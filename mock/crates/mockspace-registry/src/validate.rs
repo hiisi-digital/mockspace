@@ -95,6 +95,14 @@ pub const FINDING_KINDS: &[&str] = &[
     "duplicate-id",
     "id-is-a-branch",
     "unfoldable-id",
+    // Refused by the resolver, of the spaces a registry read and of a row's answers.
+    "unnamed-space",
+    "space-named-like-a-kind",
+    "space-named-like-a-root",
+    "space-named-twice",
+    "answer-of-wrong-type",
+    "unresolved-expression",
+    "expression-cycle",
 ];
 
 /// Keys a `[ref.roots.<name>]` table may carry. Mirrors `RawRefRoot`.
@@ -109,7 +117,7 @@ pub const FINDING_KINDS: &[&str] = &[
 pub const REF_ROOT_KEYS: &[&str] = &["path", "frozen", "links", "label", "internal"];
 
 /// Keys `[registry]` may carry. Mirrors `RegistryDecl`.
-const REGISTRY_KEYS: &[&str] = &["namespace", "store"];
+const REGISTRY_KEYS: &[&str] = &["namespace", "store", "resolve"];
 
 /// Report keys of the tables the registry reads that deserialize into nothing: in `[ref]`, in
 /// `[ref.roots.*]` and in `[registry]`. The keys of a namespace declaration are reported by the
@@ -202,12 +210,35 @@ pub fn config_unknown_keys(config_text: &str) -> Vec<RegistryFinding> {
                 kind:    "unknown-config-key",
                 message: format!(
                     "[registry] declares `{k}`, which mockspace does not read there. It is discarded \
-                     silently; `[registry]` carries `namespace` and `store`."
+                     silently; `[registry]` carries `namespace`, `store` and `resolve`."
                 ),
                 source:  None,
                 line:    None,
                 gate:    GateScope::Always,
             });
+        }
+    }
+    // `[registry.resolve]`, whose keys are the ones `ResolveDecl` takes, read from its derive.
+    if let Some(resolve) = reg.get("resolve").and_then(|i| i.as_table_like()) {
+        let known = crate::typed::fields_of::<crate::resolver::ResolveDecl>();
+        for (k, _) in resolve.iter() {
+            if !known.contains(&k) {
+                out.push(RegistryFinding {
+                    kind:    "unknown-config-key",
+                    message: format!(
+                        "[registry.resolve] declares `{k}`, which mockspace does not read there. It is \
+                         discarded silently; `[registry.resolve]` carries {}.",
+                        known
+                            .iter()
+                            .map(|k| format!("`{k}`"))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ),
+                    source:  None,
+                    line:    None,
+                    gate:    GateScope::Always,
+                });
+            }
         }
     }
     // A key of `[[registry.store]]` that is not read refuses the config as it parses (the one

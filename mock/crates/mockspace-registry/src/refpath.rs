@@ -475,6 +475,8 @@ pub enum Location {
 
 #[path = "refpath_listing.rs"]
 mod listing;
+#[path = "refpath_passage.rs"]
+mod passage;
 use listing::listing;
 pub use listing::{CacheScope, cache_scope, dir_reads};
 

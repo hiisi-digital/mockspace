@@ -66,6 +66,11 @@ impl RowId {
         &self.key
     }
 
+    /// The row's id as a path: its kind, then the names of its key.
+    pub fn path(&self) -> crate::resolver::IdPath {
+        crate::resolver::IdPath::of_row(&self.kind, &self.key)
+    }
+
     /// Whether `self`'s key extends `o`'s, in the same origin and kind.
     pub(crate) fn extends(&self, o: &RowId) -> bool {
         self.origin == o.origin

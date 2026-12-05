@@ -17,6 +17,14 @@ fn id_text(id: &RowId) -> String {
     }
 }
 
+/// A space as a message names it.
+fn origin_text(origin: &super::row::Origin) -> String {
+    match origin {
+        super::row::Origin::Own => "the space the registry is of".to_string(),
+        super::row::Origin::Named(n) => format!("the space read as `{n}`"),
+    }
+}
+
 fn places_text(places: &[Place]) -> String {
     places
         .iter()
@@ -338,6 +346,82 @@ impl std::fmt::Display for Detail<'_> {
                     id_text(id)
                 )
             },
+            Refusal::UnnamedSpace {
+                origin,
+            } => {
+                write!(
+                    f,
+                    "{} has no name a reference can give it",
+                    origin_text(origin)
+                )
+            },
+            Refusal::SpaceNamedLikeAKind {
+                space,
+            } => {
+                write!(
+                    f,
+                    "the space `{space}` is named like a kind, so `{space}::x` reads two ways"
+                )
+            },
+            Refusal::SpaceNamedLikeARoot {
+                space,
+            } => {
+                write!(
+                    f,
+                    "the space `{space}` is named like a root, so `{space}::x` reads two ways"
+                )
+            },
+            Refusal::SpaceNamedTwice {
+                space,
+                origins,
+            } => {
+                let all: Vec<String> = origins.iter().map(origin_text).collect();
+                write!(
+                    f,
+                    "`{space}` names {} spaces: {}",
+                    all.len(),
+                    all.join(", ")
+                )
+            },
+            Refusal::AnswerOfWrongType {
+                kind,
+                key,
+                field,
+                declared,
+                answered,
+                place: _,
+            } => {
+                write!(
+                    f,
+                    "`{kind}::{key}` declares `{field}` as `{declared}`, and its expression answers {answered}"
+                )
+            },
+            Refusal::UnresolvedExpression {
+                kind,
+                key,
+                field,
+                expr,
+                why,
+                place: _,
+            } => {
+                write!(
+                    f,
+                    "`{kind}::{key}` holds `{{{{ {expr} }}}}` in `{field}`, which answers nothing: {why}"
+                )
+            },
+            Refusal::ExpressionCycle {
+                kind,
+                key,
+                field,
+                through,
+                place: _,
+            } => {
+                write!(
+                    f,
+                    "`{kind}::{key}::{field}` answers through itself: {}",
+                    through.join(", then ")
+                )
+            },
         }
     }
 }
@@ -399,6 +483,18 @@ impl Refusal {
                 ..
             }
             | Refusal::UnfoldableId {
+                place,
+                ..
+            }
+            | Refusal::AnswerOfWrongType {
+                place,
+                ..
+            }
+            | Refusal::UnresolvedExpression {
+                place,
+                ..
+            }
+            | Refusal::ExpressionCycle {
                 place,
                 ..
             } => Some(place),
