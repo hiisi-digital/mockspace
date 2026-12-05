@@ -1,0 +1,50 @@
+0a9eea2 chore: lock src changelist 202612051303
+ad36f5a fix: pair a loose key with its file and quote table keys
+5f3f4d7 chore: lock doc changelist 202612051302
+69ceb08 docs: pair a loose key with its file and quote table keys
+ef9c26e docs: file the topic of the second read and reword the round files
+77a7547 chore: close design round 202612051223
+680297b chore: lock src changelist 202612051223
+4093ccd docs: name the attributes the round removes without quoting them
+6335118 refactor: take no allow in the facts crate or its tests
+bb8becb chore: lock doc changelist 202612051223
+c07ad80 docs: open the round that removes the allows
+d7be6b5 docs: file the topic that removes the allows
+19061d0 chore: close design round 202612051207
+1c6898e chore: lock src changelist 202612051208
+217fbab fix: key, type, escape and walk the facts as the review found
+d798ddb chore: lock doc changelist 202612051207
+e774a68 docs: fix the design of the facts crate after the review
+fea83f3 chore: close design round 202612051106
+18ff440 chore: lock src changelist 202612051108
+ac9d7bb chore: regenerate the header of `.taplo.toml`
+68f805c feat: print the facts of a tree of rows
+48a4d64 chore: lock doc changelist 202612051106
+a848670 docs: design the `mockspace-facts` crate
+8b43522 docs: file the topics of the facts-of-a-tree round
+639368c feat: read registry rows through kinds the registry itself owns
+b3fb070 research: name the sketch's table helper in snake case
+656088d chore: close design round 202612050954-h2ot
+9c64cf7 chore: lock src changelist 202612050954-h2ot
+e7611df docs: bring the source changelist to what the source has
+98f1b9a research: record the gate run with the engine pinned to the branch
+7554069 fix: judge a consumer's registry files per table
+2b7d282 refactor: write `is_none` where `!is_some` was written
+5a64b1c fix: keep the text view's rows private and look up without allocating
+3793138 test: ask `sourcesof` through a hyphenated root
+9ea2bb5 test: cover a chain of prefixes and one prefix in two kinds
+754f19c fix: keep no empty kind behind a refused first declaration
+0548559 docs: write the source changelist of the second fix round
+0ce6d97 chore: lock doc changelist 202612050954-h2ot
+1d587a3 docs: say how a reader reaches a row of the registry text
+d8fbc01 docs: file the defects the second review found
+9ff4c04 chore: close design round 202612050847-in3n
+1f63934 chore: lock src changelist 202612050847-in3n
+9206099 fix: fold every kind lookup and find every branch of a key
+135d9ca docs: write the source changelist of round `202612050847-in3n`
+7e3722a chore: lock doc changelist 202612050847-in3n
+d82a984 docs: drop the writer's taplo run and regenerate `REGISTRY.md`
+17707e2 docs: file the found defects of round `202612050145-wbph`
+ea00c2c chore: close design round 202612050145-wbph
+648df81 chore: lock src changelist 202612050145-wbph
+c2f92e1 feat: refuse a malformed kind key and an unfit named field
