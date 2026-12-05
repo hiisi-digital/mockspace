@@ -62,10 +62,10 @@ pub mod append;
 mod bounds;
 mod check;
 mod env;
+pub mod legacy_refs;
 mod load;
 pub mod merge;
 mod model;
-pub mod legacy_refs;
 pub mod refpath;
 mod refs;
 mod render;
@@ -76,8 +76,13 @@ mod schema_replay;
 mod stores;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_world;
+pub mod typed;
 pub mod validate;
 mod writer;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
 
 pub use bounds::*;
 pub use check::*;
@@ -94,10 +99,6 @@ pub use schema_replay::input_key;
 pub use stores::*;
 pub use validate::*;
 pub use writer::*;
-
-use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
-use std::path::{Path, PathBuf};
 
 /// The line a generated file carries, by which a later run knows the file as its own.
 pub const GENERATED_MARKER: &str = "AUTO-GENERATED: DO NOT EDIT DIRECTLY";
@@ -133,7 +134,10 @@ pub fn cmd_query(cfg: &dyn RegistryEnv, expr: &str) -> std::process::ExitCode {
     }
 
     let namespaces = cfg.namespaces();
-    let registry = match cfg.registry_stores().and_then(|s| load_registry_for_expr_from(&s, namespaces, expr)) {
+    let registry = match cfg
+        .registry_stores()
+        .and_then(|s| load_registry_for_expr_from(&s, namespaces, expr))
+    {
         Ok(r) => r,
         Err(e) => {
             eprintln!("error: {e}");

@@ -354,6 +354,7 @@ dependencies = [
  "serde",
  "tempfile",
  "toml_edit",
+ "tomlfuse-parse",
 ]
 
 [[package]]
