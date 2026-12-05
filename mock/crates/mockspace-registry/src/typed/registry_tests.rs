@@ -275,3 +275,39 @@ fn every_branch_is_found_with_several_extensions_at_several_depths() {
         ["x::y"]
     );
 }
+
+/// A chain of prefixes, each the prefix of the next, is a branch at every step: `a` of `a::b` and
+/// `a::b` of `a::b::c`, so all three are withheld and each pair is named once.
+#[test]
+fn a_chain_of_prefixes_is_a_branch_at_every_step() {
+    let text = "[[note]]\nid = \"a\"\n[[note]]\nid = \"a::b\"\n[[note]]\nid = \"a::b::c\"\n";
+    let reg = read(&[(&Origin::Own, "x.toml", text)]);
+    assert_eq!(reg.refusals(), [
+        Refusal::IdIsABranch {
+            id:     id("note", "a"),
+            of:     id("note", "a::b"),
+            places: vec![Place::new("x.toml", 1), Place::new("x.toml", 3)],
+        },
+        Refusal::IdIsABranch {
+            id:     id("note", "a::b"),
+            of:     id("note", "a::b::c"),
+            places: vec![Place::new("x.toml", 3), Place::new("x.toml", 5)],
+        },
+    ]);
+    assert_eq!(reg.withheld().map(RowId::key).collect::<Vec<_>>(), [
+        "a", "a::b", "a::b::c"
+    ]);
+    assert!(reg.rows().next().is_none());
+}
+
+/// A key is a prefix of another only within its own kind: `a` of `area` and `a::b` of `note`, which
+/// sort next to each other, are two rows and no branch.
+#[test]
+fn the_same_prefix_in_two_kinds_is_no_branch() {
+    let text = "[[area]]\nid = \"a\"\n[[note]]\nid = \"a::b\"\n";
+    let reg = read(&[(&Origin::Own, "x.toml", text)]);
+    assert!(reg.refusals().is_empty(), "{:?}", reg.refusals());
+    assert!(reg.row("area", "a").is_some());
+    assert!(reg.row("note", "a::b").is_some());
+    assert_eq!(reg.rows().count(), 2);
+}
