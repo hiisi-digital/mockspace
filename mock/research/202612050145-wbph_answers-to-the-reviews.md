@@ -204,3 +204,63 @@ Two reviewers read the round blind of each other: seat a and seat b. Each findin
 2. How a field expression is written (b 14, 0.1.3, H3). Proposal: `{{ }}` as references are written today. A spelling apart from templating: the reference syntax of the design changes and so does every row reference written now. Bare letkajenkka with no delimiter outside text fields: a literal key in a kind-typed field that also reads as a query cannot be told from one.
 3. A layer narrowing a closed set or taking a field out (`decl`). Proposal: not possible; a project declares its own kind. Possible: a spelling per entry that the stack has not got, added at `renki-config`.
 4. The key that names the config's layers, and its default (a G4, K3a; b 23; his entry 25 is open). Proposal: the stack's `meta.overlays.include`, its default `registry/*.schema.toml` in a defaults layer, in `rw-01c`. A root `include` of its own: a second overlay mechanism beside the stack's. `[registry] schemas`: the array names schema files only, and his "configs or whatever" is narrowed to them.
+
+## Answers to the two rechecks
+
+Both seats rechecked the revision blind of each other. Each mark ANSWERED IN PART and each new finding is a line below, in the order of its file. Where both seats raise a point it is answered in the round. The appended sections of the topics written after the rechecks are cited as `decl+`, `held+`, `carrier+`, `cut+` and `day+`; the sketch `new` was extended (its findings, "After the two rechecks").
+
+### Seat a, marks answered in part
+
+- H2, "never by a rule of this crate" overstated: taken. The stack's `meet` answers what two values of a shape do; the shape of each key, the fold of entries by `key` and by `name`, and the refusal within a layer are this crate's, said so; the dedupe of `values` is withdrawn; the fold by name is filed at its owner as `renki_config_entries_of_an_array_of_tables_that_share_a_name` (`decl+`, whose rule is whose).
+- H3, an expression in a path field at `close`: refused on its premise. A field a kind's `path` names is never written; written, it is `folded-field-written` before it is typed (`typing.rs` of `new`, the check precedes `typed`), so it can hold no expression. The fold reads keys, which are literal (`held+`, what a closed registry gives).
+- H5, the interim type and the list case: taken (`held+`; N-H2 and N-M4 below).
+- M2, the ground of the refusal and the ergonomics: taken. The ground is the workspace's rule on open kinds, not his words; `Value` gains typed reads (`held+`; `new`, `the_text_view_gives_todays_strings`).
+- M8, "the stack" in a template: taken; the changelist says "the merge rule of `renki-config`" and forbids workspace jargon in templates.
+- L5, the header carrier's crate: stays open, `rw-01d`'s; the seat finds the deferral acceptable.
+
+### Seat a, new findings
+
+- N-H1, the loader deleted before its bench, the partial load dropped, the gather unpriced: taken. The bench `registry-load` moves into this round and runs before any deletion; the partial load stays; the prefix rule is one pass over keys ordered name by name (`carrier+`; `cut+`, build order; `new`, `the_prefix_rule_finds_a_branch_past_a_key_that_sorts_between`).
+- N-H2, the type between a closed registry and the renderers: taken. `TextView`; `resolve_data` takes `&Registry<Closed>` and returns one; no `Value<Resolved>` is held before `rw-02a` (`held+`; `new`, `TextView`).
+- N-M1, a refused layer kills every kind of kaski: taken. An unknown key stays `unknown-config-key`; kaski is read before the source lock (`decl+`, `day+`).
+- N-M2, the fold and the unresolved state: refused on its premise, as H3 above; the quadratic check: taken (N-H1).
+- N-M3, the headline feature not delivered: taken. No document promises a schema file as a layer; this round ships the layered declaration and its fold over the layers an environment hands over; schema files are in the backlog until `rw-01c` (`decl+`, what this round reads; changelist).
+- N-M4, narrower than "all fields", the list case, two spellings: taken. A whole value in braces is an expression in every field, `string` included; a list takes members that are each an expression, or one for the whole; the bare and braced spellings of a `ref` are the literal and the expression (`held+`; `new`).
+- N-M5, what `renki-config` and `notko` are for: taken; `meet`, and the `Outcome` it answers in; neither is a crate of this repository (`decl+`).
+- N-M6, no intermediate green point: taken; the build order in seven steps, each green (`cut+`).
+- N-L1, the key list read from an error message: taken. `fields_of` reads the list serde's derive hands to `deserialize_struct`; the test fails on a key it has no value for (`new`, red under `extra_key`).
+- N-L2, the old topic bodies still say the retired design: stands. Topics accrete and are never edited; each later topic opens on what it supersedes.
+- N-L3, no narrowing: stands; it is question 3.
+
+### Seat b, marks answered in part
+
+- C4, kaski unread and a hardened refusal: taken (as seat a N-M1).
+- H1, the documents promise layers the source does not read: taken (NH1 below).
+- H2, the fold's claim: taken (as seat a H2).
+- H3, the `string` exclusion: taken (NH3 below).
+- M5, the shipping contract and `Env::from_dir`: taken (NM6 below).
+
+### Seat b, new findings
+
+- NH1, layers promised that the source does not read: taken (as seat a N-M3).
+- NH2, `meet` does not answer every key: taken (as seat a H2).
+- NH3, the `string` exclusion put as a spelling question: taken. Expressions are allowed in `string` fields by his words, and question 2 is about the spelling alone (as seat a N-M4).
+- NM1, one bad field drops the row and the whole-set rules run over what is left: taken. A row refused for a field keeps its id for the duplicate rule, the prefix rule and the fold (`held+`; `new`, `a_refused_row_still_counts_for_the_rules_over_the_whole_set`, red under `refused_rows_uncounted`).
+- NM2, the second copy thrown away, and what `Closed` guarantees: taken. Every copy is kept; a closed registry gives only rows that passed every rule and names the rest as withheld (`held+`; `new`).
+- NM3, the resolved registry's type unnamed, `&Registry<Closed>`: taken. `rw-02a` designs the resolved registry; "the type is fixed here" is corrected to `Value<Resolved>`; signatures take `&Registry<Closed>` (`held+`, `cut+`).
+- NM4, quadratic rules, the bench left to `rw-01b`: taken (as seat a N-H1).
+- NM5, a hard refusal on an unread consumer: taken (as seat a N-M1).
+- NM6, the contract says the crate reads no layer while `Env::from_dir` reads the config: taken; the design document says `Env::from_dir` reads the config, one layer, with `toml_edit` (changelist).
+- NM7, four compile-fail tests claimed failing, three shown: taken; `row_while_gathering` turns the fourth red (`new`, `out/04_with_row_while_gathering.out`).
+- NL1, `RowId::spelled` uses a spelling not settled: taken; marked a stand-in, written as "read from" a repository, not as a prefix.
+- NL2, `RowRef::kind` ends in `expect`: refused as a change. The kind is there because `RowRef`'s fields are private and only the registry that typed the row makes one, which the compile-fail test on a moved row holds; the perimeter is stated in `held`.
+- NL3, a key folding across origins not tried: taken as a rule: a key folds against the keys of its own origin; folding across repositories waits on `rw-02a`'s spelling of a repository and is in the backlog (`held+`).
+
+### The refusals both seats found holding
+
+- Seat a M3, second half: `tomlfuse-parse` is published as `0.0.1-rc.1`; the seat conceded.
+- Seat b H6: no declaration of the value types a form can carry; the seat found the refusal sound.
+
+### The four questions, after the rechecks
+
+Both seats found each of the four left open by his words and the round's proposal among the open answers. Question 2 is now the spelling alone: whether an expression may stand in a `string` field is settled by "all fields". No new question is his.

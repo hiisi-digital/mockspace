@@ -2,32 +2,36 @@
 
 **Date:** 2026-12-05
 **Source topics:** `202612050145-wbph_topic.the-gates-and-what-the-round-inherits.md`, `202612050145-wbph_topic.a-row-and-its-typed-fields.md`, `202612050145-wbph_topic.a-kind-is-declared-by-a-schema-file.md`, `202612050145-wbph_topic.the-reader-every-carrier-implements.md`, `202612050145-wbph_topic.the-cut-after-two-reviews.md`, `202612050145-wbph_topic.a-row-as-the-registry-holds-it.md`, `202612050145-wbph_topic.the-declaration-its-layers-and-its-fold.md`, `202612050145-wbph_topic.the-carrier-the-gather-and-the-suite.md`, `202612050145-wbph_topic.what-the-generated-schema-checked.md`, `202612050145-wbph_topic.the-day-it-lands.md`
-**Sketches:** `202612050245_one-registry-owns-its-kinds-and-its-rows` (outcome WORKS), which this changelist rests on; `202612050155_a-row-is-built-only-from-a-declared-kind` (outcome WORKS), superseded by it on who owns a row
+**Sketches:** `202612050245_one-registry-owns-its-kinds-and-its-rows` (outcome WORKS, extended after the rechecks), which this changelist rests on; `202612050155_a-row-is-built-only-from-a-declared-kind` (outcome WORKS), superseded by it on who owns a row
 **Research:** `mock/research/202612050145-wbph_answers-to-the-reviews.md`
 
-A kind is declared in the config's own `[[registry.namespace]]` form, in the config or any layer of it, and the declarations fold across layers by the stack's merge rule into a kinds table, with the two shipped kinds as the lowest layer. A registry owns its kinds table and every row. Every value is typed in one place against its kind, from the raw form every carrier hands back. Every carrier implements one trait and is held by one contract suite, and the carrier of table files reads through `tomlfuse-parse`. A key is a path of names, may fold into fields, and may not be a proper prefix of another. The reader is the one check of a row; the generated schema is for an editor and gates nothing. `mockspace-registry` gets its first design documents.
+This text replaces in place the changelist written after the first reviews, which was never locked: a second `cargo mock deprecate` in one round writes over the first deprecated changelist, which the `changelist-immutability` lint refuses (the cut topic, appended after the rechecks).
 
-No template names a design round, a job of a plan, a branch, a person, or how a decision was made; each says what the crate does now and what it does not do.
+A kind is declared in the config's own `[[registry.namespace]]` form. The kinds the crate ships are a layer of the same text below the config, and the declarations of every layer the environment hands over fold into a kinds table: each key by the merge rule of `renki-config` for its shape, and entries of one name as one entry by this crate's rule. A registry owns its kinds table and every row. Every value is typed in one place against its kind, from the raw form every carrier hands back. Every carrier implements one trait and is held by one contract suite, and the carrier of table files reads through `tomlfuse-parse`. A key is a path of names, may fold into fields, and may not be a proper prefix of another. A whole value in braces is an expression in every field. The reader is the one check of a row; the generated schema is for an editor and gates nothing. No schema file is read as a layer in this round. `mockspace-registry` gets its first design documents.
+
+No template names a design round, a job of a plan, a branch, a person, workspace jargon, or how a decision was made; each says what the crate does now and what it does not do.
 
 ## CHANGE: `crates/mockspace-registry/DESIGN.md.tmpl` added
 
 The crate's first design document. Sections:
 
-- What the crate is for: the registry of one space, read from its sources by carriers, typed against the kinds its declarations give, checked, resolved and written, with no engine (kept from what the crate is today).
-- The declarations: `KindDecl` and `FieldDecl`, read by serde and denying unknown fields, so they are the one list of the keys a kind and a field take: `key`, `title`, `description`, `value_field`, `group_by`, `console_direct`, `path`, `field`; `name`, `type`, `required`, `description`, `visibility`, `values`, `min`, `max`. A `Layer` is a label and its text; the layers are the shipped kinds, the config, and the overlays the config names.
-- The fold: two declarations of one key in one layer refused; across layers, each key answered by the stack's merge rule, `renki_config::meet`: one value, the higher's; `values`, appended once each; `field`, appended and folded by `name`. Field order is the order of first appearance. A layer adds and replaces; it does not take out or narrow.
+- What the crate is for: the registry of one space, read from its sources by carriers, typed against the kinds its declarations give, checked, resolved to text and written, with no engine.
+- The declarations: `KindDecl` and `FieldDecl`, read by serde. They are the one list of the keys a kind and a field take (`key`, `title`, `description`, `value_field`, `group_by`, `console_direct`, `path`, `field`; `name`, `type`, `required`, `description`, `visibility`, `values`, `min`, `max`), read by `fields_of` from what serde's derive lists. A key neither takes is the finding `unknown-config-key`, naming its layer, kind, field and key, and is passed over. A `Layer` is a label and its text. The layers are the shipped kinds and those `RegistryEnv::declarations` hands over; `Env` hands over the config, which `Env::from_dir` reads.
+- The fold: two declarations of one key in one layer are refused. Across layers, each key is answered by `renki_config::meet` for the shape the declaration types give it: one value, the higher's; `values`, the higher's items after the lower's; `field`, appended. Entries of one `key`, and fields of one `name`, are one entry, meeting key by key: a rule of this crate. Field order is the order of first appearance. A layer adds and replaces; it does not take out or narrow.
 - The kinds table: `Kinds`, made only from layers, and `Kind`; every check of a declaration run once on the folded kinds: bounds on integers and their lists only, `min` not above `max`, listed values held by their type, a type for every field, known types, `value_field`, `group_by` and `path` naming fields that fit, `id` reserved, the reserved roots and their collisions. The roots addressed bare are the kinds of the shipped layer.
-- Values: `Type` over the fixed set `string`, `integer`, `boolean`, `date`, `time`, `datetime`, `span`, `ref` and a declared kind, each with `[]`; `Value<X>`, whose `X` is `Unresolved` for a row as read and `Resolved`, an empty type, for one resolved; `Date`, `Time`, `Datetime`, `Span`, held only when valid; `Expr`, a whole value in `{{ }}` outside a `string` field, held when it parses as a letkajenkka query. `Value::text`, the one text projection, which gives what rendered documents show today; `Value::toml`, the one spelling a value is written in.
+- Values: `Type` over the fixed set `string`, `integer`, `boolean`, `date`, `time`, `datetime`, `span`, `ref` and a declared kind, each with `[]`; `Value<X>`, whose `X` is `Unresolved` for a row as read and `Resolved`, an empty type, for a resolved value; `Date`, `Time`, `Datetime`, `Span`, held only when valid; `Expr`, a whole value in one `{{ }}` in a field of any type, held when it parses as a letkajenkka query; a list's members may each be one. `Value::text`, the one text projection, which gives what rendered documents show today; `Value::toml`, the one spelling a value is written in; the typed reads `as_integer`, `as_bool`, `as_str`, `as_list`, `as_expr`.
 - The raw form and the carrier: `Raw`, `RawRow`, `Place`, `Carried`, `Capacity`; the trait `Carrier`, handed a path and bytes and nothing else; what a carrier keeps: kind and key by structure, every row and field handed back, a form error refusing the file, a row's misfit the registry's; `Table`, the carrier of table files, through `tomlfuse-parse`.
-- The registry: `Registry<S>` with its states `Gathering` and `Closed`; `gather` with an `Origin` per source; `close`, which refuses a second row of one id naming every place, a key that is a proper prefix of another of its kind, and a key with no single fold into its kind's `path` fields; `RowRef`, the only way to a row, and `RowId`, its origin, kind and key. What can be observed of each, and so what each guarantee holds over.
+- The registry: `Registry<S>` with its states `Gathering` and `Closed`; `gather` with an `Origin` per source, keeping every copy of an id and the id of a row refused for a field; `close`, which refuses a second copy of one id naming every place, a key that is a proper prefix of another of its kind (one pass over keys ordered name by name), and a key with no single fold into its kind's `path` fields within its origin; a closed registry gives only rows that passed every rule, and names the rest as withheld. `RowRef`, the only way to a row, and `RowId`, its origin, kind and key. What can be observed of each, and so what each guarantee holds over.
+- Reading part of a registry: the kinds an expression names and those they reach, and a file passed over when its text names no wanted kind's header.
+- The registry as text: `TextView`, every row's fields through `Value::text`; what resolving references gives and what every renderer reads.
 - Keys: a path of names joined `::`; the fold of the leading names into a kind's `path` fields; the prefix rule; a selector's one reading.
 - Refusals: `Refusal`, one vocabulary, each with the finding kind it reports as and everything it names.
 - The contract suite: `CarrierFixture`, `Spec`, `contract::suite` and its `Report`, behind `test-support`; the seven laws and the case each fails on; capacity.
 - The writer: writes text keeping the file as written, and reads it back through the carrier before it is committed.
 - The schema an editor reads: generated from `Kinds`, gating nothing.
-- What the crate does not do: read the config's layers (its environment hands them over), say which files hold which kind, merge two rows of one id, give a span per field, resolve an expression, keep an index.
+- What the crate does not do: find a config's layers beyond the config (`Env::from_dir` reads that one with `toml_edit`), say which files hold which kind, merge two rows of one id, give a span per field, resolve an expression to a typed value, keep an index.
 
-Verification: the file exists; every backticked type it names exists in source at the source lock (`design-doc-source-mismatch`); `cargo mock` reports no `undocumented-type` for `mockspace-registry` then; the leakage greps of the documentation skill find no round, job, branch or person in it.
+Verification: the file exists; every backticked type it names exists in source at the source lock (`design-doc-source-mismatch`); `cargo mock` reports no `undocumented-type` for `mockspace-registry` then; the leakage greps of the documentation skill find no round, job, branch, person or workspace term in it.
 
 ## CHANGE: `crates/mockspace-registry/README.md.tmpl` added
 
@@ -37,15 +41,15 @@ Verification: the file exists, within the readme rule's line count, with no list
 
 ## CHANGE: `crates/mockspace-registry/BACKLOG.md.tmpl` added
 
-What the crate leaves for later, names unbackticked: two rows of one id merged key by key across files and layers rather than refused; a layer taking a field out or narrowing a closed set; a span per field; the carrier of a document's header and the row file beside a file that carries none; the config's overlays found by its include list; the resolved registry; the predicates any, all and not inside an expression; a spelling of a field expression apart from templating.
+What the crate leaves for later, names unbackticked: schema files under the registry directory read as layers of the config, found by its include list; entries of an array of tables merged by a named key at the merge rule's owner, so the crate's fold of entries by name goes; two rows of one id merged key by key across files and layers rather than refused; a layer taking a field out or narrowing a closed set; a span per field; the carrier of a document's header and the row file beside a file that carries none; the resolved registry of typed values; the predicates any, all and not inside an expression; a spelling of a field expression apart from templating; a key folding across repositories.
 
 Verification: the file exists; none of its items is described in `DESIGN.md.tmpl` as shipped.
 
 ## CHANGE: `docs/REFERENCE-SYNTAX.md`, "Declaring a namespace"
 
-Says a namespace is declared as `[[registry.namespace]]` in the config or in any layer of it, in the same form; lists every key of a kind and of a field, `console_direct` and `path` among them; says how layers fold, key by key, and that the two shipped namespaces are the lowest layer, which a project's declaration adds to rather than replaces; gives the field types once, `string` among them, each with `[]`, with `min` and `max` holding each member of an `integer[]`; and says `id` is no field name. "A field that holds rows" and "One field for a relation" keep their meaning.
+Says a namespace is declared as `[[registry.namespace]]` in the config; that the two shipped namespaces are a layer of the same text below it, which a project's declaration adds to rather than replaces; how layers fold, key by key, for the layers a tool hands over; lists every key of a kind and of a field, `console_direct` and `path` among them, and that any other key is reported and passed over; gives the field types once, `string` among them, each with `[]`, with `min` and `max` holding each member of an `integer[]`; and says `id` is no field name. "A field that holds rows" and "One field for a relation" keep their meaning. It says nothing of schema files.
 
-Verification: the section names `console_direct`, `path` and the fold; no sentence says a project's declaration replaces a builtin whole.
+Verification: the section names `console_direct`, `path` and the fold; no sentence says a project's declaration replaces a builtin whole, and none says a schema file is read.
 
 ## CHANGE: `docs/REFERENCE-SYNTAX.md`, "Identity"
 
@@ -61,9 +65,9 @@ Verification: the section lists `undeclared-kind`, `wrong-type` and `unreadable-
 
 ## CHANGE: `docs/REFERENCE-SYNTAX.md`, a field's value written as an expression
 
-A new paragraph beside the field types: a whole value in one `{{ }}` in a field of any type but `string` is an expression, refused when it does not parse, held unresolved and resolved later to the field's type; in a `string` field braces are text, templating as today.
+A new paragraph beside the field types: a whole value in one `{{ }}`, in a field of any type, is an expression, refused when it does not parse, held unresolved and resolved later to the field's type; in a `string` field, braces among other text are templating, as today; a list takes an array whose members may each be an expression, or one expression for the whole list.
 
-Verification: the paragraph exists and names `malformed-expression`.
+Verification: the paragraph exists, names `malformed-expression`, and excludes no type.
 
 ## CHANGE: `docs/USAGE_GUIDE.md`, the replay of the registry's schema check
 
@@ -85,23 +89,25 @@ Every flat topic in `mock/design_rounds/` on `dev`, with what this round changes
 
 ## What the source changelist will owe
 
-Named so the lock knows what follows it; each is a claim the source meets at its own lock.
+Named so the lock knows what follows it; each is a claim the source meets at its own lock. The source phase builds in the order of the cut topic's appended section, each step green before the next.
 
-New in `mockspace-registry`: every type the design document names, with the dependencies `tomlfuse-parse =0.0.1-rc.1`, `renki-config =0.0.3-rc.1` and `notko`, and the shipped kinds as a layer of text.
+New in `mockspace-registry`: every type the design document names, with the dependencies `tomlfuse-parse =0.0.1-rc.1`, `renki-config =0.0.3-rc.1` for `meet`, and `notko` for the `Outcome` it answers in; the shipped kinds as a layer of text.
 
-Replaced or deleted in `mockspace-registry`: `RegistryRow`, `RegistryNamespace`, `RegistryField` and `Registry` by the new types; `rows_of_texts`, `value_to_string`, `load_registry_in_dir`, `load_registry_from`, `load_registry_for_expr_from` and `load_registry_for` by the gather, each caller moved; `UnquotedTime` and `Registry.unquoted_times`; `NAMESPACE_KEYS`, `FIELD_KEYS`, `UNREAD_NAMESPACE_KEYS` and the tests `namespace_keys_match_the_struct`, `field_keys_match_the_struct` and `the_key_reader_takes_a_rename_and_a_raw_identifier`; the namespace part of `config_unknown_keys`; `builtin_vocab`, `builtin_reference`, `with_builtins` and `BUILTIN_NAMESPACES`; `misplaced_bounds` and `unfit_values` moved into the checks of a declaration, their tests over every type of the fixed list; `validate_schemas.rs`, `schema_replay.rs`, the `VerdictCache` re-export, the dependency on `mockspace-verdicts`, and `Shape` in `check.rs`; `schema`, `schema-unavailable` and `unquoted-time` out of `FINDING_KINDS` and the new kinds in; `RegistryEnv::namespaces` to `RegistryEnv::declarations`, with `Env`, `RegistryDecl` and `Env::from_parts`; `generate_schemas` taking `&Kinds`, its patterns a path of names, its generated text naming the declared kinds; the writer reading back through the carrier, its taplo check gone; `registry-append` taking a path key and writing through `Value::toml`; every reader of a field as text reading `Value::text`.
+A bench `registry-load` in `benches/`, run and committed before anything is deleted: today's loader against the table carrier with the gather and `close`, each also for the partial load of one kind, over generated registries of 100, 1000 and 10000 rows and the largest consumer registry that can be read.
 
-In the engine: `src/entry/rows_gate.rs` reading `console_direct` from the kinds and staged files through the table carrier; `src/registry/mod.rs`, `src/registry/engine_world.rs`, `src/config.rs`, `src/entry/dispatch.rs`, `src/lint/verdicts.rs` and `src/migrate.rs` on the new types, the replay tally gone; `src/registry/schema_replay_tests.rs` deleted; the root's registry tests moved, `tests/registry_identity_is_the_key_path.rs` green and unchanged in meaning, and the three tests of closed sets, moments and ranges asserting the reader's findings.
+Replaced or deleted in `mockspace-registry`: `RegistryRow`, `RegistryNamespace`, `RegistryField` and `Registry` by the new types; `rows_of_texts` and `value_to_string` by the gather, and `load_registry_in_dir`, `load_registry_from`, `load_registry_for_expr_from` and `load_registry_for` onto it, the partial load kept; `resolve_data` taking `&Registry<Closed>` and returning a `TextView`, and every renderer and citation reading a `TextView`; `UnquotedTime` and `Registry.unquoted_times`; `NAMESPACE_KEYS`, `FIELD_KEYS`, `UNREAD_NAMESPACE_KEYS` and the tests `namespace_keys_match_the_struct`, `field_keys_match_the_struct` and `the_key_reader_takes_a_rename_and_a_raw_identifier`; the namespace part of `config_unknown_keys`, now reported by the declaration's read; `builtin_vocab`, `builtin_reference`, `with_builtins` and `BUILTIN_NAMESPACES`; `misplaced_bounds` and `unfit_values` moved into the checks of a declaration, their tests over every type of the fixed list; `validate_schemas.rs`, `schema_replay.rs`, the `VerdictCache` re-export, the dependency on `mockspace-verdicts`, and `Shape` in `check.rs`; `schema`, `schema-unavailable` and `unquoted-time` out of `FINDING_KINDS` and the new kinds in; `RegistryEnv::namespaces` to `RegistryEnv::declarations`, with `Env`, `RegistryDecl` and `Env::from_parts`; `generate_schemas` taking `&Kinds`, its patterns a path of names, each listed value written once, its generated text naming the declared kinds; the writer reading back through the carrier, its taplo check gone; `registry-append` taking a path key and writing through `Value::toml`.
 
-Tests owed, each with its failing case: the four compile-fail tests of the sketch, pinned to their codes; the contract suite instantiated by the table carrier, each law with a planted carrier that breaks it; every key of a kind and of a field read and folded, the list of keys taken from serde's own refusal of an unknown key; every unfit declaration refused, over every type of the fixed list; a fixture registry rendering equal before and after; the identity law of the root.
+In the engine: `src/entry/rows_gate.rs` reading `console_direct` from the kinds and staged files through the table carrier; `src/registry/mod.rs`, `src/registry/engine_world.rs`, `src/config.rs`, `src/entry/dispatch.rs`, `src/lint/verdicts.rs` and `src/migrate.rs` on the new types and on `TextView`, the replay tally gone; `src/registry/schema_replay_tests.rs` deleted; the root's registry tests moved, `tests/registry_identity_is_the_key_path.rs` green and unchanged in meaning, and the three tests of closed sets, moments and ranges asserting the reader's findings.
 
-Before the lock: the gather run over the registry of each repository that declares kinds on its trunk, its findings listed for each.
+Tests owed, each with its failing case: the four compile-fail tests of the sketch, pinned to their codes; the contract suite instantiated by the table carrier, each law with a planted carrier that breaks it; every key of a kind and of a field read and folded, the list taken from `fields_of`; an unknown key reported and passed over; every unfit declaration refused, over every type of the fixed list; an expression in a field of every type and braces among text in a `string` field; a refused row's id counted by the rules over the whole set, and a withheld id giving no row; the prefix rule past a key that sorts between; a fixture registry rendering equal before and after; the identity law of the root.
 
-Nothing of the config's layers beyond the config itself is read in this round's source; that is the next round's.
+Before the lock: the gather run over the registry of each repository that declares kinds on its trunk, kaski's among them, its findings listed for each.
+
+Nothing of the config's layers beyond the config itself is read in this round's source.
 
 ## Comparison to deprecated changelist
 
-The deprecated changelist, `202612050145-wbph_changelist.doc.deprecated.md`, was written before two reviews; every finding and its answer is in the research file named above.
+The deprecated changelist, `202612050145-wbph_changelist.doc.deprecated.md`, was written before the first two reviews; every finding of those reviews and of their two rechecks, with its answer, is in the research file named above.
 
 ### CHANGE: `crates/mockspace-registry/DESIGN.md.tmpl` added
 
@@ -113,15 +119,15 @@ Kept; it no longer lists dependencies.
 
 ### CHANGE: `crates/mockspace-registry/BACKLOG.md.tmpl` added
 
-Kept and rewritten: the branch and the person it named are gone, and folding fields into a key is in the design now, not deferred.
+Kept and rewritten: the branch and the person it named are gone, folding fields into a key is in the design now, and schema files as layers are deferred.
 
 ### CHANGE: `crates/mockspace-config/DESIGN.md.tmpl`, the root of the schema gains `include`
 
-Withdrawn. The v2 `Config` gains no `include`: the config's layers are named by the stack's existing key, in a later round.
+Withdrawn. The v2 `Config` gains no `include`: the config's layers are named by an existing key of `renki-config`, in a later round.
 
 ### CHANGE: `docs/REFERENCE-SYNTAX.md`, "Declaring a namespace" rewritten for schema files
 
-Kept and changed: the declaration keeps its `[[registry.namespace]]` form in every layer, rather than becoming keyed tables.
+Kept and changed: the declaration keeps its `[[registry.namespace]]` form, rather than becoming keyed tables, and the section says nothing of schema files, which this round does not read.
 
 ### CHANGE: `docs/REFERENCE-SYNTAX.md`, "Identity" and "What is checked"
 
@@ -129,7 +135,7 @@ Split into two changes, each wider: identity gains the origin, the prefix rule a
 
 ### CHANGE: `docs/USAGE_GUIDE.md`, the migration of the old declaration
 
-Withdrawn: nothing is migrated, since the old declaration is a layer like any other. The guide's change is now the replay line of the schema check.
+Withdrawn: nothing is migrated, since the config keeps its declarations. The guide's change is now the replay line of the schema check.
 
 ### The flat topics this round inherits
 
@@ -137,4 +143,4 @@ Unchanged but for the 11 November topic's trait, whose namespaces become declara
 
 ### What the source changelist will owe
 
-Widened. `NAMESPACE_KEYS`, `FIELD_KEYS` and `UNREAD_NAMESPACE_KEYS` go with three tests rather than two. Neither a `Config` of `mockspace-config` nor the claim of no new reading is owed; the table carrier through `tomlfuse-parse` is, so the source does not wait on another round. Owed now as well: the whole schema check and its replay, `rows-gate`, `registry-append`, the writer, the engine's files and the root's tests, and the run over every consumer's registry.
+Widened. `NAMESPACE_KEYS`, `FIELD_KEYS` and `UNREAD_NAMESPACE_KEYS` go with three tests rather than two, and an unknown key stays a finding. Neither a `Config` of `mockspace-config` nor the claim of no new reading is owed; the table carrier through `tomlfuse-parse` is, so the source does not wait on another round. Owed now as well: the bench before any deletion, the partial load kept, `TextView`, the whole schema check and its replay, `rows-gate`, `registry-append`, the writer, the engine's files and the root's tests, and the run over every consumer's registry.
