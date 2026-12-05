@@ -1,0 +1,48 @@
+    Finished `test` profile [unoptimized] target(s) in 1.83s
+     Running tests/registry.rs (<target>/debug/deps/registry-86c612c8e5e0315d)
+
+running 21 tests
+test a_bad_row_is_refused_and_the_good_rows_of_its_file_stay ... ok
+test a_folded_field_written_and_a_key_with_no_reading_are_refused ... ok
+test a_header_carries_a_field_named_kind ... ok
+test a_key_a_declaration_does_not_take_is_reported_by_name_and_the_kind_still_reads ... ok
+test a_project_layer_adds_to_a_shipped_kind_and_removes_nothing ... ok
+test a_refused_row_still_counts_for_the_rules_over_the_whole_set ... ok
+test a_top_level_key_that_is_no_array_of_tables_is_refused_by_name ... ok
+test a_whole_value_in_braces_is_an_expression_in_every_field_and_braces_in_text_are_text ... ok
+test a_key_folds_into_the_fields_its_kind_names ... ok
+test an_undeclared_kind_names_the_nearest_declared_one ... ok
+test every_type_is_typed_and_projects_to_todays_text ... ok
+test a_bare_date_in_a_text_field_and_a_float_anywhere_are_the_wrong_type ... ok
+test every_unfit_declaration_is_refused_when_the_kinds_are_read ... ok
+test layers_fold_key_by_key_the_higher_over_the_lower_and_lists_appended ... ok
+test a_key_that_is_a_proper_prefix_of_another_of_its_kind_is_refused ... ok
+test one_id_from_a_table_and_a_header_is_one_row_reported_with_both_places ... ok
+test one_key_from_two_repositories_is_two_rows ... ok
+test the_prefix_rule_finds_a_branch_past_a_key_that_sorts_between ... ok
+test two_declarations_of_one_key_in_one_layer_are_refused ... ok
+test the_text_view_gives_todays_strings ... ok
+test every_key_a_declaration_takes_is_read_and_folded ... FAILED
+
+failures:
+
+---- every_key_a_declaration_takes_is_read_and_folded stdout ----
+
+thread 'every_key_a_declaration_takes_is_read_and_folded' (20327) panicked at tests/registry.rs:322:18:
+no sample for the declaration key `stray`
+stack backtrace:
+   0: __rustc::rust_begin_unwind
+   1: core::panicking::panic_fmt
+   2: registry::sample
+   3: registry::every_key_a_declaration_takes_is_read_and_folded
+   4: registry::every_key_a_declaration_takes_is_read_and_folded::{closure#0}
+   5: <registry::every_key_a_declaration_takes_is_read_and_folded::{closure#0} as core::ops::function::FnOnce<()>>::call_once
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+
+failures:
+    every_key_a_declaration_takes_is_read_and_folded
+
+test result: FAILED. 20 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+
+error: test failed, to rerun pass `--test registry`

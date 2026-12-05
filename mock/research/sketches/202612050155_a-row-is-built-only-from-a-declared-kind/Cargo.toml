@@ -1,0 +1,12 @@
+[package]
+name = "sketch-a-row-is-built-only-from-a-declared-kind"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MPL-2.0"
+description = "Sketch: a row is built only through the kinds table, every carrier reads through one trait, and one contract suite holds every carrier"
+
+# Its own workspace root, so neither `mock/` nor the repository root claims it.
+[workspace]
+
+[dependencies]

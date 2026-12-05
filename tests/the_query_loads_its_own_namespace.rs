@@ -73,7 +73,7 @@ fn query(r: &Repo, expr: &str) -> (bool, String, String) {
     )
 }
 
-const WARNS: &str = "is not valid TOML";
+const WARNS: &str = "[unreadable-source]";
 
 /// The case that must fail: the same broken file warns the moment a query names its namespace,
 /// so the silence below is the file not being parsed, not a warning that never existed.
@@ -90,7 +90,10 @@ fn a_query_for_one_namespace_parses_no_file_of_another() {
     let (ok, out, err) = query(&r, "spike");
     assert!(ok, "the query failed:\n{err}");
     assert!(out.contains("first_one"), "the row is missing:\n{out}");
-    assert!(!err.contains(WARNS), "a file of another namespace was parsed:\n{err}");
+    assert!(
+        !err.contains(WARNS),
+        "a file of another namespace was parsed:\n{err}"
+    );
 }
 
 /// A row text that cites another namespace pulls that namespace in, so the answer is the one a
@@ -99,7 +102,10 @@ fn a_query_for_one_namespace_parses_no_file_of_another() {
 fn a_cited_namespace_is_read_too() {
     let r = repo("see {{ bulk::never_parsed }}");
     let (_, _, err) = query(&r, "spike");
-    assert!(err.contains(WARNS), "the cited namespace was not read:\n{err}");
+    assert!(
+        err.contains(WARNS),
+        "the cited namespace was not read:\n{err}"
+    );
 }
 
 /// A `ref` field holds its target bare, with no `{{ }}` around it, so the type is what says it
@@ -112,12 +118,18 @@ fn a_namespace_a_ref_field_names_is_read_too() {
         "[[spike]]\nid = \"first_one\"\nnote = \"plain\"\nrests_on = \"bulk::never_parsed\"\n",
     );
     let (_, _, err) = query(&r, "spike");
-    assert!(err.contains(WARNS), "the namespace a ref field names was not read:\n{err}");
+    assert!(
+        err.contains(WARNS),
+        "the namespace a ref field names was not read:\n{err}"
+    );
 }
 
 #[test]
 fn an_expression_that_asks_what_refers_to_a_row_reads_everything() {
     let r = repo("plain");
     let (_, _, err) = query(&r, "refsto(spike::first_one)");
-    assert!(err.contains(WARNS), "refsto read only part of the registry:\n{err}");
+    assert!(
+        err.contains(WARNS),
+        "refsto read only part of the registry:\n{err}"
+    );
 }

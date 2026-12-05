@@ -117,11 +117,19 @@ pub fn plan(cfg: &Config, args: &[&str]) -> Result<Plan, Vec<String>> {
             .join("\n")
     };
     let Some((name, flags)) = rest.split_first() else {
-        return Err(vec![format!("migrate: name the migration to make. The migrations:\n{}", listing())]);
+        return Err(vec![format!(
+            "migrate: name the migration to make. The migrations:\n{}",
+            listing()
+        )]);
     };
     match MIGRATIONS.iter().find(|m| m.name == *name) {
         Some(m) => (m.plan)(cfg, flags),
-        None => Err(vec![format!("migrate: `{name}` is no migration. The migrations:\n{}", listing())]),
+        None => {
+            Err(vec![format!(
+                "migrate: `{name}` is no migration. The migrations:\n{}",
+                listing()
+            )])
+        },
     }
 }
 
@@ -160,12 +168,15 @@ pub fn run(cfg: &Config, args: &[&str]) -> ExitCode {
 /// cannot be kept in the cache, and whatever stops git being kept off the instances the config
 /// declares once the run is through, a hook or a monitor of the person's own among them.
 fn preflight(cfg: &Config, plan: &Plan) -> Result<(), String> {
-    mockspace_store::kept::ready().map_err(|e| format!("no copy of a file can be kept in the cache before it is written: {e}"))?;
+    mockspace_store::kept::ready().map_err(|e| {
+        format!("no copy of a file can be kept in the cache before it is written: {e}")
+    })?;
     for step in &plan.steps {
         if let Step::KeepGitOff(after) = step {
             let mut then = cfg.clone();
             then.data_refs = after.clone();
-            crate::data_refs::keep_git_off_preflight(&then).map_err(|why| format!("keeping git from writing over the instance: {why}"))?;
+            crate::data_refs::keep_git_off_preflight(&then)
+                .map_err(|why| format!("keeping git from writing over the instance: {why}"))?;
         }
     }
     Ok(())
@@ -183,9 +194,14 @@ fn carry_out(cfg: &Config, step: &Step) -> Result<(), String> {
             let lead = tracked_lead(cfg, inst.dir());
             let keep: std::collections::BTreeSet<String> = tracked
                 .iter()
-                .filter_map(|p| p.strip_prefix(lead.as_str()).map(|r| r.trim_start_matches('/').to_owned()))
+                .filter_map(|p| {
+                    p.strip_prefix(lead.as_str())
+                        .map(|r| r.trim_start_matches('/').to_owned())
+                })
                 .collect();
-            inst.seed_tracked(&keep, &message, &mockspace_store::Refuse).map(|_| ()).map_err(|e| e.to_string())
+            inst.seed_tracked(&keep, &message, &mockspace_store::Refuse)
+                .map(|_| ())
+                .map_err(|e| e.to_string())
         },
         // the seed of a run that was stopped inside it, finished here
         Step::Adopt(decl) => {
@@ -198,7 +214,7 @@ fn carry_out(cfg: &Config, step: &Step) -> Result<(), String> {
             let held = std::fs::read_to_string(&cfg.config_path)
                 .map_err(|e| format!("reading {}: {e}", cfg.config_path.display()))?;
             keep(&cfg.config_path)?;
-            let lead =if held.ends_with("\n\n") || held.is_empty() {
+            let lead = if held.ends_with("\n\n") || held.is_empty() {
                 ""
             } else if held.ends_with('\n') {
                 "\n"
@@ -213,15 +229,21 @@ fn carry_out(cfg: &Config, step: &Step) -> Result<(), String> {
             // list while it reads what git says, so a refusal ends the call with git's words
             let input: Vec<u8> = paths.iter().flat_map(|p| p.bytes().chain([0])).collect();
             let out = mockspace_store::Git::new(cfg.repo_root.clone())
-                .run(&["update-index", "--force-remove", "-z", "--stdin"], &[], Some(&input))
+                .run(
+                    &["update-index", "--force-remove", "-z", "--stdin"],
+                    &[],
+                    Some(&input),
+                )
                 .map_err(|e| format!("running git update-index: {e}"))?;
             if out.ok() { Ok(()) } else { Err(format!("git update-index: {}", out.stderr)) }
         },
         // the declared instance is now what git would write over on a checkout of an older commit;
         // the config is read again, since a step before may have appended the declaration
-        Step::KeepGitOff(_) => Config::try_from_dir(&cfg.mock_dir)
-            .and_then(|again| crate::data_refs::keep_git_off_the_instances(&again))
-            .map_err(|why| format!("keeping git from writing over the instance: {why}")),
+        Step::KeepGitOff(_) => {
+            Config::try_from_dir(&cfg.mock_dir)
+                .and_then(|again| crate::data_refs::keep_git_off_the_instances(&again))
+                .map_err(|why| format!("keeping git from writing over the instance: {why}"))
+        },
         Step::Rename {
             from,
             to,
@@ -236,19 +258,25 @@ fn carry_out(cfg: &Config, step: &Step) -> Result<(), String> {
             text,
         } => {
             // the plan refused it; a link made since would still take the write out of the tree
-            if let Some(why) = crate::migrate_refs::symlinks_on(&cfg.repo_root, [path.as_str()].into_iter()).pop() {
+            if let Some(why) =
+                crate::migrate_refs::symlinks_on(&cfg.repo_root, [path.as_str()].into_iter()).pop()
+            {
                 return Err(why);
             }
             keep(&cfg.repo_root.join(path))?;
-            std::fs::write(cfg.repo_root.join(path), text).map_err(|e| format!("writing {path}: {e}"))
+            std::fs::write(cfg.repo_root.join(path), text)
+                .map_err(|e| format!("writing {path}: {e}"))
         },
         Step::WriteRegistry(files) => {
-            mockspace_registry::generate_schemas(&cfg.repo_root, &cfg.mock_dir, &cfg.registry_namespaces);
-            let stores =
-                mockspace_registry::RegistryStores::from_decls(&cfg.mock_dir, &cfg.repo_root, &cfg.registry_stores)
-                    .map_err(|e| e.to_string())?;
+            let stores = mockspace_registry::RegistryStores::from_decls(
+                &cfg.mock_dir,
+                &cfg.repo_root,
+                &cfg.registry_stores,
+            )
+            .map_err(|e| e.to_string())?;
             let writer = mockspace_registry::RegistryWriter::new(cfg, &stores);
-            let mut groups: std::collections::BTreeMap<String, Vec<(String, Option<Vec<u8>>)>> = Default::default();
+            let mut groups: std::collections::BTreeMap<String, Vec<(String, Option<Vec<u8>>)>> =
+                Default::default();
             for (rel, text) in files {
                 let dir = cfg
                     .registry_stores
@@ -257,11 +285,17 @@ fn carry_out(cfg: &Config, step: &Step) -> Result<(), String> {
                     .map(|d| d.trim_matches('/'))
                     .find(|d| rel == d || rel.starts_with(&format!("{d}/")))
                     .ok_or_else(|| format!("{rel} is held by no registry ref"))?;
-                groups.entry(dir.to_string()).or_default().push((rel.clone(), Some(text.clone().into_bytes())));
+                groups
+                    .entry(dir.to_string())
+                    .or_default()
+                    .push((rel.clone(), Some(text.clone().into_bytes())));
             }
             for (dir, changes) in groups {
                 writer
-                    .write(&changes, "chore: rewrite references to the letkajenkka spelling")
+                    .write(
+                        &changes,
+                        "chore: rewrite references to the letkajenkka spelling",
+                    )
                     .map_err(|e| format!("the registry ref of `{dir}`: {e}"))?;
             }
             Ok(())
@@ -279,7 +313,11 @@ fn git(repo: &Path, args: &[&str]) -> Result<String, String> {
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {
-        Err(format!("git {}: {}", args.first().unwrap_or(&""), String::from_utf8_lossy(&out.stderr).trim()))
+        Err(format!(
+            "git {}: {}",
+            args.first().unwrap_or(&""),
+            String::from_utf8_lossy(&out.stderr).trim()
+        ))
     }
 }
 
@@ -291,7 +329,10 @@ fn flags<'a>(args: &[&'a str], known: &[&str]) -> Result<Vec<(&'a str, &'a str)>
     while at < args.len() {
         let word = args[at];
         if !known.contains(&word) {
-            why.push(format!("migrate: `{word}` is not a flag of this migration, which takes {}", known.join(", ")));
+            why.push(format!(
+                "migrate: `{word}` is not a flag of this migration, which takes {}",
+                known.join(", ")
+            ));
             at += 1;
             continue;
         }
@@ -315,7 +356,8 @@ use directory_to_ref::{plan_directory_to_ref, tracked_lead};
 
 fn plan_round_filenames(cfg: &Config, args: &[&str]) -> Result<Plan, Vec<String>> {
     flags(args, &[])?;
-    let renames = crate::design_round::legacy_renames(cfg).map_err(|e| vec![format!("migrate: {e}")])?;
+    let renames =
+        crate::design_round::legacy_renames(cfg).map_err(|e| vec![format!("migrate: {e}")])?;
     if renames.is_empty() {
         return Err(vec![
             "migrate: no design-round file carries a `YYYY-MM-DD_` prefix, so this is not a tree the migration was \
@@ -323,7 +365,10 @@ fn plan_round_filenames(cfg: &Config, args: &[&str]) -> Result<Plan, Vec<String>
                 .to_string(),
         ]);
     }
-    let lines = renames.iter().map(|(from, to)| format!("rename {from} -> {to}")).collect();
+    let lines = renames
+        .iter()
+        .map(|(from, to)| format!("rename {from} -> {to}"))
+        .collect();
     let steps = renames
         .into_iter()
         .map(|(from, to)| {
@@ -342,8 +387,21 @@ fn plan_round_filenames(cfg: &Config, args: &[&str]) -> Result<Plan, Vec<String>
 
 fn plan_references(cfg: &Config, args: &[&str]) -> Result<Plan, Vec<String>> {
     flags(args, &[])?;
-    let crate::migrate_refs::Planned { lines, writes, on_refs, instance_written } = crate::migrate_refs::plan(cfg)?;
-    let mut steps: Vec<Step> = writes.into_iter().map(|(path, text)| Step::Write { path, text }).collect();
+    let crate::migrate_refs::Planned {
+        lines,
+        writes,
+        on_refs,
+        instance_written,
+    } = crate::migrate_refs::plan(cfg)?;
+    let mut steps: Vec<Step> = writes
+        .into_iter()
+        .map(|(path, text)| {
+            Step::Write {
+                path,
+                text,
+            }
+        })
+        .collect();
     if !on_refs.is_empty() {
         steps.push(Step::WriteRegistry(on_refs));
     }
@@ -375,7 +433,10 @@ mod kept_tests;
 /// Keeps a copy of what stands at `path` in the person's cache before a step writes over, renames
 /// or removes it (`mockspace_store::kept`); a copy that cannot be made stops the step.
 fn keep(path: &std::path::Path) -> Result<(), String> {
-    mockspace_store::kept::keep(path)
-        .map(|_| ())
-        .map_err(|e| format!("keeping a copy of {} before the step changes it: {e}", path.display()))
+    mockspace_store::kept::keep(path).map(|_| ()).map_err(|e| {
+        format!(
+            "keeping a copy of {} before the step changes it: {e}",
+            path.display()
+        )
+    })
 }

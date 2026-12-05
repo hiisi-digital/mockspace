@@ -172,7 +172,11 @@ pub(crate) fn dangling(
     template: Option<&Path>,
     namespaces: &std::collections::BTreeSet<&str>,
 ) -> Vec<RegistryFinding> {
-    let inner = |e: &str| e.trim_matches(|c: char| c == '{' || c == '}').trim().to_owned();
+    let inner = |e: &str| {
+        e.trim_matches(|c: char| c == '{' || c == '}')
+            .trim()
+            .to_owned()
+    };
     let is_row_ref = |e: &&str| {
         let text = inner(e);
         crate::registry::root(&text).is_some_and(|r| namespaces.contains(r))
@@ -193,10 +197,14 @@ pub(crate) fn dangling(
             _ => GateScope::Always,
         };
         let refused = group.iter().any(|e| {
-            crate::registry::placeholder_exprs(e).iter().any(|(_, inner)| {
-                matches!(crate::registry::FileRef::read(inner), Err(crate::registry::Refusal::Syntax(_)))
-                    && crate::registry::names(inner).is_err()
-            })
+            crate::registry::placeholder_exprs(e)
+                .iter()
+                .any(|(_, inner)| {
+                    matches!(
+                        crate::registry::FileRef::read(inner),
+                        Err(crate::registry::NotAReference::Syntax(_))
+                    ) && crate::registry::names(inner).is_err()
+                })
         });
         let hint = if refused {
             format!(

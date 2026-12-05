@@ -6,14 +6,15 @@
 //! What the registry reads of the project it sits in.
 //!
 //! The registry asks for a handful of facts: where the repository and its mock directory are,
-//! which namespaces and stores are declared, which roots a citation may name. [`RegistryEnv`] is
-//! that question. The mockspace engine answers it from its own config, and a tool that keeps a
-//! registry without the engine answers it with an [`Env`].
+//! which declaration layers and stores there are, which roots a citation may name.
+//! [`RegistryEnv`] is that question. The mockspace engine answers it from its own config, and a
+//! tool that keeps a registry without the engine answers it with an [`Env`].
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use crate::{RefDecl, RegistryNamespace};
+use crate::RefDecl;
+use crate::typed::Layer;
 
 /// The project a registry sits in, as far as the registry reads it.
 pub trait RegistryEnv {
@@ -23,8 +24,9 @@ pub trait RegistryEnv {
     fn mock_dir(&self) -> &Path;
     /// Where generated documents are written, which a citation of one is read against.
     fn docs_dir(&self) -> &Path;
-    /// The declared namespaces, the built-in ones among them.
-    fn namespaces(&self) -> &[RegistryNamespace];
+    /// The declaration layers of the space, lowest first. The shipped kinds are below them all,
+    /// and [`crate::typed::Kinds::from_layers`] puts them there.
+    fn declarations(&self) -> Vec<Layer<'_>>;
     /// The `[[registry.store]]` declarations: directories of the registry kept on a git ref.
     fn stores(&self) -> &[RefDecl];
     /// Named roots a citation may use, each a path from the repository root.
@@ -58,7 +60,9 @@ pub struct Env {
     pub repo_root:      PathBuf,
     pub mock_dir:       PathBuf,
     pub docs_dir:       PathBuf,
-    pub namespaces:     Vec<RegistryNamespace>,
+    /// The config, the one declaration layer above the shipped kinds: what to name it by in a
+    /// refusal, and its text.
+    pub config:         (String, String),
     pub stores:         Vec<RefDecl>,
     pub roots:          BTreeMap<String, String>,
     pub frozen_roots:   BTreeSet<String>,
@@ -79,8 +83,11 @@ impl RegistryEnv for Env {
         &self.docs_dir
     }
 
-    fn namespaces(&self) -> &[RegistryNamespace] {
-        &self.namespaces
+    fn declarations(&self) -> Vec<Layer<'_>> {
+        vec![Layer {
+            label: &self.config.0,
+            text:  &self.config.1,
+        }]
     }
 
     fn stores(&self) -> &[RefDecl] {
@@ -104,11 +111,6 @@ impl RegistryEnv for Env {
     }
 }
 
-/// Where saved verdicts of the schema check live, so a run over the same inputs replays its
-/// verdict: the one trait every check that replays shares. A tool with nowhere to keep them
-/// passes none.
-pub use mockspace_verdicts::VerdictCache;
-
 /// `<root>/target`, where what the registry generates and its scratch copies are kept.
 pub(crate) fn target_dir(root: &Path) -> PathBuf {
     root.join("target")
@@ -116,7 +118,9 @@ pub(crate) fn target_dir(root: &Path) -> PathBuf {
 
 /// Where the generated schemas of the registry of the repository at `repo_root` are kept.
 pub fn schemas_dir(repo_root: &Path) -> PathBuf {
-    target_dir(repo_root).join("mockspace").join("registry-schemas")
+    target_dir(repo_root)
+        .join("mockspace")
+        .join("registry-schemas")
 }
 
 /// One `[ref.roots.<name>]` table: a named root a citation may use.
@@ -146,13 +150,14 @@ fn links_by_default() -> bool {
     true
 }
 
-/// The `[registry]` table: the namespaces, and the directories of the registry kept on a git ref.
+/// What of the `[registry]` table is read as a whole: the directories of the registry kept on a
+/// git ref. Its `[[registry.namespace]]` declarations are read from the config's text, as a
+/// declaration layer.
 #[derive(Debug, Clone, Default, serde::Deserialize)]
 #[cfg_attr(any(test, feature = "test-support"), derive(serde::Serialize))]
 #[serde(default)]
 pub struct RegistryDecl {
-    pub namespace: Vec<RegistryNamespace>,
-    pub store:     Vec<RefDecl>,
+    pub store: Vec<RefDecl>,
 }
 
 /// What of a `mockspace.toml` the registry reads; every other key is the engine's and is passed
@@ -196,8 +201,15 @@ pub struct Located {
 /// further up still wins over a `mockspace.toml` nearer: a tree that has `.git` resolves the same
 /// with or without the second marker.
 pub fn locate(mock_dir: &Path) -> Located {
-    let above = |marker: &str| mock_dir.ancestors().find(|d| d.join(marker).exists()).map(Path::to_path_buf);
-    let repo_root = above(".git").or_else(|| above("mockspace.toml")).unwrap_or_else(|| mock_dir.to_path_buf());
+    let above = |marker: &str| {
+        mock_dir
+            .ancestors()
+            .find(|d| d.join(marker).exists())
+            .map(Path::to_path_buf)
+    };
+    let repo_root = above(".git")
+        .or_else(|| above("mockspace.toml"))
+        .unwrap_or_else(|| mock_dir.to_path_buf());
     let in_mock = mock_dir.join("mockspace.toml");
     let at_root = repo_root.join("mockspace.toml");
     let config = if !in_mock.is_file() && at_root.is_file() { at_root } else { in_mock };
@@ -208,21 +220,36 @@ pub fn locate(mock_dir: &Path) -> Located {
 }
 
 impl Env {
-    /// The environment of the declarations given: the built-in namespaces and roots first, then
-    /// the project's own, so a project may repoint a built-in root and never has to declare one.
+    /// The environment of the declarations given: the config, named by its label and held as its
+    /// text, as the declaration layer above the shipped kinds; the built-in roots first, then the
+    /// project's own, so a project may repoint a built-in root and never has to declare one.
     pub fn from_parts(
         repo_root: PathBuf,
         mock_dir: PathBuf,
         docs_dir: PathBuf,
+        config: (String, String),
         registry: RegistryDecl,
         ref_roots: &BTreeMap<String, RefRoot>,
     ) -> Self {
-        let mock_rel = mock_dir.strip_prefix(&repo_root).unwrap_or(&mock_dir).to_string_lossy().replace('\\', "/");
+        let mock_rel = mock_dir
+            .strip_prefix(&repo_root)
+            .unwrap_or(&mock_dir)
+            .to_string_lossy()
+            .replace('\\', "/");
         let mut roots = crate::builtin_roots(&mock_rel);
-        roots.extend(ref_roots.iter().map(|(name, root)| (name.clone(), root.path.clone())));
-        let named = |keep: fn(&RefRoot) -> bool| ref_roots.iter().filter(move |(_, v)| keep(v)).map(|(k, _)| k.clone());
+        roots.extend(
+            ref_roots
+                .iter()
+                .map(|(name, root)| (name.clone(), root.path.clone())),
+        );
+        let named = |keep: fn(&RefRoot) -> bool| {
+            ref_roots
+                .iter()
+                .filter(move |(_, v)| keep(v))
+                .map(|(k, _)| k.clone())
+        };
         Self {
-            namespaces: crate::with_builtins(&registry.namespace),
+            config,
             stores: registry.store,
             roots,
             frozen_roots: named(|v| v.frozen).collect(),
@@ -248,9 +275,21 @@ impl Env {
             config: path,
         } = locate(mock_dir);
         let text = std::fs::read_to_string(&path).unwrap_or_default();
-        let declared: Declared = toml_edit::de::from_str(&text)
-            .map_err(|e| format!("{} does not parse, so nothing in it was read: {e}", path.display()))?;
+        let declared: Declared = toml_edit::de::from_str(&text).map_err(|e| {
+            format!(
+                "{} does not parse, so nothing in it was read: {e}",
+                path.display()
+            )
+        })?;
         let docs_dir = repo_root.join("docs");
-        Ok(Self::from_parts(repo_root, mock_dir.to_path_buf(), docs_dir, declared.registry, &declared.refs.roots))
+        let config = (path.display().to_string(), text);
+        Ok(Self::from_parts(
+            repo_root,
+            mock_dir.to_path_buf(),
+            docs_dir,
+            config,
+            declared.registry,
+            &declared.refs.roots,
+        ))
     }
 }

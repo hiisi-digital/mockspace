@@ -1,0 +1,23 @@
+# BACKLOG: mockspace-registry
+
+What the crate leaves for later.
+
+## Declarations
+
+- Schema files under the registry directory read as layers of the config, found by the config's include list.
+- Entries of an array of tables merged by a named key at renki-config, so the crate's own fold of entries by name goes.
+- The declaration layers read through the stack's layered serde reader, renki-manifest-serde, once entries of an array of tables merge by a named key at renki-config, so toml_edit reads no declaration.
+- A layer taking a field out, or narrowing a closed set.
+
+## Rows
+
+- Two rows of one id merged key by key across files and layers, rather than refused.
+- A place per field.
+- The carrier of a document's header, and the row file beside a file that carries none.
+- A key folding across repositories.
+
+## Values
+
+- The resolved registry of typed values.
+- The predicates any, all and not inside an expression.
+- A spelling of a field expression apart from templating.

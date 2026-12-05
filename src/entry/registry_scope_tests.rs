@@ -3,7 +3,7 @@ use std::process::Command;
 
 use super::registry_scope::*;
 use crate::LintMode;
-use crate::registry::{GateScope, RegistryFinding, RegistryNamespace};
+use crate::registry::{GateScope, Kinds, Layer, RegistryFinding};
 
 fn finding(kind: &'static str, gate: GateScope) -> RegistryFinding {
     RegistryFinding {
@@ -64,15 +64,16 @@ fn report_counts_the_gated_and_the_demoted() {
     assert_eq!(report(fs(), &Changed::Unknown), (3, 0));
 }
 
-fn spike() -> RegistryNamespace {
-    RegistryNamespace {
-        key:         "spike".into(),
-        title:       None,
-        description: None,
-        value_field: None,
-        group_by:    None,
-        fields:      vec![],
-    }
+fn spike() -> Kinds {
+    let (kinds, refused) = Kinds::from_layers(&[Layer {
+        label: "t",
+        text:  "[[registry.namespace]]\nkey = \"spike\"\n",
+    }]);
+    assert!(
+        refused.is_empty(),
+        "control: the declaration is fit: {refused:?}"
+    );
+    kinds
 }
 
 /// The finding `validate` makes for a slug declared in two files, with only the second file
@@ -84,9 +85,9 @@ fn a_duplicate_with_only_its_second_file_staged_still_gates() {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("a.toml"), "[[spike]]\nid = \"one\"\n").unwrap();
     std::fs::write(dir.join("b.toml"), "[[spike]]\nid = \"one\"\n").unwrap();
-    let nss = [spike()];
+    let nss = spike();
     let reg = crate::registry::load_registry_in_dir(d.path(), &nss).unwrap();
-    let found = crate::registry::validate(&nss, &reg);
+    let found = crate::registry::validate(&reg);
     let dup: Vec<_> = found
         .into_iter()
         .filter(|f| f.kind == "duplicate-id")
@@ -248,9 +249,16 @@ fn the_push_scope_sees_a_merge_of_a_branch_a_remote_has() {
 /// how the older spelling is migrated: one row for each arm.
 fn dangling_of(found: &str) -> (GateScope, bool) {
     let namespaces = std::collections::BTreeSet::from(["spike", "ikiuni-renderer"]);
-    let out = dangling("DOC.md", &[found], Some(Path::new("/r/DOC.md.tmpl")), &namespaces);
+    let out = dangling(
+        "DOC.md",
+        &[found],
+        Some(Path::new("/r/DOC.md.tmpl")),
+        &namespaces,
+    );
     assert_eq!(out.len(), 1, "{found}: {out:?}");
-    let hint = out[0].message.contains("`cargo mock migrate references-to-letkajenkka` rewrites");
+    let hint = out[0]
+        .message
+        .contains("`cargo mock migrate references-to-letkajenkka` rewrites");
     (out[0].gate.clone(), hint)
 }
 
@@ -268,7 +276,11 @@ fn a_legacy_row_reference_keeps_the_template_scope_and_other_refused_text_gates_
     let template = when_changed("/r/DOC.md.tmpl");
     let table: [(&str, GateScope, bool); 7] = [
         ("{{ spike::no_such_row }}", template.clone(), false),
-        ("{{ ikiuni-renderer::no_such_row }}", template.clone(), false),
+        (
+            "{{ ikiuni-renderer::no_such_row }}",
+            template.clone(),
+            false,
+        ),
         ("{{ spike :: no_such_row }}", template.clone(), true),
         ("{{spike ::no_such_row}}", template.clone(), true),
         ("{{ spike::No-Such }}", GateScope::Always, true),
@@ -284,7 +296,12 @@ fn a_legacy_row_reference_keeps_the_template_scope_and_other_refused_text_gates_
 #[test]
 fn a_computed_document_gates_every_reference() {
     let namespaces = std::collections::BTreeSet::from(["spike"]);
-    let out = dangling("DOC.md", &["{{ spike::x }}", "{{ spike :: y }}", "{{ Nope :: z }}"], None, &namespaces);
+    let out = dangling(
+        "DOC.md",
+        &["{{ spike::x }}", "{{ spike :: y }}", "{{ Nope :: z }}"],
+        None,
+        &namespaces,
+    );
     assert!(out.iter().all(|f| f.gate == GateScope::Always), "{out:?}");
     assert_eq!(out.len(), 2, "{out:?}");
 }

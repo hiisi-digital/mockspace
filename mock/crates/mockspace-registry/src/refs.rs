@@ -23,7 +23,10 @@ use super::*;
 /// Provenance fields in the data need no braces: the field is already declared
 /// to hold references, so there is nothing to disambiguate.
 pub fn placeholder_exprs(line: &str) -> Vec<(String, String)> {
-    placeholder_spans(line).into_iter().map(|(span, inner)| (line[span].to_string(), inner.to_string())).collect()
+    placeholder_spans(line)
+        .into_iter()
+        .map(|(span, inner)| (line[span].to_string(), inner.to_string()))
+        .collect()
 }
 
 /// Each placeholder of `line` as the byte span of the whole placeholder, braces included, and the
@@ -75,18 +78,16 @@ pub fn find_registry_refs(
             // Slot zero decides what this is. A declared namespace makes it a
             // row reference; anything else is a citation root or a crate, which
             // are checked elsewhere and by different rules.
-            let Some(ns) = parts.first() else { continue };
-            if !namespaces.contains(*ns) {
+            // A kind is named folded, and the root may be written in the host's naming.
+            let Some(ns) = parts.first().map(|n| crate::typed::fold_name(n)) else {
+                continue;
+            };
+            if !namespaces.contains(&ns) {
                 continue;
             }
             match parts.len() {
-                3 => {
-                    found.push((
-                        format!("{}::{}", parts[0], parts[1]),
-                        Some(parts[2].to_string()),
-                    ))
-                },
-                2 => found.push((format!("{}::{}", parts[0], parts[1]), None)),
+                3 => found.push((format!("{ns}::{}", parts[1]), Some(parts[2].to_string()))),
+                2 => found.push((format!("{ns}::{}", parts[1]), None)),
                 _ => {},
             }
         }
@@ -98,7 +99,7 @@ pub fn find_registry_refs(
 /// useful, the second renders as empty.
 pub fn dangling_references(
     text: &str,
-    reg: &Registry,
+    reg: &TextView,
     namespaces: &BTreeSet<String>,
 ) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
@@ -108,17 +109,17 @@ pub fn dangling_references(
                 out.insert(qualified.clone());
             },
             Some(row) => {
-                if let Some(f) = &field {
-                    if f != "id" && !row.fields.contains_key(f) {
-                        out.insert(format!("{qualified}::{f}"));
-                    }
+                if let Some(f) = &field
+                    && f != "id"
+                    && !row.fields.contains_key(f)
+                {
+                    out.insert(format!("{qualified}::{f}"));
                 }
             },
         }
     }
     out
 }
-
 
 /// A relative path from `from` (a directory) to `to`, in forge-link form.
 pub(crate) fn relative_from(from: &Path, to: &Path) -> String {

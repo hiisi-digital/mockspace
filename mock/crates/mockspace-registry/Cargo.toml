@@ -9,14 +9,18 @@ publish = false
 workspace = "../../.."
 
 # Usable without the mockspace engine: a tool that keeps a registry depends on this crate and on
-# nothing else of mockspace but the store it writes through and the trait saved verdicts are kept by.
+# nothing else of mockspace but the store it writes through.
 [dependencies]
 mockspace-store = { path = "../mockspace-store" }
-# The seam saved verdicts are plugged in by, shared with whatever else replays a check.
-mockspace-verdicts = { path = "../../../verdicts" }
 regex = { version = "1", default-features = false, features = ["std", "unicode-gencat"] }
 # The one parser of a hierarchical reference path, `foo::bar::baz`.
 letkajenkka = "=0.0.1-rc.1"
+# The one reader of a row's TOML, the stack's.
+tomlfuse-parse = "=0.0.1-rc.1"
+# The stack's merge rule, which answers how two layers of a declaration meet, and the type it
+# answers in.
+renki-config = "=0.0.3-rc.1"
+notko = "=0.0.1"
 # The names of a reference, folded and read plain, as every mockspace crate reads them.
 mockspace-refnames = { path = "../mockspace-refnames" }
 serde = { version = "1", features = ["derive"] }
@@ -30,3 +34,8 @@ mockspace-manifest = { path = "../../../mockspace-manifest", features = ["_inter
 # The world the registry-on-a-ref tests share, for the crates that test against a registry.
 [features]
 test-support = ["mockspace-store/test-support"]
+
+# The contract suite is behind `test-support`, as a carrier outside the crate reaches it.
+[[test]]
+name = "table_carrier_contract"
+required-features = ["test-support"]

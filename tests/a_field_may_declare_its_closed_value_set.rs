@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: MPL-2.0     https://mozilla.org/MPL/2.0        contact@hiisi.digital
 //--------------------------------------------------------------------------------------------------
 
-//! A field's closed value set reaches the generated schema, and taplo enforces it.
+//! A field's closed value set is held by the reader of its rows.
 //!
 //! A closed set stated only in a field's `description` is not a contract. One
 //! project shipped four of them that way and a typo in any passed every gate:
@@ -11,11 +11,8 @@
 //! keyed on the field ignored the value it did not recognise, so the defect that
 //! lint existed to catch became invisible rather than louder.
 //!
-//! Checked through the schema rather than duplicated in Rust, per
-//! `FINDING_KINDS`' own reasoning: everything a JSON Schema can express is left
-//! to the schema, because two implementations of one contract drift. `enum` is
-//! expressible, and `check_schemas` reports `Unavailable` rather than passing
-//! when taplo is absent, so the contract does not quietly lapse.
+//! Checked where every value is typed, as `value-not-in-set`, and needing no
+//! validator installed: the generated schema is for an editor and gates nothing.
 
 mod common;
 
@@ -28,13 +25,6 @@ fn write(path: &Path, content: &str) {
         fs::create_dir_all(parent).unwrap();
     }
     fs::write(path, content).unwrap();
-}
-
-fn taplo_present() -> bool {
-    std::env::var("PATH")
-        .unwrap_or_default()
-        .split(':')
-        .any(|d| !d.is_empty() && Path::new(d).join("taplo").exists())
 }
 
 /// A project with one namespace whose `rung` is a closed set of two.
@@ -82,12 +72,6 @@ fn run(root: &Path) -> Output {
 /// about the fixture.
 #[test]
 fn a_declared_value_passes() {
-    assert!(
-        taplo_present(),
-        "the enum is enforced by taplo, so without it the schema check reports \
-         unavailable and every arm here fails for that reason instead. Install \
-         taplo to run this suite."
-    );
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     fixture(tmp.path(), "ratified");
     let out = run(tmp.path());
@@ -100,10 +84,6 @@ fn a_declared_value_passes() {
 
 #[test]
 fn a_value_outside_the_closed_set_is_refused() {
-    assert!(
-        taplo_present(),
-        "the enum is enforced by taplo. Install taplo to run this suite."
-    );
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     // The failure this exists for is a typo, not an invented member.
     fixture(tmp.path(), "ratifed");
@@ -116,7 +96,7 @@ fn a_value_outside_the_closed_set_is_refused() {
          value:\n{err}"
     );
     assert!(
-        err.contains("ratifed") || err.to_lowercase().contains("enum"),
+        err.contains("value-not-in-set") && err.contains("ratifed"),
         "and the finding must name what it rejected:\n{err}"
     );
 }
@@ -126,11 +106,6 @@ fn a_value_outside_the_closed_set_is_refused() {
 /// that rejects any value it was not told about.
 #[test]
 fn a_field_declaring_no_set_takes_anything() {
-    assert!(
-        taplo_present(),
-        "compared against the two arms above, so it runs under the same \
-         conditions. Install taplo to run this suite."
-    );
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     let root = tmp.path();
     fixture(root, "stated");

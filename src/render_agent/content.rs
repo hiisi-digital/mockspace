@@ -102,7 +102,7 @@ pub(crate) fn generate_lint_derived_content(
 
     // Group by scope
     let mut by_scope: Map<String, Vec<(String, String)>> = Map::new(); // scope -> [(forbidden, reason)]
-    for (_name, (scope, forbidden, reason, disabled)) in &rules_by_name {
+    for (scope, forbidden, reason, disabled) in rules_by_name.values() {
         if *disabled || scope.is_empty() || forbidden.is_empty() {
             continue;
         }
@@ -125,8 +125,11 @@ pub(crate) fn generate_lint_derived_content(
         // is not ours to remove.
         for dir in [claude_hooks_dir, copilot_hooks_dir] {
             let path = dir.join(format!("{FORBIDDEN_IMPORTS_LINT}.sh"));
-            let ours = fs::read_to_string(&path)
-                .is_ok_and(|t| t.contains(&format!("Auto-generated: the `{FORBIDDEN_IMPORTS_LINT}` lint")));
+            let ours = fs::read_to_string(&path).is_ok_and(|t| {
+                t.contains(&format!(
+                    "Auto-generated: the `{FORBIDDEN_IMPORTS_LINT}` lint"
+                ))
+            });
             if ours {
                 let _ = fs::remove_file(&path);
             }
@@ -163,10 +166,7 @@ pub(crate) fn generate_lint_derived_content(
 
         // --- Agent Rule ---
         let mut body = String::new();
-        let _ = writeln!(
-            body,
-            "## Forbidden imports for scope `{scope}`\n"
-        );
+        let _ = writeln!(body, "## Forbidden imports for scope `{scope}`\n");
         let _ = writeln!(
             body,
             "Forbidden in crates matching `{scope}`, reported by the `forbidden-imports` lint:\n"
@@ -178,10 +178,8 @@ pub(crate) fn generate_lint_derived_content(
         let copilot_fm = format!("---\napplyTo: [{apply_to_list}]\n---\n\n");
 
         let rule_name = format!("lint-forbidden-{slug}");
-        let claude_content =
-            format!("{claude_fm}{}", format_with_header(header_md, &body));
-        let copilot_content =
-            format!("{copilot_fm}{}", format_with_header(header_md, &body));
+        let claude_content = format!("{claude_fm}{}", format_with_header(header_md, &body));
+        let copilot_content = format!("{copilot_fm}{}", format_with_header(header_md, &body));
 
         let claude_path = claude_rules_dir.join(format!("{rule_name}.md"));
         render_design::write_generated_ok(&claude_path, &claude_content);
@@ -211,7 +209,11 @@ pub(crate) fn generate_lint_derived_content(
     // named: the lint holds the scopes itself, so a hook per scope ran the whole
     // lint once for each of them.
     let hook_name = format!("{FORBIDDEN_IMPORTS_LINT}.sh");
-    let ask = super::helpers::ask_check_edit(FORBIDDEN_IMPORTS_LINT, "forbidden-imports", "__HOOK_REPO_ROOT");
+    let ask = super::helpers::ask_check_edit(
+        FORBIDDEN_IMPORTS_LINT,
+        "forbidden-imports",
+        "__HOOK_REPO_ROOT",
+    );
     let hook_body = format!(
         "#!/usr/bin/env bash\n\
          # Auto-generated: the `{FORBIDDEN_IMPORTS_LINT}` lint, asked about this edit.\n\
@@ -334,13 +336,13 @@ pub(crate) fn render_agent_body(
     raw: &str,
     vars: &[(String, String)],
     cfg: &Config,
-    registry: &crate::registry::Registry,
+    registry: &crate::registry::TextView,
 ) -> String {
     let mut link_cfg: Config = cfg.clone();
     link_cfg.doc_link_prefix = docs_link_prefix(cfg);
     crate::registry::resolve_all(
         &substitute_vars(raw, vars),
-        &cfg.registry_namespaces,
+        &cfg.registry_kinds,
         registry,
         &cfg.registry_roots,
         &cfg.repo_root,
@@ -355,7 +357,7 @@ pub(crate) fn generate_crate_readme_rules(
     copilot_instructions_dir: &Path,
     vars: &[(String, String)],
     header_md: &str,
-    registry: &crate::registry::Registry,
+    registry: &crate::registry::TextView,
 ) -> usize {
     use std::collections::BTreeSet as Set;
 

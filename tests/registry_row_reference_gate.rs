@@ -125,7 +125,10 @@ fn a_registry_whose_row_references_resolve_passes() {
 /// warning on a plain run, which changes nothing.
 #[test]
 fn a_slug_naming_no_row_warns_on_a_plain_run() {
-    assert!(taplo_present(), "taplo absent: a plain run exits 0 only when the schema check ran");
+    assert!(
+        taplo_present(),
+        "taplo absent: a plain run exits 0 only when the schema check ran"
+    );
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     fixture(
         tmp.path(),
@@ -288,9 +291,12 @@ fn the_view_built_from_a_real_directory_carries_the_edges() {
     );
     let mock = tmp.path().join("mock");
     let cfg = mockspace::config::Config::from_dir(&mock);
-    let reg = mockspace::registry::load_registry_in_dir(&cfg.mock_dir, &cfg.registry_namespaces)
+    let reg = mockspace::registry::load_registry_in_dir(&cfg.mock_dir, &cfg.registry_kinds)
         .expect("the registry directory reads");
-    let view = mockspace::registry::build_view(&reg, &cfg.registry_namespaces);
+    let view = mockspace::registry::build_view(
+        &mockspace::registry::TextView::of(&reg),
+        &cfg.registry_kinds,
+    );
 
     assert_eq!(view.len(), 3, "two slots and one answer");
     assert_eq!(view.rows_in("slot"), ["slot::audio", "slot::display"]);

@@ -25,21 +25,25 @@
 
 use super::*;
 
-/// The namespace and slug of an item that links a row, when it is one: a path of exactly two
-/// names, the first a declared namespace.
+/// The kind and key of an item that links a row, when it is one: a path of exactly two names, the
+/// first a declared kind. The kind comes back as kinds are named, folded, so a root written in the
+/// host's naming (`ikiuni-renderer::a_row`) meets the kind it was declared as.
 ///
 /// An item the standard refuses is no link. It is a citation that does not parse, and the finding
 /// for it carries the rule it broke, so `slot::Not-A-Slug` is reported as the uppercase it is.
-pub fn link_target<'a>(item: &'a str, namespaces: &BTreeSet<&str>) -> Option<(&'a str, &'a str)> {
+pub fn link_target<'a>(item: &'a str, namespaces: &BTreeSet<&str>) -> Option<(String, &'a str)> {
     match crate::names(item.trim()).ok()?.as_slice() {
-        &[namespace, slug] if namespaces.contains(namespace) => Some((namespace, slug)),
+        &[namespace, slug] => {
+            let kind = crate::typed::fold_name(namespace);
+            namespaces.contains(kind.as_str()).then_some((kind, slug))
+        },
         _ => None,
     }
 }
 
 /// The declared namespace keys, which is what makes a two-segment item a link.
-pub fn namespace_keys(namespaces: &[RegistryNamespace]) -> BTreeSet<&str> {
-    namespaces.iter().map(|n| n.key.as_str()).collect()
+pub fn namespace_keys(kinds: &Kinds) -> BTreeSet<&str> {
+    kinds.iter().map(|k| k.name.as_str()).collect()
 }
 
 /// A `ref` cell with each row link rewritten as a reference to the row, and
@@ -71,13 +75,13 @@ pub fn render_links(raw: &str, namespaces: &BTreeSet<&str>) -> String {
 /// writer's check in `registry/writer.rs`) run, so a link is checked wherever a
 /// typed row reference is and neither caller has to remember it. Calling this
 /// instead of that checks links and skips the typed fields.
-pub fn validate_links(reg: &Registry, namespaces: &[RegistryNamespace]) -> Vec<RegistryFinding> {
-    let keys = namespace_keys(namespaces);
-    let citing = reference_fields(namespaces);
+pub fn validate_links(reg: &TextView, kinds: &Kinds) -> Vec<RegistryFinding> {
+    let keys = namespace_keys(kinds);
+    let citing = reference_fields(kinds);
     let mut out = Vec::new();
-    for row in reg.rows.values() {
+    for row in reg.rows() {
         let empty = Vec::new();
-        for name in citing.get(&row.namespace).unwrap_or(&empty) {
+        for name in citing.get(&row.kind).unwrap_or(&empty) {
             let Some(raw) = row.fields.get(name) else {
                 continue;
             };
@@ -88,7 +92,7 @@ pub fn validate_links(reg: &Registry, namespaces: &[RegistryNamespace]) -> Vec<R
                 let Some((target, slug)) = link_target(item, &keys) else {
                     continue;
                 };
-                out.extend(super::dangling(reg, row, name, target, slug));
+                out.extend(super::dangling(reg, row, name, &target, slug));
             }
         }
     }
@@ -101,13 +105,9 @@ pub fn validate_links(reg: &Registry, namespaces: &[RegistryNamespace]) -> Vec<R
 /// An argument that is not a row of a declared namespace is an error saying
 /// which of the two it failed, with the nearest slug when one is close, since a
 /// typo and an absent row call for different next steps.
-pub fn links_report(
-    reg: &Registry,
-    namespaces: &[RegistryNamespace],
-    id: &str,
-) -> Result<String, String> {
+pub fn links_report(reg: &TextView, kinds: &Kinds, id: &str) -> Result<String, String> {
     let id = id.trim();
-    let keys = namespace_keys(namespaces);
+    let keys = namespace_keys(kinds);
     let Some((namespace, slug)) = link_target(id, &keys) else {
         let known: Vec<&str> = keys.iter().copied().collect();
         return Err(format!(
@@ -115,11 +115,12 @@ pub fn links_report(
             known.join(", ")
         ));
     };
-    if !reg.rows.contains_key(id) {
-        let near = super::nearest(reg, namespace, slug);
+    let qualified = format!("{namespace}::{slug}");
+    if reg.get(&qualified).is_none() {
+        let near = super::nearest(reg, &namespace, slug);
         return Err(format!("no row `{id}`.{near}"));
     }
-    let links = links_of(reg, namespaces, id);
+    let links = links_of(reg, kinds, &qualified);
     let mut out = format!("{id}\n");
     for (title, side) in [("links to", &links.outgoing), ("linked from", &links.incoming)] {
         if side.is_empty() {
@@ -169,10 +170,10 @@ pub struct Links {
 /// Sorted and without repeats. A link stated in two fields of one row is two
 /// entries, since the fields differ, and the same field listing the same row
 /// twice is one.
-pub fn links_of(reg: &Registry, namespaces: &[RegistryNamespace], qualified: &str) -> Links {
+pub fn links_of(reg: &TextView, kinds: &Kinds, qualified: &str) -> Links {
     let mut outgoing = BTreeSet::new();
     let mut incoming = BTreeSet::new();
-    super::for_each_edge_by_field(reg, namespaces, |target, source, field| {
+    super::for_each_edge_by_field(reg, kinds, |target, source, field| {
         if source == qualified {
             outgoing.insert(Link::new(field, &target));
         }
@@ -204,7 +205,8 @@ pub fn cmd_links(cfg: &dyn RegistryEnv, id: &str) -> std::process::ExitCode {
             return ExitCode::FAILURE;
         },
     };
-    match links_report(&registry, cfg.namespaces(), id) {
+    let (kinds, _) = Kinds::from_layers(&cfg.declarations());
+    match links_report(&TextView::of(&registry), &kinds, id) {
         Ok(text) => {
             print!("{text}");
             ExitCode::SUCCESS

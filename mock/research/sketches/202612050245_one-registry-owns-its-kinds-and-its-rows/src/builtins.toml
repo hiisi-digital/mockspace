@@ -1,0 +1,47 @@
+# The two kinds every project has, as the lowest layer: the declaration text a config holds,
+# read by the same reader. Descriptions are left out of the sketch.
+
+[[registry.namespace]]
+key = "vocab"
+title = "Vocabulary"
+group_by = "kind"
+
+[[registry.namespace.field]]
+name = "kind"
+type = "string"
+
+[[registry.namespace.field]]
+name = "name"
+type = "string"
+required = true
+
+[[registry.namespace.field]]
+name = "what"
+type = "string"
+required = true
+
+[[registry.namespace.field]]
+name = "note"
+type = "string"
+
+[[registry.namespace.field]]
+name = "provenance"
+type = "ref[]"
+
+[[registry.namespace]]
+key = "reference"
+title = "External references"
+group_by = "kind"
+
+[[registry.namespace.field]]
+name = "title"
+type = "string"
+required = true
+
+[[registry.namespace.field]]
+name = "authors"
+type = "string"
+
+[[registry.namespace.field]]
+name = "kind"
+type = "string"

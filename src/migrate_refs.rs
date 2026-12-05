@@ -24,26 +24,27 @@ use crate::config::Config;
 
 /// What a run would do: the lines it prints and the files it writes.
 pub(crate) struct Planned {
-    pub lines:    Vec<String>,
+    pub lines:            Vec<String>,
     /// `(path from the repository root, text)` for each file of the tree.
-    pub writes:   Vec<(String, String)>,
+    pub writes:           Vec<(String, String)>,
     /// `(path under the registry root, text)` for each registry file kept on a ref, which is written by
     /// the registry's own writer and not as a file.
-    pub on_refs:  Vec<(String, String)>,
+    pub on_refs:          Vec<(String, String)>,
     /// Whether a file of a data ref's instance is among the writes, which no branch commit carries.
     pub instance_written: bool,
 }
 
 /// The lines a run prints, and the files it writes.
 pub(crate) fn plan(cfg: &Config) -> Result<Planned, Vec<String>> {
-    let namespaces: BTreeSet<&str> = cfg.registry_namespaces.iter().map(|n| n.key.as_str()).collect();
-    let ref_fields = mockspace_registry::reference_fields(&cfg.registry_namespaces);
+    let namespaces: BTreeSet<&str> = cfg.registry_kinds.iter().map(|k| k.name.as_str()).collect();
+    let ref_fields = mockspace_registry::reference_fields(&cfg.registry_kinds);
     let ctx = Ctx {
         repo_root:  &cfg.repo_root,
         roots:      &cfg.registry_roots,
         namespaces: &namespaces,
     };
-    let (mut lines, mut writes, mut on_refs, mut why) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let (mut lines, mut writes, mut on_refs, mut why) =
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let report = |rel: &str, found: &[Found], lines: &mut Vec<String>| {
         for f in found {
             lines.push(match &f.outcome {
@@ -53,7 +54,12 @@ pub(crate) fn plan(cfg: &Config) -> Result<Planned, Vec<String>> {
             });
         }
     };
-    let rel_of = |p: &Path| p.strip_prefix(&cfg.repo_root).unwrap_or(p).to_string_lossy().replace('\\', "/");
+    let rel_of = |p: &Path| {
+        p.strip_prefix(&cfg.repo_root)
+            .unwrap_or(p)
+            .to_string_lossy()
+            .replace('\\', "/")
+    };
 
     // One listing of each directory a citation walks through, for the whole run.
     let _scope = mockspace_registry::cache_scope();
@@ -79,30 +85,42 @@ pub(crate) fn plan(cfg: &Config) -> Result<Planned, Vec<String>> {
     }
 
     // The registry as the loader reads it: the directory of the tree and every directory kept on a ref.
-    let stores = mockspace_registry::RegistryStores::from_decls(&cfg.mock_dir, &cfg.repo_root, &cfg.registry_stores)
-        .and_then(|s| s.refresh().map(|()| s));
+    let stores = mockspace_registry::RegistryStores::from_decls(
+        &cfg.mock_dir,
+        &cfg.repo_root,
+        &cfg.registry_stores,
+    )
+    .and_then(|s| s.refresh().map(|()| s));
     match stores.and_then(|s| s.files().map(|f| (s, f))) {
         Err(e) => why.push(format!("migrate: the registry could not be read: {e}")),
         Ok((stores, files)) => {
-            let mounts: Vec<String> =
-                cfg.registry_stores.iter().filter_map(|d| d.dir.as_deref()).map(|d| d.trim_matches('/').to_string()).collect();
+            let mounts: Vec<String> = cfg
+                .registry_stores
+                .iter()
+                .filter_map(|d| d.dir.as_deref())
+                .map(|d| d.trim_matches('/').to_string())
+                .collect();
             for file in files {
-                let on_ref = mounts.iter().any(|m| file == *m || file.starts_with(&format!("{m}/")));
+                let on_ref = mounts
+                    .iter()
+                    .any(|m| file == *m || file.starts_with(&format!("{m}/")));
                 let rel = if on_ref {
                     format!("{} (on its ref)", rel_of(&stores.source_of(&file)))
                 } else {
                     rel_of(&stores.source_of(&file))
                 };
                 let text = match stores.read(&file) {
-                    Ok(Some(b)) => match String::from_utf8(b) {
-                        Ok(text) => text,
-                        Err(e) => {
-                            why.push(format!(
+                    Ok(Some(b)) => {
+                        match String::from_utf8(b) {
+                            Ok(text) => text,
+                            Err(e) => {
+                                why.push(format!(
                                 "migrate: {rel} is not UTF-8 ({e}), so a rewrite would write other bytes than it holds; \
                                  nothing is written"
                             ));
-                            continue;
-                        },
+                                continue;
+                            },
+                        }
                     },
                     Ok(None) => continue,
                     Err(e) => {
@@ -112,12 +130,18 @@ pub(crate) fn plan(cfg: &Config) -> Result<Planned, Vec<String>> {
                 };
                 match in_toml(&text, &ref_fields, &ctx) {
                     Err(e) => {
-                        why.push(format!("migrate: {rel} is not read as TOML, so nothing in it is touched: {e}"));
+                        why.push(format!(
+                            "migrate: {rel} is not read as TOML, so nothing in it is touched: {e}"
+                        ));
                     },
                     Ok((new, found)) => {
                         report(&rel, &found, &mut lines);
                         if new != text {
-                            if on_ref { on_refs.push((file, new)) } else { writes.push((rel_of(&stores.source_of(&file)), new)) }
+                            if on_ref {
+                                on_refs.push((file, new))
+                            } else {
+                                writes.push((rel_of(&stores.source_of(&file)), new))
+                            }
                         }
                     },
                 }
@@ -130,21 +154,30 @@ pub(crate) fn plan(cfg: &Config) -> Result<Planned, Vec<String>> {
         let rel = rel_of(&path);
         match fs::read_to_string(&path) {
             Err(e) => why.push(format!("migrate: reading {rel}: {e}")),
-            Ok(text) => match in_config(&text) {
-                Err(e) => why.push(format!("migrate: {rel} is not read as TOML, so nothing in it is touched: {e}")),
-                Ok((new, found)) => {
-                    report(&rel, &found, &mut lines);
-                    if new != text {
-                        writes.push((rel, new));
-                    }
-                },
+            Ok(text) => {
+                match in_config(&text) {
+                    Err(e) => {
+                        why.push(format!(
+                            "migrate: {rel} is not read as TOML, so nothing in it is touched: {e}"
+                        ))
+                    },
+                    Ok((new, found)) => {
+                        report(&rel, &found, &mut lines);
+                        if new != text {
+                            writes.push((rel, new));
+                        }
+                    },
+                }
             },
         }
     }
 
     // A file to rewrite that is a symlink, or lies below one, would be written through the link to
     // wherever it points, so the run refuses it before it writes anything, as a data ref does.
-    why.extend(symlinks_on(&cfg.repo_root, writes.iter().map(|(rel, _)| rel.as_str())));
+    why.extend(symlinks_on(
+        &cfg.repo_root,
+        writes.iter().map(|(rel, _)| rel.as_str()),
+    ));
     if !why.is_empty() {
         return Err(why);
     }
@@ -161,7 +194,11 @@ pub(crate) fn plan(cfg: &Config) -> Result<Planned, Vec<String>> {
     lines.push(format!(
         "{} file(s) rewritten{}, {left} reference(s) left as written and named above",
         writes.len() + on_refs.len(),
-        if on_refs.is_empty() { String::new() } else { format!(" ({} of them on a registry ref)", on_refs.len()) }
+        if on_refs.is_empty() {
+            String::new()
+        } else {
+            format!(" ({} of them on a registry ref)", on_refs.len())
+        }
     ));
     let instances = instance_dirs(cfg)?;
     let instance_written = writes.iter().any(|(rel, _)| {
@@ -177,7 +214,10 @@ pub(crate) fn plan(cfg: &Config) -> Result<Planned, Vec<String>> {
 }
 
 /// The refusal of each of `paths`, from the repository root, that is a symlink or lies below one.
-pub(crate) fn symlinks_on<'a>(repo_root: &Path, paths: impl Iterator<Item = &'a str>) -> Vec<String> {
+pub(crate) fn symlinks_on<'a>(
+    repo_root: &Path,
+    paths: impl Iterator<Item = &'a str>,
+) -> Vec<String> {
     let paths: Vec<&str> = paths.collect();
     mockspace_store::symlinks_on(repo_root, &paths)
         .into_iter()
@@ -193,7 +233,11 @@ pub(crate) fn symlinks_on<'a>(repo_root: &Path, paths: impl Iterator<Item = &'a 
 /// Every config file the loaders read for the preset shorthands that exists, the one this run loaded
 /// among them.
 fn config_files(cfg: &Config) -> Vec<PathBuf> {
-    let mut out: Vec<PathBuf> = mockspace_refnames::CONFIG_FILES.iter().map(|f| cfg.repo_root.join(f)).filter(|p| p.is_file()).collect();
+    let mut out: Vec<PathBuf> = mockspace_refnames::CONFIG_FILES
+        .iter()
+        .map(|f| cfg.repo_root.join(f))
+        .filter(|p| p.is_file())
+        .collect();
     if cfg.config_path.is_file() && !out.contains(&cfg.config_path) {
         out.push(cfg.config_path.clone());
     }
@@ -206,9 +250,10 @@ fn instance_dirs(cfg: &Config) -> Result<Vec<PathBuf>, Vec<String>> {
     let mut why = Vec::new();
     for d in &cfg.data_refs {
         let ns = d.namespace();
-        let held = d
-            .open(&cfg.repo_root)
-            .and_then(|store| d.instance(&store, &cfg.mock_dir).and_then(|inst| inst.base().map_err(|e| e.to_string())));
+        let held = d.open(&cfg.repo_root).and_then(|store| {
+            d.instance(&store, &cfg.mock_dir)
+                .and_then(|inst| inst.base().map_err(|e| e.to_string()))
+        });
         match held {
             Ok(Some(_)) => out.push(d.instance_dir(&cfg.mock_dir)),
             Ok(None) => {
@@ -217,7 +262,11 @@ fn instance_dirs(cfg: &Config) -> Result<Vec<PathBuf>, Vec<String>> {
                      and a run would call the tree migrated without them; `cargo mock data-refs instantiate` makes it"
                 ));
             },
-            Err(e) => why.push(format!("migrate: the data ref `{ns}` could not be read: {e}")),
+            Err(e) => {
+                why.push(format!(
+                    "migrate: the data ref `{ns}` could not be read: {e}"
+                ))
+            },
         }
     }
     if why.is_empty() { Ok(out) } else { Err(why) }
@@ -230,7 +279,15 @@ fn templates(cfg: &Config) -> Result<Vec<PathBuf>, String> {
     let out = std::process::Command::new("git")
         .arg("-C")
         .arg(&cfg.repo_root)
-        .args(["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.md.tmpl"])
+        .args([
+            "ls-files",
+            "-z",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "--",
+            "*.md.tmpl",
+        ])
         .output()
         .map_err(|e| format!("migrate: running git to list the templates: {e}"))?;
     if !out.status.success() {
@@ -257,8 +314,14 @@ fn templates(cfg: &Config) -> Result<Vec<PathBuf>, String> {
             odd.join(", ")
         ));
     }
-    let held = crate::data_refs::ref_files(cfg).map_err(|e| format!("migrate: the files of the data refs: {e}"))?;
-    found.extend(held.held.iter().filter(|p| p.ends_with(".md.tmpl")).map(|p| cfg.mock_dir.join(p)));
+    let held = crate::data_refs::ref_files(cfg)
+        .map_err(|e| format!("migrate: the files of the data refs: {e}"))?;
+    found.extend(
+        held.held
+            .iter()
+            .filter(|p| p.ends_with(".md.tmpl"))
+            .map(|p| cfg.mock_dir.join(p)),
+    );
     Ok(found.into_iter().filter(|p| p.is_file()).collect())
 }
 
@@ -276,7 +339,12 @@ fn in_config(text: &str) -> Result<(String, Vec<Found>), String> {
             let mut strings = Vec::new();
             match value {
                 Value::String(s) => strings.push(s),
-                Value::Array(a) => strings.extend(a.iter().filter_map(|v| if let Value::String(s) = v { Some(s) } else { None })),
+                Value::Array(a) => {
+                    strings.extend(
+                        a.iter()
+                            .filter_map(|v| if let Value::String(s) = v { Some(s) } else { None }),
+                    )
+                },
                 _ => {},
             }
             for s in strings {
@@ -285,10 +353,15 @@ fn in_config(text: &str) -> Result<(String, Vec<Found>), String> {
                 let raw = &text[span.clone()];
                 if let Outcome::Rewritten(new) = &outcome {
                     let quote = &raw[.. 1];
-                    if raw.len() == old.len() + 2 && raw[1 .. raw.len() - 1] == *old && (quote == "\"" || quote == "'") {
+                    if raw.len() == old.len() + 2
+                        && raw[1 .. raw.len() - 1] == *old
+                        && (quote == "\"" || quote == "'")
+                    {
                         edits.push((span.clone(), format!("{quote}{new}{quote}")));
                     } else {
-                        outcome = Outcome::Left("it is written with escapes the rewrite does not read".to_string());
+                        outcome = Outcome::Left(
+                            "it is written with escapes the rewrite does not read".to_string(),
+                        );
                     }
                 }
                 if outcome != Outcome::Same {
@@ -307,7 +380,8 @@ fn in_config(text: &str) -> Result<(String, Vec<Found>), String> {
     for (span, new) in edits.into_iter().rev() {
         out.replace_range(span, &new);
     }
-    ImDocument::parse(out.clone()).map_err(|e| format!("the rewrite would not read as TOML: {e}"))?;
+    ImDocument::parse(out.clone())
+        .map_err(|e| format!("the rewrite would not read as TOML: {e}"))?;
     Ok((out, found))
 }
 
@@ -348,8 +422,17 @@ fn in_toml(
                 continue;
             }
             match at.as_deref().and_then(|at| raw_span(at, &f.span)) {
-                Some(span) => in_raw.push(Found { span, ..f.clone() }),
-                None => f.outcome = Outcome::Left("it is written with escapes the rewrite does not read".to_string()),
+                Some(span) => {
+                    in_raw.push(Found {
+                        span,
+                        ..f.clone()
+                    })
+                },
+                None => {
+                    f.outcome = Outcome::Left(
+                        "it is written with escapes the rewrite does not read".to_string(),
+                    )
+                },
             }
         }
         let new_raw = legacy_refs::apply(raw, &in_raw);
@@ -363,7 +446,8 @@ fn in_toml(
     for (span, new) in edits.into_iter().rev() {
         out.replace_range(span, &new);
     }
-    ImDocument::parse(out.clone()).map_err(|e| format!("the rewrite would not read as TOML: {e}"))?;
+    ImDocument::parse(out.clone())
+        .map_err(|e| format!("the rewrite would not read as TOML: {e}"))?;
     Ok((out, found))
 }
 
@@ -406,15 +490,30 @@ fn written_at(raw: &str, value: &str) -> Option<Vec<Option<usize>>> {
             continue;
         }
         let (len, written) = match next {
-            b'u' => (6, char::from_u32(u32::from_str_radix(raw.get(i + 2 .. i + 6)?, 16).ok()?)?.len_utf8()),
-            b'U' => (10, char::from_u32(u32::from_str_radix(raw.get(i + 2 .. i + 10)?, 16).ok()?)?.len_utf8()),
+            b'u' => {
+                (
+                    6,
+                    char::from_u32(u32::from_str_radix(raw.get(i + 2 .. i + 6)?, 16).ok()?)?
+                        .len_utf8(),
+                )
+            },
+            b'U' => {
+                (
+                    10,
+                    char::from_u32(u32::from_str_radix(raw.get(i + 2 .. i + 10)?, 16).ok()?)?
+                        .len_utf8(),
+                )
+            },
             _ => (2, 1),
         };
         at.extend(std::iter::repeat_n(None, written));
         i += len;
     }
     let same = at.len() == value.len()
-        && at.iter().zip(value.bytes()).all(|(r, v)| r.is_none_or(|r| bytes[r] == v));
+        && at
+            .iter()
+            .zip(value.bytes())
+            .all(|(r, v)| r.is_none_or(|r| bytes[r] == v));
     same.then_some(at)
 }
 
@@ -422,7 +521,8 @@ fn written_at(raw: &str, value: &str) -> Option<Vec<Option<usize>>> {
 /// as itself and in order.
 fn raw_span(at: &[Option<usize>], span: &Range<usize>) -> Option<Range<usize>> {
     let first = (*at.get(span.start)?)?;
-    let all_plain = (span.start .. span.end).all(|v| at.get(v).copied().flatten() == Some(first + (v - span.start)));
+    let all_plain = (span.start .. span.end)
+        .all(|v| at.get(v).copied().flatten() == Some(first + (v - span.start)));
     all_plain.then(|| first .. first + span.len())
 }
 

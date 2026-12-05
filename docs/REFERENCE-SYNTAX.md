@@ -64,8 +64,27 @@ merging, renaming or moving a file changes nothing a reader, a check or a
 rendered document sees, except `pathof`, whose answer is that file. A namespace
 lists its rows by key path rather than by the order of the files holding them,
 and a grouped table orders its groups by the group value, with rows that have
-no group value last under a heading of their own. The same key path in two files is an
-error naming both, and a file and line in a report is only a place to look.
+no group value last under a heading of their own. A file and line in a report is
+only a place to look.
+
+A row's key is a path of one or more names joined `::`, written whole in `id`:
+`id = "engine::allowed"`. A one-name key is a path of one. Each source is gathered
+under an origin its caller names, and the same key under two origins is two rows.
+One id read twice, by one reader or two, is refused as `duplicate-id`, naming
+every place.
+
+Within a namespace, a key may not be a proper prefix of another: `engine` and
+`engine::allowed` together are refused as `id-is-a-branch`. That is what gives a
+selector one reading: after the namespace, at most one leading run of names is a
+key, and the names after it select a field, so
+`reg::ticket::engine::allowed::status` reads one way.
+
+A namespace's `path` names fields, joined `::` as a key is (`path = "area"`), that
+each hold one row of a namespace. A key's leading names fold into those fields in
+order, each taking the leading names that are a key of its target, and the last
+name is the leaf. A key with no such reading, or more than one, is refused as
+`unfoldable-id`. The folded fields are never written: one written on the row is
+refused as `folded-field-written`.
 
 ## Roots
 
@@ -109,42 +128,60 @@ required = true
 description = "The question the spike answers, in one line."
 ```
 
-A field's `type` is `string`, `integer`, `boolean`, `string[]`, `date`, `time`,
-`datetime`, `span`, **`ref` and `ref[]` for a field that holds citations and links
-to rows of any namespace**, or **the name of a namespace, for a field that holds
-rows of it**. A citation and a row reference are both strings on the wire, so both
-validate as strings; what the type adds is meaning, and it is what makes the field
-get checked at all.
+A namespace is declared as `[[registry.namespace]]` in the config, its fields as
+`[[registry.namespace.field]]` under it. The two namespaces mockspace ships,
+`vocab` and `reference`, are declared in the same text, as a layer below the
+config: a project's declaration of `vocab` adds to the shipped one, key by key,
+rather than replacing it.
 
-Four builtins hold a moment or a length of time, each a string held to one form,
-which the generated schema carries and the gate enforces on every row: `date` as
-`2026-10-28`, `time` as `18:49` with seconds and a fraction of one where wanted,
-`datetime` as a date and a time joined by `T` or a space with an offset (`Z`,
-`+02:00`) where the moment is fixed, and `span` as an ISO 8601 duration with at
-least one part, `P3D` or `PT1H30M`. The form is checked and the calendar is not, so
-`2026-02-30` passes. The value is written quoted: a bare TOML date such as `when = 2026-10-28` is a different
-TOML type, which the schema cannot tell from a string, and the loader refuses it as
-`unquoted-time`.
+The keys of a namespace are `key`, `title`, `description`, `value_field`,
+`group_by`, `console_direct` (its rows may be committed without the full gate),
+`path` (below, under Identity) and `field`. The keys of a field are `name`, `type`,
+`required`, `description`, `visibility`, `values`, `min` and `max`. Any other key
+is reported as `unknown-config-key`, naming the namespace, the field and the key,
+and passed over. Every key but `key` and `name` may be left out.
 
-A type naming neither a builtin nor a declared namespace is reported. It used to
-become a plain string, so a misspelled type, or one naming a namespace that was
-never declared, produced a field that read as constrained and was not.
+Where a tool hands over more layers than the config, they fold, the lower first.
+Two declarations of one `key` in one layer are refused. Across layers, a key
+holding one value takes the higher layer's value, `values` takes the higher's items
+after the lower's, and fields are appended, two fields of one `name` meeting key by
+key. Fields keep the order they first appear in. A layer adds and replaces; it does
+not take a field or a namespace out, and it does not narrow a closed set.
+
+A field's `type` is one of `string`, `integer`, `boolean`, `date`, `time`,
+`datetime`, `span`, **`ref` for a field that holds citations and links to rows of
+any namespace**, or **the name of a namespace, for a field that holds rows of it**,
+and each also as a list, written with `[]`: `string[]`, `ref[]`, `spike[]`. There
+is no float type. A type naming neither one of these nor a declared namespace is
+reported.
+
+Four types hold a moment or a length of time, each held only when valid: `date` as
+`2026-10-28`, a date of the calendar, so `2026-02-31` is refused; `time` as
+`18:49:00` with a fraction of a second where wanted; `datetime` as a date and a
+time joined by `T` or a space, with an offset (`Z`, `+02:00`) where the moment is
+fixed; and `span` as an ISO 8601 duration with at least one part, `P3D` or
+`PT1H30M`. A moment may be written as a bare TOML date and time or as a string in
+the same form.
 
 A field may also say which values it takes. `values` lists a closed set, written
-as strings and held in the field's own type: the generated schema makes it an
-`enum` of strings on a string field, of numbers on an `integer` and of `true` and
-`false` on a `boolean`, so a value outside it is refused where it is typed. On an
-`integer`, `min` and `max` give its range, each optional, which the schema makes
-`minimum` and `maximum`; with `values` beside them, both hold. Each of these is
-reported at the declaration where the schema could not hold it: a bound on any
-other type, a `min` above its `max`, and a listed value that does not read as its
-field's type, an integer not written plainly (`+5`, `05`), one outside the
-field's own range, or one of a `date`, `time`, `datetime` or `span` field not in
-the form its time pattern gives it. Left to the rows, each would
-fail at every row naming the row rather than the declaration, or read as held
-while nothing held it. An editor drawing the registry reads the same keys: a
-closed set is a choice, whatever its type, and an integer with a range and no
-closed set a slider.
+as strings and held in the field's own type, so a value outside it is refused. On
+an `integer`, and on each member of an `integer[]`, `min` and `max` give its
+range, each optional; with `values` beside them, both hold. `values` holds each
+member of a list the same way. Each of these is reported at the declaration where
+it cannot hold: a bound on any other type, a `min` above its `max`, and a listed
+value that does not read as its field's type. An editor drawing the registry reads
+the same keys: a closed set is a choice, whatever its type, and an integer with a
+range and no closed set a slider.
+
+`id` is no field name: it is a row's key, and a namespace declaring a field `id`
+is refused.
+
+A field's value may be written as an expression: a whole value in one `{{ }}`,
+in a field of any type, `string` included, is an expression of this syntax. It is
+refused as `malformed-expression` when it does not parse, held unresolved, and
+resolved later to the field's type. In a `string` field, braces among other text
+are templating, as in any text. A list takes an array whose members may each be
+an expression, or one expression for the whole list.
 
 ```toml
 [[registry.namespace.field]]
@@ -265,7 +302,7 @@ read as a gap.
 
 `key` is the array-of-tables name, singular, and it is the first selector
 segment of every reference into the namespace. A file holding `[[spike]]` rows
-validates against the spike schema wherever it sits, so a project files by
+is read as spike rows wherever it sits, so a project files by
 subject rather than by kind and the registry stays queryable by kind.
 
 **A row's identity is its slug**, under the `id` key, snake_case and unique
@@ -275,9 +312,9 @@ never renumbered, never reordered, since any of those silently repoints every
 reference to it.
 
 **There is no `prefix`.** An earlier design derived an identifier pattern from a
-per-namespace prefix, so a row was `SPK-042`. That is gone: the schema generator
-emits the slug grammar directly, and a project still declaring `prefix` has it
-silently ignored, because the namespace struct no longer carries the field.
+per-namespace prefix, so a row was `SPK-042`. That is gone: a key is a path of
+names, and a project still declaring `prefix` has it reported as an unknown key
+and passed over.
 
 The older document describing the prefixed form is
 `docs/research/202607181700_registry-of-terms-design.md`. It is kept as the
@@ -397,7 +434,18 @@ of its file. A row reference naming no row, or written qualified rather than as 
 bare slug. A field type naming neither a builtin nor a namespace, and a namespace
 whose key shadows a builtin type.
 
-Everything a JSON Schema can express (required fields, slug shape, types,
-unknown keys) is checked by running the generated schema through a TOML
-validator instead. Two implementations of one contract drift, and the schema is
-the one an editor already uses.
+Every check of a row is the reader's, and every value is typed in one place. A
+file that cannot be read is `unreadable-source`, and a top-level key that is no
+array of tables is `not-rows`. A row of a namespace nobody declared is
+`undeclared-kind`, naming the nearest declared one; a row with no `id` is
+`missing-id`, and one whose key is no path of names `malformed-key`. A field the
+namespace does not declare is `undeclared-field`, a field written twice
+`duplicate-field`, a value of another type `wrong-type`, a required field left out
+`missing-field`, a value outside a closed set `value-not-in-set`, one outside its
+range `value-out-of-bounds`, and an expression that does not parse
+`malformed-expression`. Over the whole set: `duplicate-id`, `id-is-a-branch`,
+`unfoldable-id` and `folded-field-written`. A row refused for one field is
+reported and kept out; the other rows of its file stand.
+
+The JSON Schema generated from the declarations is what an editor reads, for
+completion and for marking a value as it is typed. It gates nothing.

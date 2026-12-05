@@ -50,18 +50,28 @@ fn deny_gate(args: &[String], mode: LintMode, enabled: bool) -> crate::deny::Gat
 /// them would leave the repo with no route out. Everything else gates, so
 /// everything else blocks.
 fn is_recovery_command(args: &[String]) -> bool {
-    const RECOVERY: &[&str] = &[
-        "clean",
-        "activate",
-        "deactivate",
-        "status",
-        "migrate",
-        "registry-append",
-    ];
+    const RECOVERY: &[&str] =
+        &["clean", "activate", "deactivate", "status", "migrate", "registry-append"];
     // `data-refs commit` writes the ref and pushes it, so only the verbs that read, copy or restore are recovery.
-    let reads_data_refs = args.iter().skip(1).position(|a| a == "data-refs").is_some_and(|at| {
-        args.get(at + 2).is_some_and(|verb| matches!(verb.as_str(), "status" | "verify" | "instantiate" | "update" | "restore" | "snapshot" | "trailers" | "paired"))
-    });
+    let reads_data_refs = args
+        .iter()
+        .skip(1)
+        .position(|a| a == "data-refs")
+        .is_some_and(|at| {
+            args.get(at + 2).is_some_and(|verb| {
+                matches!(
+                    verb.as_str(),
+                    "status"
+                        | "verify"
+                        | "instantiate"
+                        | "update"
+                        | "restore"
+                        | "snapshot"
+                        | "trailers"
+                        | "paired"
+                )
+            })
+        });
     reads_data_refs || args.iter().skip(1).any(|a| RECOVERY.contains(&a.as_str()))
 }
 
@@ -368,7 +378,13 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
     // before the gate is reinstalled, both of which cost far more than the check.
     if first_positional(&args) == Some("rows-gate") {
         return super::rows_gate::run(&cfg, |reg| {
-            registry_gate(&cfg, reg, &[], LintMode::Commit, pack)
+            registry_gate(
+                &cfg,
+                reg,
+                &registry::TextView::of(reg),
+                &[],
+                LintMode::Commit,
+            )
         });
     }
 
@@ -409,13 +425,17 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
     // the cost of a call and nothing these two read.
     match first_positional(&args) {
         Some("sketches") => {
-            let rest: Vec<String> =
-                subcommand_args(&args, "sketches").into_iter().map(str::to_string).collect();
+            let rest: Vec<String> = subcommand_args(&args, "sketches")
+                .into_iter()
+                .map(str::to_string)
+                .collect();
             return crate::sketches::cmd(&cfg, &rest);
         },
         Some("test-units") => {
-            let rest: Vec<String> =
-                subcommand_args(&args, "test-units").into_iter().map(str::to_string).collect();
+            let rest: Vec<String> = subcommand_args(&args, "test-units")
+                .into_iter()
+                .map(str::to_string)
+                .collect();
             return crate::suite::layout_report::run(&cfg, &rest);
         },
         _ => {},
@@ -431,12 +451,14 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
         match arg_value(&args, "--mockspace-lint-rules-dep") {
             Some(dep) => {
                 let built = match scoped_tool(&args, &cfg.mock_dir.join("tools")) {
-                    Some(tool) => match crate::custom_lints::load_tool(&cfg, &cfg.config_path, &dep, tool) {
-                        Ok(crate::custom_lints::ToolLoad::Refused(d)) => {
-                            return super::tool::refuse_duplicates(&d);
-                        },
-                        Ok(crate::custom_lints::ToolLoad::Loaded(l)) => Ok(l),
-                        Err(e) => Err(e),
+                    Some(tool) => {
+                        match crate::custom_lints::load_tool(&cfg, &cfg.config_path, &dep, tool) {
+                            Ok(crate::custom_lints::ToolLoad::Refused(d)) => {
+                                return super::tool::refuse_duplicates(&d);
+                            },
+                            Ok(crate::custom_lints::ToolLoad::Loaded(l)) => Ok(l),
+                            Err(e) => Err(e),
+                        }
                     },
                     None => crate::custom_lints::load(&cfg, &cfg.config_path, &dep),
                 };
@@ -692,11 +714,15 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
                                         Some((
                                             s("old_string")?.to_string(),
                                             s("new_string")?.to_string(),
-                                            v.get("replace_all").and_then(|x| x.as_bool()).unwrap_or(false),
+                                            v.get("replace_all")
+                                                .and_then(|x| x.as_bool())
+                                                .unwrap_or(false),
                                         ))
                                     })
                                     .collect::<Option<Vec<_>>>()
-                                    .ok_or_else(|| "an edit lacks old_string or new_string".to_string())
+                                    .ok_or_else(|| {
+                                        "an edit lacks old_string or new_string".to_string()
+                                    })
                             });
                         match parsed {
                             Ok(v) => v,
@@ -718,7 +744,9 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
                     Some("build") => LintMode::Build,
                     Some("commit") | None => LintMode::Commit,
                     Some(other) => {
-                        eprintln!("mock check-edit: unknown --gate `{other}`; expected commit, push or build.");
+                        eprintln!(
+                            "mock check-edit: unknown --gate `{other}`; expected commit, push or build."
+                        );
                         return ExitCode::from(2);
                     },
                 };
@@ -813,11 +841,18 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
                 return ExitCode::SUCCESS;
             },
             "registry-append" => {
-                return crate::registry::append::run(&cfg, &subcommand_args(&args, "registry-append"));
+                return crate::registry::append::run(
+                    &cfg,
+                    &subcommand_args(&args, "registry-append"),
+                );
             },
             "data-refs" => {
                 let verb_args = subcommand_args(&args, "data-refs");
-                return crate::data_refs::run_gated(&cfg, &verb_args, &crate::data_refs::repo_lints_pass);
+                return crate::data_refs::run_gated(
+                    &cfg,
+                    &verb_args,
+                    &crate::data_refs::repo_lints_pass,
+                );
             },
             "query" => {
                 // The argument after the subcommand, not a fixed position:
@@ -876,14 +911,18 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
                     auto_commit: auto_commit_wanted(&args),
                 };
                 if subcmd != "close" && !take_names(&args).is_empty() {
-                    eprintln!("error: --take belongs to `cargo mock close` and `{subcmd}` takes no such flag");
+                    eprintln!(
+                        "error: --take belongs to `cargo mock close` and `{subcmd}` takes no such flag"
+                    );
                     return ExitCode::from(2);
                 }
                 return match subcmd {
                     "lock" => design_round::cmd_lock(&cfg, &subcmd_opts),
                     "deprecate" => design_round::cmd_deprecate(&cfg, &subcmd_opts),
                     "unlock" => design_round::cmd_unlock(&cfg, &subcmd_opts),
-                    "close" => design_round::cmd_close_taking(&cfg, &subcmd_opts, &take_names(&args)),
+                    "close" => {
+                        design_round::cmd_close_taking(&cfg, &subcmd_opts, &take_names(&args))
+                    },
                     "archive" => design_round::cmd_archive(&cfg, &subcmd_opts),
                     _ => unreachable!(),
                 };
@@ -1011,10 +1050,12 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
     let generate_only = args.iter().any(|a| a == "--generate-only");
     let stage_generated = args.iter().any(|a| a == "--stage");
     // The follow-up commit's subject says what it follows: a merge, or a rebase.
-    let commit_regenerated = args.iter().find_map(|a| match a.as_str() {
-        "--commit-regenerated" => Some(bootstrap::FOLLOW_UP_SUBJECT),
-        "--commit-regenerated=rebase" => Some(bootstrap::FOLLOW_UP_SUBJECT_REBASE),
-        _ => None,
+    let commit_regenerated = args.iter().find_map(|a| {
+        match a.as_str() {
+            "--commit-regenerated" => Some(bootstrap::FOLLOW_UP_SUBJECT),
+            "--commit-regenerated=rebase" => Some(bootstrap::FOLLOW_UP_SUBJECT_REBASE),
+            _ => None,
+        }
     });
     let doc_only = args.iter().any(|a| a == "--doc-only");
     let mode = if args.iter().any(|a| a == "--commit") {
@@ -1066,17 +1107,19 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
                 );
             }
         },
-        crate::deny::Gate::Run => match crate::deny::check(&cfg.repo_root, cfg.deny_check) {
-            Ok(actions) => {
-                for action in actions {
-                    eprintln!("--- deny: {action} ---");
-                }
-            },
-            Err(msg) => {
-                eprintln!();
-                eprintln!("BLOCKED: {msg}");
-                return ExitCode::FAILURE;
-            },
+        crate::deny::Gate::Run => {
+            match crate::deny::check(&cfg.repo_root, cfg.deny_check) {
+                Ok(actions) => {
+                    for action in actions {
+                        eprintln!("--- deny: {action} ---");
+                    }
+                },
+                Err(msg) => {
+                    eprintln!();
+                    eprintln!("BLOCKED: {msg}");
+                    return ExitCode::FAILURE;
+                },
+            }
         },
     }
 
@@ -1206,7 +1249,8 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
                 return ExitCode::FAILURE;
             },
         };
-        let lint_registry_view = registry::build_view(&lint_registry, &cfg.registry_namespaces);
+        let lint_registry_view =
+            registry::build_view(&registry::TextView::of(&lint_registry), &cfg.registry_kinds);
         // The panel ledger lives here rather than in the lint crate, so the answer
         // is computed once and handed over, the same way the registry view is.
         let open_panels: Vec<String> = crate::panel::load_all(&cfg.mock_dir)
@@ -1252,7 +1296,15 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
         //     reports `unknown-provenance-root`, which is a false positive rather
         //     than a weaker check.
         if lint_only {
-            let registry_errors = mockspace_lint_rules::timing::time("phase:registry-gate", || registry_gate(&cfg, &lint_registry, &[], mode, pack));
+            let registry_errors = mockspace_lint_rules::timing::time("phase:registry-gate", || {
+                registry_gate(
+                    &cfg,
+                    &lint_registry,
+                    &registry::TextView::of(&lint_registry),
+                    &[],
+                    mode,
+                )
+            });
             if registry_errors > 0 {
                 eprintln!("registry check failed: {registry_errors} error(s)");
                 return ExitCode::FAILURE;
@@ -1506,9 +1558,8 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
                     }
                 } else if let Ok(rendered) = fs::read(&staging) {
                     if fs::read(&out).ok().as_deref() != Some(rendered.as_slice()) {
-                        fs::write(&out, rendered).unwrap_or_else(|e| {
-                            panic!("failed to write {}: {e}", out.display())
-                        });
+                        fs::write(&out, rendered)
+                            .unwrap_or_else(|e| panic!("failed to write {}: {e}", out.display()));
                     }
                     drawn = true;
                 }
@@ -1585,9 +1636,9 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
 
     // Settle references held inside the data before any document renders, so
     // every consumer of a row sees final values rather than templates.
+    let loaded = registry;
     let (registry, cycle_findings) = registry::resolve_data(
-        &cfg.registry_namespaces,
-        &registry,
+        &loaded,
         &cfg.registry_roots,
         &cfg.repo_root,
         &cfg.docs_dir,
@@ -1610,7 +1661,7 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
     let mut registry_errors = 0usize;
 
     // Printed and counted by one function, shared with the commit gate.
-    registry_errors += registry_gate(&cfg, &registry, &cycle_findings, mode, pack);
+    registry_errors += registry_gate(&cfg, &loaded, &registry, &cycle_findings, mode);
 
     // --- Every markdown document, through one pipeline ---
     //
@@ -1696,17 +1747,27 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
             let mut findings = Vec::new();
             // Which of them gates which run is `registry_scope::dangling`'s to say.
             let namespaces: std::collections::BTreeSet<&str> =
-                cfg.registry_namespaces.iter().map(|ns| ns.key.as_str()).collect();
+                cfg.registry_kinds.iter().map(|k| k.name.as_str()).collect();
             for (file, found) in &unresolved {
-                let template = plan.iter().find_map(|p| match &p.source {
-                    document::Source::Template(path) if p.id.file_name(&cfg) == *file => {
-                        Some(path.clone())
-                    },
-                    _ => None,
+                let template = plan.iter().find_map(|p| {
+                    match &p.source {
+                        document::Source::Template(path) if p.id.file_name(&cfg) == *file => {
+                            Some(path.clone())
+                        },
+                        _ => None,
+                    }
                 });
-                let refs: Vec<&str> =
-                    found.iter().filter(|e| is_reference(e)).map(String::as_str).collect();
-                findings.extend(registry_scope::dangling(file, &refs, template.as_deref(), &namespaces));
+                let refs: Vec<&str> = found
+                    .iter()
+                    .filter(|e| is_reference(e))
+                    .map(String::as_str)
+                    .collect();
+                findings.extend(registry_scope::dangling(
+                    file,
+                    &refs,
+                    template.as_deref(),
+                    &namespaces,
+                ));
             }
             let (gated, _) = registry_scope::report(findings, &changed);
             registry_errors += gated;
@@ -1800,7 +1861,10 @@ mod tests {
     #[test]
     fn the_data_ref_verbs_that_only_read_or_restore_survive_a_broken_pack() {
         for verb in ["status", "verify", "instantiate", "update", "restore", "trailers", "paired"] {
-            assert!(is_recovery_command(&args(&["data-refs", verb])), "`data-refs {verb}` writes no ref");
+            assert!(
+                is_recovery_command(&args(&["data-refs", verb])),
+                "`data-refs {verb}` writes no ref"
+            );
         }
         // the control: the one that writes the ref and pushes it gates like everything else
         assert!(!is_recovery_command(&args(&["data-refs", "commit"])));
@@ -2117,7 +2181,14 @@ mod take_tests {
     #[test]
     fn take_reads_both_spellings_in_order_and_nothing_else() {
         assert_eq!(
-            take_names(&args(&["mock", "close", "--take", "a.md", "--take=b.md", "--auto-commit"])),
+            take_names(&args(&[
+                "mock",
+                "close",
+                "--take",
+                "a.md",
+                "--take=b.md",
+                "--auto-commit"
+            ])),
             vec!["a.md".to_string(), "b.md".to_string()]
         );
         assert!(take_names(&args(&["mock", "close"])).is_empty());
@@ -2224,12 +2295,12 @@ mod auto_commit_tests {
 /// them in reference fields, so the case is reachable rather than theoretical.
 fn registry_gate(
     cfg: &Config,
-    registry: &registry::Registry,
+    registry: &registry::Registry<registry::Closed>,
+    view: &registry::TextView,
     cycles: &[registry::RegistryFinding],
     mode: LintMode,
-    pack: &LintPack,
 ) -> usize {
-    if cfg.registry_namespaces.is_empty() {
+    if cfg.registry_kinds.iter().next().is_none() {
         return 0;
     }
     let mut errors = 0usize;
@@ -2241,26 +2312,21 @@ fn registry_gate(
     let changed = registry_scope::Changed::of_run(mode, &cfg.repo_root);
     let mut demoted = 0usize;
     eprintln!("--- registry ---");
-    let schemas =
-        registry::generate_schemas(&cfg.repo_root, &cfg.mock_dir, &cfg.registry_namespaces);
+    let schemas = registry::generate_schemas(&cfg.repo_root, &cfg.mock_dir, &cfg.registry_kinds);
     if schemas > 0 {
         eprintln!("  generated {schemas} schema files");
     }
     eprintln!(
         "  {} rows across {} namespaces",
-        registry.rows.len(),
-        registry.by_namespace.len()
+        view.len(),
+        view.kinds().count()
     );
     // What a registry is held to is the registry crate's to say (`registry::check`), so a tool that
     // keeps one without this engine holds it to the same. What is the engine's here: the keys of the
-    // config's root, the store saved verdicts replay from, the level an inert key is reported at,
+    // config's root, the level an inert key is reported at,
     // and which findings this run blocks on.
     let config_text = std::fs::read_to_string(&cfg.config_path);
-    // The store lint verdicts live in, opened here as well because this phase runs before the lint
-    // run opens its own; both are the same directory, salted by the same engine and pack.
-    let verdicts = crate::lint::verdicts::DiskVerdicts::open(&cfg.repo_root, &pack.identity);
-    let saved = verdicts.as_ref().map(|v| v as &dyn registry::VerdictCache);
-    let checked = registry::check(cfg, registry, cycles, config_text.as_deref().ok(), saved);
+    let checked = registry::check(cfg, registry, view, cycles, config_text.as_deref().ok());
     let (gated, warned) = registry_scope::report(checked.findings, &changed);
     errors += gated;
     demoted += warned;
@@ -2284,7 +2350,10 @@ fn registry_gate(
         .unwrap_or(Severity::ADVISORY);
     match &config_text {
         Ok(text) => {
-            for f in registry::root_unknown_keys(text).into_iter().chain(checked.inert_keys) {
+            for f in registry::root_unknown_keys(text)
+                .into_iter()
+                .chain(checked.inert_keys)
+            {
                 match key_severity.effective(mode) {
                     Level::Pass => {},
                     Level::Info | Level::Warn => {
@@ -2306,16 +2375,6 @@ fn registry_gate(
                  keys: {e}",
                 cfg.config_path.display()
             );
-        },
-    }
-    match checked.shape {
-        registry::Shape::Passed => eprintln!("  schema check passed"),
-        registry::Shape::NothingToVerify => eprintln!("  schema check skipped: no rows to verify"),
-        registry::Shape::Refused(found) => {
-            for f in found {
-                errors += 1;
-                eprintln!("  ERROR [{}]: {}", f.kind, f.message);
-            }
         },
     }
     if demoted > 0 {
@@ -2399,10 +2458,17 @@ mod scoped_tool_law_tests {
             std::fs::create_dir_all(&t).unwrap();
             std::fs::write(t.join("Cargo.toml"), "[package]\nname = \"x\"\n").unwrap();
         }
-        assert!(names.len() > 10, "the law ran over the builtins, not over nothing");
+        assert!(
+            names.len() > 10,
+            "the law ran over the builtins, not over nothing"
+        );
         for n in &names {
             let a = vec!["mock".to_string(), (*n).to_string()];
-            assert_eq!(scoped_tool(&a, dir.path()), None, "`{n}` is a builtin's name");
+            assert_eq!(
+                scoped_tool(&a, dir.path()),
+                None,
+                "`{n}` is a builtin's name"
+            );
         }
     }
 
@@ -2419,7 +2485,10 @@ mod scoped_tool_law_tests {
             .collect();
         assert_eq!(scoped_tool(&a, dir.path()), None);
         // the control: the same directory and name as a subcommand is cut
-        let b: Vec<String> = ["mock", "ticket-add"].iter().map(|s| s.to_string()).collect();
+        let b: Vec<String> = ["mock", "ticket-add"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
         assert_eq!(scoped_tool(&b, dir.path()), Some("ticket-add"));
     }
 }
@@ -2442,26 +2511,44 @@ mod deny_gate_tests {
         // a push stands it down, and each way of not making it keeps it.
         let push = LintMode::Push;
         assert_eq!(
-            deny_gate(&args(&["--lint-only", "--strict", "--deps-unchanged"]), push, true),
+            deny_gate(
+                &args(&["--lint-only", "--strict", "--deps-unchanged"]),
+                push,
+                true
+            ),
             Gate::StandDown
         );
         assert_eq!(
-            deny_gate(&args(&["--lint-only", "--strict", "--scope", "infra", "--deps-unchanged"]), push, true),
+            deny_gate(
+                &args(&["--lint-only", "--strict", "--scope", "infra", "--deps-unchanged"]),
+                push,
+                true
+            ),
             Gate::StandDown
         );
         // `--scope infra` alone is what a hook generated before the claim sends for
         // a range that may change a manifest, and what a crate named `infra` gives.
         assert_eq!(
-            deny_gate(&args(&["--lint-only", "--strict", "--scope", "infra"]), push, true),
+            deny_gate(
+                &args(&["--lint-only", "--strict", "--scope", "infra"]),
+                push,
+                true
+            ),
             Gate::Run
         );
-        assert_eq!(deny_gate(&args(&["--lint-only", "--strict"]), push, true), Gate::Run);
+        assert_eq!(
+            deny_gate(&args(&["--lint-only", "--strict"]), push, true),
+            Gate::Run
+        );
         // The claim is the push's: a commit or a build is not for this gate at all,
         // and `deny_check = false` switches it off whatever is claimed.
         assert_eq!(
             deny_gate(&args(&["--deps-unchanged"]), LintMode::Commit, true),
             Gate::Off
         );
-        assert_eq!(deny_gate(&args(&["--deps-unchanged"]), push, false), Gate::Off);
+        assert_eq!(
+            deny_gate(&args(&["--deps-unchanged"]), push, false),
+            Gate::Off
+        );
     }
 }

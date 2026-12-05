@@ -12,7 +12,15 @@ mod ambient;
 
 use std::path::Path;
 
-use mockspace_registry::{Env, RegistryEnv, load_registry_for, validate, validate_row_references};
+use mockspace_registry::{
+    Env,
+    Kinds,
+    RegistryEnv,
+    TextView,
+    load_registry_for,
+    validate,
+    validate_row_references,
+};
 
 /// A config as an engine project writes it: keys of the engine's own around the registry's.
 const CONFIG: &str = r#"project_name = "fixture"
@@ -50,11 +58,15 @@ fn project(config: &str, rows: &str) -> tempfile::TempDir {
     tmp
 }
 
+fn kinds(env: &Env) -> Kinds {
+    Kinds::from_layers(&env.declarations()).0
+}
+
 fn findings(env: &Env) -> Vec<&'static str> {
     let reg = load_registry_for(env).unwrap();
-    validate(env.namespaces(), &reg)
+    validate(&reg)
         .into_iter()
-        .chain(validate_row_references(&reg, env.namespaces()))
+        .chain(validate_row_references(&TextView::of(&reg), &kinds(env)))
         .map(|f| f.kind)
         .collect()
 }
@@ -64,14 +76,21 @@ fn the_declaration_is_read_from_the_config_and_the_engines_keys_are_passed_over(
     let tmp = project(CONFIG, "");
     let env = Env::from_dir(&tmp.path().join("mock")).unwrap();
     assert_eq!(env.repo_root, tmp.path());
-    assert!(env.namespaces.iter().any(|n| n.key == "ticket"), "the declared namespace");
-    assert!(env.namespaces.len() > 1, "the built-in namespaces come with it");
+    assert!(kinds(&env).get("ticket").is_some(), "the declared kind");
+    assert!(
+        kinds(&env).get("vocab").is_some(),
+        "the shipped kinds come with it"
+    );
     assert_eq!(env.roots.get("notes").map(String::as_str), Some("notes"));
     assert!(env.frozen_roots.contains("notes"));
     // a config at the repository root is read where the mock directory has none
-    std::fs::rename(tmp.path().join("mock/mockspace.toml"), tmp.path().join("mockspace.toml")).unwrap();
+    std::fs::rename(
+        tmp.path().join("mock/mockspace.toml"),
+        tmp.path().join("mockspace.toml"),
+    )
+    .unwrap();
     let moved = Env::from_dir(&tmp.path().join("mock")).unwrap();
-    assert!(moved.namespaces.iter().any(|n| n.key == "ticket"));
+    assert!(kinds(&moved).get("ticket").is_some());
 }
 
 #[test]
@@ -81,7 +100,7 @@ fn a_config_that_does_not_parse_is_an_error_and_an_absent_one_declares_nothing()
     assert!(why.contains("does not parse"), "{why}");
     std::fs::remove_file(tmp.path().join("mock/mockspace.toml")).unwrap();
     let none = Env::from_dir(&tmp.path().join("mock")).unwrap();
-    assert!(none.namespaces.iter().all(|n| n.key != "ticket"));
+    assert!(kinds(&none).get("ticket").is_none());
 }
 
 #[test]
@@ -90,8 +109,15 @@ fn rows_are_loaded_and_checked_and_a_reference_to_no_row_is_found() {
     let tmp = project(CONFIG, good);
     let env = Env::from_dir(&tmp.path().join("mock")).unwrap();
     let reg = load_registry_for(&env).unwrap();
-    assert_eq!(reg.rows.keys().collect::<Vec<_>>(), ["ticket::one", "ticket::two"]);
-    assert_eq!(findings(&env), Vec::<&str>::new(), "the control: a registry in order has no finding");
+    assert_eq!(TextView::of(&reg).ids().collect::<Vec<_>>(), [
+        "ticket::one",
+        "ticket::two"
+    ]);
+    assert_eq!(
+        findings(&env),
+        Vec::<&str>::new(),
+        "the control: a registry in order has no finding"
+    );
 
     let dangling = good.replace("needs = [\"one\"]", "needs = [\"gone\"]");
     std::fs::write(tmp.path().join("mock/registry/ticket/open.toml"), dangling).unwrap();
@@ -106,15 +132,18 @@ fn an_expression_is_answered_as_a_document_would_have_it() {
     let text = "see {{ticket::one::title}} and {{ticket::none::title}}";
     let out = mockspace_registry::resolve_all(
         text,
-        env.namespaces(),
-        &reg,
+        &kinds(&env),
+        &TextView::of(&reg),
         env.roots(),
         env.repo_root(),
         Path::new("/nonexistent"),
         &env,
     );
     assert!(out.contains("see first"), "{out}");
-    assert!(out.contains("ticket::none"), "a reference to no row is left to be reported: {out}");
+    assert!(
+        out.contains("ticket::none"),
+        "a reference to no row is left to be reported: {out}"
+    );
 }
 
 #[test]
@@ -123,9 +152,15 @@ fn one_call_holds_a_registry_to_everything_and_says_what_blocks() {
     let tmp = project(CONFIG, good);
     let env = Env::from_dir(&tmp.path().join("mock")).unwrap();
     let reg = load_registry_for(&env).unwrap();
-    let checked = mockspace_registry::check(&env, &reg, &[], Some(CONFIG), None);
-    assert!(checked.findings.is_empty(), "the control: a registry in order has no finding");
-    assert!(checked.inert_keys.is_empty(), "the engine's keys at the root are not this crate's to report");
+    let checked = mockspace_registry::check(&env, &reg, &TextView::of(&reg), &[], Some(CONFIG));
+    assert!(
+        checked.findings.is_empty(),
+        "the control: a registry in order has no finding"
+    );
+    assert!(
+        checked.inert_keys.is_empty(),
+        "the engine's keys at the root are not this crate's to report"
+    );
 
     // a row citing no row, a cycle the caller found, and a key nothing reads, each where it belongs
     let dangling = good.replace("needs = [\"one\"]", "needs = [\"gone\"]");
@@ -138,23 +173,34 @@ fn one_call_holds_a_registry_to_everything_and_says_what_blocks() {
         gate:    mockspace_registry::GateScope::Always,
     };
     let misspelt = format!("{CONFIG}\n[[registry.namspace]]\nkey = \"lost\"\n");
-    let checked = mockspace_registry::check(&env, &reg, &[cycle], Some(&misspelt), None);
+    let checked =
+        mockspace_registry::check(&env, &reg, &TextView::of(&reg), &[cycle], Some(&misspelt));
     let kinds: Vec<_> = checked.findings.iter().map(|f| f.kind).collect();
     assert_eq!(kinds, ["reference-cycle", "unknown-row-reference"]);
-    assert!(checked.blocking().count() >= 2, "both are among what blocks");
+    assert!(
+        checked.blocking().count() >= 2,
+        "both are among what blocks"
+    );
     assert_eq!(checked.inert_keys.len(), 1);
-    assert!(checked.inert_keys[0].message.contains("[registry] declares `namspace`"), "{}", checked.inert_keys[0].message);
+    assert!(
+        checked.inert_keys[0]
+            .message
+            .contains("[registry] declares `namspace`"),
+        "{}",
+        checked.inert_keys[0].message
+    );
 }
 
 #[test]
-fn a_registry_with_no_row_is_never_refused_for_its_shape() {
-    // with a validator installed the shape passes, and with none there is nothing unverified
-    let tmp = project(CONFIG, "");
+fn a_row_the_reader_refuses_is_a_finding_that_blocks_without_any_validator() {
+    // the control is the registry in order above; here a value of the wrong type is refused by the
+    // reader itself, with nothing installed
+    let tmp = project(CONFIG, "[[ticket]]\nid = \"one\"\ntitle = 3\n");
     let env = Env::from_dir(&tmp.path().join("mock")).unwrap();
-    mockspace_registry::generate_schemas(&env.repo_root, &env.mock_dir, env.namespaces());
     let reg = load_registry_for(&env).unwrap();
-    let checked = mockspace_registry::check(&env, &reg, &[], None, None);
-    assert!(!matches!(checked.shape, mockspace_registry::Shape::Refused(_)));
+    let checked = mockspace_registry::check(&env, &reg, &TextView::of(&reg), &[], None);
+    let kinds: Vec<_> = checked.blocking().map(|f| f.kind).collect();
+    assert_eq!(kinds, ["wrong-type"]);
 }
 
 #[test]
@@ -166,6 +212,14 @@ fn the_merge_driver_is_named_and_wired_the_same_by_every_tool() {
         Some(format!("/mock\\ dir/registry/**/*.toml merge={DRIVER}").as_str()),
         "at any depth, the path escaped as a pattern"
     );
-    assert_eq!(attributes_line(root, Path::new("/elsewhere/registry")), None, "outside the repository");
-    assert_eq!(attributes_line(root, root), None, "the root itself is no registry directory");
+    assert_eq!(
+        attributes_line(root, Path::new("/elsewhere/registry")),
+        None,
+        "outside the repository"
+    );
+    assert_eq!(
+        attributes_line(root, root),
+        None,
+        "the root itself is no registry directory"
+    );
 }

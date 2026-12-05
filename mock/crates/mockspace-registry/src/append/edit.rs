@@ -22,6 +22,11 @@ pub(crate) fn append(
     field: &str,
     value: &str,
 ) -> Result<Option<String>, String> {
+    // The one spelling a value is written in.
+    let written: Value = crate::typed::Value::<crate::typed::Unresolved>::String(value.to_string())
+        .toml()
+        .parse()
+        .map_err(|e| format!("`{value}` is not written as a value: {e}"))?;
     let mut doc = Doc::parse(text).map_err(|e| e.0)?;
     let key = Key::Row {
         ns: ns.to_string(),
@@ -43,17 +48,17 @@ pub(crate) fn append(
         .ok_or_else(|| format!("the row {ns}::{id} has no [[{ns}]] table"))?;
     match table.get_mut(field) {
         Some(item) => {
-            let arr = item
-                .as_array_mut()
-                .ok_or_else(|| format!("{ns}::{id} holds `{field}` as something other than a list"))?;
+            let arr = item.as_array_mut().ok_or_else(|| {
+                format!("{ns}::{id} holds `{field}` as something other than a list")
+            })?;
             if arr.iter().any(|v| v.as_str() == Some(value)) {
                 return Ok(None);
             }
-            push(arr, value);
+            push(arr, written);
         },
         None => {
             let mut arr = Array::new();
-            arr.push(value);
+            arr.push_formatted(written);
             table.insert(field, Item::Value(Value::Array(arr)));
         },
     }
@@ -69,7 +74,7 @@ pub(crate) fn append(
 
 /// Adds one string in the layout the array already has: on its own line, indented as the
 /// entries before it are, where the array is written over several lines.
-fn push(arr: &mut Array, value: &str) {
+fn push(arr: &mut Array, value: Value) {
     let spread = arr.iter().any(|v| {
         v.decor()
             .prefix()
@@ -97,7 +102,7 @@ fn push(arr: &mut Array, value: &str) {
     } else {
         indent
     };
-    let mut v = Value::from(value);
+    let mut v = value;
     v.decor_mut().set_prefix(prefix);
     arr.push_formatted(v);
     arr.set_trailing_comma(had_trailing || arr.len() > 1);

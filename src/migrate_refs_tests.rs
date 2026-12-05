@@ -50,7 +50,11 @@ fn git_in(dir: &Path, args: &[&str]) -> String {
         .args(args)
         .output()
         .unwrap();
-    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
@@ -65,15 +69,25 @@ fn repo() -> Repo {
 
 fn repo_with(extra_config: &str) -> Repo {
     let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("mockspace.toml"), format!("{CONFIG}{extra_config}")).unwrap();
+    std::fs::write(
+        dir.path().join("mockspace.toml"),
+        format!("{CONFIG}{extra_config}"),
+    )
+    .unwrap();
     let cfg = Config::from_dir(dir.path());
     let put = |p: PathBuf, text: &str| {
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, text).unwrap();
     };
     let corpus = cfg.repo_root.join("corpus");
-    put(corpus.join("DESIGN.md"), "# Design\n\n## The four lanes\n\ntext\n\n## Warm's objective\n");
-    put(corpus.join("Crates/My-Crate/NOTES.md"), "# Notes\n\nline\n\nmore\n");
+    put(
+        corpus.join("DESIGN.md"),
+        "# Design\n\n## The four lanes\n\ntext\n\n## Warm's objective\n",
+    );
+    put(
+        corpus.join("Crates/My-Crate/NOTES.md"),
+        "# Notes\n\nline\n\nmore\n",
+    );
     put(cfg.mock_dir.join("registry/rulings.toml"), RULINGS);
     put(cfg.repo_root.join("docs/DOC.md.tmpl"), TEMPLATE);
     git_in(dir.path(), &["init", "-q"]);
@@ -89,7 +103,12 @@ fn read(cfg: &Config, rel: &str) -> String {
 }
 
 fn rel_of_rulings(cfg: &Config) -> String {
-    cfg.mock_dir.join("registry/rulings.toml").strip_prefix(&cfg.repo_root).unwrap().to_string_lossy().into_owned()
+    cfg.mock_dir
+        .join("registry/rulings.toml")
+        .strip_prefix(&cfg.repo_root)
+        .unwrap()
+        .to_string_lossy()
+        .into_owned()
 }
 
 // Mutation: a migration that rewrites only templates (never walks the registry directory) leaves
@@ -109,9 +128,15 @@ fn a_run_rewrites_templates_and_registry_data_and_nothing_else_of_them() {
         data.contains(r#"provenance = ["seed::design::the_four_lanes", "seed::design::3", "nosuchroot::DESIGN::1"]"#),
         "{data}"
     );
-    assert!(data.contains("{{ seed::design::warms_objective }} and {{ ruling::second }}"), "{data}");
+    assert!(
+        data.contains("{{ seed::design::warms_objective }} and {{ ruling::second }}"),
+        "{data}"
+    );
     // an escape elsewhere in the string stays an escape, and one inside the reference is left
-    assert!(data.contains(r#"why = "escaped \t {{ seed::design::3 }}""#), "{data}");
+    assert!(
+        data.contains(r#"why = "escaped \t {{ seed::design::3 }}""#),
+        "{data}"
+    );
     assert!(data.contains(r#"why = "{{ seed::DESIGN::3\t}}""#), "{data}");
 }
 
@@ -125,13 +150,20 @@ fn a_run_rewrites_templates_and_registry_data_and_nothing_else_of_them() {
 fn a_file_to_rewrite_at_or_below_a_symlink_is_refused_and_nothing_is_written() {
     let r = repo();
     let outside = tempfile::tempdir().unwrap();
-    let (out_doc, out_rows) = (outside.path().join("OUT.md.tmpl"), outside.path().join("rows/more.toml"));
+    let (out_doc, out_rows) = (
+        outside.path().join("OUT.md.tmpl"),
+        outside.path().join("rows/more.toml"),
+    );
     let rows = "[[ruling]]\nid = \"fourth\"\nprovenance = [\"seed::DESIGN::3\"]\n";
     std::fs::write(&out_doc, TEMPLATE).unwrap();
     std::fs::create_dir_all(out_rows.parent().unwrap()).unwrap();
     std::fs::write(&out_rows, rows).unwrap();
     std::os::unix::fs::symlink(&out_doc, r.cfg.repo_root.join("docs/LINKED.md.tmpl")).unwrap();
-    std::os::unix::fs::symlink(out_rows.parent().unwrap(), r.cfg.mock_dir.join("registry/linked")).unwrap();
+    std::os::unix::fs::symlink(
+        out_rows.parent().unwrap(),
+        r.cfg.mock_dir.join("registry/linked"),
+    )
+    .unwrap();
     git_in(&r.cfg.repo_root, &["add", "-A"]);
     let before = read(&r.cfg, "docs/DOC.md.tmpl");
     let why = plan_of(&r.cfg, &[NAME]).unwrap_err().join("\n");
@@ -147,15 +179,30 @@ fn a_file_to_rewrite_at_or_below_a_symlink_is_refused_and_nothing_is_written() {
 #[test]
 fn a_dry_run_names_each_rewrite_and_each_reference_left_and_changes_nothing() {
     let r = repo();
-    let before: Vec<String> = [&*rel_of_rulings(&r.cfg), "docs/DOC.md.tmpl"].iter().map(|p| read(&r.cfg, p)).collect();
+    let before: Vec<String> = [&*rel_of_rulings(&r.cfg), "docs/DOC.md.tmpl"]
+        .iter()
+        .map(|p| read(&r.cfg, p))
+        .collect();
     let plan = plan_of(&r.cfg, &[NAME]).unwrap();
     let said = plan.lines.join("\n");
     assert!(said.contains("rewrite docs/DOC.md.tmpl: seed::DESIGN::#the-four-lanes -> seed::design::the_four_lanes"), "{said}");
-    assert!(said.contains("-> pathof(seed::crates::my_crate::notes::3)"), "{said}");
-    assert!(said.contains("nosuchroot::DESIGN::1 (`nosuchroot` is no declared root"), "{said}");
-    assert!(said.contains("left ") && said.contains("rewritten, 2 reference(s) left"), "{said}");
+    assert!(
+        said.contains("-> pathof(seed::crates::my_crate::notes::3)"),
+        "{said}"
+    );
+    assert!(
+        said.contains("nosuchroot::DESIGN::1 (`nosuchroot` is no declared root"),
+        "{said}"
+    );
+    assert!(
+        said.contains("left ") && said.contains("rewritten, 2 reference(s) left"),
+        "{said}"
+    );
     assert_eq!(run(&r.cfg, &[NAME, "--dry-run"]), ExitCode::SUCCESS);
-    let after: Vec<String> = [&*rel_of_rulings(&r.cfg), "docs/DOC.md.tmpl"].iter().map(|p| read(&r.cfg, p)).collect();
+    let after: Vec<String> = [&*rel_of_rulings(&r.cfg), "docs/DOC.md.tmpl"]
+        .iter()
+        .map(|p| read(&r.cfg, p))
+        .collect();
     assert_eq!(before, after);
 }
 
@@ -169,14 +216,27 @@ fn a_dry_run_names_each_rewrite_and_each_reference_left_and_changes_nothing() {
 fn a_tree_already_migrated_is_refused_and_a_half_migrated_one_is_finished() {
     let r = repo();
     // stopped part way: the template was rewritten, the registry data was not
-    let half = read(&r.cfg, "docs/DOC.md.tmpl").replace("seed::DESIGN::#the-four-lanes", "seed::design::the_four_lanes");
+    let half = read(&r.cfg, "docs/DOC.md.tmpl").replace(
+        "seed::DESIGN::#the-four-lanes",
+        "seed::design::the_four_lanes",
+    );
     std::fs::write(r.cfg.repo_root.join("docs/DOC.md.tmpl"), half).unwrap();
-    assert_eq!(run(&r.cfg, &[NAME]), ExitCode::SUCCESS, "the same call finishes it");
-    let once: Vec<String> = [&*rel_of_rulings(&r.cfg), "docs/DOC.md.tmpl"].iter().map(|p| read(&r.cfg, p)).collect();
+    assert_eq!(
+        run(&r.cfg, &[NAME]),
+        ExitCode::SUCCESS,
+        "the same call finishes it"
+    );
+    let once: Vec<String> = [&*rel_of_rulings(&r.cfg), "docs/DOC.md.tmpl"]
+        .iter()
+        .map(|p| read(&r.cfg, p))
+        .collect();
     let why = plan_of(&r.cfg, &[NAME]).unwrap_err().join("\n");
     assert!(why.contains("already"), "{why}");
     assert_eq!(run(&r.cfg, &[NAME]), ExitCode::FAILURE);
-    let twice: Vec<String> = [&*rel_of_rulings(&r.cfg), "docs/DOC.md.tmpl"].iter().map(|p| read(&r.cfg, p)).collect();
+    let twice: Vec<String> = [&*rel_of_rulings(&r.cfg), "docs/DOC.md.tmpl"]
+        .iter()
+        .map(|p| read(&r.cfg, p))
+        .collect();
     assert_eq!(once, twice);
 }
 
@@ -187,25 +247,29 @@ fn what_was_rewritten_resolves_to_what_it_did_and_the_old_spelling_is_refused_be
     let r = repo();
     let cfg = &r.cfg;
     let check = |cfg: &Config| {
-        let reg = mockspace_registry::load_registry_for(cfg).unwrap();
+        let reg =
+            mockspace_registry::TextView::of(&mockspace_registry::load_registry_for(cfg).unwrap());
         mockspace_registry::validate_provenance(
             &cfg.repo_root,
             &cfg.registry_roots,
             &cfg.frozen_roots,
             &reg,
-            &cfg.registry_namespaces,
+            &cfg.registry_kinds,
         )
     };
     let before = check(cfg);
     assert!(
-        before.iter().any(|f| f.kind == "malformed-provenance" && f.message.contains(NAME)),
+        before
+            .iter()
+            .any(|f| f.kind == "malformed-provenance" && f.message.contains(NAME)),
         "the old spelling is refused naming the migration: {before:?}"
     );
     let doc = |cfg: &Config| {
-        let reg = mockspace_registry::load_registry_for(cfg).unwrap();
+        let reg =
+            mockspace_registry::TextView::of(&mockspace_registry::load_registry_for(cfg).unwrap());
         mockspace_registry::resolve_all(
             &read(cfg, "docs/DOC.md.tmpl"),
-            &cfg.registry_namespaces,
+            &cfg.registry_kinds,
             &reg,
             &cfg.registry_roots,
             &cfg.repo_root,
@@ -213,15 +277,28 @@ fn what_was_rewritten_resolves_to_what_it_did_and_the_old_spelling_is_refused_be
             cfg,
         )
     };
-    assert!(doc(cfg).contains("{{ seed::DESIGN::#the-four-lanes }}"), "the old spelling stays unresolved, as written");
+    assert!(
+        doc(cfg).contains("{{ seed::DESIGN::#the-four-lanes }}"),
+        "the old spelling stays unresolved, as written"
+    );
 
     assert_eq!(run(cfg, &[NAME]), ExitCode::SUCCESS);
     let after = check(cfg);
     // the one left is the reference to a root nobody declared, and it is the only finding
-    assert_eq!(after.iter().map(|f| f.kind).collect::<Vec<_>>(), ["malformed-provenance"], "{after:?}");
+    assert_eq!(
+        after.iter().map(|f| f.kind).collect::<Vec<_>>(),
+        ["malformed-provenance"],
+        "{after:?}"
+    );
     let rendered = doc(cfg);
-    assert!(rendered.contains("(../corpus/DESIGN.md#the-four-lanes)"), "{rendered}");
-    assert!(rendered.contains("corpus/Crates/My-Crate/NOTES.md"), "{rendered}");
+    assert!(
+        rendered.contains("(../corpus/DESIGN.md#the-four-lanes)"),
+        "{rendered}"
+    );
+    assert!(
+        rendered.contains("corpus/Crates/My-Crate/NOTES.md"),
+        "{rendered}"
+    );
 }
 
 #[test]
@@ -244,19 +321,44 @@ const LINTS: &str = "\n[lints.a]\nextends = \"stack-lints::no-heap\" # kept comm
 
 // Mutation: a migration that reads only templates and registry data leaves the config spelling alone.
 #[test]
-fn the_preset_shorthands_of_the_config_are_rewritten_and_the_one_that_cannot_be_is_left_and_named() {
+fn the_preset_shorthands_of_the_config_are_rewritten_and_the_one_that_cannot_be_is_left_and_named()
+{
     let r = repo_with(LINTS);
     assert_eq!(run(&r.cfg, &[NAME]), ExitCode::SUCCESS);
     let config = read(&r.cfg, "mockspace.toml");
-    assert!(config.contains("extends = \"stack_lints::no_heap\" # kept comment"), "{config}");
-    assert!(config.contains("extends = 'mockspace::no_bare_numeric'"), "{config}");
-    assert!(config.contains("extends = \"stack-lints::_lives\""), "{config}");
-    assert!(config.contains("extends = \"mockspace::already_folded\""), "{config}");
-    assert!(config.contains("extends = \"stack_lints::t9lives\""), "a name opening on a digit is led: {config}");
-    assert!(config.starts_with(CONFIG), "the rest of the file is as written");
+    assert!(
+        config.contains("extends = \"stack_lints::no_heap\" # kept comment"),
+        "{config}"
+    );
+    assert!(
+        config.contains("extends = 'mockspace::no_bare_numeric'"),
+        "{config}"
+    );
+    assert!(
+        config.contains("extends = \"stack-lints::_lives\""),
+        "{config}"
+    );
+    assert!(
+        config.contains("extends = \"mockspace::already_folded\""),
+        "{config}"
+    );
+    assert!(
+        config.contains("extends = \"stack_lints::t9lives\""),
+        "a name opening on a digit is led: {config}"
+    );
+    assert!(
+        config.starts_with(CONFIG),
+        "the rest of the file is as written"
+    );
     let said = plan_of(&r.cfg, &[NAME]).unwrap_err().join("\n");
-    assert!(said.contains("left mockspace.toml: stack-lints::_lives"), "{said}");
-    assert!(!said.contains("rewrite mockspace.toml"), "a second run rewrites nothing: {said}");
+    assert!(
+        said.contains("left mockspace.toml: stack-lints::_lives"),
+        "{said}"
+    );
+    assert!(
+        !said.contains("rewrite mockspace.toml"),
+        "a second run rewrites nothing: {said}"
+    );
 }
 
 // Mutation: ignoring `--dry-run` writes the config.
@@ -265,8 +367,16 @@ fn a_dry_run_names_the_config_rewrites_and_leaves_the_config_as_written() {
     let r = repo_with(LINTS);
     let before = read(&r.cfg, "mockspace.toml");
     let said = plan_of(&r.cfg, &[NAME]).unwrap().lines.join("\n");
-    assert!(said.contains("rewrite mockspace.toml: stack-lints::no-heap -> stack_lints::no_heap"), "{said}");
-    assert!(said.contains("rewrite mockspace.toml: Mockspace::No-Bare-Numeric -> mockspace::no_bare_numeric"), "{said}");
+    assert!(
+        said.contains("rewrite mockspace.toml: stack-lints::no-heap -> stack_lints::no_heap"),
+        "{said}"
+    );
+    assert!(
+        said.contains(
+            "rewrite mockspace.toml: Mockspace::No-Bare-Numeric -> mockspace::no_bare_numeric"
+        ),
+        "{said}"
+    );
     assert_eq!(run(&r.cfg, &[NAME, "--dry-run"]), ExitCode::SUCCESS);
     assert_eq!(read(&r.cfg, "mockspace.toml"), before);
 }
@@ -276,10 +386,13 @@ fn a_config_that_does_not_read_as_toml_after_the_rewrite_is_never_written() {
     let r = repo_with("\n[lints.a]\nextends = \"stack\\u002dlints::no-heap\"\n");
     assert_eq!(run(&r.cfg, &[NAME]), ExitCode::SUCCESS);
     let config = read(&r.cfg, "mockspace.toml");
-    assert!(config.contains("extends = \"stack\\u002dlints::no-heap\""), "an escape inside the token is left: {config}");
+    assert!(
+        config.contains("extends = \"stack\\u002dlints::no-heap\""),
+        "an escape inside the token is left: {config}"
+    );
 }
 
-const ROW_ON_A_REF: &str = "[[ruling]]\nid = \"first\"\ntitle = \"First\"\nprovenance = \"seed::DESIGN::#the-four-lanes, ruling::first\"\n";
+const ROW_ON_A_REF: &str = "[[ruling]]\nid = \"first\"\ntitle = \"First\"\nprovenance = [\"seed::DESIGN::#the-four-lanes\", \"ruling::first\"]\n";
 
 // A registry kept on a ref is read and written through the registry's own stores, and its file is
 // never written into the tree.
@@ -290,9 +403,12 @@ fn a_registry_held_on_a_data_ref_is_rewritten_on_the_ref_and_not_in_the_tree() {
     let config = format!("{CONFIG}\n[[registry.store]]\ndir = \"ruling\"\n");
     std::fs::write(root.join("mockspace.toml"), config).unwrap();
     std::fs::create_dir_all(root.join("corpus")).unwrap();
-    std::fs::write(root.join("corpus/DESIGN.md"), "# Design\n\n## The four lanes\n\ntext\n").unwrap();
+    std::fs::write(
+        root.join("corpus/DESIGN.md"),
+        "# Design\n\n## The four lanes\n\ntext\n",
+    )
+    .unwrap();
     let cfg = Config::from_dir(&root);
-    mockspace_registry::generate_schemas(&cfg.repo_root, &cfg.mock_dir, &cfg.registry_namespaces);
     // The old spelling is refused by the writer, so the ref is made by hand, as a repository written
     // before the standard would have it.
     let seeder = remote.clone_dir("seeder");
@@ -305,17 +421,30 @@ fn a_registry_held_on_a_data_ref_is_rewritten_on_the_ref_and_not_in_the_tree() {
     assert!(!cfg.mock_dir.join("registry/ruling/first.toml").exists());
 
     let said = plan_of(&cfg, &[NAME]).unwrap().lines.join("\n");
-    assert!(said.contains("(on its ref): seed::DESIGN::#the-four-lanes -> seed::design::the_four_lanes"), "{said}");
+    assert!(
+        said.contains(
+            "(on its ref): seed::DESIGN::#the-four-lanes -> seed::design::the_four_lanes"
+        ),
+        "{said}"
+    );
     assert_eq!(run(&cfg, &[NAME, "--dry-run"]), ExitCode::SUCCESS);
     let held = |remote: &mockspace_store::test_support::Remote| {
-        remote.file("refs/heads/mock/registry/ruling", "first.toml").unwrap()
+        remote
+            .file("refs/heads/mock/registry/ruling", "first.toml")
+            .unwrap()
     };
-    assert!(held(&remote).contains("seed::DESIGN::#the-four-lanes"), "a dry run writes no ref");
+    assert!(
+        held(&remote).contains("seed::DESIGN::#the-four-lanes"),
+        "a dry run writes no ref"
+    );
 
     assert_eq!(run(&cfg, &[NAME]), ExitCode::SUCCESS);
     let after = held(&remote);
     assert!(after.contains("seed::design::the_four_lanes"), "{after}");
-    assert!(!cfg.mock_dir.join("registry/ruling/first.toml").exists(), "nothing is written into the tree");
+    assert!(
+        !cfg.mock_dir.join("registry/ruling/first.toml").exists(),
+        "nothing is written into the tree"
+    );
     let again = plan_of(&cfg, &[NAME]).unwrap_err().join("\n");
     assert!(again.contains("already"), "{again}");
 }
@@ -341,7 +470,11 @@ fn the_templates_are_the_ones_git_lists_and_an_ignored_directory_is_not_walked_i
     assert!(said.contains("rewrite docs/NEW.md.tmpl:"), "{said}");
     assert!(!said.contains("scratch"), "{said}");
     assert_eq!(run(&r.cfg, &[NAME]), ExitCode::SUCCESS);
-    assert_eq!(read(&r.cfg, "scratch/X.md.tmpl"), TEMPLATE, "an ignored file is left as it was");
+    assert_eq!(
+        read(&r.cfg, "scratch/X.md.tmpl"),
+        TEMPLATE,
+        "an ignored file is left as it was"
+    );
     assert!(read(&r.cfg, "docs/NEW.md.tmpl").contains("seed::design::the_four_lanes"));
 }
 
@@ -354,7 +487,10 @@ fn a_directory_that_is_no_repository_is_refused_naming_git() {
     let cfg = Config::from_dir(dir.path());
     let why = plan_of(&cfg, &[NAME]).unwrap_err().join("\n");
     assert!(why.contains("git"), "{why}");
-    assert_eq!(std::fs::read_to_string(dir.path().join("A.md.tmpl")).unwrap(), TEMPLATE);
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("A.md.tmpl")).unwrap(),
+        TEMPLATE
+    );
 }
 
 const ARRAYS: &str = "[lints.a]\nextends = \"stack-lints::no-heap\"\n\n[lints.b]\nextends = [\"Mockspace::No-Bare-Numeric\", \"stack-lints::_lives\"]\n";
@@ -372,9 +508,22 @@ fn every_file_the_loaders_read_for_presets_is_rewritten_and_an_array_of_them_ite
     git_in(&r.cfg.repo_root, &["add", "-A"]);
     let said = plan_of(&r.cfg, &[NAME]).unwrap().lines.join("\n");
     for file in ["lints.toml", "mock/lints.toml"] {
-        assert!(said.contains(&format!("rewrite {file}: stack-lints::no-heap -> stack_lints::no_heap")), "{said}");
-        assert!(said.contains(&format!("rewrite {file}: Mockspace::No-Bare-Numeric -> mockspace::no_bare_numeric")), "{said}");
-        assert!(said.contains(&format!("left {file}: stack-lints::_lives")), "{said}");
+        assert!(
+            said.contains(&format!(
+                "rewrite {file}: stack-lints::no-heap -> stack_lints::no_heap"
+            )),
+            "{said}"
+        );
+        assert!(
+            said.contains(&format!(
+                "rewrite {file}: Mockspace::No-Bare-Numeric -> mockspace::no_bare_numeric"
+            )),
+            "{said}"
+        );
+        assert!(
+            said.contains(&format!("left {file}: stack-lints::_lives")),
+            "{said}"
+        );
     }
     assert_eq!(run(&r.cfg, &[NAME]), ExitCode::SUCCESS);
     for file in ["lints.toml", "mock/lints.toml"] {
@@ -404,7 +553,10 @@ fn a_declared_data_ref_with_no_instance_in_the_clone_is_refused_naming_the_way_o
     let cfg = Config::from_dir(&cfg.mock_dir);
     assert_eq!(cfg.data_refs.len(), 1);
     let why = plan_of(&cfg, &[NAME]).unwrap_err().join("\n");
-    assert!(why.contains("templates") && why.contains("data-refs instantiate"), "{why}");
+    assert!(
+        why.contains("templates") && why.contains("data-refs instantiate"),
+        "{why}"
+    );
 }
 
 // Files held on a ref are written into its instance, which is no commit: the next step is the one that
@@ -415,8 +567,16 @@ fn a_rewrite_under_a_data_ref_instance_names_data_refs_commit_as_the_next_step()
     let cfg = w.clone_of("a", false);
     put_in(&cfg, "mock/crates/one/DESIGN.md.tmpl", TEMPLATE);
     put_in(&cfg, "mock/crates/one/src/lib.rs", "pub fn one() {}\n");
-    put_in(&cfg, "corpus/DESIGN.md", "# Design\n\n## The four lanes\n\ntext\n");
-    put_in(&cfg, "corpus/Crates/My-Crate/NOTES.md", "# Notes\n\nline\n\nmore\n");
+    put_in(
+        &cfg,
+        "corpus/DESIGN.md",
+        "# Design\n\n## The four lanes\n\ntext\n",
+    );
+    put_in(
+        &cfg,
+        "corpus/Crates/My-Crate/NOTES.md",
+        "# Notes\n\nline\n\nmore\n",
+    );
     let mut text = std::fs::read_to_string(&cfg.config_path).unwrap_or_default();
     text.push_str(&format!("\n{CONFIG}\n"));
     std::fs::write(&cfg.config_path, text).unwrap();
@@ -424,18 +584,39 @@ fn a_rewrite_under_a_data_ref_instance_names_data_refs_commit_as_the_next_step()
     git_in(&cfg.repo_root, &["commit", "-q", "-m", "a consumer"]);
     let cfg = Config::from_dir(&cfg.mock_dir);
     assert_eq!(
-        crate::migrate::run(&cfg, &["directory-to-ref", "--namespace", "templates", "--path", "crates", "--include", "**/*.md.tmpl"]),
+        crate::migrate::run(&cfg, &[
+            "directory-to-ref",
+            "--namespace",
+            "templates",
+            "--path",
+            "crates",
+            "--include",
+            "**/*.md.tmpl"
+        ]),
         ExitCode::SUCCESS
     );
     let cfg = Config::from_dir(&cfg.mock_dir);
     let plan = plan_of(&cfg, &[NAME]).unwrap();
-    assert!(plan.after().contains("data-refs commit"), "{}", plan.after());
+    assert!(
+        plan.after().contains("data-refs commit"),
+        "{}",
+        plan.after()
+    );
     assert_eq!(run(&cfg, &[NAME]), ExitCode::SUCCESS);
-    assert!(std::fs::read_to_string(cfg.mock_dir.join("crates/one/DESIGN.md.tmpl")).unwrap().contains("seed::design::the_four_lanes"));
+    assert!(
+        std::fs::read_to_string(cfg.mock_dir.join("crates/one/DESIGN.md.tmpl"))
+            .unwrap()
+            .contains("seed::design::the_four_lanes")
+    );
 
     // the control: a tree whose rewrites touch no instance says only to commit them
     let r = repo();
-    assert!(!plan_of(&r.cfg, &[NAME]).unwrap().after().contains("data-refs"));
+    assert!(
+        !plan_of(&r.cfg, &[NAME])
+            .unwrap()
+            .after()
+            .contains("data-refs")
+    );
 }
 
 // What a dry run names is what the real run writes: the same paths and the same edits.
@@ -449,24 +630,54 @@ fn the_dry_run_names_exactly_the_paths_and_edits_the_real_run_writes() {
     put_in(&r.cfg, "docs/NEW.md.tmpl", TEMPLATE);
     git_in(&r.cfg.repo_root, &["add", "-A"]);
     let snapshot = |cfg: &Config| -> std::collections::BTreeMap<String, String> {
-        git_in(&cfg.repo_root, &["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
-            .split('\0')
-            .filter(|p| !p.is_empty())
-            .map(|p| (p.to_string(), std::fs::read_to_string(cfg.repo_root.join(p)).unwrap()))
-            .collect()
+        git_in(&cfg.repo_root, &[
+            "ls-files",
+            "-z",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+        ])
+        .split('\0')
+        .filter(|p| !p.is_empty())
+        .map(|p| {
+            (
+                p.to_string(),
+                std::fs::read_to_string(cfg.repo_root.join(p)).unwrap(),
+            )
+        })
+        .collect()
     };
     let before = snapshot(&r.cfg);
-    let named: Vec<String> = plan_of(&r.cfg, &[NAME]).unwrap().lines.iter().filter(|l| l.starts_with("rewrite ")).cloned().collect();
+    let named: Vec<String> = plan_of(&r.cfg, &[NAME])
+        .unwrap()
+        .lines
+        .iter()
+        .filter(|l| l.starts_with("rewrite "))
+        .cloned()
+        .collect();
     assert_eq!(run(&r.cfg, &[NAME, "--dry-run"]), ExitCode::SUCCESS);
     assert_eq!(snapshot(&r.cfg), before, "a dry run writes nothing");
     assert_eq!(run(&r.cfg, &[NAME]), ExitCode::SUCCESS);
     let after = snapshot(&r.cfg);
-    let changed: std::collections::BTreeSet<&String> = before.keys().filter(|k| before[*k] != after[*k]).collect();
+    let changed: std::collections::BTreeSet<&String> =
+        before.keys().filter(|k| before[*k] != after[*k]).collect();
     let said: std::collections::BTreeSet<String> = named
         .iter()
-        .map(|l| l["rewrite ".len() ..].split(": ").next().unwrap().to_string())
+        .map(|l| {
+            l["rewrite ".len() ..]
+                .split(": ")
+                .next()
+                .unwrap()
+                .to_string()
+        })
         .collect();
-    assert_eq!(changed.iter().map(|s| s.to_string()).collect::<std::collections::BTreeSet<_>>(), said);
+    assert_eq!(
+        changed
+            .iter()
+            .map(|s| s.to_string())
+            .collect::<std::collections::BTreeSet<_>>(),
+        said
+    );
     for line in &named {
         let (path, edit) = line["rewrite ".len() ..].split_once(": ").unwrap();
         let new = edit.split(" -> ").nth(1).unwrap();
@@ -493,8 +704,13 @@ fn in_rulings(text: &str) -> (String, Vec<Found>) {
 // `crates::foo-bar`, which is no name, and leaves the second item's own rewrite nothing to find.
 #[test]
 fn a_list_whose_item_starts_another_is_rewritten_item_by_item() {
-    let (new, found) = in_rulings("[[ruling]]\nid = \"a\"\nprovenance = [\"crates::Foo, crates::Foo-bar, crates::Foo\"]\n");
-    assert_eq!(new, "[[ruling]]\nid = \"a\"\nprovenance = [\"crates::foo, crates::foo_bar, crates::foo\"]\n");
+    let (new, found) = in_rulings(
+        "[[ruling]]\nid = \"a\"\nprovenance = [\"crates::Foo, crates::Foo-bar, crates::Foo\"]\n",
+    );
+    assert_eq!(
+        new,
+        "[[ruling]]\nid = \"a\"\nprovenance = [\"crates::foo, crates::foo_bar, crates::foo\"]\n"
+    );
     assert_eq!(found.len(), 3, "{found:?}");
 }
 
@@ -502,9 +718,17 @@ fn a_list_whose_item_starts_another_is_rewritten_item_by_item() {
 // once an escape stands before the reference, and one inside the reference is not noticed.
 #[test]
 fn a_reference_with_an_escape_inside_is_left_and_one_after_an_escape_is_rewritten_in_place() {
-    let (new, found) = in_rulings("[[ruling]]\nprovenance = [\"\\u0063rates::Foo-bar, crates::Foo\"]\n");
-    assert_eq!(new, "[[ruling]]\nprovenance = [\"\\u0063rates::Foo-bar, crates::foo\"]\n");
-    let left: Vec<&str> = found.iter().filter(|f| matches!(f.outcome, Outcome::Left(_))).map(|f| f.token.as_str()).collect();
+    let (new, found) =
+        in_rulings("[[ruling]]\nprovenance = [\"\\u0063rates::Foo-bar, crates::Foo\"]\n");
+    assert_eq!(
+        new,
+        "[[ruling]]\nprovenance = [\"\\u0063rates::Foo-bar, crates::foo\"]\n"
+    );
+    let left: Vec<&str> = found
+        .iter()
+        .filter(|f| matches!(f.outcome, Outcome::Left(_)))
+        .map(|f| f.token.as_str())
+        .collect();
     assert_eq!(left, ["crates::Foo-bar"]);
 }
 
@@ -515,12 +739,31 @@ fn a_reference_with_an_escape_inside_is_left_and_one_after_an_escape_is_rewritte
 // value refuses the string.
 #[test]
 fn each_byte_of_a_value_is_traced_to_the_byte_of_the_file_that_writes_it() {
-    assert_eq!(written_at("\"a\\tb\"", "a\tb"), Some(vec![Some(1), None, Some(4)]));
-    assert_eq!(written_at("'a\\tb'", "a\\tb"), Some(vec![Some(1), Some(2), Some(3), Some(4)]));
-    assert_eq!(written_at("\"\"\"\nab\"\"\"", "ab"), Some(vec![Some(4), Some(5)]));
-    assert_eq!(written_at("\"\"\"a\\\n  b\"\"\"", "ab"), Some(vec![Some(3), Some(8)]));
-    assert_eq!(written_at("\"\\u00e4x\"", "äx"), Some(vec![None, None, Some(7)]));
-    assert_eq!(written_at("\"ab\"", "ax"), None, "a value the bytes do not spell is not read");
+    assert_eq!(
+        written_at("\"a\\tb\"", "a\tb"),
+        Some(vec![Some(1), None, Some(4)])
+    );
+    assert_eq!(
+        written_at("'a\\tb'", "a\\tb"),
+        Some(vec![Some(1), Some(2), Some(3), Some(4)])
+    );
+    assert_eq!(
+        written_at("\"\"\"\nab\"\"\"", "ab"),
+        Some(vec![Some(4), Some(5)])
+    );
+    assert_eq!(
+        written_at("\"\"\"a\\\n  b\"\"\"", "ab"),
+        Some(vec![Some(3), Some(8)])
+    );
+    assert_eq!(
+        written_at("\"\\u00e4x\"", "äx"),
+        Some(vec![None, None, Some(7)])
+    );
+    assert_eq!(
+        written_at("\"ab\"", "ax"),
+        None,
+        "a value the bytes do not spell is not read"
+    );
     assert_eq!(raw_span(&[Some(1), None, Some(4)], &(0 .. 1)), Some(1 .. 2));
     assert_eq!(raw_span(&[Some(1), None, Some(4)], &(0 .. 3)), None);
 }

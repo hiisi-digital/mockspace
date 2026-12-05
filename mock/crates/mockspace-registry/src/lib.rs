@@ -12,32 +12,34 @@
 //! gap is only visible against an enumeration.
 //!
 //! Data lives under `<mock>/registry/`, arbitrarily nested, every `*.toml`
-//! beneath it loaded. **A file's namespace is the array-of-tables key it
-//! declares, never its path.** That is what makes the nesting free: a project
-//! may file by subject (`registry/water.toml` holding `[[spike]]`, `[[bench]]`,
-//! and `[[constant]]` rows) and still query by kind.
+//! beneath it read by the carrier of table files. **A row's kind is the
+//! array-of-tables key it is written under, never its file's path.** That is what
+//! makes the nesting free: a project may file by subject (`registry/water.toml`
+//! holding `[[spike]]`, `[[bench]]`, and `[[constant]]` rows) and still query by
+//! kind. Every value is typed against the kinds the declaration layers give, and a
+//! row that does not fit is refused by name.
 //!
 //! # Identity
 //!
-//! A row is identified by its namespace and a slug: `vocab::xpbd`,
-//! `spike::actuator_fit_converges`. Slugs are snake_case and unique within
-//! their namespace.
+//! A row is identified by its origin, its kind and its key: `vocab::xpbd`,
+//! `question::engine::allowed`. A key is a path of one or more names of the
+//! standard, written whole in `id`, and no key of a kind is a proper prefix of
+//! another. A kind is named as its declared key is folded, so `ikiuni-renderer`
+//! is the kind `ikiuni_renderer`.
 //!
-//! That pair is the row's key path, and it is the whole of the row's identity.
-//! The files a registry is written in are no part of it: any number of
-//! `*.toml` files under any names and directories make one registry, and
-//! splitting a file, merging two, renaming one or moving a row to another
-//! changes nothing a reader, a check or a relation sees, except what `pathof`
-//! answers, which is that file. A namespace lists its
-//! rows by key path, never by the order of the files that hold them. One key
-//! path declared in two files is refused, with both files named, and where a
-//! row lives is only ever given as a place to look.
+//! The files a registry is written in are no part of a row's identity: any number
+//! of `*.toml` files under any names and directories make one registry, and
+//! splitting a file, merging two, renaming one or moving a row to another changes
+//! nothing a reader, a check or a relation sees, except what `pathof` answers,
+//! which is that file. A kind lists its rows by key, never by the order of the
+//! files that hold them. One id read twice is refused as `duplicate-id`, naming
+//! every place, and where a row lives is only ever given as a place to look.
 //!
-//! Slugs rather than numbers because a number carries no meaning, and an
+//! Names rather than numbers because a number carries no meaning, and an
 //! identifier carrying no meaning has to be *managed*: never reused, never
 //! renumbered, never reordered, since any of those silently repoints every
-//! reference to it. A slug needs none of that discipline. It says what it
-//! refers to, it survives reordering, and it stays readable in prose.
+//! reference to it. A name needs none of that discipline. It says what it refers
+//! to, it survives reordering, and it stays readable in prose.
 //!
 //! # References
 //!
@@ -47,39 +49,39 @@
 //! - `seed::design::844` selects a line in a file, under a declared root.
 //!
 //! Both resolve at generation and both are checked, so a reference pointing
-//! nowhere is reported rather than rendered as something that looks fine.
-//!
-//! Designed for v2, prototyped here in v1. See
+//! nowhere is reported rather than rendered as something that looks fine. See
 //! `docs/REFERENCE-SYNTAX.md`.
 
 //! # Layout
 //!
-//! Split along the path a row takes rather than by size: it is loaded, its
-//! references are found, those are resolved, the result is rendered, and what
-//! a schema structurally cannot check is validated.
+//! Split along the path a row takes rather than by size: it is read by a carrier
+//! and typed in the gather, its references are found, those are resolved, the
+//! result is rendered, and what rows say about the world outside them is validated.
 
 pub mod append;
-mod bounds;
 mod check;
 mod env;
+pub mod legacy_refs;
 mod load;
 pub mod merge;
 mod model;
-pub mod legacy_refs;
 pub mod refpath;
 mod refs;
 mod render;
 mod resolve;
 mod resolved;
 mod rowref;
-mod schema_replay;
 mod stores;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_world;
+pub mod typed;
 pub mod validate;
 mod writer;
 
-pub use bounds::*;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+
 pub use check::*;
 pub use env::*;
 pub use load::*;
@@ -90,14 +92,10 @@ pub use render::*;
 pub use resolve::*;
 pub use resolved::*;
 pub use rowref::*;
-pub use schema_replay::input_key;
 pub use stores::*;
+pub use typed::*;
 pub use validate::*;
 pub use writer::*;
-
-use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
-use std::path::{Path, PathBuf};
 
 /// The line a generated file carries, by which a later run knows the file as its own.
 pub const GENERATED_MARKER: &str = "AUTO-GENERATED: DO NOT EDIT DIRECTLY";
@@ -132,28 +130,26 @@ pub fn cmd_query(cfg: &dyn RegistryEnv, expr: &str) -> std::process::ExitCode {
         return ExitCode::FAILURE;
     }
 
-    let namespaces = cfg.namespaces();
-    let registry = match cfg.registry_stores().and_then(|s| load_registry_for_expr_from(&s, namespaces, expr)) {
+    let (kinds, _) = Kinds::from_layers(&cfg.declarations());
+    let registry = match cfg
+        .registry_stores()
+        .and_then(|s| load_registry_for_expr_from(&s, &kinds, expr))
+    {
         Ok(r) => r,
         Err(e) => {
             eprintln!("error: {e}");
             return ExitCode::FAILURE;
         },
     };
-    let (registry, _) = resolve_data(
-        namespaces,
-        &registry,
-        cfg.roots(),
-        cfg.repo_root(),
-        cfg.docs_dir(),
-        cfg,
-    );
-    let by_key: std::collections::BTreeMap<&str, &RegistryNamespace> =
-        namespaces.iter().map(|n| (n.key.as_str(), n)).collect();
-
+    // What the read refused is said beside the answer, as the gate would say it, so an answer
+    // short of a row is never silent about why.
+    for r in registry.refusals() {
+        eprintln!("warning [{}]: {r}", r.kind());
+    }
+    let (registry, _) = resolve_data(&registry, cfg.roots(), cfg.repo_root(), cfg.docs_dir(), cfg);
     match resolve_typed(
         expr.trim(),
-        &by_key,
+        &kinds,
         &registry,
         cfg.roots(),
         cfg.repo_root(),
@@ -174,12 +170,12 @@ pub fn cmd_query(cfg: &dyn RegistryEnv, expr: &str) -> std::process::ExitCode {
             // A query naming a column that does not exist is the common
             // mistake, and the columns are right there to list.
             let base = expr.trim().split(['.', ':']).next().unwrap_or("").trim();
-            if let Some(ns) = namespaces.iter().find(|n| n.key == base) {
+            if let Some(ns) = kinds.get(base) {
                 let (columns, rows) = table_cells(ns, &registry);
                 eprintln!("`{base}` has {} rows and these columns:", rows.len());
                 eprintln!("  {}", columns.join(", "));
             } else {
-                let known: Vec<&str> = namespaces.iter().map(|n| n.key.as_str()).collect();
+                let known: Vec<&str> = kinds.iter().map(|k| k.name.as_str()).collect();
                 if !known.is_empty() {
                     eprintln!("namespaces: {}", known.join(", "));
                 }

@@ -6,11 +6,9 @@
 //! Where the registry lives: the directory that stays the default, a directory mounted on a ref,
 //! and the `[[registry.store]]` declaration. Real git and a real bare repository throughout.
 
-use crate::RegistryEnv as _;
 use super::*;
-use crate::Env;
 use crate::test_world::*;
-use crate::{RegistryWriter, load_registry_from, load_registry_in_dir};
+use crate::{Env, RegistryEnv as _, RegistryWriter, load_registry_from, load_registry_in_dir};
 
 #[test]
 fn the_directory_stays_the_default_and_reads_as_it_always_did() {
@@ -31,7 +29,7 @@ fn the_directory_stays_the_default_and_reads_as_it_always_did() {
     }
     let reg = load_registry_from(
         &cfg.registry_stores().unwrap(),
-        &cfg.namespaces,
+        &crate::Kinds::from_layers(&cfg.declarations()).0,
         None,
     )
     .unwrap();
@@ -41,8 +39,16 @@ fn the_directory_stays_the_default_and_reads_as_it_always_did() {
         "ticket::one",
         "ticket::two"
     ]);
+    let walked: Vec<PathBuf> = cfg
+        .registry_stores()
+        .unwrap()
+        .files()
+        .unwrap()
+        .iter()
+        .map(|r| reg_dir.join(r))
+        .collect();
     assert_eq!(
-        reg.files_read,
+        walked,
         [
             reg_dir.join("a/b/y.toml"),
             reg_dir.join("a/x.toml"),
@@ -81,10 +87,14 @@ fn a_mounted_directory_hides_what_the_tree_still_holds_under_its_name() {
     RegistryWriter::new(&cfg, &s)
         .write(&put("ticket/new.toml", &row("fresh", "F")), "m")
         .unwrap();
-    let reg = load_registry_from(&s, &cfg.namespaces, None).unwrap();
+    let reg =
+        load_registry_from(&s, &crate::Kinds::from_layers(&cfg.declarations()).0, None).unwrap();
     assert_eq!(ids(&reg), ["ticket::fresh", "ticket::kept"]);
     assert!(
-        !reg.files_read.contains(&old),
+        !s.files()
+            .unwrap()
+            .iter()
+            .any(|r| cfg.mock_dir.join("registry").join(r) == old),
         "the tree copy is not even listed as read"
     );
 }
@@ -162,15 +172,23 @@ fn a_registry_directory_that_cannot_be_read_is_an_error_and_never_an_empty_regis
     let w = World::new();
     let cfg = w.env_of("a", false);
     // the directory form of the loader, as the integration tests call it
-    let ok = load_registry_in_dir(&cfg.mock_dir, &cfg.namespaces).unwrap();
+    let ok = load_registry_in_dir(
+        &cfg.mock_dir,
+        &crate::Kinds::from_layers(&cfg.declarations()).0,
+    )
+    .unwrap();
     assert!(
-        ok.rows.is_empty(),
+        ok.rows().next().is_none(),
         "control: a project with no rows loads empty"
     );
     // the registry path holds a file where a directory should be, so it cannot be walked
     let registry = cfg.mock_dir.join("registry");
     std::fs::remove_dir_all(&registry).ok();
     std::fs::write(&registry, "not a directory").unwrap();
-    let err = load_registry_in_dir(&cfg.mock_dir, &cfg.namespaces).unwrap_err();
+    let err = load_registry_in_dir(
+        &cfg.mock_dir,
+        &crate::Kinds::from_layers(&cfg.declarations()).0,
+    )
+    .unwrap_err();
     assert!(matches!(err, RegistryStoreError::Store { .. }), "{err}");
 }

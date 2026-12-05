@@ -6,10 +6,9 @@
 //! The one way registry files are written to a store.
 //!
 //! A write to a ref skips the commit gate, because nothing is committed in a work tree, so the
-//! checks the gate runs over the registry data run here instead, before the write (and, for a
-//! directory kept on a ref, the schema check of `taplo` over a copy laid out as the tree would
-//! be): the files
-//! must read as TOML with an `id` on every row, and the registry they make must raise no finding
+//! checks the gate runs over the registry data run here instead, before the write: the files are
+//! read back through the carrier and the gather as the loader would read them, and the registry
+//! they make must raise no finding
 //! of [`validate`], [`validate_row_references`] or [`validate_provenance`] that the registry
 //! before the write raised fewer times. A write that fails them is refused and no store
 //! is touched. A finding the registry already had, as often as it had it, is not the write's,
@@ -38,14 +37,9 @@ use crate::RegistryEnv;
 type Files = Vec<(String, Option<String>)>;
 
 /// A writer of one project's registry, with the checks of that project's config.
-/// The one finding a failed schema check raises.
-const SCHEMA_FINDING: &str = "[schema] the registry does not match its schema";
-
 pub struct RegistryWriter<'a> {
-    cfg:           &'a dyn RegistryEnv,
-    stores:        &'a RegistryStores,
-    /// The lines the last schema check failed with, for the refusal that names it.
-    schema_detail: std::cell::RefCell<Vec<String>>,
+    cfg:    &'a dyn RegistryEnv,
+    stores: &'a RegistryStores,
 }
 
 impl<'a> RegistryWriter<'a> {
@@ -53,7 +47,6 @@ impl<'a> RegistryWriter<'a> {
         Self {
             cfg,
             stores,
-            schema_detail: Default::default(),
         }
     }
 
@@ -90,16 +83,7 @@ impl<'a> RegistryWriter<'a> {
         let after = overlay(before.clone(), changes);
         let old = self.problems(&before, &BTreeSet::new(), on_ref);
         let now = self.problems(&after, &changed, on_ref);
-        // a check that could not run is not a check that found nothing, new finding or not
-        let unrun: Vec<String> = now
-            .iter()
-            .filter(|p| p.starts_with("[schema-unavailable]"))
-            .cloned()
-            .collect();
-        if !unrun.is_empty() {
-            return Err(RegistryStoreError::Refused(unrun));
-        }
-        self.refuse_new(&old, now)?;
+        refuse_new(&old, now)?;
         let hook = Race {
             writer: self,
             held: held.clone(),
@@ -151,178 +135,42 @@ impl<'a> RegistryWriter<'a> {
         Ok(out)
     }
 
-    /// What `taplo` finds in `files` laid out as the registry is in the tree. The gate checks the
-    /// working tree, which does not hold the rows kept on a ref, so a write to a ref runs the same
-    /// check over a copy of the registry as it would stand: the generated config and schemas of the
-    /// tree beside the files.
-    fn schema_problems(&self, files: &Files) -> Vec<String> {
-        let cfg = self.cfg;
-        let scratch = Scratch::new();
-        let mock_rel = cfg
-            .mock_dir()
-            .strip_prefix(cfg.repo_root())
-            .unwrap_or(std::path::Path::new("mock"));
-        let laid = (|| -> std::io::Result<()> {
-            std::fs::copy(
-                cfg.repo_root().join(".taplo.toml"),
-                scratch.0.join(".taplo.toml"),
-            )?;
-            let schemas = |root: &std::path::Path| {
-                crate::env::target_dir(root)
-                    .join("mockspace")
-                    .join("registry-schemas")
-            };
-            let to = schemas(&scratch.0);
-            std::fs::create_dir_all(&to)?;
-            for e in std::fs::read_dir(schemas(cfg.repo_root()))? {
-                let e = e?;
-                std::fs::copy(e.path(), to.join(e.file_name()))?;
-            }
-            for (rel, text) in files {
-                let Some(text) = text else { continue };
-                let at = scratch.0.join(mock_rel).join("registry").join(rel);
-                std::fs::create_dir_all(at.parent().unwrap_or(&scratch.0))?;
-                std::fs::write(at, text)?;
-            }
-            Ok(())
-        })();
-        if let Err(e) = laid {
-            return vec![format!(
-                "[schema-unavailable] the registry could not be laid out for the schema check: {e}"
-            )];
-        }
-        match check_schemas(&scratch.0, cfg.namespaces(), None) {
-            SchemaCheck::Ran { failures } => {
-                // taplo's log is not the same twice: a line it writes in one run is missing from the
-                // next, and it names the copy it read. Only whether it failed is stable, so that is the
-                // finding, and the lines are kept aside to be shown with a refusal.
-                let (scratch_root, tree_root) = (scratch.0.to_string_lossy(), cfg.repo_root().to_string_lossy());
-                let mut seen = BTreeSet::new();
-                let lines: Vec<String> = failures
-                    .into_iter()
-                    .filter(|f| !f.contains("operation failed"))
-                    .map(|f| f.replace(scratch_root.as_ref(), tree_root.as_ref()))
-                    .filter(|f| seen.insert(f.clone()))
-                    .collect();
-                if lines.is_empty() {
-                    return Vec::new();
-                }
-                *self.schema_detail.borrow_mut() = lines;
-                vec![SCHEMA_FINDING.to_string()]
-            },
-            SchemaCheck::Unavailable if files.is_empty() => Vec::new(),
-            SchemaCheck::Unavailable => vec!["[schema-unavailable] taplo is not installed, so the shape of rows on a ref is unverified".to_string()],
-        }
-    }
-
-    /// [`refuse_new`], with the lines of a failed schema check added to what it names.
-    fn refuse_new(&self, old: &[String], new: Vec<String>) -> Result<(), RegistryStoreError> {
-        refuse_new(old, new).map_err(|e| {
-            match e {
-                RegistryStoreError::Refused(mut found)
-                    if found.iter().any(|p| p == SCHEMA_FINDING) =>
-                {
-                    found.extend(
-                        self.schema_detail
-                            .borrow()
-                            .iter()
-                            .map(|l| format!("  taplo: {l}")),
-                    );
-                    RegistryStoreError::Refused(found)
-                },
-                other => other,
-            }
-        })
-    }
-
-    /// What the checks find in `files`. `changed` names the files this write touches, which
-    /// must also read as TOML and give every row an `id`: the loader skips such a file or row
-    /// and says so, and a skipped row is a row the write silently lost.
+    /// What the checks find in `files`, read back through the carrier and the gather as the loader
+    /// would read them. A directory in the tree is read as the files this write touches, every
+    /// refusal of their sources and rows among the findings, since a refused row is a row the
+    /// write silently lost; a directory on a ref, which no commit gate sees, is read whole and held
+    /// to everything the gate holds the tree to.
     fn problems(&self, files: &Files, changed: &BTreeSet<String>, on_ref: bool) -> Vec<String> {
         let cfg = self.cfg;
-        let mut out = Vec::new();
-        let known: BTreeSet<&str> = cfg
-            .namespaces()
+        let (kinds, _) = Kinds::from_layers(&cfg.declarations());
+        let read: Vec<(String, Option<Vec<u8>>)> = files
             .iter()
-            .map(|n| n.key.as_str())
+            .filter(|(r, _)| on_ref || changed.contains(r) || changed.is_empty())
+            .map(|(r, t)| (r.clone(), t.clone().map(String::into_bytes)))
             .collect();
-        for (rel, text) in files.iter().filter(|(r, _)| changed.contains(r)) {
-            let Some(text) = text else { continue };
-            match text.parse::<toml_edit::DocumentMut>() {
-                Err(e) => out.push(format!("[not-toml] {rel} is not valid TOML: {e}")),
-                Ok(doc) => {
-                    for (key, item) in doc.iter().filter(|(k, _)| known.contains(k)) {
-                        let rows = item.as_array_of_tables().into_iter().flat_map(|t| t.iter());
-                        if rows
-                            .into_iter()
-                            .any(|t| t.get("id").and_then(|v| v.as_str()).is_none())
-                        {
-                            out.push(format!(
-                                "[row-without-id] a [[{key}]] row in {rel} has no id"
-                            ));
-                        }
-                    }
-                },
-            }
-        }
-        if !on_ref {
-            return out;
-        }
-        let reg = rows_of_texts(
-            self.stores.root(),
-            files.clone(),
-            cfg.namespaces(),
-            None,
-        );
-        let ns = cfg.namespaces();
-        let findings = validate(ns, &reg)
-            .into_iter()
-            .chain(validate_row_references(&reg, ns))
-            .chain(validate_provenance(
+        let reg = gathered(self.stores.root(), read, &kinds, None);
+        let mut found = validate(&reg);
+        if on_ref {
+            let (view, cycles) =
+                resolve_data(&reg, cfg.roots(), cfg.repo_root(), cfg.docs_dir(), cfg);
+            found.extend(validate_row_references(&view, &kinds));
+            found.extend(validate_provenance(
                 cfg.repo_root(),
                 cfg.roots(),
                 cfg.frozen_roots(),
-                &reg,
-                ns,
+                &view,
+                &kinds,
             ));
-        out.extend(findings.map(|f| format!("[{}] {}", f.kind, f.message)));
-        if on_ref {
             // the gate counts the cycles `resolve_data` names among the registry findings
-            let (_, cycles) = resolve_data(
-                ns,
-                &reg,
-                cfg.roots(),
-                cfg.repo_root(),
-                cfg.docs_dir(),
-                cfg,
-            );
-            out.extend(
-                cycles
-                    .into_iter()
-                    .map(|f| format!("[{}] {}", f.kind, f.message)),
-            );
-            out.extend(self.schema_problems(files));
+            found.extend(cycles);
         }
-        out
-    }
-}
-
-/// A directory under the system temp directory, removed when it goes out of scope.
-struct Scratch(std::path::PathBuf);
-
-impl Scratch {
-    fn new() -> Self {
-        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("mockspace-schema-{}-{n}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
-        Self(dir)
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        // A finding is told apart from a standing one by what it says, not by the line it sits
+        // on: a write that moves a row down a file has not made its refusal new.
+        let line = regex::Regex::new(r":[0-9]+(: |,|$)").expect("a literal pattern");
+        found
+            .into_iter()
+            .map(|f| format!("[{}] {}", f.kind, line.replace_all(&f.message, "$1")))
+            .collect()
     }
 }
 
@@ -346,12 +194,14 @@ fn refuse_new(old: &[String], new: Vec<String>) -> Result<(), RegistryStoreError
     }
     let fresh: Vec<String> = new
         .into_iter()
-        .filter(|p| match had.get_mut(p.as_str()) {
-            Some(n) if *n > 0 => {
-                *n -= 1;
-                false
-            },
-            _ => true,
+        .filter(|p| {
+            match had.get_mut(p.as_str()) {
+                Some(n) if *n > 0 => {
+                    *n -= 1;
+                    false
+                },
+                _ => true,
+            }
         })
         .collect();
     if fresh.is_empty() { Ok(()) } else { Err(RegistryStoreError::Refused(fresh)) }
@@ -436,9 +286,7 @@ impl MergeHook for Race<'_, '_> {
         let on_ref = self.held != ".";
         let old = self.writer.problems(&on_tip, &BTreeSet::new(), on_ref);
         let now = self.writer.problems(&after, &self.changed, on_ref);
-        self.writer
-            .refuse_new(&old, now)
-            .map_err(|e| refuse(e.to_string()))?;
+        refuse_new(&old, now).map_err(|e| refuse(e.to_string()))?;
         Ok(next)
     }
 }

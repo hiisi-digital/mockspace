@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: MPL-2.0     https://mozilla.org/MPL/2.0        contact@hiisi.digital
 //--------------------------------------------------------------------------------------------------
 
-//! An integer field's `min` and `max` reach the generated schema, and taplo enforces
-//! them, as it enforces a closed value set, which holds values of the field's own type; a
+//! An integer field's `min` and `max` are held by the reader of its rows, as it holds
+//! a closed value set, which holds values of the field's own type; a
 //! bound or a listed value declared where it cannot hold is refused at the declaration.
 
 mod common;
@@ -18,13 +18,6 @@ fn write(path: &Path, content: &str) {
         fs::create_dir_all(parent).unwrap();
     }
     fs::write(path, content).unwrap();
-}
-
-fn taplo_present() -> bool {
-    std::env::var("PATH")
-        .unwrap_or_default()
-        .split(':')
-        .any(|d| !d.is_empty() && Path::new(d).join("taplo").exists())
 }
 
 /// A project with one namespace whose `weight` is declared as `field`, and one row
@@ -71,10 +64,6 @@ fn run(root: &Path) -> Output {
 const RANGED: &str = "type = \"integer\"\nmin = 1\nmax = 5";
 
 fn outcome(field: &str, value: &str) -> (bool, String) {
-    assert!(
-        taplo_present(),
-        "the range is enforced by taplo. Install taplo to run this suite."
-    );
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     fixture(tmp.path(), field, value);
     let out = run(tmp.path());
@@ -96,10 +85,7 @@ fn a_value_at_either_end_passes() {
 
 #[test]
 fn a_value_one_past_either_end_is_refused_for_the_range() {
-    for (v, cause) in [
-        ("0", "0 is less than the minimum of 1"),
-        ("6", "6 is greater than the maximum of 5"),
-    ] {
+    for (v, cause) in [("0", "value-out-of-bounds"), ("6", "value-out-of-bounds")] {
         let (ok, err) = outcome(RANGED, v);
         assert!(
             !ok && err.contains(cause),
@@ -119,14 +105,14 @@ fn a_closed_set_of_integers_or_booleans_holds_its_own_type() {
     }
     let (ok, err) = outcome(ints, "3");
     assert!(
-        !ok && err.contains("3 is not one of [1,2]"),
+        !ok && err.contains("value-not-in-set") && err.contains("`3`"),
         "3 is not listed:\n{err}"
     );
     let (ok, err) = outcome("type = \"boolean\"\nvalues = [\"true\"]", "true");
     assert!(ok, "true is listed:\n{err}");
     let (ok, err) = outcome("type = \"boolean\"\nvalues = [\"true\"]", "false");
     assert!(
-        !ok && err.contains("false is not one of [true]"),
+        !ok && err.contains("value-not-in-set") && err.contains("`false`"),
         "false is not listed:\n{err}"
     );
 }

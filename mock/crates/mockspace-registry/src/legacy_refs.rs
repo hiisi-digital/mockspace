@@ -101,11 +101,13 @@ pub fn in_list(value: &str, ctx: &Ctx<'_>) -> Vec<Found> {
             let outcome = expr(item, ctx);
             // an item is a slice of the value, so its offset is where it stands in it
             let start = item.as_ptr() as usize - value.as_ptr() as usize;
-            (outcome != Outcome::Same).then(|| Found {
-                span: start .. start + item.len(),
-                token: item.to_string(),
-                old: item.to_string(),
-                outcome,
+            (outcome != Outcome::Same).then(|| {
+                Found {
+                    span: start .. start + item.len(),
+                    token: item.to_string(),
+                    old: item.to_string(),
+                    outcome,
+                }
             })
         })
         .collect()
@@ -116,10 +118,15 @@ pub fn in_list(value: &str, ctx: &Ctx<'_>) -> Vec<Found> {
 /// the start of a longer one, stays as written.
 #[must_use]
 pub fn apply(text: &str, found: &[Found]) -> String {
-    let mut edits: Vec<(Range<usize>, String)> =
-        found.iter().filter_map(|f| f.rewritten().map(|new| (f.span.clone(), new))).collect();
+    let mut edits: Vec<(Range<usize>, String)> = found
+        .iter()
+        .filter_map(|f| f.rewritten().map(|new| (f.span.clone(), new)))
+        .collect();
     edits.sort_by_key(|(span, _)| span.start);
-    assert!(edits.windows(2).all(|w| w[0].0.end <= w[1].0.start), "two rewrites of one text overlap: {edits:?}");
+    assert!(
+        edits.windows(2).all(|w| w[0].0.end <= w[1].0.start),
+        "two rewrites of one text overlap: {edits:?}"
+    );
     let mut out = text.to_string();
     for (span, new) in edits.into_iter().rev() {
         out.replace_range(span, &new);
@@ -163,7 +170,7 @@ pub fn legacy_row_namespace<'a>(old: &'a str, namespaces: &BTreeSet<&str>) -> Op
         return None;
     }
     let root = *steps(s).first()?;
-    if !namespaces.contains(root) {
+    if !namespaces.contains(crate::typed::fold_name(root).as_str()) {
         return None;
     }
     // a reference into a namespace is read without the roots or the tree, so none are given
@@ -187,14 +194,18 @@ fn expr(old: &str, ctx: &Ctx<'_>) -> Outcome {
         return Outcome::Same;
     }
     for op in ["pathof", "refsto", "sourcesof"] {
-        let Some(rest) = s.strip_prefix(op).and_then(|r| r.strip_prefix('(')) else { continue };
+        let Some(rest) = s.strip_prefix(op).and_then(|r| r.strip_prefix('(')) else {
+            continue;
+        };
         let Some(close) = closing(rest) else {
             return Outcome::Left(format!("`{op}(` is never closed"));
         };
         let (inner, chain) = (&rest[.. close], &rest[close + 1 ..]);
         return match expr(inner, ctx) {
             Outcome::Left(why) => Outcome::Left(why),
-            Outcome::Same | Outcome::Rewritten(_) if inner.trim().is_empty() => Outcome::Left(format!("`{op}` has no argument")),
+            Outcome::Same | Outcome::Rewritten(_) if inner.trim().is_empty() => {
+                Outcome::Left(format!("`{op}` has no argument"))
+            },
             Outcome::Same => same_or(s, format!("{op}({}){chain}", inner.trim())),
             Outcome::Rewritten(new) => Outcome::Rewritten(format!("{op}({new}){chain}")),
         };
@@ -210,10 +221,19 @@ fn expr(old: &str, ctx: &Ctx<'_>) -> Outcome {
     if parts[0] == CRATE_ROOT && parts.len() == 2 {
         return match mockspace_refnames::fold(parts[1]) {
             Some(name) => same_or(s, format!("{CRATE_ROOT}::{name}")),
-            None => Outcome::Left(format!("crate `{}` has no name under the standard", parts[1])),
+            None => {
+                Outcome::Left(format!(
+                    "crate `{}` has no name under the standard",
+                    parts[1]
+                ))
+            },
         };
     }
-    if parts[0] == REGISTRY_ROOT || ctx.namespaces.contains(parts[0]) {
+    if parts[0] == REGISTRY_ROOT
+        || ctx
+            .namespaces
+            .contains(crate::typed::fold_name(parts[0]).as_str())
+    {
         return match refpath::names(&joined) {
             Err(why) => Outcome::Left(why.say(&joined)),
             Ok(_) => Outcome::Same,
@@ -249,7 +269,9 @@ fn same_or(old: &str, new: String) -> Outcome {
 fn citation(parts: &[&str], ctx: &Ctx<'_>) -> Outcome {
     let (root, anchor) = (parts[0], parts[parts.len() - 1]);
     let Some(rel) = ctx.roots.get(root) else {
-        return Outcome::Left(format!("`{root}` is no declared root, so nothing says what this reaches"));
+        return Outcome::Left(format!(
+            "`{root}` is no declared root, so nothing says what this reaches"
+        ));
     };
     if parts.len() < 3 {
         return Outcome::Left("a citation names a root, a path and an anchor".to_string());
@@ -264,7 +286,10 @@ fn citation(parts: &[&str], ctx: &Ctx<'_>) -> Outcome {
     let Ok(under) = file.strip_prefix(&root_dir) else {
         return Outcome::Left(format!("`{}` is not under root `{root}`", file.display()));
     };
-    let comps: Vec<String> = under.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+    let comps: Vec<String> = under
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect();
     let mut names = Vec::new();
     for (i, c) in comps.iter().enumerate() {
         let last = i + 1 == comps.len();
@@ -280,25 +305,36 @@ fn citation(parts: &[&str], ctx: &Ctx<'_>) -> Outcome {
         }
     }
     let (tail, line) = match anchor.strip_prefix('#') {
-        Some(h) if !h.is_empty() => match heading_title(&file, h) {
-            Some((title, at)) => match refpath::heading_name(&title) {
-                Some(name) => (Some(name), Some(at)),
+        Some(h) if !h.is_empty() => {
+            match heading_title(&file, h) {
+                Some((title, at)) => {
+                    match refpath::heading_name(&title) {
+                        Some(name) => (Some(name), Some(at)),
+                        None => {
+                            return Outcome::Left(format!(
+                                "heading `{title}` has no name under the standard (it is empty, opens on an underscore, or holds \
+                         a character outside a-z, 0-9 and _)"
+                            ));
+                        },
+                    }
+                },
                 None => {
                     return Outcome::Left(format!(
-                        "heading `{title}` has no name under the standard (it is empty, opens on an underscore, or holds \
-                         a character outside a-z, 0-9 and _)"
+                        "heading `{h}` is in no heading of {}, so it resolves to nothing today",
+                        file.display()
                     ));
                 },
-            },
-            None => return Outcome::Left(format!("heading `{h}` is in no heading of {}, so it resolves to nothing today", file.display())),
+            }
         },
         Some(_) => return Outcome::Left("an empty heading anchor".to_string()),
-        None => match anchor.parse::<u64>() {
-            Ok(n) if n > 0 && !anchor.starts_with('0') => {
-                names.push(n.to_string());
-                (None, None)
-            },
-            _ => return Outcome::Left(format!("`{anchor}` is neither a heading nor a line")),
+        None => {
+            match anchor.parse::<u64>() {
+                Ok(n) if n > 0 && !anchor.starts_with('0') => {
+                    names.push(n.to_string());
+                    (None, None)
+                },
+                _ => return Outcome::Left(format!("`{anchor}` is neither a heading nor a line")),
+            }
         },
     };
     if let Some(name) = &tail {
@@ -310,7 +346,9 @@ fn citation(parts: &[&str], ctx: &Ctx<'_>) -> Outcome {
     };
     let mut at = read.locate(&root_dir);
     // two files differing only after the first dot: the extension tells them apart
-    if let (Location::Ambiguous(_), Some(named)) = (&at, comps.last().and_then(|c| read.with_extension_of(c))) {
+    if let (Location::Ambiguous(_), Some(named)) =
+        (&at, comps.last().and_then(|c| read.with_extension_of(c)))
+    {
         at = named.locate(&root_dir);
         read = named;
     }
@@ -318,7 +356,11 @@ fn citation(parts: &[&str], ctx: &Ctx<'_>) -> Outcome {
     match at {
         Location::Found(f) if f == file => {},
         Location::Found(f) | Location::NeedlessExtension(f) => {
-            return Outcome::Left(format!("`{new}` would reach {}, not {}", f.display(), file.display()));
+            return Outcome::Left(format!(
+                "`{new}` would reach {}, not {}",
+                f.display(),
+                file.display()
+            ));
         },
         Location::Missing => return Outcome::Left(format!("`{new}` would reach no file")),
         Location::Ambiguous(all) => {
@@ -329,10 +371,13 @@ fn citation(parts: &[&str], ctx: &Ctx<'_>) -> Outcome {
             ));
         },
     }
-    if let (Some(at), Anchor::Heading(h)) = (line, read.anchor()) {
-        if refpath::heading_in(&file, &h).map(|(l, _)| l) != Some(at) {
-            return Outcome::Left(format!("`{new}` would reach another heading than line {at} of {}", file.display()));
-        }
+    if let (Some(at), Anchor::Heading(h)) = (line, read.anchor())
+        && refpath::heading_in(&file, &h).map(|(l, _)| l) != Some(at)
+    {
+        return Outcome::Left(format!(
+            "`{new}` would reach another heading than line {at} of {}",
+            file.display()
+        ));
     }
     Outcome::Rewritten(new)
 }
@@ -349,9 +394,15 @@ fn legacy_locate(root_dir: &Path, path: &str) -> Result<PathBuf, String> {
         Some(p) if !p.as_os_str().is_empty() => root_dir.join(p),
         _ => root_dir.to_path_buf(),
     };
-    let stem = target.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let stem = target
+        .file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let Ok(entries) = fs::read_dir(&dir) else {
-        return Err(format!("`{path}` matches no file under {}", root_dir.display()));
+        return Err(format!(
+            "`{path}` matches no file under {}",
+            root_dir.display()
+        ));
     };
     let mut hits: Vec<PathBuf> = entries
         .filter_map(Result::ok)
@@ -366,9 +417,18 @@ fn legacy_locate(root_dir: &Path, path: &str) -> Result<PathBuf, String> {
         .collect();
     hits.sort();
     match hits.len() {
-        0 => Err(format!("`{path}` matches no file under {}", root_dir.display())),
+        0 => {
+            Err(format!(
+                "`{path}` matches no file under {}",
+                root_dir.display()
+            ))
+        },
         1 => Ok(hits.remove(0)),
-        _ => Err(format!("`{path}` matches several files, so it was ambiguous before and stays so")),
+        _ => {
+            Err(format!(
+                "`{path}` matches several files, so it was ambiguous before and stays so"
+            ))
+        },
     }
 }
 
@@ -382,7 +442,8 @@ fn heading_title(file: &Path, slug: &str) -> Option<(String, usize)> {
             return None;
         }
         let title = t.trim_start_matches('#').trim();
-        (project_slug(title) == slug || refpath::forge_slug(title) == slug).then(|| (title.to_string(), i + 1))
+        (project_slug(title) == slug || refpath::forge_slug(title) == slug)
+            .then(|| (title.to_string(), i + 1))
     })
 }
 

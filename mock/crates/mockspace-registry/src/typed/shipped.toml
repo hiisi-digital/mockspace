@@ -1,0 +1,77 @@
+# The kinds every space has without declaring them, in the same form a config declares its own.
+# A space's declaration of either folds onto this one, key by key.
+
+[[registry.namespace]]
+key = "vocab"
+title = "Vocabulary"
+description = "Small closed sets the project names: the modes, tiers, roles, or phases too few in number to earn a namespace each, and exactly what a reader wants enumerated."
+group_by = "kind"
+
+[[registry.namespace.field]]
+name = "kind"
+type = "string"
+description = "Which closed set this belongs to. Omit when the project has only one."
+
+[[registry.namespace.field]]
+name = "name"
+type = "string"
+required = true
+description = "The term."
+
+[[registry.namespace.field]]
+name = "what"
+type = "string"
+required = true
+description = "What it is, in one line."
+
+[[registry.namespace.field]]
+name = "note"
+type = "string"
+description = "A distinction worth preserving that the one-liner flattens away."
+
+[[registry.namespace.field]]
+name = "provenance"
+type = "ref[]"
+description = "Where the term is defined, when it comes from somewhere rather than being defined by the design itself."
+
+[[registry.namespace]]
+key = "reference"
+title = "External references"
+description = "Work this project rests on: papers, talks, specifications, books. One row per work, cited by however many things use it."
+group_by = "kind"
+
+[[registry.namespace.field]]
+name = "title"
+type = "string"
+required = true
+description = "The work's own title, as published."
+
+[[registry.namespace.field]]
+name = "authors"
+type = "string"
+description = "Authors as published. Omitted where the venue is the author."
+
+[[registry.namespace.field]]
+name = "venue"
+type = "string"
+description = "Journal, conference, publisher, or standards body."
+
+[[registry.namespace.field]]
+name = "year"
+type = "string"
+description = "Year of publication."
+
+[[registry.namespace.field]]
+name = "kind"
+type = "string"
+description = "paper, talk, specification, book, article, or thesis."
+
+[[registry.namespace.field]]
+name = "url"
+type = "string"
+description = "Where it can be reached, when it has a stable address."
+
+[[registry.namespace.field]]
+name = "note"
+type = "string"
+description = "Which part of the work is adopted, or which part deliberately is not."

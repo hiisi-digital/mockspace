@@ -20,7 +20,15 @@ use std::fs;
 use std::path::Path;
 
 use mockspace::registry::{
-    Registry, RegistryNamespace, load_registry_in_dir, referrers, render_table, table_cells, validate,
+    Closed,
+    Kinds,
+    Registry,
+    TextView,
+    load_registry_in_dir,
+    referrers,
+    render_table,
+    table_cells,
+    validate,
     validate_row_references,
 };
 
@@ -76,19 +84,63 @@ impl Row {
 /// nor the order of any file name a layout gives them.
 fn rows() -> Vec<Row> {
     vec![
-        Row { ns: "subject", id: "time", body: "what = \"when things happen\"" },
-        Row { ns: "tenet", id: "the_clock_is_one", body: "subject = \"time\"\ntext = \"one clock\"" },
-        Row { ns: "subject", id: "sky", body: "what = \"what hangs above\"" },
-        Row { ns: "tenet", id: "a_day_has_a_sun", body: "subject = \"sky\"\ntext = \"a sun\"" },
-        Row { ns: "subject", id: "planet", body: "what = \"where it happens\"" },
-        Row { ns: "tenet", id: "up_is_local", body: "subject = \"planet\"\ntext = \"up\"" },
-        Row { ns: "tenet", id: "nights_follow_days", body: "subject = \"sky\"\ntext = \"nights\"" },
+        Row {
+            ns:   "subject",
+            id:   "time",
+            body: "what = \"when things happen\"",
+        },
+        Row {
+            ns:   "tenet",
+            id:   "the_clock_is_one",
+            body: "subject = \"time\"\ntext = \"one clock\"",
+        },
+        Row {
+            ns:   "subject",
+            id:   "sky",
+            body: "what = \"what hangs above\"",
+        },
+        Row {
+            ns:   "tenet",
+            id:   "a_day_has_a_sun",
+            body: "subject = \"sky\"\ntext = \"a sun\"",
+        },
+        Row {
+            ns:   "subject",
+            id:   "planet",
+            body: "what = \"where it happens\"",
+        },
+        Row {
+            ns:   "tenet",
+            id:   "up_is_local",
+            body: "subject = \"planet\"\ntext = \"up\"",
+        },
+        Row {
+            ns:   "tenet",
+            id:   "nights_follow_days",
+            body: "subject = \"sky\"\ntext = \"nights\"",
+        },
         // a grouped namespace whose first slug sits in the group that sorts last, so the order
         // the groups render in is told apart from the order their rows were met in
-        Row { ns: "term", id: "aardvark", body: "kind = \"basics\"\ntext = \"first\"" },
-        Row { ns: "term", id: "ladder", body: "kind = \"advanced\"\ntext = \"second\"" },
-        Row { ns: "term", id: "mid", body: "text = \"no group\"" },
-        Row { ns: "term", id: "zebra", body: "kind = \"basics\"\ntext = \"last\"" },
+        Row {
+            ns:   "term",
+            id:   "aardvark",
+            body: "kind = \"basics\"\ntext = \"first\"",
+        },
+        Row {
+            ns:   "term",
+            id:   "ladder",
+            body: "kind = \"advanced\"\ntext = \"second\"",
+        },
+        Row {
+            ns:   "term",
+            id:   "mid",
+            body: "text = \"no group\"",
+        },
+        Row {
+            ns:   "term",
+            id:   "zebra",
+            body: "kind = \"basics\"\ntext = \"last\"",
+        },
     ]
 }
 
@@ -99,40 +151,53 @@ fn write(path: &Path, text: &str) {
 
 /// Write `rows` as the registry of a fresh mock directory, one `(file, row indexes)` per entry,
 /// and load it.
-fn load(layout: &[(&str, &[usize])]) -> (tempfile::TempDir, Vec<RegistryNamespace>, Registry) {
+fn load(layout: &[(&str, &[usize])]) -> (tempfile::TempDir, Kinds, Registry<Closed>) {
     let dir = mockspace_manifest::scratch::tempdir().expect("a temporary tree");
     let mock = dir.path();
     write(&mock.join("mockspace.toml"), CONFIG);
     let all = rows();
     for (file, idx) in layout {
-        let text: String = idx.iter().map(|&i| all[i].block()).collect::<Vec<_>>().join("\n");
+        let text: String = idx
+            .iter()
+            .map(|&i| all[i].block())
+            .collect::<Vec<_>>()
+            .join("\n");
         write(&mock.join("registry").join(file), &text);
     }
     let cfg = mockspace::config::Config::from_dir(mock);
-    let reg = load_registry_in_dir(mock, &cfg.registry_namespaces)
-        .expect("the registry directory reads");
-    (dir, cfg.registry_namespaces, reg)
+    let reg =
+        load_registry_in_dir(mock, &cfg.registry_kinds).expect("the registry directory reads");
+    (dir, cfg.registry_kinds, reg)
 }
 
 /// Everything the registry answers except where a row was written.
-fn answers(namespaces: &[RegistryNamespace], reg: &Registry) -> String {
+fn answers(namespaces: &Kinds, closed: &Registry<Closed>) -> String {
     let cfg = mockspace::config::Config::from_dir(Path::new("/nonexistent"));
+    let view = TextView::of(closed);
+    let reg = &view;
     let mut out = String::new();
-    for (qualified, row) in &reg.rows {
+    for (qualified, row) in reg.iter() {
         out.push_str(&format!("{qualified} {:?}\n", row.fields));
     }
-    for (ns, ids) in &reg.by_namespace {
+    for (ns, ids) in reg.kinds() {
         out.push_str(&format!("order {ns}: {}\n", ids.join(" ")));
     }
-    for ns in namespaces {
+    for ns in namespaces.iter() {
         let (cols, cells) = table_cells(ns, reg);
-        out.push_str(&format!("table {}: {cols:?} {cells:?}\n", ns.key));
-        out.push_str(&format!("rendered {}:\n{}\n", ns.key, render_table(ns, reg, &cfg)));
+        out.push_str(&format!("table {}: {cols:?} {cells:?}\n", ns.name));
+        out.push_str(&format!(
+            "rendered {}:\n{}\n",
+            ns.name,
+            render_table(namespaces, ns, reg, &cfg)
+        ));
     }
-    for q in reg.rows.keys().filter(|q| q.starts_with("subject::")) {
-        out.push_str(&format!("referrers {q}: {:?}\n", referrers(reg, namespaces, q)));
+    for q in reg.ids().filter(|q| q.starts_with("subject::")) {
+        out.push_str(&format!(
+            "referrers {q}: {:?}\n",
+            referrers(reg, namespaces, q)
+        ));
     }
-    for f in validate(namespaces, reg)
+    for f in validate(closed)
         .into_iter()
         .chain(validate_row_references(reg, namespaces))
     {
@@ -165,15 +230,23 @@ fn the_same_rows_in_one_file_in_many_and_in_nested_directories_are_one_registry(
         base.contains("subject::sky") && base.contains("tenet::up_is_local"),
         "the fixture did not load, so equal answers prove nothing:\n{base}"
     );
-    assert_eq!(base, answers(&many.1, &many.2), "many files differ from one");
-    assert_eq!(base, answers(&nested.1, &nested.2), "nested files differ from one");
+    assert_eq!(
+        base,
+        answers(&many.1, &many.2),
+        "many files differ from one"
+    );
+    assert_eq!(
+        base,
+        answers(&nested.1, &nested.2),
+        "nested files differ from one"
+    );
 }
 
 #[test]
 fn a_namespace_lists_its_rows_by_key_whichever_files_hold_them() {
     let (_d, _ns, reg) = load(&[("a.toml", &[0]), ("b.toml", &[4, 2])]);
     assert_eq!(
-        reg.by_namespace["subject"],
+        TextView::of(&reg).rows_of("subject"),
         ["subject::planet", "subject::sky", "subject::time"],
         "the order follows the files rather than the key paths"
     );
@@ -190,15 +263,17 @@ fn renaming_or_moving_a_file_changes_nothing() {
 fn a_moved_row_keeps_every_relation_pointing_at_it() {
     let at_home = load(&[("tenet.toml", &[1, 3, 5, 6]), ("subject.toml", &[0, 2, 4])]);
     // `sky` leaves the subject file for a file of its own, under a directory
-    let moved = load(&[
-        ("tenet.toml", &[1, 3, 5, 6]),
-        ("subject.toml", &[0, 4]),
-        ("sky/sky.toml", &[2]),
-    ]);
-    let (ns, home, away) = (&at_home.1, &at_home.2, &moved.2);
+    let moved =
+        load(&[("tenet.toml", &[1, 3, 5, 6]), ("subject.toml", &[0, 4]), ("sky/sky.toml", &[2])]);
+    let (home, away) = (TextView::of(&at_home.2), TextView::of(&moved.2));
+    let (ns, home, away) = (&at_home.1, &home, &away);
     let want = ["tenet::a_day_has_a_sun", "tenet::nights_follow_days"];
     assert_eq!(referrers(home, ns, "subject::sky"), want);
-    assert_eq!(referrers(away, ns, "subject::sky"), want, "the move cut a relation");
+    assert_eq!(
+        referrers(away, ns, "subject::sky"),
+        want,
+        "the move cut a relation"
+    );
     assert!(validate_row_references(away, ns).is_empty());
 }
 
@@ -209,18 +284,30 @@ fn one_key_path_in_two_files_is_refused_and_both_files_are_named() {
     write(&mock.join("mockspace.toml"), CONFIG);
     let sky = rows()[2].block();
     write(&mock.join("registry/subject.toml"), &sky);
-    write(&mock.join("registry/elsewhere/in/the/tree/again.toml"), &sky);
+    write(
+        &mock.join("registry/elsewhere/in/the/tree/again.toml"),
+        &sky,
+    );
     let cfg = mockspace::config::Config::from_dir(mock);
-    let reg = load_registry_in_dir(mock, &cfg.registry_namespaces)
-        .expect("the registry directory reads");
+    let reg =
+        load_registry_in_dir(mock, &cfg.registry_kinds).expect("the registry directory reads");
 
-    let findings = validate(&cfg.registry_namespaces, &reg);
-    assert_eq!(findings.len(), 1, "{:?}", findings.iter().map(|f| &f.message).collect::<Vec<_>>());
+    let findings = validate(&reg);
+    assert_eq!(
+        findings.len(),
+        1,
+        "{:?}",
+        findings.iter().map(|f| &f.message).collect::<Vec<_>>()
+    );
     let f = &findings[0];
     assert_eq!(f.kind, "duplicate-id");
     assert!(f.message.contains("subject::sky"), "{}", f.message);
     for file in ["registry/subject.toml", "registry/elsewhere/in/the/tree/again.toml"] {
-        assert!(f.message.contains(file), "{file} is not named in: {}", f.message);
+        assert!(
+            f.message.contains(file),
+            "{file} is not named in: {}",
+            f.message
+        );
     }
 }
 
@@ -235,10 +322,11 @@ fn the_same_row_id_in_two_namespaces_is_two_rows() {
         "[[subject]]\nid = \"sky\"\nwhat = \"x\"\n\n[[tenet]]\nid = \"sky\"\nsubject = \"sky\"\ntext = \"y\"\n",
     );
     let cfg = mockspace::config::Config::from_dir(mock);
-    let reg = load_registry_in_dir(mock, &cfg.registry_namespaces)
-        .expect("the registry directory reads");
-    assert!(reg.duplicates.is_empty(), "{:?}", reg.duplicates);
-    assert!(reg.get("subject::sky").is_some() && reg.get("tenet::sky").is_some());
+    let reg =
+        load_registry_in_dir(mock, &cfg.registry_kinds).expect("the registry directory reads");
+    assert!(validate(&reg).is_empty(), "{:?}", validate(&reg));
+    let view = TextView::of(&reg);
+    assert!(view.get("subject::sky").is_some() && view.get("tenet::sky").is_some());
 }
 
 #[test]
@@ -247,15 +335,21 @@ fn a_grouped_namespace_renders_its_groups_by_group_value_and_its_rows_by_key_pat
     // no group falls under `no group`. Groups follow the group value, so renaming a slug cannot
     // move a group, and each group lists its rows by key path.
     let (_d, ns, reg) = load(&[("one.toml", &[10, 9, 8, 7])]);
-    let term = ns.iter().find(|n| n.key == "term").expect("the grouped namespace");
+    let term = ns.get("term").expect("the grouped namespace");
     let cfg = mockspace::config::Config::from_dir(Path::new("/nonexistent"));
-    let out = render_table(term, &reg, &cfg);
-    let at = |needle: &str| out.find(needle).unwrap_or_else(|| panic!("no `{needle}` in:\n{out}"));
+    let out = render_table(&ns, term, &TextView::of(&reg), &cfg);
+    let at = |needle: &str| {
+        out.find(needle)
+            .unwrap_or_else(|| panic!("no `{needle}` in:\n{out}"))
+    };
     assert!(
         at("### advanced") < at("### basics") && at("### basics") < at("### no group"),
         "groups are not in group-value order:\n{out}"
     );
-    assert!(at("aardvark") < at("zebra"), "rows within a group are not in key path order:\n{out}");
+    assert!(
+        at("aardvark") < at("zebra"),
+        "rows within a group are not in key path order:\n{out}"
+    );
 }
 
 #[test]
@@ -268,22 +362,33 @@ fn renaming_a_slug_does_not_move_a_group() {
         write(&mock.join("mockspace.toml"), CONFIG);
         let text: String = rows()[7 ..]
             .iter()
-            .map(|r| r.block().replace("\"aardvark\"", &format!("\"{first_slug}\"")))
+            .map(|r| {
+                r.block()
+                    .replace("\"aardvark\"", &format!("\"{first_slug}\""))
+            })
             .collect::<Vec<_>>()
             .join("\n");
         write(&mock.join("registry/terms.toml"), &text);
         let cfg = mockspace::config::Config::from_dir(mock);
-        let reg = load_registry_in_dir(mock, &cfg.registry_namespaces)
-            .expect("the registry directory reads");
-        let term = cfg.registry_namespaces.iter().find(|n| n.key == "term").unwrap();
-        render_table(term, &reg, &cfg)
+        let reg =
+            load_registry_in_dir(mock, &cfg.registry_kinds).expect("the registry directory reads");
+        let term = cfg.registry_kinds.get("term").unwrap();
+        render_table(&cfg.registry_kinds, term, &TextView::of(&reg), &cfg)
             .lines()
             .filter(|l| l.starts_with("### "))
             .map(str::to_string)
             .collect::<Vec<_>>()
     };
-    assert_eq!(headings("aardvark"), ["### advanced", "### basics", "### no group"]);
-    assert_eq!(headings("yak"), headings("aardvark"), "a rename moved a group");
+    assert_eq!(headings("aardvark"), [
+        "### advanced",
+        "### basics",
+        "### no group"
+    ]);
+    assert_eq!(
+        headings("yak"),
+        headings("aardvark"),
+        "a rename moved a group"
+    );
 }
 
 #[test]
@@ -311,18 +416,31 @@ text = \"late\"
 ";
     write(&mock.join("registry/terms.toml"), text);
     let cfg = mockspace::config::Config::from_dir(mock);
-    let reg = load_registry_in_dir(mock, &cfg.registry_namespaces)
-        .expect("the registry directory reads");
-    let term = cfg.registry_namespaces.iter().find(|n| n.key == "term").unwrap();
-    let out = render_table(term, &reg, &cfg);
+    let reg =
+        load_registry_in_dir(mock, &cfg.registry_kinds).expect("the registry directory reads");
+    let term = cfg.registry_kinds.get("term").unwrap();
+    let out = render_table(&cfg.registry_kinds, term, &TextView::of(&reg), &cfg);
     let headings: Vec<&str> = out.lines().filter(|l| l.starts_with("### ")).collect();
-    assert_eq!(headings.len(), 3, "the no-group rows merged with a real group:\n{out}");
+    assert_eq!(
+        headings.len(),
+        3,
+        "the no-group rows merged with a real group:\n{out}"
+    );
     assert_eq!(headings[0], "### ungrouped", "{out}");
     assert_eq!(headings[1], "### zzz", "{out}");
     assert_eq!(headings[2], "### no group", "{out}");
-    let at = |needle: &str| out.find(needle).unwrap_or_else(|| panic!("no `{needle}` in:\n{out}"));
-    assert!(at("b_none") > at("c_late"), "no-group rows are not rendered last:\n{out}");
-    assert!(at("a_real") < at("### zzz"), "the real group lost its row:\n{out}");
+    let at = |needle: &str| {
+        out.find(needle)
+            .unwrap_or_else(|| panic!("no `{needle}` in:\n{out}"))
+    };
+    assert!(
+        at("b_none") > at("c_late"),
+        "no-group rows are not rendered last:\n{out}"
+    );
+    assert!(
+        at("a_real") < at("### zzz"),
+        "the real group lost its row:\n{out}"
+    );
 }
 
 /// Takes the machine's git environment out of this process before `main`.

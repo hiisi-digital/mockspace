@@ -53,7 +53,7 @@ fn a_write_the_checks_pass_alone_but_refuse_after_the_rebase_never_lands() {
     RegistryWriter::new(&a, &sa)
         .write(&put("ticket/seed.toml", &row("seed", "S")), "seed")
         .unwrap();
-    load_registry_from(&sb, &b.namespaces, None).unwrap();
+    load_registry_from(&sb, &crate::Kinds::from_layers(&b.declarations()).0, None).unwrap();
     RegistryWriter::new(&a, &sa)
         .write(&put("ticket/a.toml", &row("dup", "A")), "a")
         .unwrap();
@@ -70,7 +70,7 @@ fn a_write_the_checks_pass_alone_but_refuse_after_the_rebase_never_lands() {
 }
 
 #[test]
-fn a_row_the_schema_refuses_never_reaches_the_ref() {
+fn a_row_the_reader_refuses_never_reaches_the_ref() {
     let w = World::new();
     let cfg = w.env_of("a", true);
     let s = stores(&cfg);
@@ -81,7 +81,7 @@ fn a_row_the_schema_refuses_never_reaches_the_ref() {
         .write(&put("ticket/t.toml", bad), "add untitled")
         .unwrap_err();
     assert!(
-        matches!(&err, RegistryStoreError::Refused(f) if f.iter().any(|p| p.starts_with("[schema]"))),
+        matches!(&err, RegistryStoreError::Refused(f) if f.iter().any(|p| p.starts_with("[missing-field]"))),
         "{err}"
     );
     assert_eq!(
@@ -99,7 +99,7 @@ fn a_row_the_schema_refuses_never_reaches_the_ref() {
 }
 
 #[test]
-fn the_checks_that_need_no_taplo_refuse_on_their_own() {
+fn a_file_the_carrier_cannot_read_and_a_row_with_no_id_are_refused() {
     let w = World::new();
     let cfg = w.env_of("a", false);
     let s = RegistryStores::directory(&cfg.mock_dir);
@@ -114,11 +114,13 @@ fn the_checks_that_need_no_taplo_refuse_on_their_own() {
     ];
     let found = writer.problems(&files, &changed, false);
     assert!(
-        found.iter().any(|p| p.starts_with("[not-toml] bad.toml")),
+        found
+            .iter()
+            .any(|p| p.starts_with("[unreadable-source]") && p.contains("bad.toml")),
         "{found:?}"
     );
     assert!(
-        found.iter().any(|p| p.starts_with("[row-without-id]")),
+        found.iter().any(|p| p.starts_with("[missing-id]")),
         "{found:?}"
     );
     assert!(
@@ -197,11 +199,16 @@ fn findings_the_registry_already_had_are_not_new_however_many() {
 /// A document of the tree resolved against the registry as `stores` holds it now, and the tokens
 /// the generation's own scan (`unresolved_in_generated`) finds left in it.
 fn dangling_in(cfg: &Env, stores: &RegistryStores, document: &str) -> Vec<String> {
-    let reg = load_registry_from(stores, &cfg.namespaces, None).unwrap();
+    let reg = load_registry_from(
+        stores,
+        &crate::Kinds::from_layers(&cfg.declarations()).0,
+        None,
+    )
+    .unwrap();
     let rendered = resolve_all(
         document,
-        &cfg.namespaces,
-        &reg,
+        &crate::Kinds::from_layers(&cfg.declarations()).0,
+        &TextView::of(&reg),
         &cfg.roots,
         &cfg.repo_root,
         &cfg.docs_dir,

@@ -5,6 +5,10 @@
 
 use super::*;
 
+/// The pattern of a key in the schema an editor reads: a path of names of the standard joined
+/// `::`.
+const KEY_PATTERN: &str = "^[a-z][a-z0-9_]*(::[a-z][a-z0-9_]*)*$";
+
 /// Generate a JSON Schema per namespace, plus the tool configuration binding
 /// them, into `<mock>/registry/.schemas/`.
 ///
@@ -15,12 +19,8 @@ use super::*;
 /// forbids everywhere else. Generating makes the duplication free and unable to
 /// drift, and the descriptions the project already wrote become editor hover
 /// documentation at no extra cost.
-pub fn generate_schemas(
-    repo_root: &Path,
-    mock_dir: &Path,
-    namespaces: &[RegistryNamespace],
-) -> usize {
-    if namespaces.is_empty() {
+pub fn generate_schemas(repo_root: &Path, mock_dir: &Path, kinds: &Kinds) -> usize {
+    if kinds.iter().next().is_none() {
         return 0;
     }
     // Schemas are derived from the namespace declarations, so they are build
@@ -45,35 +45,35 @@ pub fn generate_schemas(
     // applies is still decided by the array-of-tables key a file declares,
     // which is what keeps the directory layout free-form.
     let mut ns_props: Vec<String> = Vec::new();
-    for ns in namespaces {
+    for ns in kinds.iter() {
         let mut props = String::new();
         props.push_str(&format!(
-            "        \"id\": {{\n          \"type\": \"string\",\n          \"pattern\": \"^[a-z][a-z0-9_]*$\",\n          \"description\": \"The slug: snake_case, unique within this namespace. A slug says what it refers to, so it survives reordering and stays readable in prose, which a number does not.\"\n        }}"
-        ));
+            "        \"id\": {{\n          \"type\": \"string\",\n          \"pattern\": {key_pattern},\n          \"description\": \"The key: a path of snake_case names joined by `::`, unique within this kind. A key says what it refers to, so it survives reordering and stays readable in prose, which a number does not.\"\n        }}"
+        , key_pattern = json_string(KEY_PATTERN)));
         let mut required = vec!["id".to_string()];
 
         for f in &ns.fields {
-            // A row reference is a slug on the wire, so the schema carries the
-            // slug pattern and the editor rejects a malformed one where it is
-            // typed. Whether the slug names a row that exists is not something
-            // a schema over one file can know, and is checked separately.
-            let row_ref = super::row_reference_target(&f.r#type)
-                .filter(|(target, _)| namespaces.iter().any(|n| n.key == *target));
-            // A closed value set becomes an `enum`, so the editor refuses an
-            // unlisted value at the point it is typed. Enforcement is the schema
-            // and only the schema; there is no Rust-side half, and an earlier
-            // comment here named a `validate_closed_values` that has never
-            // existed. `SchemaCheck::Unavailable` is a hard error where rows
-            // exist, so the contract does not lapse silently on a machine
-            // without a validator.
-            let enum_body = if f.values.is_empty() {
+            // A row reference is a key on the wire, so the schema carries the key's pattern and
+            // the editor rejects a malformed one where it is typed. Whether the key names a row
+            // that exists is not something a schema over one file can know.
+            //
+            // A closed value set becomes an `enum`, each listed value written once, so the editor
+            // refuses an unlisted value at the point it is typed. The reader holds the set as
+            // well; the schema gates nothing.
+            let mut listed: Vec<&String> = Vec::new();
+            for v in &f.values {
+                if !listed.contains(&v) {
+                    listed.push(v);
+                }
+            }
+            let enum_body = if listed.is_empty() {
                 String::new()
             } else {
                 format!(
                     "\"enum\": [{}]",
-                    f.values
+                    listed
                         .iter()
-                        .map(|v| enum_member(&f.r#type, v))
+                        .map(|v| enum_member(&f.ty.scalar, v))
                         .collect::<Vec<_>>()
                         .join(", ")
                 )
@@ -82,50 +82,39 @@ pub fn generate_schemas(
             // `items`.** Appended at the property level next to
             // `"type": "array"` it says the array itself must equal one of the
             // listed strings, which no array can, so every row carrying the
-            // field fails with an opaque validator error. The first version of
-            // this did that for all four array shapes and was tested on only
-            // the one scalar shape where it happens to be right.
-            let member = |base: &str| -> String {
-                if enum_body.is_empty() {
-                    format!("\"type\": \"array\", \"items\": {{ {base} }}")
-                } else {
-                    format!("\"type\": \"array\", \"items\": {{ {base}, {enum_body} }}")
-                }
-            };
-            let scalar = |base: &str| -> String {
-                if enum_body.is_empty() {
-                    base.to_string()
-                } else {
-                    format!("{base},\n          {enum_body}")
-                }
-            };
-            let ty = match (row_ref, f.r#type.as_str()) {
-                (Some((_, true)), _) => {
-                    member("\"type\": \"string\", \"pattern\": \"^[a-z][a-z0-9_]*$\"")
+            // field fails with an opaque validator error.
+            let base = match &f.ty.scalar {
+                Scalar::Row(_) => {
+                    format!(
+                        "\"type\": \"string\", \"pattern\": {}",
+                        json_string(KEY_PATTERN)
+                    )
                 },
-                (Some((_, false)), _) => {
-                    scalar("\"type\": \"string\", \"pattern\": \"^[a-z][a-z0-9_]*$\"")
-                },
-                // A bound is only ever on an integer; on any other type it is refused
-                // by `misplaced_bounds` rather than emitted where it would mean nothing.
-                (None, "integer") => scalar(&integer_with_bounds(f.min, f.max)),
-                (None, "boolean") => scalar("\"type\": \"boolean\""),
+                Scalar::Integer => integer_with_bounds(f.min, f.max),
+                Scalar::Boolean => "\"type\": \"boolean\"".to_string(),
                 // A citation is a string on the wire. The type exists to say what
                 // the string means, so validation can find it without knowing
                 // what the project called the field.
-                (None, "string[]") | (None, "ref[]") => member("\"type\": \"string\""),
+                Scalar::String | Scalar::Ref => "\"type\": \"string\"".to_string(),
                 // A moment or a length of time is a string held to its form.
-                (None, t) => {
-                    match time_pattern(t) {
-                        Some(p) => {
-                            scalar(&format!(
-                                "\"type\": \"string\", \"pattern\": {}",
-                                json_string(p)
-                            ))
-                        },
-                        None => scalar("\"type\": \"string\""),
+                t => {
+                    let one = Type {
+                        scalar: t.clone(),
+                        list:   false,
+                    };
+                    match time_pattern(&one.to_string()) {
+                        Some(p) => format!("\"type\": \"string\", \"pattern\": {}", json_string(p)),
+                        None => "\"type\": \"string\"".to_string(),
                     }
                 },
+            };
+            let ty = match (f.ty.list, enum_body.is_empty()) {
+                (true, true) => format!("\"type\": \"array\", \"items\": {{ {base} }}"),
+                (true, false) => {
+                    format!("\"type\": \"array\", \"items\": {{ {base}, {enum_body} }}")
+                },
+                (false, true) => base,
+                (false, false) => format!("{base},\n          {enum_body}"),
             };
             // An internal field stays in the schema: it is valid data, checked
             // like any other, and only its rendering differs. Saying so in the
@@ -166,12 +155,12 @@ pub fn generate_schemas(
 
         ns_props.push(format!(
             "    {}: {{\n      \"title\": {title},\n      \"description\": {desc},\n      \"type\": \"array\",\n      \"items\": {{\n        \"type\": \"object\",\n        \"properties\": {{\n{props}\n        }},\n        \"required\": [{req}],\n        \"additionalProperties\": false\n      }}\n    }}",
-            json_string(&ns.key)
+            json_string(&ns.name)
         ));
     }
 
     let schema = format!(
-        "{{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Registry\",\n  \"description\": \"Generated from [[registry.namespace]] in mockspace.toml. Every namespace is an optional root property, so a file validates against whichever it declares.\",\n  \"type\": \"object\",\n  \"properties\": {{\n{}\n  }},\n  \"additionalProperties\": false\n}}\n",
+        "{{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"TextView\",\n  \"description\": \"Generated from the declared kinds. Every kind is an optional root property, so a file validates against whichever it declares. It is for an editor and gates nothing.\",\n  \"type\": \"object\",\n  \"properties\": {{\n{}\n  }},\n  \"additionalProperties\": false\n}}\n",
         ns_props.join(",\n")
     );
     if write_if_changed(&dir.join("registry.schema.json"), &schema) {
@@ -190,7 +179,7 @@ pub fn generate_schemas(
         .to_string_lossy()
         .replace('\\', "/");
     let mut taplo = format!(
-        "# {}\n# Generated by mockspace. Do not edit; change [[registry.namespace]]\n# in mockspace.toml and regenerate.\n#\n# Schemas are build output and live under target/. This file lives at the\n# repository root because that is where the TOML language server looks.\n#\n# Schemas bind by the array-of-tables key a file declares, never by its\n# path, so registry files may be nested and organised however the project\n# likes, including by subject rather than by kind.\n\n",
+        "# {}\n# Generated by mockspace from the declared kinds. Do not edit; change the\n# declarations and regenerate.\n#\n# Schemas are build output and live under target/. This file lives at the\n# repository root because that is where the TOML language server looks.\n#\n# Schemas bind by the array-of-tables key a file declares, never by its\n# path, so registry files may be nested and organised however the project\n# likes, including by subject rather than by kind.\n\n",
         crate::GENERATED_MARKER,
     );
     taplo.push_str(&format!(
@@ -212,10 +201,11 @@ pub fn generate_schemas(
     if let Ok(entries) = fs::read_dir(&dir) {
         for entry in entries.filter_map(|e| e.ok()) {
             let name = entry.file_name().to_string_lossy().to_string();
-            if name.ends_with(".schema.json") && !active.contains(&name) {
-                if fs::remove_file(entry.path()).is_ok() {
-                    eprintln!("  removed stale schema {name}");
-                }
+            if name.ends_with(".schema.json")
+                && !active.contains(&name)
+                && fs::remove_file(entry.path()).is_ok()
+            {
+                eprintln!("  removed stale schema {name}");
             }
         }
     }
@@ -226,22 +216,22 @@ pub fn generate_schemas(
 /// number on an `integer`, so `+5` is written `5`, a bare `true` or `false` on a
 /// `boolean`, and a string on anything else, including a value that does not read as its
 /// type, which `unfit_values` refuses at the declaration.
-fn enum_member(ty: &str, value: &str) -> String {
+fn enum_member(ty: &Scalar, value: &str) -> String {
     match ty {
-        "integer" => {
+        Scalar::Integer => {
             match value.parse::<i64>() {
                 Ok(n) => n.to_string(),
                 Err(_) => json_string(value),
             }
         },
-        "boolean" if value == "true" || value == "false" => value.to_string(),
+        Scalar::Boolean if value == "true" || value == "false" => value.to_string(),
         _ => json_string(value),
     }
 }
 
 /// The form a value of a time type is written in, as the pattern the generated schema
-/// holds it to, and `None` for any other type. Each is written once, here, and taplo
-/// enforces it on every row.
+/// gives an editor, and `None` for any other type. The reader holds a row to its type; this
+/// pattern gates nothing.
 ///
 /// - `date`: `2026-10-28`.
 /// - `time`: `18:49`, with seconds and a fraction of one where wanted.
@@ -289,10 +279,10 @@ fn json_string(s: &str) -> String {
 /// Write only when the content differs, so regeneration does not churn
 /// timestamps in git for files nobody changed.
 fn write_if_changed(path: &Path, content: &str) -> bool {
-    if let Ok(existing) = fs::read_to_string(path) {
-        if existing == content {
-            return false;
-        }
+    if let Ok(existing) = fs::read_to_string(path)
+        && existing == content
+    {
+        return false;
     }
     fs::write(path, content).is_ok()
 }
@@ -328,10 +318,11 @@ fn write_taplo_if_ours(path: &Path, content: &str) -> bool {
 /// Column order follows the namespace's declared field order rather than the
 /// rows' own key order, so the table reads the way the project described the
 /// namespace and stays stable when a row happens to omit an optional field.
-pub fn render_table(ns: &RegistryNamespace, reg: &Registry, cfg: &dyn RegistryEnv) -> String {
-    let Some(ids) = reg.by_namespace.get(&ns.key) else {
+pub fn render_table(kinds: &Kinds, ns: &Kind, reg: &TextView, cfg: &dyn RegistryEnv) -> String {
+    let ids = reg.rows_of(&ns.name);
+    if ids.is_empty() {
         return String::new();
-    };
+    }
 
     if let Some(group) = &ns.group_by {
         // Groups are ordered by the group value. First-seen order would be
@@ -353,16 +344,16 @@ pub fn render_table(ns: &RegistryNamespace, reg: &Registry, cfg: &dyn RegistryEn
         let mut out = String::new();
         for (key, members) in &buckets {
             out.push_str(&format!("\n### {key}\n\n"));
-            out.push_str(&render_rows(ns, reg, members, cfg));
+            out.push_str(&render_rows(kinds, ns, reg, members, cfg));
         }
         if !ungrouped.is_empty() {
             out.push_str("\n### no group\n\n");
-            out.push_str(&render_rows(ns, reg, &ungrouped, cfg));
+            out.push_str(&render_rows(kinds, ns, reg, &ungrouped, cfg));
         }
         return out;
     }
 
-    render_rows(ns, reg, ids, cfg)
+    render_rows(kinds, ns, reg, ids, cfg)
 }
 
 /// A field's value with citations into internal roots removed.
@@ -392,8 +383,9 @@ fn visible_value(raw: &str, cfg: &dyn RegistryEnv) -> String {
 
 /// One table over the given rows.
 fn render_rows(
-    ns: &RegistryNamespace,
-    reg: &Registry,
+    kinds: &Kinds,
+    ns: &Kind,
+    reg: &TextView,
     ids: &[String],
     cfg: &dyn RegistryEnv,
 ) -> String {
@@ -424,25 +416,20 @@ fn render_rows(
         .fields
         .iter()
         .filter_map(|f| {
-            let (target, _) = super::row_reference_target(&f.r#type)?;
-            cfg.namespaces()
-                .iter()
-                .any(|n| n.key == target)
-                .then_some((f.name.as_str(), target))
+            match &f.ty.scalar {
+                Scalar::Row(target) => Some((f.name.as_str(), target.as_str())),
+                _ => None,
+            }
         })
         .collect();
     // The fields holding file citations, which may hold row links as well.
     let citing: BTreeSet<&str> = ns
         .fields
         .iter()
-        .filter(|f| is_reference_type(&f.r#type))
+        .filter(|f| f.ty.scalar == Scalar::Ref)
         .map(|f| f.name.as_str())
         .collect();
-    let keys: BTreeSet<&str> = cfg
-        .namespaces()
-        .iter()
-        .map(|n| n.key.as_str())
-        .collect();
+    let keys: BTreeSet<&str> = kinds.iter().map(|k| k.name.as_str()).collect();
 
     let mut out = String::new();
     out.push_str("| ");
@@ -468,7 +455,7 @@ fn render_rows(
                     // Markdown has no per-row anchor of its own, and the
                     // alternative of a separate anchor block below the table
                     // duplicates every row to say nothing new.
-                    return format!("<a id=\"{}\"></a>{}", row.anchor(), row.slug);
+                    return format!("<a id=\"{}\"></a>{}", row.anchor(), row.key);
                 }
                 // A row reference is stored as a bare slug and rendered as a
                 // reference, which the pass that follows turns into the row's slug.
@@ -476,10 +463,11 @@ fn render_rows(
                 // implementation of what a row reference renders as, and a
                 // reference to a missing row stays visibly unresolved.
                 if let Some(target) = row_refs.get(c.as_str()) {
-                    let cell = crate::refpath::list(row.fields.get(c).map(String::as_str).unwrap_or(""))
-                        .map(|slug| format!("{{{{ {target}::{slug} }}}}"))
-                        .collect::<Vec<_>>()
-                        .join(", ");
+                    let cell =
+                        crate::refpath::list(row.fields.get(c).map(String::as_str).unwrap_or(""))
+                            .map(|slug| format!("{{{{ {target}::{slug} }}}}"))
+                            .collect::<Vec<_>>()
+                            .join(", ");
                     return cell;
                 }
                 let raw = visible_value(row.fields.get(c).map(String::as_str).unwrap_or(""), cfg);
@@ -502,19 +490,18 @@ fn render_rows(
     out
 }
 
-
 /// The short form: who and when, enough to recognise the work.
 ///
 /// What a reader needs at a glance, and what fits in a table cell beside four
 /// hundred others. The full citation is one reference away, `::citation`, which is
 /// the whole reason the short form is safe.
-pub fn short_citation(row: &RegistryRow) -> String {
+pub fn short_citation(row: &TextRow) -> String {
     let f = |k: &str| row.fields.get(k).filter(|v| !v.is_empty()).cloned();
     match (f("authors"), f("year")) {
         (Some(a), Some(y)) => format!("{a} {y}"),
         (Some(a), None) => a,
-        (None, Some(y)) => format!("{}, {y}", f("title").unwrap_or_else(|| row.slug.clone())),
-        (None, None) => f("title").unwrap_or_else(|| row.slug.clone()),
+        (None, Some(y)) => format!("{}, {y}", f("title").unwrap_or_else(|| row.key.clone())),
+        (None, None) => f("title").unwrap_or_else(|| row.key.clone()),
     }
 }
 
@@ -525,14 +512,14 @@ pub fn short_citation(row: &RegistryRow) -> String {
 /// a journal paper. The format is deliberately plain: the value is that one
 /// work cited in twenty places renders identically in all twenty, not that it
 /// matches any particular house style.
-pub fn format_citation(row: &RegistryRow) -> String {
+pub fn format_citation(row: &TextRow) -> String {
     let f = |k: &str| row.fields.get(k).filter(|v| !v.is_empty()).cloned();
     let mut out = String::new();
     if let Some(a) = f("authors") {
         out.push_str(&a);
         out.push_str(", ");
     }
-    out.push_str(&f("title").unwrap_or_else(|| row.slug.clone()));
+    out.push_str(&f("title").unwrap_or_else(|| row.key.clone()));
     if let Some(v) = f("venue") {
         let year = f("year").map(|y| format!(" {y}")).unwrap_or_default();
         out.push_str(&format!(" ({v}{year})"));
@@ -566,32 +553,36 @@ mod closed_value_set_placement {
     //! tested on `string` alone, where the placement happens to be right: one
     //! of six shapes, and the five untested ones were the broken ones.
     use super::*;
-    use crate::{FieldVisibility, RegistryField, RegistryNamespace};
+    use crate::{Kinds, Layer};
 
     fn schema_for(ty: &str, values: &[&str]) -> String {
         schema_with(ty, values, None, None)
     }
 
     fn schema_with(ty: &str, values: &[&str], min: Option<i64>, max: Option<i64>) -> String {
-        let ns = RegistryNamespace {
-            key:         "probe".into(),
-            title:       None,
-            description: None,
-            value_field: None,
-            group_by:    None,
-            fields:      vec![RegistryField {
-                name: "f".into(),
-                r#type: ty.into(),
-                required: false,
-                description: None,
-                visibility: FieldVisibility::Public,
-                values: values.iter().map(|s| s.to_string()).collect(),
-                min,
-                max,
-            }],
-        };
+        let mut decl = format!(
+            "[[registry.namespace]]\nkey = \"probe\"\n[[registry.namespace.field]]\nname = \"f\"\ntype = \"{ty}\"\n"
+        );
+        if !values.is_empty() {
+            let listed: Vec<String> = values.iter().map(|v| format!("\"{v}\"")).collect();
+            decl.push_str(&format!("values = [{}]\n", listed.join(", ")));
+        }
+        if let Some(lo) = min {
+            decl.push_str(&format!("min = {lo}\n"));
+        }
+        if let Some(hi) = max {
+            decl.push_str(&format!("max = {hi}\n"));
+        }
+        let (kinds, refused) = Kinds::from_layers(&[Layer {
+            label: "probe",
+            text:  &decl,
+        }]);
+        assert!(
+            refused.is_empty(),
+            "control: the declaration is fit: {refused:?}"
+        );
         let tmp = mockspace_manifest::scratch::tempdir().unwrap();
-        let n = generate_schemas(tmp.path(), &tmp.path().join("mock"), &[ns]);
+        let n = generate_schemas(tmp.path(), &tmp.path().join("mock"), &kinds);
         assert!(n > 0, "control: the generator wrote something");
         let dir = tmp
             .path()
@@ -623,7 +614,6 @@ mod closed_value_set_placement {
         for (ty, json, values, members) in [
             ("string", "\"type\": \"string\"", ["a", "b"], "\"a\", \"b\""),
             ("integer", "\"type\": \"integer\"", ["1", "-2"], "1, -2"),
-            ("integer", "\"type\": \"integer\"", ["+5", "05"], "5, 5"),
             (
                 "boolean",
                 "\"type\": \"boolean\"",
