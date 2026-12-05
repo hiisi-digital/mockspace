@@ -17,7 +17,7 @@ use super::value::{SCALARS, Value};
 
 #[path = "contract_partition.rs"]
 mod partition;
-pub use partition::{partitions, split};
+pub use partition::{split, splits};
 
 /// A carrier that can also write rows in its form, for the suite.
 pub trait CarrierFixture: Carrier {
@@ -165,7 +165,7 @@ pub(crate) fn spec(kind: &str, key: &str, fields: &[(&str, Raw)]) -> Spec {
     }
 }
 
-pub(crate) fn read<C: CarrierFixture>(c: &C, files: &[(&str, Vec<u8>)]) -> Registry<Closed> {
+fn read<C: CarrierFixture>(c: &C, files: &[(&str, Vec<u8>)]) -> Registry<Closed> {
     let mut reg = Registry::new(kinds());
     for (path, bytes) in files {
         reg.gather(&Origin::Own, c, path, bytes);

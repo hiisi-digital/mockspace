@@ -158,7 +158,10 @@ impl TextView {
 
     /// Lends `row` under `qualified`, its kind folded as a lookup folds it, without touching the
     /// index of kinds, to a view made by `index_only`.
-    pub fn lend_row(&mut self, qualified: String, row: TextRow) {
+    pub fn lend_row(&mut self, qualified: String, mut row: TextRow) {
+        if let Cow::Owned(kind) = folded(&row.kind) {
+            row.kind = kind;
+        }
         let key = match key_of(&qualified) {
             Cow::Owned(k) => k,
             Cow::Borrowed(_) => qualified,

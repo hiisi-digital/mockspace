@@ -230,13 +230,20 @@ fn the_merge_driver_is_named_and_wired_the_same_by_every_tool() {
 /// of the row, and one id in two files at the line of each copy.
 #[test]
 fn every_finding_about_a_file_points_at_its_line() {
-    let rows = "[[ticket]]\nid = \"one\"\ntitle = \"first\"\n\n[[ticket]]\nid = \"two\"\ntitle = \
+    // a value over lines before a row, and a comment block above one
+    let rows = "[[ticket]]\nid = \"one\"\ntitle = \"\"\"\nfirst,\nover lines\"\"\"\n\n# a \
+                comment\n# over two lines\n[[ticket]]\nid = \"two\"\ntitle = \
                 \"second\"\nneeds = [\"gone\"]\n\n[[ticket]]\nid = \"three\"\ntitle = 3\n";
     let tmp = project(CONFIG, rows);
     let dir = tmp.path().join("mock/registry/ticket");
     std::fs::write(
         dir.join("bad.toml"),
         "[[ticket]]\nid = \"four\"\ntitle = \"x\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("crlf.toml"),
+        "[[ticket]]\r\nid = \"five\"\r\ntitle = \"x\"\r\n\r\n[[ticket]]\r\nid = \"six\"\r\ntitle = 6\r\n",
     )
     .unwrap();
     std::fs::write(
@@ -266,11 +273,17 @@ fn every_finding_about_a_file_points_at_its_line() {
     at.sort();
     assert_eq!(at, [
         ("duplicate-id", "again.toml".to_string(), 2),
-        ("unknown-row-reference", "open.toml".to_string(), 5),
+        ("unknown-row-reference", "open.toml".to_string(), 9),
         ("unreadable-source", "bad.toml".to_string(), 3),
-        ("wrong-type", "open.toml".to_string(), 10),
+        ("wrong-type", "crlf.toml".to_string(), 5),
+        ("wrong-type", "open.toml".to_string(), 14),
     ]);
-    // the finding points at the first copy read, and its message names every copy
+    // the place stands in `source` and `line`, never again in the message
+    for f in &checked.findings {
+        let file = f.source.as_deref().unwrap().display().to_string();
+        assert!(!f.message.contains(&file), "{}: {}", f.kind, f.message);
+    }
+    // the finding points at the first copy read, and its message names the other copy
     let dup = checked
         .findings
         .iter()

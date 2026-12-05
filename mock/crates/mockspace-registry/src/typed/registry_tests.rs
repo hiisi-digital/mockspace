@@ -349,3 +349,19 @@ fn a_row_filed_under_a_hyphenated_kind_is_reached_both_ways() {
         assert_eq!(n_of(&lent, q).as_deref(), Some("3"), "{q}");
     }
 }
+
+/// A lent row's own kind is folded as an inserted one's is, so its `qualified` is the key it is
+/// filed under.
+#[test]
+fn a_lent_row_names_the_kind_it_is_filed_under() {
+    use super::super::text::TextRow;
+    let mut lent = TextView::default().index_only();
+    lent.lend_row("ikiuni-renderer::a_row".into(), TextRow {
+        kind: "ikiuni-renderer".into(),
+        key: "a_row".into(),
+        ..TextRow::default()
+    });
+    let (q, row) = lent.iter().next().expect("the lent row");
+    assert_eq!(row.qualified(), q);
+    assert_eq!(row.kind, "ikiuni_renderer");
+}

@@ -2357,11 +2357,17 @@ fn registry_gate(
                 match key_severity.effective(mode) {
                     Level::Pass => {},
                     Level::Info | Level::Warn => {
-                        eprintln!("  warning [{}]: {}", f.kind, f.message);
+                        eprintln!(
+                            "{}",
+                            registry_scope::printed(&f, registry_scope::Verdict::Warning)
+                        );
                     },
                     Level::Error => {
                         errors += 1;
-                        eprintln!("  ERROR [{}]: {}", f.kind, f.message);
+                        eprintln!(
+                            "{}",
+                            registry_scope::printed(&f, registry_scope::Verdict::Error)
+                        );
                     },
                 }
             }

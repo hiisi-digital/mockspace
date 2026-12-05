@@ -6,40 +6,53 @@
 //! Law 8 of the contract suite: the rows read do not depend on how they are split into files.
 
 use super::super::carrier::Capacity;
+use super::super::kinds::Kinds;
 use super::super::raw::Raw;
-use super::{CarrierFixture, Spec, full, read, spec};
+use super::super::registry::Registry;
+use super::super::row::Origin;
+use super::{CarrierFixture, Spec, full, kinds, spec};
 
-/// Every partition of `0..n` into non-empty blocks, each block in ascending order, the blocks in
-/// the order of their first member: one for each restricted growth string of length `n`.
-pub fn partitions(n: usize) -> Vec<Vec<Vec<usize>>> {
+/// Every way to write the rows `0..n` as an ordered list of files, each an ordered list of one row
+/// or more: every order of the rows, cut into consecutive runs in every way. Each split comes once,
+/// so every partition of the rows into files comes in every order of its files and of each file's
+/// rows: `n! * 2^(n-1)` splits.
+pub fn splits(n: usize) -> Vec<Vec<Vec<usize>>> {
     let mut out = Vec::new();
-    let mut blocks: Vec<Vec<usize>> = Vec::new();
-    grow(0, n, &mut blocks, &mut out);
+    for order in orders(n) {
+        for cuts in 0 .. 1usize << n.saturating_sub(1) {
+            let mut files: Vec<Vec<usize>> = Vec::new();
+            for (i, &row) in order.iter().enumerate() {
+                if i == 0 || cuts & (1 << (i - 1)) != 0 {
+                    files.push(Vec::new());
+                }
+                if let Some(file) = files.last_mut() {
+                    file.push(row);
+                }
+            }
+            out.push(files);
+        }
+    }
     out
 }
 
-fn grow(i: usize, n: usize, blocks: &mut Vec<Vec<usize>>, out: &mut Vec<Vec<Vec<usize>>>) {
-    if i == n {
-        out.push(blocks.clone());
-        return;
+/// Every order of `0..n`.
+fn orders(n: usize) -> Vec<Vec<usize>> {
+    if n == 0 {
+        return vec![Vec::new()];
     }
-    for b in 0 ..= blocks.len() {
-        if b == blocks.len() {
-            blocks.push(vec![i]);
-        } else {
-            blocks[b].push(i);
-        }
-        grow(i + 1, n, blocks, out);
-        if blocks[b].len() == 1 {
-            blocks.pop();
-        } else {
-            blocks[b].pop();
+    let mut out = Vec::new();
+    for shorter in orders(n - 1) {
+        for at in 0 ..= shorter.len() {
+            let mut o = shorter.clone();
+            o.insert(at, n - 1);
+            out.push(o);
         }
     }
+    out
 }
 
 /// The five rows the law splits: three of `every`, one of which is refused for a value out of its
-/// bounds, and two of `vocab`, interleaved so a file of one block holds both kinds.
+/// bounds, and two of `vocab`, interleaved so a file of more than one row can hold both kinds.
 fn rows() -> Vec<Spec> {
     let every = |key: &str| {
         let mut s = full();
@@ -60,67 +73,71 @@ fn rows() -> Vec<Spec> {
 }
 
 /// What a read of the registry gives, for comparing two splits: every row by id and fields, and
-/// the kinds of refusal, sorted.
-type Answer = (Vec<String>, Vec<&'static str>);
+/// every refusal by its kind and what it says past its place, sorted, so the refused row's id is
+/// compared too.
+type Answer = (Vec<String>, Vec<(&'static str, String)>);
 
-fn answer<C: CarrierFixture>(c: &C, files: &[Vec<Spec>]) -> Answer {
-    let written: Vec<(String, Vec<u8>)> = files
-        .iter()
-        .enumerate()
-        .map(|(i, rows)| (format!("part/{i}.x"), c.write(rows)))
-        .collect();
-    let refs: Vec<(&str, Vec<u8>)> = written
-        .iter()
-        .map(|(p, b)| (p.as_str(), b.clone()))
-        .collect();
-    let reg = read(c, &refs);
+fn answer<C: CarrierFixture>(c: &C, kinds: &Kinds, files: &[Vec<Spec>]) -> Answer {
+    let mut reg = Registry::new(kinds.clone());
+    for (i, rows) in files.iter().enumerate() {
+        reg.gather(&Origin::Own, c, &format!("part/{i}.x"), &c.write(rows));
+    }
+    let reg = reg.close();
     let rows = reg
         .rows()
-        .map(|r| format!("{:?} {:?}", r.id(), r.fields()))
+        .map(|r| format!("{}::{} {:?}", r.id().kind(), r.id().key(), r.fields()))
         .collect();
-    let mut refused: Vec<&'static str> = reg.refusals().iter().map(|r| r.kind()).collect();
-    refused.sort_unstable();
+    let mut refused: Vec<(&'static str, String)> = reg
+        .refusals()
+        .iter()
+        .map(|r| (r.kind(), r.detail()))
+        .collect();
+    refused.sort();
     (rows, refused)
 }
 
-/// The rows read are the same, by id and fields, and so are the kinds of refusal, for every
-/// partition of the rows into files the carrier's capacity allows, with the files in order and
-/// reversed and with each file's rows reversed.
+/// The rows read are the same, by id and fields, and so are the refusals, by kind and the row they
+/// name, for every split of the rows into files the carrier's capacity allows: with many rows a
+/// file, every partition in every order of its files and of each file's rows; with one, every
+/// order of the files.
 pub fn split<C: CarrierFixture>(c: &C) -> Result<(), String> {
     let rows = rows();
-    let all: Vec<Vec<Vec<usize>>> = match c.capacity() {
-        Capacity::Many => partitions(rows.len()),
-        Capacity::One => vec![(0 .. rows.len()).map(|i| vec![i]).collect()],
-    };
+    let kinds = kinds();
     let singles: Vec<Vec<Spec>> = rows.iter().map(|s| vec![s.clone()]).collect();
-    let expected = answer(c, &singles);
-    if expected.0.len() != 4 || expected.1 != ["value-out-of-bounds"] {
+    let expected = answer(c, &kinds, &singles);
+    let written = ["every::a", "every::b", "vocab::x", "vocab::y"];
+    let refused_c = matches!(
+        expected.1.as_slice(),
+        [("value-out-of-bounds", said)] if said.contains("every::c")
+    );
+    if expected.0.len() != written.len()
+        || !written
+            .iter()
+            .all(|id| expected.0.iter().any(|r| r.starts_with(&format!("{id} "))))
+        || !refused_c
+    {
         return Err(format!(
-            "the rows split one a file are not the four rows and the one refusal written: \
-             {expected:?}"
+            "the rows read one a file are not the four rows and the one refusal of `every::c` \
+             written: {expected:?}"
         ));
     }
-    for blocks in &all {
-        let files: Vec<Vec<Spec>> = blocks
+    for files in splits(rows.len()) {
+        if c.capacity() == Capacity::One && files.iter().any(|f| f.len() > 1) {
+            continue;
+        }
+        if files.iter().enumerate().all(|(i, f)| f == &[i]) {
+            continue;
+        }
+        let split: Vec<Vec<Spec>> = files
             .iter()
-            .map(|b| b.iter().map(|&i| rows[i].clone()).collect())
+            .map(|f| f.iter().map(|&i| rows[i].clone()).collect())
             .collect();
-        let mut backward = files.clone();
-        backward.reverse();
-        let turned: Vec<Vec<Spec>> = files
-            .iter()
-            .map(|f| f.iter().rev().cloned().collect())
-            .collect();
-        for (how, split) in
-            [("in order", files), ("files reversed", backward), ("rows reversed", turned)]
-        {
-            let got = answer(c, &split);
-            if got != expected {
-                return Err(format!(
-                    "the rows read depend on how they are split into files: {blocks:?} {how} \
-                     gave {got:?}, a file a row gave {expected:?}"
-                ));
-            }
+        let got = answer(c, &kinds, &split);
+        if got != expected {
+            return Err(format!(
+                "the rows read depend on how they are split into files: {files:?} gave {got:?}, \
+                 a file a row gave {expected:?}"
+            ));
         }
     }
     Ok(())

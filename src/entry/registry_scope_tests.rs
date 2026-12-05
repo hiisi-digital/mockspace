@@ -306,3 +306,21 @@ fn a_computed_document_gates_every_reference() {
     assert!(out.iter().all(|f| f.gate == GateScope::Always), "{out:?}");
     assert_eq!(out.len(), 2, "{out:?}");
 }
+
+/// Every registry finding is printed by one function, its place once, before the message.
+#[test]
+fn a_finding_is_printed_with_its_place_once() {
+    let mut f = finding("wrong-type", GateScope::Always);
+    f.line = Some(7);
+    assert_eq!(
+        printed(&f, Verdict::Error),
+        "  ERROR [wrong-type] /r/a.toml:7: m"
+    );
+    f.line = None;
+    assert_eq!(
+        printed(&f, Verdict::Warning),
+        "  warning [wrong-type] /r/a.toml: m"
+    );
+    f.source = None;
+    assert_eq!(printed(&f, Verdict::Error), "  ERROR [wrong-type]: m");
+}

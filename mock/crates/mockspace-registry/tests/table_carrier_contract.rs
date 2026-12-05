@@ -10,7 +10,7 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use mockspace_registry::typed::contract::{self, CarrierFixture, Spec};
-use mockspace_registry::typed::{Capacity, Carried, Carrier, Place, Table};
+use mockspace_registry::typed::{Capacity, Carried, Carrier, Place, Raw, Table};
 
 #[test]
 fn the_table_carrier_keeps_every_law() {
@@ -195,26 +195,118 @@ fn every_law_before_law_8_passes_the_carrier_that_reads_one_kind_a_file() {
     }
 }
 
-/// Every partition of a set of `n` into blocks is drawn once: their counts are the Bell numbers,
-/// each covers the set with no member twice, and no two are the same.
+/// Every split of `n` rows into an ordered list of files, each an ordered list of rows, is drawn
+/// once: `n! * 2^(n-1)` of them, each covering the rows with none twice and no file empty, no two
+/// the same, and every partition of the rows (the Bell numbers) among them in every order.
 #[test]
-fn every_partition_is_drawn_once() {
-    for (n, bell) in [(0, 1), (1, 1), (2, 2), (3, 5), (4, 15), (5, 52), (6, 203)] {
-        let all = contract::partitions(n);
-        assert_eq!(all.len(), bell, "n = {n}");
-        for p in &all {
-            let mut members: Vec<usize> = p.iter().flatten().copied().collect();
+fn every_split_is_drawn_once() {
+    for (n, bell) in [(1, 1), (2, 2), (3, 5), (4, 15), (5, 52)] {
+        let all = contract::splits(n);
+        let factorial: usize = (1 ..= n).product();
+        assert_eq!(all.len(), factorial << (n - 1), "n = {n}");
+        let mut partitions = std::collections::BTreeSet::new();
+        for s in &all {
+            let mut members: Vec<usize> = s.iter().flatten().copied().collect();
             members.sort_unstable();
-            assert_eq!(members, (0 .. n).collect::<Vec<_>>(), "{p:?}");
-            assert!(p.iter().all(|b| !b.is_empty()), "{p:?}");
+            assert_eq!(members, (0 .. n).collect::<Vec<_>>(), "{s:?}");
+            assert!(s.iter().all(|f| !f.is_empty()), "{s:?}");
+            let mut p: Vec<Vec<usize>> = s
+                .iter()
+                .map(|f| {
+                    let mut f = f.clone();
+                    f.sort_unstable();
+                    f
+                })
+                .collect();
+            p.sort();
+            partitions.insert(p);
         }
         let mut seen = all.clone();
         seen.sort();
         seen.dedup();
         assert_eq!(seen.len(), all.len(), "n = {n}");
+        assert_eq!(partitions.len(), bell, "n = {n}");
+    }
+}
+
+/// The table carrier read as a carrier of one row a file is held to every order of the files.
+#[test]
+fn law_8_holds_a_carrier_of_one_row_a_file_to_every_order() {
+    contract::split(&OneAFile).unwrap_or_else(|e| panic!("{e}"));
+}
+
+/// The table carrier, declaring one row a file.
+struct OneAFile;
+
+impl Carrier for OneAFile {
+    fn form(&self) -> &'static str {
+        "table file of one row"
+    }
+
+    fn capacity(&self) -> Capacity {
+        Capacity::One
+    }
+
+    fn read(&self, path: &str, bytes: &[u8]) -> Carried {
+        Table.read(path, bytes)
+    }
+}
+
+impl CarrierFixture for OneAFile {
+    fn write(&self, rows: &[Spec]) -> Vec<u8> {
+        Table.write(rows)
+    }
+
+    fn unreadable(&self) -> Vec<u8> {
+        Table.unreadable()
     }
 }
 
 /// Takes the machine's git environment out of this process before `main`.
 #[path = "../../../../tests/common/ambient.rs"]
 mod ambient;
+
+/// A carrier of one row a file that drops the row `every::b` from the first file read. Only an
+/// order of the files that puts that row first shows it.
+struct DropsBFirst;
+
+impl Carrier for DropsBFirst {
+    fn form(&self) -> &'static str {
+        "planted table file of one row"
+    }
+
+    fn capacity(&self) -> Capacity {
+        Capacity::One
+    }
+
+    fn read(&self, path: &str, bytes: &[u8]) -> Carried {
+        let mut c = Table.read(path, bytes);
+        if path.ends_with("/0.x") {
+            c.rows.retain(|r| r.id != Some(Raw::Str("b".into())));
+        }
+        c
+    }
+}
+
+impl CarrierFixture for DropsBFirst {
+    fn write(&self, rows: &[Spec]) -> Vec<u8> {
+        Table.write(rows)
+    }
+
+    fn unreadable(&self) -> Vec<u8> {
+        Table.unreadable()
+    }
+}
+
+#[test]
+fn law_8_refuses_a_carrier_of_one_row_a_file_that_depends_on_the_order_of_files() {
+    match contract::split(&DropsBFirst) {
+        Ok(()) => panic!("the law passed a carrier that breaks it"),
+        Err(e) => {
+            assert!(
+                e.contains("depend on how they are split into files"),
+                "refused for another reason: {e}"
+            )
+        },
+    }
+}

@@ -19,7 +19,8 @@ pub struct RegistryFinding {
     /// Where to print it from: the file the finding is about, when it has one. Says nothing about
     /// whether the finding gates; `gate` does.
     pub source:  Option<PathBuf>,
-    /// The line of `source` the finding is about, set wherever `source` is.
+    /// The line of `source` the finding is about: set for a finding about a row or a source of the
+    /// registry, from its place; none for one about a whole file, such as a template.
     pub line:    Option<u32>,
     /// Which runs the finding blocks, set where the finding is made.
     pub gate:    GateScope,

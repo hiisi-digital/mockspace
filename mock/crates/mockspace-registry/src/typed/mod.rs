@@ -80,6 +80,7 @@ mod table;
 mod text;
 mod typing;
 mod value;
+mod written;
 
 pub use carrier::*;
 pub(crate) use decl::fold_name;
@@ -92,3 +93,4 @@ pub use row::*;
 pub use table::*;
 pub use text::*;
 pub use value::*;
+pub use written::{WrittenString, strings_written};

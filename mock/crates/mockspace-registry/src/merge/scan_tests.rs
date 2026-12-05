@@ -109,3 +109,93 @@ fn an_empty_table_is_a_block() {
     ]);
     assert_eq!(doc.render(), text);
 }
+
+/// The keys of a file's blocks, as `Key` prints them.
+fn keys_of(text: &str) -> Vec<String> {
+    let doc = Doc::parse(text).unwrap_or_else(|e| panic!("{text:?}: {}", e.0));
+    assert_eq!(doc.render(), text, "the cut lost a byte");
+    doc.keys().iter().map(|k| k.to_string()).collect()
+}
+
+/// The shapes a registry file takes, each cut into the blocks the cut through `toml_edit` gave
+/// before it, byte for byte.
+#[test]
+fn every_shape_of_a_file_is_cut_as_before() {
+    let cases: &[(&str, &[&str])] = &[
+        ("", &[]),
+        ("# a comment and nothing else\n", &[]),
+        ("[[law]]\nid = \"a\"\nmeta.k = 1\nmeta.j.x = 2\n", &[
+            "[[law]] id = \"a\"",
+        ]),
+        (
+            "[[law]]\nid = \"a\"\ntext = \"\"\"\n[[law]]\nid = \"b\"\n\"\"\"\n",
+            &["[[law]] id = \"a\""],
+        ),
+        ("[[law]]\nid = \"a\\u0062\"\n", &["[[law]] id = \"ab\""]),
+        ("[[law]]\n'id' = 'a'\n", &["[[law]] id = \"a\""]),
+        ("[[law]]\r\nid = \"a\"\r\n\r\n[[law]]\r\nid = \"b\"\r\n", &[
+            "[[law]] id = \"a\"",
+            "[[law]] id = \"b\"",
+        ]),
+        (
+            "[[law]]\nid = \"a\"\n[[law.part]]\nn = 1\n[[law.part]]\nn = 2\n[[law]]\nid = \"b\"\n",
+            &["[[law]] id = \"a\"", "[[law]] id = \"b\""],
+        ),
+        ("[a.b]\nk = 1\n[a]\nj = 2\n", &["[a.b]", "[a]"]),
+        ("[t]\n", &["[t]"]),
+        ("x = 1\n[t]\nk = 1\n[t.u]\nv = 2\n", &["[t]"]),
+        (
+            "[[law]]\nid = \"a\"\n[law.meta]\nk = 1\n\n# about b\n[[law]]\nid = \"b\"\n",
+            &["[[law]] id = \"a\"", "[[law]] id = \"b\""],
+        ),
+        ("[[law]]\nid = \"a\"\n[[note]]\nid = \"a\"\n", &[
+            "[[law]] id = \"a\"",
+            "[[note]] id = \"a\"",
+        ]),
+        (
+            "[[law]]\nid = \"a\"\nlist = [\n  1,\n  2,\n]\n[[law]]\nid = \"b\"\n",
+            &["[[law]] id = \"a\"", "[[law]] id = \"b\""],
+        ),
+    ];
+    for (text, want) in cases {
+        assert_eq!(keys_of(text), *want, "{text:?}");
+    }
+}
+
+/// What the cut refuses, it refuses as before; only a parse error's own words are the reader's.
+#[test]
+fn every_file_the_cut_refuses_is_refused_as_before() {
+    for (text, why) in [
+        (
+            "[[law]]\nid = \"a\"\n[[law]]\nid = \"a\"\n",
+            "appears twice in one file",
+        ),
+        ("[[law]]\nname = \"a\"\n", "has no string id"),
+        ("[[law]]\nid = 3\n", "has no string id"),
+        ("[[law]]\nid = true\n", "has no string id"),
+        ("[t]\nk = 1\n[t]\nj = 2\n", "not valid TOML"),
+        ("[[law]\nid = \"a\"\n", "not valid TOML"),
+    ] {
+        let err = Doc::parse(text).unwrap_err();
+        assert!(err.0.contains(why), "{text:?}: {}", err.0);
+    }
+}
+
+/// A file that does not parse is refused at the line and the column the read stopped on.
+#[test]
+fn a_parse_refusal_names_the_line_and_the_column() {
+    let err = Doc::parse("[[law]]\nid = \"a\"\ntext = \"never closed\n").unwrap_err();
+    assert!(
+        err.0.contains("not valid TOML at line 3, column "),
+        "{}",
+        err.0
+    );
+    let at = err.0.split("column ").nth(1).unwrap_or_default();
+    let column: usize = at
+        .split(':')
+        .next()
+        .unwrap_or_default()
+        .parse()
+        .unwrap_or(0);
+    assert!(column > 1, "{}", err.0);
+}

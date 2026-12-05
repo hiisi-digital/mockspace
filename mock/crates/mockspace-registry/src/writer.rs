@@ -169,7 +169,14 @@ impl<'a> RegistryWriter<'a> {
         let line = regex::Regex::new(r":[0-9]+(: |,|$)").expect("a literal pattern");
         found
             .into_iter()
-            .map(|f| format!("[{}] {}", f.kind, line.replace_all(&f.message, "$1")))
+            .map(|f| {
+                let file = f
+                    .source
+                    .as_deref()
+                    .map(|p| format!("{}: ", p.display()))
+                    .unwrap_or_default();
+                format!("[{}] {file}{}", f.kind, line.replace_all(&f.message, "$1"))
+            })
             .collect()
     }
 }

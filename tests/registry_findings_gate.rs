@@ -176,9 +176,17 @@ fn a_file_that_does_not_parse_fails_the_command_naming_it() {
         .lines()
         .find(|l| l.contains("[unreadable-source]"))
         .unwrap_or_else(|| panic!("no unreadable-source finding:\n{text}"));
+    // `  ERROR [unreadable-source] <registry>/broken.toml:3: not read: <why>`, the place once
+    let (head, why) = line
+        .split_once("/registry/broken.toml:3: not read: ")
+        .unwrap_or_else(|| panic!("not printed as ERROR [kind] file:line: message: {line}"));
     assert!(
-        line.contains("ERROR") && line.contains("broken.toml:3"),
-        "the finding does not fail the run at the file and line: {line}"
+        head.starts_with("  ERROR [unreadable-source] /") && !head[1 ..].contains(": "),
+        "not printed as ERROR [kind] file:line: message: {line}"
+    );
+    assert!(
+        !why.contains("broken.toml") && !why.is_empty(),
+        "the place stands twice, or the reason is gone: {line}"
     );
 }
 

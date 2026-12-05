@@ -140,28 +140,29 @@ pub(crate) fn report(
 ) -> (usize, usize) {
     let (mut gated, mut demoted) = (0, 0);
     for f in findings {
-        let at = at(&f);
-        match verdict(&f, changed) {
-            Verdict::Error => {
-                gated += 1;
-                eprintln!("  ERROR [{}]{at}: {}", f.kind, f.message);
-            },
-            Verdict::Warning => {
-                demoted += 1;
-                eprintln!("  warning [{}]{at}: {}", f.kind, f.message);
-            },
+        let level = verdict(&f, changed);
+        match level {
+            Verdict::Error => gated += 1,
+            Verdict::Warning => demoted += 1,
         }
+        eprintln!("{}", printed(&f, level));
     }
     (gated, demoted)
 }
 
-/// Where a finding points, as ` file:line`, ` file` with no line, or nothing.
-fn at(f: &RegistryFinding) -> String {
-    match (&f.source, f.line) {
+/// The one printed line of a finding: `  ERROR [kind] file:line: message`, or `warning` for one
+/// that does not block, with ` file` where it has no line and no place where it has no file.
+pub(crate) fn printed(f: &RegistryFinding, level: Verdict) -> String {
+    let label = match level {
+        Verdict::Error => "ERROR",
+        Verdict::Warning => "warning",
+    };
+    let at = match (&f.source, f.line) {
         (Some(file), Some(line)) => format!(" {}:{line}", file.display()),
         (Some(file), None) => format!(" {}", file.display()),
         (None, _) => String::new(),
-    }
+    };
+    format!("  {label} [{}]{at}: {}", f.kind, f.message)
 }
 
 /// The findings for the references of one generated document that resolved to nothing and were
