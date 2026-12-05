@@ -92,7 +92,7 @@ pub use refs::*;
 pub use render::*;
 pub use resolve::*;
 pub use resolved::*;
-pub use resolver::{PlainIds, ResolveDecl, Resolver};
+pub use resolver::Resolver;
 pub use rowref::*;
 pub use stores::*;
 pub use typed::*;

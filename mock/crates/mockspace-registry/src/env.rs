@@ -40,8 +40,6 @@ pub trait RegistryEnv {
     /// The name of the space the registry is of, the config's `project_name`, by which a reference
     /// names it. `None` where the config names none.
     fn space(&self) -> Option<&str>;
-    /// What an id with no space's name in front means, the config's `[registry.resolve] plain_id`.
-    fn plain_ids(&self) -> crate::resolver::PlainIds;
     /// The stores of this project's registry: its directory, with each `[[registry.store]]`
     /// directory mounted on its ref.
     fn registry_stores(&self) -> Result<crate::RegistryStores, crate::RegistryStoreError> {
@@ -75,8 +73,6 @@ pub struct Env {
     pub internal_roots: BTreeSet<String>,
     /// The space's own name, the config's `project_name`.
     pub space:          Option<String>,
-    /// The `[registry.resolve]` table.
-    pub resolve:        crate::resolver::ResolveDecl,
 }
 
 impl RegistryEnv for Env {
@@ -121,10 +117,6 @@ impl RegistryEnv for Env {
 
     fn space(&self) -> Option<&str> {
         self.space.as_deref()
-    }
-
-    fn plain_ids(&self) -> crate::resolver::PlainIds {
-        self.resolve.plain_id
     }
 }
 
@@ -174,8 +166,7 @@ fn links_by_default() -> bool {
 #[cfg_attr(any(test, feature = "test-support"), derive(serde::Serialize))]
 #[serde(default)]
 pub struct RegistryDecl {
-    pub store:   Vec<RefDecl>,
-    pub resolve: crate::resolver::ResolveDecl,
+    pub store: Vec<RefDecl>,
 }
 
 /// What of a `mockspace.toml` the registry reads; every other key is the engine's and is passed
@@ -271,7 +262,6 @@ impl Env {
         Self {
             config,
             stores: registry.store,
-            resolve: registry.resolve,
             space,
             roots,
             frozen_roots: named(|v| v.frozen).collect(),

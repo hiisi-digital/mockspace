@@ -37,13 +37,12 @@ impl IdPath {
         })
     }
 
-    /// The path of a kind and a key, each already a path of the standard, as a row's id is made.
+    /// The path of a row's kind and key, read by [`IdPath::parse`] as every id is. A row of a
+    /// registry has a kind the registry declares and a key the standard read when the row was
+    /// typed, so the read does not fail on one.
     pub(crate) fn of_row(kind: &str, key: &str) -> IdPath {
-        let mut names = vec![kind.to_string()];
-        names.extend(key.split("::").map(str::to_string));
-        IdPath {
-            names,
-        }
+        IdPath::parse(&format!("{kind}::{key}"))
+            .expect("a row's kind and key are a path of the standard, read when the row was typed")
     }
 
     /// Its names, the root first.

@@ -48,7 +48,7 @@ mod id;
 mod space;
 
 pub use id::IdPath;
-pub use space::{PlainIds, ResolveDecl, SpaceName, Spaces};
+pub use space::{SpaceName, Spaces};
 
 /// What an id answers.
 #[derive(Clone, Debug)]
@@ -83,6 +83,8 @@ pub enum Miss {
     },
     /// No row stands under the id.
     NoRow(String),
+    /// `refsto`'s argument, which answers a space or a field of a row and no row.
+    NotARow(String),
     /// A rule over the whole set withheld the id, a second row of it among them.
     Withheld(RowId),
     /// A name after the key that is no field of the kind, or more than one.
@@ -115,25 +117,18 @@ pub trait Resolve<'r> {
 pub struct Resolver<'r> {
     registry: &'r Registry<Closed>,
     spaces:   Spaces,
-    rule:     PlainIds,
     refused:  Vec<Refusal>,
     citing:   BTreeMap<RowId, Vec<(RowId, String)>>,
 }
 
 impl<'r> Resolver<'r> {
-    /// The resolver of `registry`, the space it is of named `own`, a plain id read by `rule`, and
-    /// `roots` the citation roots no space may be named like.
-    pub fn new(
-        registry: &'r Registry<Closed>,
-        own: Option<&str>,
-        rule: PlainIds,
-        roots: &[&str],
-    ) -> Resolver<'r> {
+    /// The resolver of `registry`, the space it is of named `own`, and `roots` the citation roots
+    /// no space may be named like.
+    pub fn new(registry: &'r Registry<Closed>, own: Option<&str>, roots: &[&str]) -> Resolver<'r> {
         let (spaces, refused) = Spaces::check(registry, own, roots);
         let mut made = Resolver {
             registry,
             spaces,
-            rule,
             refused,
             citing: BTreeMap::new(),
         };
@@ -141,30 +136,24 @@ impl<'r> Resolver<'r> {
         made
     }
 
-    /// The resolver of `registry` with the name, the rule and the roots `env` gives.
+    /// The resolver of `registry` with the name and the roots `env` gives.
     pub fn for_env(registry: &'r Registry<Closed>, env: &dyn RegistryEnv) -> Resolver<'r> {
         let roots: Vec<&str> = env.roots().keys().map(String::as_str).collect();
-        Resolver::new(registry, env.space(), env.plain_ids(), &roots)
+        Resolver::new(registry, env.space(), &roots)
     }
 
     pub const fn spaces(&self) -> &Spaces {
         &self.spaces
     }
 
-    pub const fn rule(&self) -> PlainIds {
-        self.rule
-    }
-
     pub const fn registry(&self) -> &'r Registry<Closed> {
         self.registry
     }
 
-    /// The space a plain id written in `from` is read in: the one place the rule is read.
-    fn plain_space(&self, from: &Origin) -> Origin {
-        match self.rule {
-            PlainIds::WhereWritten => from.clone(),
-            PlainIds::WhereRead => Origin::Own,
-        }
+    /// The space a plain id written in `from` is read in, chosen here alone: the space it is
+    /// written in, so a space's references answer the same read alone and read by another.
+    fn plain_space(from: &Origin) -> Origin {
+        from.clone()
     }
 
     /// What `text`, written in the space `from`, answers.
@@ -176,7 +165,7 @@ impl<'r> Resolver<'r> {
         if let Some(argument) = crate::refpath::operation(text.trim(), "refsto") {
             return match self.resolve(from, argument)? {
                 Target::Row(row) => Ok(Target::Citing(self.citing_of(from, row.id()))),
-                _ => Err(Miss::NoRow(argument.to_string())),
+                _ => Err(Miss::NotARow(argument.to_string())),
             };
         }
         let id = IdPath::parse(text).map_err(Miss::NotAnId)?;
@@ -194,7 +183,7 @@ impl<'r> Resolver<'r> {
                 }
                 (to.clone(), &names[1 ..])
             },
-            None => (self.plain_space(from), names),
+            None => (Resolver::plain_space(from), names),
         };
         let kind = fold_name(&rest[0]);
         let Some(declared) = self.registry.kinds().get(&kind) else {
@@ -292,6 +281,9 @@ impl std::fmt::Display for Miss {
                 )
             },
             Miss::NoRow(id) => write!(f, "no row is `{id}`"),
+            Miss::NotARow(argument) => {
+                write!(f, "`{argument}` answers no row, and `refsto` takes a row")
+            },
             Miss::Withheld(id) => {
                 write!(
                     f,

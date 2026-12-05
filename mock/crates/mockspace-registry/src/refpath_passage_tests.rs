@@ -59,3 +59,82 @@ fn the_last_section_runs_to_the_end_of_the_text() {
         Some("## Next\n\nafter\n")
     );
 }
+
+/// The passage of the heading `name` in `text`, where the first line is the heading tried.
+fn heading(text: &str, name: &str) -> Option<String> {
+    Anchor::Heading(name.into())
+        .passage(text)
+        .map(str::to_string)
+}
+
+#[test]
+fn a_hash_with_no_space_after_it_is_no_heading_and_ends_no_section() {
+    assert_eq!(heading("#tag\n\nbody\n", "tag"), None);
+    let text = "## A\n\nx\n#tag inside\n\ny\n## B\n";
+    assert_eq!(
+        heading(text, "a").as_deref(),
+        Some("## A\n\nx\n#tag inside\n\ny\n")
+    );
+}
+
+#[test]
+fn seven_hashes_are_no_heading_and_six_are() {
+    assert_eq!(heading("####### seven\n\nbody\n", "seven"), None);
+    assert_eq!(
+        heading("###### six\n\nbody\n", "six").as_deref(),
+        Some("###### six\n\nbody\n")
+    );
+}
+
+#[test]
+fn four_spaces_of_indent_are_code_and_three_are_a_heading() {
+    assert_eq!(heading("    # indented\n\nbody\n", "indented"), None);
+    assert_eq!(
+        heading("   # three spaces\n\nbody\n", "three_spaces").as_deref(),
+        Some("   # three spaces\n\nbody\n")
+    );
+}
+
+#[test]
+fn a_tab_after_the_hashes_opens_a_heading_and_a_closing_run_is_no_part_of_its_title() {
+    assert_eq!(
+        heading("#\tTabbed\n\nbody\n", "tabbed").as_deref(),
+        Some("#\tTabbed\n\nbody\n")
+    );
+    assert_eq!(
+        heading("## Closed ##\n\nbody\n", "closed").as_deref(),
+        Some("## Closed ##\n\nbody\n")
+    );
+    assert_eq!(
+        heading("## C# notes\n\nbody\n", "c_notes").as_deref(),
+        Some("## C# notes\n\nbody\n"),
+        "a hash inside the title is the title's"
+    );
+}
+
+#[test]
+fn a_lone_hash_is_an_empty_heading_and_ends_a_section() {
+    assert_eq!(
+        heading("## A\n\nx\n#\n\ny\n", "a").as_deref(),
+        Some("## A\n\nx\n")
+    );
+}
+
+#[test]
+fn an_anchor_resolves_to_the_line_its_passage_starts_at() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("doc.md");
+    std::fs::write(&file, TEXT).unwrap();
+    let line = |a: Anchor| crate::resolve_anchor(&file, &a);
+    assert_eq!(line(Anchor::Heading("the_four_lanes".into())), Some(5));
+    assert_eq!(line(Anchor::Lines(7, 9)), Some(7));
+    assert_eq!(line(Anchor::Lines(0, 0)), None, "a span starting at zero");
+    assert_eq!(
+        line(Anchor::Lines(5, 3)),
+        None,
+        "a span ending before it starts"
+    );
+    assert_eq!(line(Anchor::Lines(1, 99)), None, "a span past the end");
+    std::fs::write(&file, format!("above\n{TEXT}")).unwrap();
+    assert_eq!(line(Anchor::Heading("the_four_lanes".into())), Some(6));
+}

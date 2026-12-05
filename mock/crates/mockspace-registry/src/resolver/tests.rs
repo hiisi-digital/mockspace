@@ -68,7 +68,7 @@ fn the_origins_are_each_space_read_once_and_the_spaces_fold_their_names() {
     );
 }
 
-/// A project whose config writes `project_name` and `[registry.resolve]`, with its mock directory.
+/// A project whose config is `config`, with its mock directory.
 fn project(config: &str) -> (tempfile::TempDir, Env) {
     let dir = tempfile::tempdir().unwrap();
     fs::create_dir_all(dir.path().join(".git")).unwrap();
@@ -79,30 +79,30 @@ fn project(config: &str) -> (tempfile::TempDir, Env) {
 }
 
 #[test]
-fn the_environment_gives_the_spaces_name_and_the_rule_with_where_written_the_default() {
-    let (_d, env) = project("project_name = \"home\"\n");
-    assert_eq!(env.space(), Some("home"));
-    assert_eq!(env.plain_ids(), PlainIds::WhereWritten);
-    let (_d, env) =
-        project("project_name = \"home\"\n[registry.resolve]\nplain_id = \"where-read\"\n");
-    assert_eq!(env.plain_ids(), PlainIds::WhereRead);
-    assert!(
-        Env::from_dir(&project("").0.path().join("mock"))
-            .unwrap()
-            .space()
-            .is_none()
-    );
+fn the_environment_gives_the_spaces_name_and_none_where_the_config_names_none() {
+    let (_d, home) = project("project_name = \"home\"\n");
+    assert_eq!(home.space(), Some("home"));
+    let (_d, unnamed) = project("");
+    assert!(unnamed.space().is_none());
 }
 
 #[test]
-fn an_unknown_key_of_the_resolve_table_is_reported_and_its_known_key_is_not() {
-    let text = "[registry.resolve]\nplain_id = \"where-written\"\nplain_ids = \"where-read\"\n";
-    let found = crate::config_unknown_keys(text);
-    assert_eq!(found.len(), 1, "{found:?}");
+fn refsto_of_a_space_or_a_field_answers_no_row() {
+    let reg = contract::world();
+    let r = home(&reg);
+    for text in ["refsto(home)", "refsto(note::a::text)"] {
+        assert!(
+            matches!(r.resolve(&Origin::Own, text), Err(Miss::NotARow(_))),
+            "`{text}` answered {:?}",
+            r.resolve(&Origin::Own, text)
+        );
+    }
     assert!(
-        found[0].message.contains("`plain_ids`"),
-        "{}",
-        found[0].message
+        matches!(
+            r.resolve(&Origin::Own, "refsto(note::nobody)"),
+            Err(Miss::NoRow(_))
+        ),
+        "control: an argument that answers nothing keeps its own miss"
     );
 }
 
@@ -125,18 +125,200 @@ fn the_check_reports_a_space_named_like_a_kind() {
 
 #[test]
 fn a_space_read_by_another_sees_only_its_own_rows_citing_a_row() {
-    let reg = contract::world();
-    let r = Resolver::new(&reg, Some("home"), PlainIds::default(), &[]);
+    let reg = contract::gathered(&[
+        (&Origin::Own, "home.toml", contract::HOME_ROWS),
+        (
+            &Origin::Own,
+            "h.toml",
+            "[[note]]\nid = \"h\"\nrel = [\"far-side::note::a\"]\n",
+        ),
+        (&contract::far(), "far/rows.toml", contract::FAR_ROWS),
+    ]);
+    let r = home(&reg);
+    assert_eq!(
+        citing_from(&r, &Origin::Own, "refsto(far-side::note::a)"),
+        ["note::h::rel", "note::x::rel", "note::x::see"],
+        "control: the space the registry is of sees every row citing it"
+    );
     let Ok(Target::Citing(all)) = r.resolve(&contract::far(), "refsto(note::a)") else {
         panic!("refsto answers the rows citing a row");
     };
     assert!(
         all.iter().all(|c| c.row.id().origin() == &contract::far()),
-        "{all:?}"
+        "the reading space's `h` leaks through: {all:?}"
     );
     assert_eq!(
         all.len(),
         2,
         "x cites the far side's a by `see` and by `rel`"
     );
+}
+
+/// The resolver of `reg`, the space it is of named `home`.
+fn home(reg: &Registry<Closed>) -> Resolver<'_> {
+    Resolver::new(reg, Some("home"), &[])
+}
+
+/// What `text`, written in `from`, answers as the rows citing a row: each as `kind::key::field`.
+fn citing_from(r: &Resolver<'_>, from: &Origin, text: &str) -> Vec<String> {
+    let Ok(Target::Citing(all)) = r.resolve(from, text) else {
+        panic!("`{text}` answers the rows citing a row");
+    };
+    let mut each: Vec<String> = all
+        .iter()
+        .map(|c| format!("{}::{}", c.row.id().path(), c.field))
+        .collect();
+    each.sort();
+    each
+}
+
+/// One row `a` citing `b` by `cite`, the field and its value as written.
+fn one_edge(field: &str, value: &str) -> Registry<Closed> {
+    let rows = format!("[[note]]\nid = \"a\"\n{field} = {value}\n\n[[note]]\nid = \"b\"\n");
+    contract::gathered(&[(&Origin::Own, "rows.toml", &rows)])
+}
+
+#[test]
+fn refsto_finds_an_edge_through_one_field_typed_as_a_kind_alone() {
+    let reg = one_edge("one", "\"b\"");
+    assert_eq!(citing_from(&home(&reg), &Origin::Own, "refsto(note::b)"), [
+        "note::a::one"
+    ]);
+}
+
+#[test]
+fn refsto_finds_an_edge_through_one_ref_field_alone() {
+    let reg = one_edge("cite", "\"note::b\"");
+    assert_eq!(citing_from(&home(&reg), &Origin::Own, "refsto(note::b)"), [
+        "note::a::cite"
+    ]);
+}
+
+#[test]
+fn refsto_finds_an_edge_through_one_whole_expression_alone() {
+    let reg = one_edge("cite", "\"{{ note::b }}\"");
+    assert_eq!(citing_from(&home(&reg), &Origin::Own, "refsto(note::b)"), [
+        "note::a::cite"
+    ]);
+}
+
+#[test]
+fn a_cycle_names_its_row_its_field_and_the_fields_on_the_way_in_order() {
+    let rows = "[[note]]\nid = \"loop\"\ntext = \"{{ note::loop::label }}\"\nlabel = \"{{ \
+                note::loop::text }}\"\n";
+    let reg = contract::gathered(&[(&Origin::Own, "rows.toml", rows)]);
+    let r = home(&reg);
+    let Err(why) = r.answer(reg.row("note", "loop").unwrap()) else {
+        panic!("a field whose answer leads back to itself is refused");
+    };
+    let cycles: Vec<(&str, &str, Vec<&str>)> = why
+        .iter()
+        .filter_map(|w| {
+            match w {
+                Refusal::ExpressionCycle {
+                    key,
+                    field,
+                    through,
+                    ..
+                } => {
+                    Some((
+                        key.as_str(),
+                        field.as_str(),
+                        through.iter().map(String::as_str).collect(),
+                    ))
+                },
+                _ => None,
+            }
+        })
+        .collect();
+    assert_eq!(cycles, [
+        ("loop", "label", vec![
+            "note::loop::label",
+            "note::loop::text",
+            "note::loop::label"
+        ]),
+        ("loop", "text", vec![
+            "note::loop::text",
+            "note::loop::label",
+            "note::loop::text"
+        ]),
+    ]);
+}
+
+#[test]
+fn every_rows_path_is_the_standards_read_of_its_kind_and_key() {
+    let reg = contract::world();
+    for row in reg.rows() {
+        let path = row.id().path();
+        assert_eq!(IdPath::parse(&path.to_string()).unwrap(), path);
+    }
+}
+
+#[test]
+fn the_refusals_of_an_answer_are_no_finding_kinds() {
+    for kind in ["answer-of-wrong-type", "unresolved-expression", "expression-cycle"] {
+        assert!(
+            !crate::FINDING_KINDS.contains(&kind),
+            "`{kind}` is listed as a finding and nothing reports it"
+        );
+    }
+}
+
+#[test]
+fn a_resolve_table_under_registry_is_an_unknown_key() {
+    let found = crate::config_unknown_keys("[registry.resolve]\nplain_id = \"where-written\"\n");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].message.contains("`resolve`"),
+        "{}",
+        found[0].message
+    );
+}
+
+/// The kinds of what the check finds in `reg` under the config `config`.
+fn checked(config: &str, files: &[(&Origin, &str, &str)]) -> Vec<&'static str> {
+    let (_d, env) = project(config);
+    let (kinds, _) = Kinds::from_layers(&env.declarations());
+    let mut reg = Registry::new(kinds);
+    for (origin, path, text) in files {
+        reg.gather(origin, &Table, path, text.as_bytes());
+    }
+    let reg = reg.close();
+    crate::check(&env, &reg, &TextView::of(&reg), &[], None)
+        .findings
+        .iter()
+        .map(|f| f.kind)
+        .collect()
+}
+
+const NOTE: &str = "[[registry.namespace]]\nkey = \"note\"\n";
+
+#[test]
+fn the_check_reports_a_space_with_no_name() {
+    assert!(checked(NOTE, &[]).contains(&"unnamed-space"));
+    let named = format!("project_name = \"home\"\n{NOTE}");
+    assert!(
+        !checked(&named, &[]).contains(&"unnamed-space"),
+        "control: a named space is no finding"
+    );
+}
+
+#[test]
+fn the_check_reports_a_space_named_like_a_root() {
+    let config = format!("project_name = \"mock\"\n{NOTE}");
+    assert!(checked(&config, &[]).contains(&"space-named-like-a-root"));
+}
+
+#[test]
+fn the_check_reports_two_spaces_under_one_name() {
+    let config = format!("project_name = \"home\"\n{NOTE}");
+    let row = "[[note]]\nid = \"a\"\n";
+    let (one, two) = (
+        Origin::Named("twin".to_string()),
+        Origin::Named("Twin".to_string()),
+    );
+    let found = checked(&config, &[(&one, "a.toml", row), (&two, "b.toml", row)]);
+    assert!(found.contains(&"space-named-twice"), "{found:?}");
+    let alone = checked(&config, &[(&one, "a.toml", row)]);
+    assert!(!alone.contains(&"space-named-twice"), "control: {alone:?}");
 }
