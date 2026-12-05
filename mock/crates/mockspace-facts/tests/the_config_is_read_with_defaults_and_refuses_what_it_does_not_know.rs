@@ -17,7 +17,7 @@ mod helper_run;
 #[path = "common/write.rs"]
 mod helper_write;
 
-use mockspace_facts::{Config, DEFAULT_FORMS};
+use mockspace_facts::{Config, DEFAULT_FORMS, Described};
 
 #[test]
 fn an_empty_config_is_the_default() {
@@ -138,4 +138,24 @@ fn a_directory_is_normalised_and_a_fact_carries_the_normal_form() {
         lines.contains(&"file\tk::a\treg/a.toml".to_string()),
         "{lines:?}"
     );
+}
+
+#[test]
+fn a_root_with_an_empty_name_is_refused_by_name_in_both_shapes() {
+    let root = "[[root]]\nname = \"\"\nunder = \"x\"\n";
+    let first = Config::from_text(root).unwrap_err().to_string();
+    assert!(
+        first.contains("root.name") && first.contains("empty"),
+        "{first}"
+    );
+    let declared = format!("space = \"here\"\n[registry]\ndir = \"r\"\n{root}");
+    let second = Described::from_text(&declared)
+        .err()
+        .expect("accepted")
+        .to_string();
+    assert!(
+        second.contains("root.name") && second.contains("empty"),
+        "{second}"
+    );
+    assert!(Config::from_text("[[root]]\nname = \"n\"\nunder = \"x\"\n").is_ok());
 }

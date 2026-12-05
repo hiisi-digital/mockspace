@@ -381,7 +381,13 @@ fn root_of(pairs: &[(String, Value)]) -> Result<Root, ConfigRefusal> {
     let (mut name, mut under) = (None, None);
     for (key, value) in pairs {
         match key.as_str() {
-            "name" => name = Some(text("root.name", value)?),
+            "name" => {
+                let given = text("root.name", value)?;
+                if given.is_empty() {
+                    return Err(ConfigRefusal("`root.name` is empty".to_string()));
+                }
+                name = Some(given);
+            },
             "under" => under = Some(directory("root.under", value)?),
             other => return Err(ConfigRefusal(format!("unknown key `root.{other}`"))),
         }
