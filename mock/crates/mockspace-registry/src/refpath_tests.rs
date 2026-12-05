@@ -10,24 +10,49 @@ use super::*;
 /// The `conformance/` directory of the `letkajenkka` this crate builds against: the version the
 /// lockfile pins, in the source cargo unpacked from the registry it came from.
 fn conformance_dir() -> PathBuf {
-    let lock = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../Cargo.lock")).expect("the lockfile");
+    let lock =
+        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../Cargo.lock"))
+            .expect("the lockfile");
     let lock: toml_edit::DocumentMut = lock.parse().expect("the lockfile is toml");
     let package = lock
         .get("package")
         .and_then(|p| p.as_array_of_tables())
-        .and_then(|all| all.iter().find(|p| p.get("name").and_then(|n| n.as_str()) == Some("letkajenkka")))
+        .and_then(|all| {
+            all.iter()
+                .find(|p| p.get("name").and_then(|n| n.as_str()) == Some("letkajenkka"))
+        })
         .expect("the lockfile holds letkajenkka");
-    let version = package.get("version").and_then(|v| v.as_str()).expect("a version");
-    let source = package.get("source").and_then(|v| v.as_str()).unwrap_or_default();
-    assert!(source.starts_with("registry+"), "letkajenkka is taken from a registry, and the lockfile says {source:?}");
-    let home = std::env::var_os("CARGO_HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(std::env::var("HOME").expect("a home")).join(".cargo"));
+    let version = package
+        .get("version")
+        .and_then(|v| v.as_str())
+        .expect("a version");
+    let source = package
+        .get("source")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default();
+    assert!(
+        source.starts_with("registry+"),
+        "letkajenkka is taken from a registry, and the lockfile says {source:?}"
+    );
+    let home = std::env::var_os("CARGO_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(std::env::var("HOME").expect("a home")).join(".cargo"));
     let sources = home.join("registry/src");
     fs::read_dir(&sources)
         .expect("cargo's registry sources")
         .filter_map(Result::ok)
-        .map(|e| e.path().join(format!("letkajenkka-{version}")).join("conformance"))
+        .map(|e| {
+            e.path()
+                .join(format!("letkajenkka-{version}"))
+                .join("conformance")
+        })
         .find(|p| p.is_dir())
-        .unwrap_or_else(|| panic!("letkajenkka {version} is unpacked under {} with its conformance/", sources.display()))
+        .unwrap_or_else(|| {
+            panic!(
+                "letkajenkka {version} is unpacked under {} with its conformance/",
+                sources.display()
+            )
+        })
 }
 
 /// `(name, query, error, plain names)` of every case in the suite that is a path of names or an
@@ -38,21 +63,42 @@ fn cases() -> Vec<(String, String, Option<String>, Option<Vec<String>>)> {
     for file in ["idents.toml", "selectors.toml", "sets.toml", "structure.toml"] {
         let text = fs::read_to_string(dir.join(file)).expect("a conformance file");
         let doc: toml_edit::DocumentMut = text.parse().expect("conformance toml");
-        let Some(list) = doc.get("case").and_then(|c| c.as_array_of_tables()) else { continue };
+        let Some(list) = doc.get("case").and_then(|c| c.as_array_of_tables()) else {
+            continue;
+        };
         for case in list {
-            let name = case.get("name").and_then(|v| v.as_str()).unwrap_or_default().to_string();
-            let query = case.get("query").and_then(|v| v.as_str()).unwrap_or_default().to_string();
-            let error = case.get("error").and_then(|v| v.as_str()).map(str::to_string);
-            let plain = case.get("steps").and_then(|s| s.as_array()).and_then(|steps| {
-                steps
-                    .iter()
-                    .map(|s| {
-                        let t = s.as_inline_table()?;
-                        let plain = t.get("selector")?.as_str()? == "ident" && !t.contains_key("constraints");
-                        plain.then(|| t.get("value").and_then(|v| v.as_str()).map(str::to_string)).flatten()
-                    })
-                    .collect::<Option<Vec<_>>>()
-            });
+            let name = case
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string();
+            let query = case
+                .get("query")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string();
+            let error = case
+                .get("error")
+                .and_then(|v| v.as_str())
+                .map(str::to_string);
+            let plain = case
+                .get("steps")
+                .and_then(|s| s.as_array())
+                .and_then(|steps| {
+                    steps
+                        .iter()
+                        .map(|s| {
+                            let t = s.as_inline_table()?;
+                            let plain = t.get("selector")?.as_str()? == "ident"
+                                && !t.contains_key("constraints");
+                            plain
+                                .then(|| {
+                                    t.get("value").and_then(|v| v.as_str()).map(str::to_string)
+                                })
+                                .flatten()
+                        })
+                        .collect::<Option<Vec<_>>>()
+                });
             out.push((name, query, error, plain));
         }
     }
@@ -70,7 +116,7 @@ fn every_conformance_case_that_is_a_refusal_is_refused_with_its_name() {
         // An operation's own failures are the operation reader's, and an operation text is no path
         let got = names(&query);
         match got {
-            Err(Refusal::Syntax(e)) => assert_eq!(e.name(), want, "{name}: `{query}`"),
+            Err(NotAReference::Syntax(e)) => assert_eq!(e.name(), want, "{name}: `{query}`"),
             other => panic!("{name}: `{query}` should be refused as {want}, got {other:?}"),
         }
         checked += 1;
@@ -85,7 +131,11 @@ fn every_conformance_case_that_is_a_plain_path_gives_its_names() {
     let mut checked = 0;
     for (name, query, _, plain) in cases() {
         let Some(want) = plain else { continue };
-        let got: Vec<String> = names(&query).unwrap_or_else(|e| panic!("{name}: {e:?}")).iter().map(|s| (*s).to_string()).collect();
+        let got: Vec<String> = names(&query)
+            .unwrap_or_else(|e| panic!("{name}: {e:?}"))
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect();
         assert_eq!(got, want, "{name}: `{query}`");
         checked += 1;
     }
@@ -96,18 +146,38 @@ fn every_conformance_case_that_is_a_plain_path_gives_its_names() {
 // reference into the namespace `ikiuni-renderer`, named after its directory, reaches nothing.
 #[test]
 fn a_root_in_the_host_s_naming_is_read_as_written_and_nothing_after_it_is() {
-    assert_eq!(names("ikiuni-renderer::c_one").ok(), Some(vec!["ikiuni-renderer", "c_one"]));
-    assert_eq!(names("ikiuni-renderer::design::a_b").ok(), Some(vec!["ikiuni-renderer", "design", "a_b"]));
-    assert!(names("ikiuni-renderer::c-one").is_err(), "a hyphen past the root");
-    assert!(names("ikiuni-renderer").is_err(), "one name is a slug, the standard's spelling alone");
+    assert_eq!(
+        names("ikiuni-renderer::c_one").ok(),
+        Some(vec!["ikiuni-renderer", "c_one"])
+    );
+    assert_eq!(
+        names("ikiuni-renderer::design::a_b").ok(),
+        Some(vec!["ikiuni-renderer", "design", "a_b"])
+    );
+    assert!(
+        names("ikiuni-renderer::c-one").is_err(),
+        "a hyphen past the root"
+    );
+    assert!(
+        names("ikiuni-renderer").is_err(),
+        "one name is a slug, the standard's spelling alone"
+    );
     assert!(!crate::is_valid_slug("c-one"));
 }
 
 // Mutation: reading the first operand of `names` as a path whatever its shape lets a set through.
 #[test]
 fn a_set_a_wildcard_a_constraint_and_an_operation_are_no_plain_path() {
-    for text in ["foo::{a, b}", "foo::*", "foo::**", "foo::<shape>", "join(foo::a)", "foo::3", "foo::1..2"] {
-        assert_eq!(names(text), Err(Refusal::NotPlain), "{text}");
+    for text in [
+        "foo::{a, b}",
+        "foo::*",
+        "foo::**",
+        "foo::<shape>",
+        "join(foo::a)",
+        "foo::3",
+        "foo::1..2",
+    ] {
+        assert_eq!(names(text), Err(NotAReference::NotPlain), "{text}");
     }
 }
 
@@ -116,7 +186,10 @@ fn a_set_a_wildcard_a_constraint_and_an_operation_are_no_plain_path() {
 // and refuses the second as unterminated.
 #[test]
 fn an_operation_is_read_by_the_standard_with_exactly_one_argument() {
-    assert_eq!(operation("refsto(reg::spike::foo)", "refsto"), Some("reg::spike::foo"));
+    assert_eq!(
+        operation("refsto(reg::spike::foo)", "refsto"),
+        Some("reg::spike::foo")
+    );
     assert_eq!(operation("refsto(a::b, c::d)", "refsto"), None);
     assert_eq!(operation("refsto()", "refsto"), None);
     assert_eq!(operation("refsto(a::b)::c", "refsto"), None);
@@ -143,8 +216,16 @@ fn a_root_is_the_first_name_of_a_text_the_standard_reads_as_a_path() {
 #[test]
 fn a_root_in_the_hosts_naming_is_the_root_of_its_reference() {
     assert_eq!(root("ikiuni-renderer::a_row"), Some("ikiuni-renderer"));
-    assert_eq!(root("ikiuni-renderer::c-one"), None, "a hyphen past the root");
-    assert_eq!(root("ikiuni-renderer"), None, "a slug on its own keeps the standard's set");
+    assert_eq!(
+        root("ikiuni-renderer::c-one"),
+        None,
+        "a hyphen past the root"
+    );
+    assert_eq!(
+        root("ikiuni-renderer"),
+        None,
+        "a slug on its own keeps the standard's set"
+    );
 }
 
 // An operation over a row of a hyphenated namespace is read as an operation, its argument as
@@ -154,20 +235,47 @@ fn a_root_in_the_hosts_naming_is_the_root_of_its_reference() {
 // into the operation's name or reading a misnamed operation gives `Some` for the last two.
 #[test]
 fn an_operation_reads_an_argument_whose_root_is_in_the_hosts_naming() {
-    assert_eq!(operation("pathof(slot::a_row)", "pathof"), Some("slot::a_row"));
-    assert_eq!(operation("pathof(ikiuni-renderer::a_row)", "pathof"), Some("ikiuni-renderer::a_row"));
-    assert_eq!(operation("refsto(ikiuni-renderer::a_row)", "pathof"), None, "another operation");
-    assert_eq!(operation("path-of(ikiuni-renderer::a_row)", "pathof"), None, "a hyphen in the name");
-    assert_eq!(names("ikiuni-renderer::c-one").ok(), None, "the query inside refuses a hyphen past the root");
+    assert_eq!(
+        operation("pathof(slot::a_row)", "pathof"),
+        Some("slot::a_row")
+    );
+    assert_eq!(
+        operation("pathof(ikiuni-renderer::a_row)", "pathof"),
+        Some("ikiuni-renderer::a_row")
+    );
+    assert_eq!(
+        operation("refsto(ikiuni-renderer::a_row)", "pathof"),
+        None,
+        "another operation"
+    );
+    assert_eq!(
+        operation("path-of(ikiuni-renderer::a_row)", "pathof"),
+        None,
+        "a hyphen in the name"
+    );
+    assert_eq!(
+        names("ikiuni-renderer::c-one").ok(),
+        None,
+        "the query inside refuses a hyphen past the root"
+    );
 }
 
 // Mutation: dropping the hyphen-to-underscore fold from `heading_name`, or keeping the `_` out of
 // the forge slug, gives `no_std-no-alloc`, which is no name.
 #[test]
 fn a_heading_is_named_by_its_forge_slug_folded() {
-    assert_eq!(heading_name("The four lanes").as_deref(), Some("the_four_lanes"));
-    assert_eq!(heading_name("no_std, no alloc").as_deref(), Some("no_std_no_alloc"));
-    assert_eq!(heading_name("Warm's objective").as_deref(), Some("warms_objective"));
+    assert_eq!(
+        heading_name("The four lanes").as_deref(),
+        Some("the_four_lanes")
+    );
+    assert_eq!(
+        heading_name("no_std, no alloc").as_deref(),
+        Some("no_std_no_alloc")
+    );
+    assert_eq!(
+        heading_name("Warm's objective").as_deref(),
+        Some("warms_objective")
+    );
     assert_eq!(heading_name("2026 plan").as_deref(), Some("t2026_plan"));
     assert_eq!(heading_name("_private"), None);
     assert_eq!(forge_slug("no_std, no alloc"), "no_std-no-alloc");
@@ -185,7 +293,7 @@ fn the_spelling_before_the_standard_is_refused_naming_the_migration() {
         "mock :: design :: 12",
     ] {
         let why = FileRef::read(old).unwrap_err();
-        assert!(matches!(why, Refusal::Syntax(_)), "{old}: {why:?}");
+        assert!(matches!(why, NotAReference::Syntax(_)), "{old}: {why:?}");
         assert!(why.say(old).contains(MIGRATION), "{old}");
     }
 }
@@ -213,7 +321,15 @@ fn a_citation_is_a_root_a_path_and_an_anchor() {
 // Mutation: accepting a two-step text as a citation makes `std::mem` and `ns::slug` citations.
 #[test]
 fn a_text_with_no_path_or_no_anchor_is_no_citation() {
-    for text in ["std::mem", "seed", "seed::design::0", "seed::design::5..2", "seed::*::1", "seed::{a, b}::1", "seed::design::<x>"] {
+    for text in [
+        "std::mem",
+        "seed",
+        "seed::design::0",
+        "seed::design::5..2",
+        "seed::*::1",
+        "seed::{a, b}::1",
+        "seed::design::<x>",
+    ] {
         assert!(FileRef::parse(text).is_none(), "{text}");
     }
 }
@@ -234,9 +350,18 @@ fn tree(files: &[&str]) -> tempfile::TempDir {
 fn a_name_reaches_the_file_whatever_it_calls_itself() {
     let dir = tree(&["DESIGN.md.tmpl", "crates/my-crate/NOTES.md", "crates/numeric/design.md"]);
     let at = |t: &str| FileRef::read(t).unwrap().locate(dir.path());
-    assert_eq!(at("mock::design::12"), Location::Found(dir.path().join("DESIGN.md.tmpl")));
-    assert_eq!(at("mock::crates::my_crate::notes::3"), Location::Found(dir.path().join("crates/my-crate/NOTES.md")));
-    assert_eq!(at("mock::crates::numeric::design::the_four_lanes"), Location::Found(dir.path().join("crates/numeric/design.md")));
+    assert_eq!(
+        at("mock::design::12"),
+        Location::Found(dir.path().join("DESIGN.md.tmpl"))
+    );
+    assert_eq!(
+        at("mock::crates::my_crate::notes::3"),
+        Location::Found(dir.path().join("crates/my-crate/NOTES.md"))
+    );
+    assert_eq!(
+        at("mock::crates::numeric::design::the_four_lanes"),
+        Location::Found(dir.path().join("crates/numeric/design.md"))
+    );
     assert_eq!(at("mock::crates::numeric::missing::1"), Location::Missing);
     assert_eq!(at("mock::crates::numeric::1..4"), Location::Missing);
 }
@@ -246,7 +371,10 @@ fn a_name_reaches_the_file_whatever_it_calls_itself() {
 fn several_files_folding_to_one_name_are_ambiguous_and_none_is_picked() {
     let dir = tree(&["DESIGN.md", "design.md.tmpl", "other/readme.md"]);
     let got = FileRef::read("mock::design::1").unwrap().locate(dir.path());
-    assert_eq!(got, Location::Ambiguous(vec!["DESIGN.md".to_string(), "design.md.tmpl".to_string()]));
+    assert_eq!(
+        got,
+        Location::Ambiguous(vec!["DESIGN.md".to_string(), "design.md.tmpl".to_string()])
+    );
 }
 
 // A research file is named by its stamp, so its citation is the led name, and the slug alone or the
@@ -257,7 +385,10 @@ fn several_files_folding_to_one_name_are_ambiguous_and_none_is_picked() {
 // comparing without the lead finds nothing for it.
 #[test]
 fn a_stamped_file_is_reached_by_its_led_name_alone() {
-    let dir = tree(&["research/202611011713_renderer-roadmap.md", "research/202611201200_renderer-roadmap.md"]);
+    let dir = tree(&[
+        "research/202611011713_renderer-roadmap.md",
+        "research/202611201200_renderer-roadmap.md",
+    ]);
     let at = |t: &str| FileRef::read(t).unwrap().locate(dir.path());
     assert_eq!(
         at("mock::research::t202611011713_renderer_roadmap::the_four_lanes"),
@@ -274,8 +405,13 @@ fn a_stamped_file_is_reached_by_its_led_name_alone() {
 #[test]
 fn a_name_of_its_own_meeting_a_led_one_is_ambiguous() {
     let dir = tree(&["r/3_x.md", "r/t3_x.md"]);
-    let got = FileRef::read("mock::r::t3_x::1").unwrap().locate(dir.path());
-    assert_eq!(got, Location::Ambiguous(vec!["3_x.md".to_string(), "t3_x.md".to_string()]));
+    let got = FileRef::read("mock::r::t3_x::1")
+        .unwrap()
+        .locate(dir.path());
+    assert_eq!(
+        got,
+        Location::Ambiguous(vec!["3_x.md".to_string(), "t3_x.md".to_string()])
+    );
 }
 
 // Two headings of one file that fold to one name are no anchor: a citation of the name would
@@ -286,7 +422,11 @@ fn a_name_of_its_own_meeting_a_led_one_is_ambiguous() {
 fn two_headings_folding_to_one_name_are_no_anchor() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("d.md");
-    fs::write(&file, "# 2026 plan\n\n# T2026 plan\n\n# Design\n\n# design\n\n# Once\n").unwrap();
+    fs::write(
+        &file,
+        "# 2026 plan\n\n# T2026 plan\n\n# Design\n\n# design\n\n# Once\n",
+    )
+    .unwrap();
     assert_eq!(heading_in(&file, "t2026_plan"), None);
     assert_eq!(heading_in(&file, "design"), None);
     assert_eq!(heading_in(&file, "once"), Some((9, "once".to_string())));
@@ -296,7 +436,9 @@ fn two_headings_folding_to_one_name_are_no_anchor() {
 #[test]
 fn the_last_name_of_a_heading_citation_is_the_heading_and_not_a_file() {
     let dir = tree(&["design.md", "design/the_four_lanes.md"]);
-    let got = FileRef::read("mock::design::the_four_lanes").unwrap().locate(dir.path());
+    let got = FileRef::read("mock::design::the_four_lanes")
+        .unwrap()
+        .locate(dir.path());
     assert_eq!(got, Location::Found(dir.path().join("design.md")));
 }
 
@@ -306,18 +448,33 @@ fn the_last_name_of_a_heading_citation_is_the_heading_and_not_a_file() {
 fn a_heading_is_found_by_its_folded_forge_slug_outside_a_fence() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("d.md");
-    fs::write(&file, "```\n# the_four_lanes\n```\n# Intro\n\n## Warm's objective\n\n## The four lanes\n").unwrap();
-    assert_eq!(heading_in(&file, "the_four_lanes"), Some((8, "the-four-lanes".to_string())));
-    assert_eq!(heading_in(&file, "warms_objective"), Some((6, "warms-objective".to_string())));
+    fs::write(
+        &file,
+        "```\n# the_four_lanes\n```\n# Intro\n\n## Warm's objective\n\n## The four lanes\n",
+    )
+    .unwrap();
+    assert_eq!(
+        heading_in(&file, "the_four_lanes"),
+        Some((8, "the-four-lanes".to_string()))
+    );
+    assert_eq!(
+        heading_in(&file, "warms_objective"),
+        Some((6, "warms-objective".to_string()))
+    );
     assert_eq!(heading_in(&file, "warm_s_objective"), None);
     assert_eq!(resolve_anchor(&file, &Anchor::Lines(3, 8)), Some(3));
     assert_eq!(resolve_anchor(&file, &Anchor::Lines(3, 9)), None);
-    assert_eq!(resolve_anchor(&file, &Anchor::Heading("nothing".to_string())), None);
+    assert_eq!(
+        resolve_anchor(&file, &Anchor::Heading("nothing".to_string())),
+        None
+    );
 }
 
 #[test]
 fn a_refusal_of_the_kind_the_standard_names_is_the_kind_the_error_carries() {
-    assert!(matches!(FileRef::read("a::B::1"), Err(Refusal::Syntax(e)) if e.kind == Kind::Uppercase));
+    assert!(
+        matches!(FileRef::read("a::B::1"), Err(NotAReference::Syntax(e)) if e.kind == Kind::Uppercase)
+    );
 }
 
 // Seven headings as a forge anchors them, which is what `forge_slug` has to give for a reference
@@ -332,15 +489,27 @@ fn a_refusal_of_the_kind_the_standard_names_is_the_kind_the_error_carries() {
 fn the_forge_slug_of_a_heading_matches_the_forge_and_its_reference_name_is_that_folded() {
     let table = [
         ("Well-known types", "well-known-types", "well_known_types"),
-        ("Trait-contract crates", "trait-contract-crates", "trait_contract_crates"),
+        (
+            "Trait-contract crates",
+            "trait-contract-crates",
+            "trait_contract_crates",
+        ),
         ("no_std, no alloc", "no_std-no-alloc", "no_std_no_alloc"),
         ("Pre-1.0 stability", "pre-10-stability", "pre_10_stability"),
         ("the_sweep probe", "the_sweep-probe", "the_sweep_probe"),
         ("Warm's objective", "warms-objective", "warms_objective"),
-        ("R(V), the drift class", "rv-the-drift-class", "rv_the_drift_class"),
+        (
+            "R(V), the drift class",
+            "rv-the-drift-class",
+            "rv_the_drift_class",
+        ),
     ];
     for (heading, forge, name) in table {
-        assert_eq!(forge_slug(heading), forge, "`{heading}` is `{forge}` in the address bar");
+        assert_eq!(
+            forge_slug(heading),
+            forge,
+            "`{heading}` is `{forge}` in the address bar"
+        );
         assert_eq!(heading_name(heading).as_deref(), Some(name), "`{heading}`");
     }
 }
@@ -413,7 +582,14 @@ fn the_forge_slug_keeps_marks_and_connectors_and_deletes_other_numbers() {
 fn a_directory_is_listed_once_in_a_scope_and_never_held_outside_one() {
     let dir = tree(&["crates/my-crate/NOTES.md", "crates/other/NOTES.md", "DESIGN.md"]);
     let cites: Vec<FileRef> = (0 .. 60)
-        .map(|i| FileRef::read(&format!("mock::crates::{}::notes::{}", if i % 2 == 0 { "my_crate" } else { "other" }, i + 1)).unwrap())
+        .map(|i| {
+            FileRef::read(&format!(
+                "mock::crates::{}::notes::{}",
+                if i % 2 == 0 { "my_crate" } else { "other" },
+                i + 1
+            ))
+            .unwrap()
+        })
         .collect();
 
     let before = dir_reads();
@@ -437,7 +613,10 @@ fn a_directory_is_listed_once_in_a_scope_and_never_held_outside_one() {
     assert_eq!(late.locate(dir.path()), Location::Missing);
     drop(_scope);
     fs::write(dir.path().join("crates/other/LATE.md"), "x\n").unwrap();
-    assert!(matches!(late.locate(dir.path()), Location::Found(_)), "a scope that ended holds nothing");
+    assert!(
+        matches!(late.locate(dir.path()), Location::Found(_)),
+        "a scope that ended holds nothing"
+    );
 }
 
 // Scopes nest: the inner one ending does not drop what the outer holds.
@@ -463,7 +642,10 @@ fn a_nested_scope_leaves_the_outer_cache_standing() {
 fn a_list_of_references_is_split_by_the_syntax() {
     assert_eq!(list("a::b, c::d").collect::<Vec<_>>(), ["a::b", "c::d"]);
     assert_eq!(list("a::b,c::d").collect::<Vec<_>>(), ["a::b", "c::d"]);
-    assert_eq!(list("a::{b, c}, d::e").collect::<Vec<_>>(), ["a::{b, c}", "d::e"]);
+    assert_eq!(list("a::{b, c}, d::e").collect::<Vec<_>>(), [
+        "a::{b, c}",
+        "d::e"
+    ]);
     assert_eq!(list("  a::b  ").collect::<Vec<_>>(), ["a::b"]);
     assert_eq!(list("").count(), 0);
     assert_eq!(list(" , ,").count(), 0, "an empty item is no item");

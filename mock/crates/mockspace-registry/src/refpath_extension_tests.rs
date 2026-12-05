@@ -63,9 +63,15 @@ fn a_shape_anywhere_but_on_the_file_or_more_than_one_there_is_refused_as_misplac
         "panel::probes::unblock_value<out, sh>::1",
         "panel::probes::unblock_value<out>::run<sh>::1",
     ] {
-        assert_eq!(FileRef::read(text), Err(Refusal::MisplacedShape), "{text}");
+        assert_eq!(
+            FileRef::read(text),
+            Err(NotAReference::MisplacedShape),
+            "{text}"
+        );
         assert!(
-            Refusal::MisplacedShape.say(text).contains("extension"),
+            NotAReference::MisplacedShape
+                .say(text)
+                .contains("extension"),
             "{text}"
         );
     }
@@ -129,8 +135,14 @@ fn an_extension_the_name_alone_does_not_need_is_refused() {
 fn an_extension_tells_apart_no_files_that_differ_before_the_first_dot() {
     let dir = tree(PROBES);
     let at = |text: &str| FileRef::read(text).unwrap().locate(dir.path());
-    assert_eq!(at("panel::case::foo<md>::1"), Location::Ambiguous(vec!["Foo.md".to_string(), "foo.sh".to_string()]));
-    assert_eq!(at("panel::a_b::x<md>::1"), Location::Ambiguous(vec!["x.md".to_string(), "x.sh".to_string()]));
+    assert_eq!(
+        at("panel::case::foo<md>::1"),
+        Location::Ambiguous(vec!["Foo.md".to_string(), "foo.sh".to_string()])
+    );
+    assert_eq!(
+        at("panel::a_b::x<md>::1"),
+        Location::Ambiguous(vec!["x.md".to_string(), "x.sh".to_string()])
+    );
 }
 
 // How the files of an ambiguous citation are told apart: by the extension of each that has one,
@@ -145,24 +157,24 @@ fn an_ambiguous_citation_says_how_its_files_are_told_apart() {
     assert_eq!(
         apart("panel::probes::unblock_value::1"),
         Apart::ByExtension {
-            spelled: vec!["panel::probes::unblock_value<out>::1".into(), "panel::probes::unblock_value<sh>::1".into()],
+            spelled: vec![
+                "panel::probes::unblock_value<out>::1".into(),
+                "panel::probes::unblock_value<sh>::1".into()
+            ],
             unnamed: Vec::new(),
         }
     );
-    assert_eq!(
-        apart("panel::probes::run::1"),
-        Apart::ByExtension {
-            spelled: vec!["panel::probes::run<sh>::1".into()],
-            unnamed: vec!["run".into()],
-        }
-    );
-    assert_eq!(
-        apart("panel::round::changelist::one"),
-        Apart::ByExtension {
-            spelled: vec!["panel::round::changelist<doc_lock_md>::one".into(), "panel::round::changelist<src_md>::one".into()],
-            unnamed: Vec::new(),
-        }
-    );
+    assert_eq!(apart("panel::probes::run::1"), Apart::ByExtension {
+        spelled: vec!["panel::probes::run<sh>::1".into()],
+        unnamed: vec!["run".into()],
+    });
+    assert_eq!(apart("panel::round::changelist::one"), Apart::ByExtension {
+        spelled: vec![
+            "panel::round::changelist<doc_lock_md>::one".into(),
+            "panel::round::changelist<src_md>::one".into()
+        ],
+        unnamed: Vec::new(),
+    });
     assert_eq!(apart("panel::case::foo::1"), Apart::ByNothing);
     assert_eq!(apart("panel::a_b::x::1"), Apart::ByNothing);
 }

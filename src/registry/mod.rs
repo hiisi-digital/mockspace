@@ -59,7 +59,11 @@ impl RegistryEnv for Config {
     /// repeating it at every reference buys nothing.
     fn crate_link(&self, name: &str, docs_dir: &Path) -> Option<String> {
         let cfg = self;
-        let dir = self.crate_named(name)?.file_name()?.to_string_lossy().into_owned();
+        let dir = self
+            .crate_named(name)?
+            .file_name()?
+            .to_string_lossy()
+            .into_owned();
         let short = dir
             .strip_prefix(&format!("{}-", cfg.crate_prefix))
             .unwrap_or(&dir)
@@ -95,20 +99,26 @@ impl Config {
     /// expression names a crate and not a group.
     fn crate_named(&self, name: &str) -> Option<PathBuf> {
         let prefixed = mockspace_refnames::fold(&self.crate_prefix).map(|p| format!("{p}_{name}"));
-        [Some(name.to_string()), prefixed].into_iter().flatten().find_map(|want| {
-            self.src_dirs.iter().find_map(|d| {
-                let mut dirs: Vec<PathBuf> = fs::read_dir(d)
-                    .ok()?
-                    .filter_map(|e| e.ok())
-                    .map(|e| e.path())
-                    .filter(|p| p.is_dir())
-                    .collect();
-                dirs.sort();
-                dirs.into_iter().find(|p| {
-                    p.file_name().is_some_and(|n| mockspace_refnames::fold(&n.to_string_lossy()).is_some_and(|f| f == want.as_str()))
+        [Some(name.to_string()), prefixed]
+            .into_iter()
+            .flatten()
+            .find_map(|want| {
+                self.src_dirs.iter().find_map(|d| {
+                    let mut dirs: Vec<PathBuf> = fs::read_dir(d)
+                        .ok()?
+                        .filter_map(|e| e.ok())
+                        .map(|e| e.path())
+                        .filter(|p| p.is_dir())
+                        .collect();
+                    dirs.sort();
+                    dirs.into_iter().find(|p| {
+                        p.file_name().is_some_and(|n| {
+                            mockspace_refnames::fold(&n.to_string_lossy())
+                                .is_some_and(|f| f == want.as_str())
+                        })
+                    })
                 })
             })
-        })
     }
 }
 
@@ -118,26 +128,30 @@ impl Config {
 /// declared field types, which are configuration. Handing over the answer keeps that knowledge
 /// in one place, and a lint asking "what references this" cannot get a different answer from
 /// `refsto` in a document.
-pub fn build_view(reg: &Registry, namespaces: &[RegistryNamespace]) -> mockspace_lint_rules::RegistryView {
-    let rows: BTreeMap<String, mockspace_lint_rules::RowFields> =
-        reg.rows.iter().map(|(q, row)| (q.clone(), row.fields.clone())).collect();
+pub fn build_view(
+    reg: &Registry,
+    namespaces: &[RegistryNamespace],
+) -> mockspace_lint_rules::RegistryView {
+    let rows: BTreeMap<String, mockspace_lint_rules::RowFields> = reg
+        .rows
+        .iter()
+        .map(|(q, row)| (q.clone(), row.fields.clone()))
+        .collect();
     mockspace_lint_rules::RegistryView::new(rows, reverse_edges(reg, namespaces))
 }
-
 
 /// The finding kinds the engine emits beside the registry crate's (`FINDING_KINDS`): what only a
 /// rendered document can show, which a tool that renders none never finds.
 pub const RENDER_FINDING_KINDS: &[&str] = &["dangling-reference"];
+mod config_keys;
+#[cfg(test)]
+pub(crate) mod engine_world;
 #[cfg(test)]
 #[path = "schema_replay_tests.rs"]
 mod schema_replay_tests;
-#[cfg(test)]
-pub(crate) mod engine_world;
-mod config_keys;
 pub use config_keys::{ROOT_KEYS, config_unknown_keys, root_unknown_keys};
 #[cfg(test)]
 mod parity_tests;
-
 
 #[cfg(test)]
 mod tests {
@@ -648,7 +662,10 @@ mod tests {
             !out.contains("{{ reg::law::keys }}"),
             "the reference rendered literally: {out}"
         );
-        assert!(out.contains("Bound by keys."), "the row did not render as its slug: {out}");
+        assert!(
+            out.contains("Bound by keys."),
+            "the row did not render as its slug: {out}"
+        );
     }
 
     #[test]
@@ -801,14 +818,8 @@ mod tests {
         reg.by_namespace.get_mut("law").unwrap().push(q.clone());
         reg.rows.insert(q, row);
 
-        let (resolved, findings) = resolve_data(
-            &nss,
-            &reg,
-            &BTreeMap::new(),
-            tmp.path(),
-            &docs,
-            &cfg,
-        );
+        let (resolved, findings) =
+            resolve_data(&nss, &reg, &BTreeMap::new(), tmp.path(), &docs, &cfg);
         assert!(findings.is_empty(), "{findings:?}");
         let got = resolved
             .get("law::derived")
@@ -839,9 +850,12 @@ mod tests {
                 slug:      format!("row{i}"),
                 namespace: "law".into(),
                 source:    PathBuf::from("t.toml"),
-                fields:    [("statement".to_string(), "{{ law::base::statement }}".to_string())]
-                    .into_iter()
-                    .collect(),
+                fields:    [(
+                    "statement".to_string(),
+                    "{{ law::base::statement }}".to_string(),
+                )]
+                .into_iter()
+                .collect(),
             };
             let q = row.qualified();
             reg.by_namespace.get_mut("law").unwrap().push(q.clone());
@@ -1206,7 +1220,7 @@ mod tests {
         (reg, vec![n])
     }
 
-    fn q(expr: &str) -> Resolved {
+    fn q(expr: &str) -> Found {
         let (reg, nss) = three_laws();
         let cfg = crate::config::Config::from_dir(Path::new("/nonexistent"));
         let by_key: BTreeMap<&str, &RegistryNamespace> =
@@ -1227,7 +1241,7 @@ mod tests {
     fn where_filters_a_table_by_substring_or_exactly() {
         // Both questions are common: which rows name exactly this crate, and
         // which rows mention it at all.
-        let Resolved::Table {
+        let Found::Table {
             rows,
             ..
         } = q("law.where(crates~store)")
@@ -1235,7 +1249,7 @@ mod tests {
             panic!()
         };
         assert_eq!(rows.len(), 2, "{rows:?}");
-        let Resolved::Table {
+        let Found::Table {
             rows,
             ..
         } = q("law.where(crates=store)")
@@ -1247,7 +1261,7 @@ mod tests {
 
     #[test]
     fn select_narrows_the_columns_and_count_ends_a_chain() {
-        let Resolved::Table {
+        let Found::Table {
             columns,
             ..
         } = q("law.select(id,name)")
@@ -1255,7 +1269,7 @@ mod tests {
             panic!()
         };
         assert_eq!(columns, vec!["id", "name"]);
-        assert_eq!(q("law.where(crates~store).count()"), Resolved::Count(2));
+        assert_eq!(q("law.where(crates~store).count()"), Found::Count(2));
     }
 
     #[test]
@@ -1276,7 +1290,7 @@ mod tests {
         // Row data holds resolved references, so a field can carry a markdown
         // link. At a prompt the target is unclickable and the brackets are
         // noise around the only part worth reading.
-        let r = Resolved::Row {
+        let r = Found::Row {
             namespace: "law".into(),
             slug:      "keys".into(),
             fields:    vec![(
@@ -1345,4 +1359,3 @@ mod tests {
         assert!(!roots.contains_key("seed"));
     }
 }
-

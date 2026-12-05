@@ -25,7 +25,7 @@ pub const MIGRATION: &str = "references-to-letkajenkka";
 
 /// Why a text is not a reference this crate reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Refusal {
+pub enum NotAReference {
     /// The standard refuses the text, for the reason the error names.
     Syntax(letkajenkka::Error),
     /// A well formed query that is not a plain path of names where one is required: a set, a
@@ -36,7 +36,7 @@ pub enum Refusal {
     MisplacedShape,
 }
 
-impl Refusal {
+impl NotAReference {
     /// The refusal as a finding says it: the rule broken, and where the old spelling is mended.
     #[must_use]
     pub fn say(self, text: &str) -> String {
@@ -48,7 +48,9 @@ impl Refusal {
                 )
             },
             Self::NotPlain => {
-                format!("`{text}` names no single thing here: a reference of this kind is a plain path of names")
+                format!(
+                    "`{text}` names no single thing here: a reference of this kind is a plain path of names"
+                )
             },
             Self::MisplacedShape => {
                 format!(
@@ -64,14 +66,14 @@ impl Refusal {
 ///
 /// # Errors
 ///
-/// [`Refusal::Syntax`] when the standard refuses the text, [`Refusal::NotPlain`] when it parses and
+/// [`NotAReference::Syntax`] when the standard refuses the text, [`NotAReference::NotPlain`] when it parses and
 /// is not a path of names.
 ///
 /// The root of a path of two names or more may be written in the host's own naming, as a namespace
 /// named after its directory is (`ikiuni-renderer::a_row`): the root is given as written, so it
 /// meets the key it was declared under. Every name after it is the standard's spelling alone, and
 /// so is a path of one name, which is a slug.
-pub fn names(text: &str) -> Result<Vec<&str>, Refusal> {
+pub fn names(text: &str) -> Result<Vec<&str>, NotAReference> {
     match standard_names(text) {
         Err(refused) => mockspace_refnames::root_in_host_naming(text).ok_or(refused),
         read => read,
@@ -79,10 +81,12 @@ pub fn names(text: &str) -> Result<Vec<&str>, Refusal> {
 }
 
 /// The names of `text` read under the standard alone.
-fn standard_names(text: &str) -> Result<Vec<&str>, Refusal> {
-    let query = Query::parse(text).map_err(Refusal::Syntax)?;
-    let Some(path) = query.path() else { return Err(Refusal::NotPlain) };
-    mockspace_refnames::plain(path).map(Iterator::collect).ok_or(Refusal::NotPlain)
+fn standard_names(text: &str) -> Result<Vec<&str>, NotAReference> {
+    let query = Query::parse(text).map_err(NotAReference::Syntax)?;
+    let Some(path) = query.path() else { return Err(NotAReference::NotPlain) };
+    mockspace_refnames::plain(path)
+        .map(Iterator::collect)
+        .ok_or(NotAReference::NotPlain)
 }
 
 /// An operation `name(argument)` of exactly one argument, as the argument's text.
@@ -94,17 +98,24 @@ fn standard_names(text: &str) -> Result<Vec<&str>, Refusal> {
 #[must_use]
 pub fn operation<'a>(text: &'a str, name: &str) -> Option<&'a str> {
     match Query::parse(text) {
-        Ok(Query::Operation { name: got, arguments }) => one_argument(got, arguments, name),
+        Ok(Query::Operation {
+            name: got,
+            arguments,
+        }) => one_argument(got, arguments, name),
         Ok(_) => None,
         Err(_) => {
             let folded = mockspace_refnames::fold_separators(text)?;
             let base = folded.as_ptr().addr();
-            let Ok(Query::Operation { name: got, arguments }) = Query::parse(&folded) else {
+            let Ok(Query::Operation {
+                name: got,
+                arguments,
+            }) = Query::parse(&folded)
+            else {
                 return None;
             };
             let one = one_argument(got, arguments, name)?;
             let at = one.as_ptr().addr() - base;
-            Some(&text[at..at + one.len()])
+            Some(&text[at .. at + one.len()])
         },
     }
 }
@@ -125,7 +136,9 @@ fn one_argument<'a>(got: &str, arguments: &'a str, name: &str) -> Option<&'a str
 #[must_use]
 pub fn root(text: &str) -> Option<&str> {
     let Some(path) = Query::parse(text).ok().and_then(Query::path) else {
-        return mockspace_refnames::root_in_host_naming(text)?.first().copied();
+        return mockspace_refnames::root_in_host_naming(text)?
+            .first()
+            .copied();
     };
     match path.steps().next()?.selector {
         Selector::Ident(name) => Some(name),
@@ -136,7 +149,9 @@ pub fn root(text: &str) -> Option<&str> {
 /// The items of a list of references as a row field writes it: split at the commas of its own level
 /// by the syntax, each trimmed, and an empty item no item.
 pub fn list(raw: &str) -> impl Iterator<Item = &str> {
-    letkajenkka::Arguments::of(raw).map(str::trim).filter(|s| !s.is_empty())
+    letkajenkka::Arguments::of(raw)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
 }
 
 /// A heading as GitHub anchors it, by the slugger it follows: lowercased, then every character
@@ -161,8 +176,9 @@ pub fn forge_slug(title: &str) -> String {
 /// connector punctuation, which are not. It deletes the rest, other numbers and alphabetic-less
 /// symbols among them (`mock/research/202611111500_github-heading-anchors.md`).
 fn slug_keeps(c: char) -> bool {
-    static NOT_ALPHABETIC: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"^[\p{M}\p{Nd}\p{Pc}]$").expect("the classes are the regex crate's own"));
+    static NOT_ALPHABETIC: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^[\p{M}\p{Nd}\p{Pc}]$").expect("the classes are the regex crate's own")
+    });
     c.is_alphabetic() || NOT_ALPHABETIC.is_match(c.encode_utf8(&mut [0; 4]))
 }
 
@@ -202,13 +218,15 @@ impl FileRef {
     ///
     /// # Errors
     ///
-    /// The standard's refusal, [`Refusal::NotPlain`] for a text that parses and is no citation, and
-    /// [`Refusal::MisplacedShape`] for one carrying a shape other than its file's extension.
-    pub fn read(text: &str) -> Result<Self, Refusal> {
-        let query = Query::parse(text).map_err(Refusal::Syntax)?;
-        let Some(path) = query.path() else { return Err(Refusal::NotPlain) };
+    /// The standard's refusal, [`NotAReference::NotPlain`] for a text that parses and is no citation, and
+    /// [`NotAReference::MisplacedShape`] for one carrying a shape other than its file's extension.
+    pub fn read(text: &str) -> Result<Self, NotAReference> {
+        let query = Query::parse(text).map_err(NotAReference::Syntax)?;
+        let Some(path) = query.path() else { return Err(NotAReference::NotPlain) };
         let steps: Vec<_> = path.steps().collect();
-        let Some((last, init)) = steps.split_last() else { return Err(Refusal::NotPlain) };
+        let Some((last, init)) = steps.split_last() else {
+            return Err(NotAReference::NotPlain);
+        };
         let mut names = Vec::new();
         let mut shapes = Vec::new();
         for s in init {
@@ -217,7 +235,7 @@ impl FileRef {
                     names.push(n.to_string());
                     shapes.push(s.constraints);
                 },
-                _ => return Err(Refusal::NotPlain),
+                _ => return Err(NotAReference::NotPlain),
             }
         }
         let lines = match (last.selector, last.constraints.is_empty()) {
@@ -229,11 +247,13 @@ impl FileRef {
             // a document has no line zero
             (Selector::Ordinal(n), true) if n > 0 => Some((n, n)),
             (Selector::Range(lo, hi), true) if lo > 0 => Some((lo, hi)),
-            (Selector::Ordinal(_) | Selector::Range(..), false) => return Err(Refusal::MisplacedShape),
-            _ => return Err(Refusal::NotPlain),
+            (Selector::Ordinal(_) | Selector::Range(..), false) => {
+                return Err(NotAReference::MisplacedShape);
+            },
+            _ => return Err(NotAReference::NotPlain),
         };
         if names.len() < 3 - usize::from(lines.is_some()) {
-            return Err(Refusal::NotPlain);
+            return Err(NotAReference::NotPlain);
         }
         // the step naming the file: the last name before a line, or the one before a heading
         let file_at = names.len() - 1 - usize::from(lines.is_none());
@@ -242,7 +262,7 @@ impl FileRef {
             let mut each = shape.names();
             match (at == file_at, each.next(), each.next()) {
                 (true, Some(one), None) => extension = Some(one.to_string()),
-                _ => return Err(Refusal::MisplacedShape),
+                _ => return Err(NotAReference::MisplacedShape),
             }
         }
         let root = names.remove(0);
@@ -361,7 +381,10 @@ impl FileRef {
                 None => unnamed.push(name),
             }
         }
-        Apart::ByExtension { spelled, unnamed }
+        Apart::ByExtension {
+            spelled,
+            unnamed,
+        }
     }
 
     /// Every file the names reach, extension aside, sorted.
@@ -380,7 +403,10 @@ pub enum Apart {
     /// They share a directory and their names up to the first dot: `spelled` is the citation naming
     /// each one's extension, and `unnamed` the files with no extension, which have no spelling
     /// while another shares their stem.
-    ByExtension { spelled: Vec<String>, unnamed: Vec<String> },
+    ByExtension {
+        spelled: Vec<String>,
+        unnamed: Vec<String>,
+    },
     /// They differ before the first dot, by case or a hyphen, or lie in different directories: no
     /// spelling tells them apart.
     ByNothing,
@@ -415,15 +441,24 @@ impl Apart {
 /// first dot.
 fn share_a_stem(files: &[PathBuf]) -> bool {
     let stem = |p: &PathBuf| {
-        let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        (p.parent().map(Path::to_path_buf), name.split('.').next().unwrap_or_default().to_string())
+        let name = p
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        (
+            p.parent().map(Path::to_path_buf),
+            name.split('.').next().unwrap_or_default().to_string(),
+        )
     };
     files.windows(2).all(|w| stem(&w[0]) == stem(&w[1]))
 }
 
 /// The file names of `files`, in their order.
 fn file_names(files: &[PathBuf]) -> Vec<String> {
-    files.iter().filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).collect()
+    files
+        .iter()
+        .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .collect()
 }
 
 /// Where a citation's file is.
@@ -447,7 +482,8 @@ pub use listing::{CacheScope, cache_scope, dir_reads};
 fn walk(dir: &Path, names: &[String], out: &mut Vec<PathBuf>) {
     let Some((name, rest)) = names.split_first() else { return };
     for entry in listing(dir).iter() {
-        if !mockspace_refnames::entry(&entry.name, entry.is_dir).is_some_and(|f| f == name.as_str()) {
+        if !mockspace_refnames::entry(&entry.name, entry.is_dir).is_some_and(|f| f == name.as_str())
+        {
             continue;
         }
         if entry.is_dir {

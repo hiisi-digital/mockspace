@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: MPL-2.0     https://mozilla.org/MPL/2.0        contact@hiisi.digital
 //--------------------------------------------------------------------------------------------------
 
-use super::resolved::{Resolved, row_fields, table_cells};
+use super::resolved::{Found, row_fields, table_cells};
 use super::*;
 
 /// Resolve every `{{ ... }}` reference in a rendered document.
@@ -214,7 +214,7 @@ fn split_calls(s: &str) -> Option<Vec<String>> {
 /// An unknown method is an error rather than a pass-through: a silently ignored
 /// method reads as working, and the contract is that a reference which does not
 /// resolve is reported.
-fn apply_methods(value: Resolved, methods: &[String]) -> Option<Resolved> {
+fn apply_methods(value: Found, methods: &[String]) -> Option<Found> {
     let mut v = value;
     for m in methods {
         let (name, arg) = match m.split_once('(') {
@@ -225,7 +225,7 @@ fn apply_methods(value: Resolved, methods: &[String]) -> Option<Resolved> {
             // Table verbs.
             (
                 "where",
-                Resolved::Table {
+                Found::Table {
                     namespace,
                     columns,
                     rows,
@@ -241,7 +241,7 @@ fn apply_methods(value: Resolved, methods: &[String]) -> Option<Resolved> {
                     })
                     .cloned()
                     .collect();
-                Resolved::Table {
+                Found::Table {
                     namespace: namespace.clone(),
                     columns:   columns.clone(),
                     rows:      kept,
@@ -249,7 +249,7 @@ fn apply_methods(value: Resolved, methods: &[String]) -> Option<Resolved> {
             },
             (
                 "select",
-                Resolved::Table {
+                Found::Table {
                     namespace,
                     columns,
                     rows,
@@ -264,7 +264,7 @@ fn apply_methods(value: Resolved, methods: &[String]) -> Option<Resolved> {
                     .iter()
                     .map(|w| columns.iter().position(|c| c == w))
                     .collect::<Option<Vec<_>>>()?;
-                Resolved::Table {
+                Found::Table {
                     namespace: namespace.clone(),
                     columns:   wanted.iter().map(|w| w.to_string()).collect(),
                     rows:      rows
@@ -275,22 +275,22 @@ fn apply_methods(value: Resolved, methods: &[String]) -> Option<Resolved> {
             },
             (
                 "count",
-                Resolved::Table {
+                Found::Table {
                     rows,
                     ..
                 },
-            ) => Resolved::Count(rows.len()),
+            ) => Found::Count(rows.len()),
             // A single row of a table stays a table, so it keeps its column
             // headings and composes with the same verbs the whole table takes.
             (
                 "first",
-                Resolved::Table {
+                Found::Table {
                     namespace,
                     columns,
                     rows,
                 },
             ) => {
-                Resolved::Table {
+                Found::Table {
                     namespace: namespace.clone(),
                     columns:   columns.clone(),
                     rows:      rows.first().cloned().into_iter().collect(),
@@ -298,13 +298,13 @@ fn apply_methods(value: Resolved, methods: &[String]) -> Option<Resolved> {
             },
             (
                 "last",
-                Resolved::Table {
+                Found::Table {
                     namespace,
                     columns,
                     rows,
                 },
             ) => {
-                Resolved::Table {
+                Found::Table {
                     namespace: namespace.clone(),
                     columns:   columns.clone(),
                     rows:      rows.last().cloned().into_iter().collect(),
@@ -313,7 +313,7 @@ fn apply_methods(value: Resolved, methods: &[String]) -> Option<Resolved> {
 
             // Path verbs, on whatever the value reads as.
             ("dir", _) => {
-                Resolved::Path(
+                Found::Path(
                     v.as_scalar()
                         .rsplit_once('/')
                         .map(|(d, _)| d.to_string())
@@ -322,19 +322,19 @@ fn apply_methods(value: Resolved, methods: &[String]) -> Option<Resolved> {
             },
             ("filename", _) => {
                 let s = v.as_scalar();
-                Resolved::Path(s.rsplit_once('/').map(|(_, f)| f.to_string()).unwrap_or(s))
+                Found::Path(s.rsplit_once('/').map(|(_, f)| f.to_string()).unwrap_or(s))
             },
             ("stem", _) => {
                 let s = v.as_scalar();
                 let f = s.rsplit_once('/').map(|(_, f)| f.to_string()).unwrap_or(s);
-                Resolved::Path(
+                Found::Path(
                     f.rsplit_once('.')
                         .map(|(st, _)| st.to_string())
                         .unwrap_or(f),
                 )
             },
             ("ext", _) => {
-                Resolved::Path(
+                Found::Path(
                     v.as_scalar()
                         .rsplit_once('.')
                         .map(|(_, e)| e.to_string())
@@ -344,16 +344,22 @@ fn apply_methods(value: Resolved, methods: &[String]) -> Option<Resolved> {
 
             // List verbs.
             ("first", _) => {
-                Resolved::Field(crate::refpath::list(&v.as_scalar()).next().unwrap_or("").to_string())
-            },
-            ("last", _) => {
-                Resolved::Field(crate::refpath::list(&v.as_scalar()).last().unwrap_or("").to_string())
-            },
-            ("count", _) => {
-                Resolved::Count(
-                    crate::refpath::list(&v.as_scalar()).count(),
+                Found::Field(
+                    crate::refpath::list(&v.as_scalar())
+                        .next()
+                        .unwrap_or("")
+                        .to_string(),
                 )
             },
+            ("last", _) => {
+                Found::Field(
+                    crate::refpath::list(&v.as_scalar())
+                        .last()
+                        .unwrap_or("")
+                        .to_string(),
+                )
+            },
+            ("count", _) => Found::Count(crate::refpath::list(&v.as_scalar()).count()),
             _ => return None,
         };
     }
@@ -383,7 +389,9 @@ fn resolve_pathof(
     let parts = crate::names(expr).unwrap_or_default();
 
     if parts.first() == Some(&CRATE_ROOT) && parts.len() == 2 {
-        return cfg.crate_dir(parts[1]).map(|dir| rel_to_repo(&dir, repo_root));
+        return cfg
+            .crate_dir(parts[1])
+            .map(|dir| rel_to_repo(&dir, repo_root));
     }
 
     let mut segs = parts.clone();
@@ -496,9 +504,9 @@ fn resolve_expr(
 }
 
 /// A namespace's whole table, as a value.
-fn table_of(ns: &RegistryNamespace, reg: &Registry) -> Resolved {
+fn table_of(ns: &RegistryNamespace, reg: &Registry) -> Found {
     let (columns, rows) = table_cells(ns, reg);
-    Resolved::Table {
+    Found::Table {
         namespace: ns.key.clone(),
         columns,
         rows,
@@ -518,7 +526,7 @@ pub fn resolve_typed(
     repo_root: &Path,
     docs_dir: &Path,
     cfg: &dyn RegistryEnv,
-) -> Option<Resolved> {
+) -> Option<Found> {
     // A postfix chain narrows whatever the expression resolved to:
     // `pathof(crates::store).dir()`. Split off first, so the base expression is
     // resolved by the ordinary path and the methods only ever see a string.
@@ -536,17 +544,17 @@ pub fn resolve_typed(
     // `sourcesof(x)` is what x RESTS ON: its provenance. Plural, because
     // provenance is an array and a claim usually has several sources.
     if let Some(inner) = crate::operation(expr, "pathof") {
-        return resolve_pathof(inner, by_key, reg, repo_root, cfg).map(Resolved::Path);
+        return resolve_pathof(inner, by_key, reg, repo_root, cfg).map(Found::Path);
     }
     if let Some(inner) = crate::operation(expr, "refsto") {
         return resolve_refsto(inner, by_key, reg, roots, repo_root, docs_dir, cfg)
-            .map(Resolved::List);
+            .map(Found::List);
     }
 
     if let Some(inner) = crate::operation(expr, "sourcesof") {
         return resolve_sourcesof(inner, by_key, reg, roots, repo_root, docs_dir, cfg).map(
             |joined| {
-                Resolved::List(
+                Found::List(
                     joined
                         .split(", ")
                         .filter(|s| !s.is_empty())
@@ -565,7 +573,7 @@ pub fn resolve_typed(
         // turns a crate mention in prose from a string into something the
         // build verifies.
         return resolve_crate_ref(parts[1], cfg, docs_dir).map(|link| {
-            Resolved::Citation {
+            Found::Citation {
                 // The crate as the project spells it, which the reference does not: it names the
                 // crate in the standard's character set, so `my_crate` shows as `my-crate`.
                 text: link
@@ -617,7 +625,7 @@ pub fn resolve_typed(
                 // `::citation` is a computed field, not one the row declares:
                 // the full form. Everything else is a real field.
                 if parts.len() == 4 && parts[3] != "citation" {
-                    return row.fields.get(parts[3]).cloned().map(Resolved::Field);
+                    return row.fields.get(parts[3]).cloned().map(Found::Field);
                 }
 
                 // A short form by default, the full one on request. They differ
@@ -627,7 +635,7 @@ pub fn resolve_typed(
                 // page for either to link to, so the citation is its text alone.
                 let text =
                     if parts.len() == 4 { format_citation(row) } else { short_citation(row) };
-                Some(Resolved::Citation {
+                Some(Found::Citation {
                     text,
                     link: None,
                 })
@@ -638,7 +646,7 @@ pub fn resolve_typed(
                 let ns = by_key.get(row.namespace.as_str())?;
                 if parts.len() == 4 {
                     if parts[3] == "id" {
-                        return Some(Resolved::Field(row.slug.clone()));
+                        return Some(Found::Field(row.slug.clone()));
                     }
                     // An internal field does not resolve. Returning None leaves
                     // the reference visibly unresolved and reports it, which is
@@ -666,7 +674,7 @@ pub fn resolve_typed(
                         .filter(|t| cfg.namespaces().iter().any(|n| n.key == *t))
                     {
                         let raw = row.fields.get(parts[3])?;
-                        return Some(Resolved::List(
+                        return Some(Found::List(
                             crate::refpath::list(raw)
                                 .map(|slug| {
                                     let expr = format!("{target}::{slug}");
@@ -686,14 +694,14 @@ pub fn resolve_typed(
                                 .collect(),
                         ));
                     }
-                    return row.fields.get(parts[3]).cloned().map(Resolved::Field);
+                    return row.fields.get(parts[3]).cloned().map(Found::Field);
                 }
                 // A namespace declaring a value field renders that instead of a
                 // slug, so a constant states its number wherever it is named.
                 if let Some(v) = ns.value_field.as_ref().and_then(|f| row.fields.get(f)) {
-                    return Some(Resolved::Field(v.clone()));
+                    return Some(Found::Field(v.clone()));
                 }
-                Some(Resolved::Row {
+                Some(Found::Row {
                     namespace: row.namespace.clone(),
                     slug:      row.slug.clone(),
                     fields:    row_fields(ns, row),
@@ -714,7 +722,7 @@ pub fn resolve_typed(
     // `resolve_all` to tidy: a citation that was the only thing in its
     // parentheses would otherwise leave `()` behind.
     if cfg.internal_roots().contains(&r.root) {
-        return Some(Resolved::Hidden);
+        return Some(Found::Hidden);
     }
 
     // A root that does not render as a link becomes prose. The citation still
@@ -723,7 +731,7 @@ pub fn resolve_typed(
     // only part that leaks.
     if let Some(label) = cfg.prose_roots().get(&r.root) {
         let path = r.path_text();
-        return Some(Resolved::Citation {
+        return Some(Found::Citation {
             text: match r.anchor() {
                 Anchor::Heading(h) => format!("{label}, {path} ({h})"),
                 Anchor::Lines(lo, hi) if lo == hi => format!("{label}, {path} line {lo}"),
@@ -734,7 +742,9 @@ pub fn resolve_typed(
     }
 
     let rel = roots.get(&r.root)?;
-    let Location::Found(target) = r.locate(&repo_root.join(rel)) else { return None };
+    let Location::Found(target) = r.locate(&repo_root.join(rel)) else {
+        return None;
+    };
     let link = relative_from(docs_dir, &target);
     let shown = format!("{}/{}", r.root, r.path_text());
     Some(match r.anchor() {
@@ -743,19 +753,19 @@ pub fn resolve_typed(
         // nothing rather than to a link that lands at the top.
         Anchor::Heading(h) => {
             let (_, forge) = heading_in(&target, &h)?;
-            Resolved::Citation {
+            Found::Citation {
                 text: format!("{shown}#{forge}"),
                 link: Some(format!("{link}#{forge}")),
             }
         },
         Anchor::Lines(lo, hi) if lo == hi => {
-            Resolved::Citation {
+            Found::Citation {
                 text: format!("{shown}:{lo}"),
                 link: Some(format!("{link}#L{lo}")),
             }
         },
         Anchor::Lines(lo, hi) => {
-            Resolved::Citation {
+            Found::Citation {
                 text: format!("{shown}:{lo}-{hi}"),
                 link: Some(format!("{link}#L{lo}-L{hi}")),
             }
@@ -824,11 +834,11 @@ pub fn resolve_data(
     }
 
     let mut out = Registry {
-        rows:         BTreeMap::new(),
-        by_namespace: reg.by_namespace.clone(),
-        duplicates:   reg.duplicates.clone(),
+        rows:           BTreeMap::new(),
+        by_namespace:   reg.by_namespace.clone(),
+        duplicates:     reg.duplicates.clone(),
         // The same corpus, resolved, so it was read from the same files.
-        files_read:   reg.files_read.clone(),
+        files_read:     reg.files_read.clone(),
         unquoted_times: reg.unquoted_times.clone(),
     };
     for (id, row) in &reg.rows {

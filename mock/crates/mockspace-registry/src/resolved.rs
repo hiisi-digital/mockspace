@@ -20,7 +20,7 @@ use super::{Registry, RegistryNamespace, RegistryRow};
 
 /// What a reference found.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Resolved {
+pub enum Found {
     /// A whole namespace: `law`.
     Table {
         namespace: String,
@@ -59,22 +59,22 @@ pub enum Resolved {
     Hidden,
 }
 
-impl Resolved {
+impl Found {
     /// How this appears in a generated document.
     pub fn to_markdown(&self) -> String {
         match self {
-            Resolved::Table {
+            Found::Table {
                 columns,
                 rows,
                 ..
             } => render_markdown_table(columns, rows),
             // A row has no page to link to, so its slug is the whole answer.
-            Resolved::Row {
+            Found::Row {
                 slug,
                 ..
             } => slug.clone(),
-            Resolved::Field(v) => v.clone(),
-            Resolved::Citation {
+            Found::Field(v) => v.clone(),
+            Found::Citation {
                 text,
                 link,
             } => {
@@ -83,10 +83,10 @@ impl Resolved {
                     None => text.clone(),
                 }
             },
-            Resolved::Path(p) => p.clone(),
-            Resolved::List(items) => items.join(", "),
-            Resolved::Count(n) => n.to_string(),
-            Resolved::Hidden => String::new(),
+            Found::Path(p) => p.clone(),
+            Found::List(items) => items.join(", "),
+            Found::Count(n) => n.to_string(),
+            Found::Hidden => String::new(),
         }
     }
 
@@ -97,7 +97,7 @@ impl Resolved {
     /// rather than for people.
     pub fn to_terminal(&self) -> String {
         match self {
-            Resolved::Table {
+            Found::Table {
                 namespace,
                 columns,
                 rows,
@@ -106,7 +106,7 @@ impl Resolved {
                 out.push_str(&format!("\n{} rows in {namespace}\n", rows.len()));
                 out
             },
-            Resolved::Row {
+            Found::Row {
                 namespace,
                 slug,
                 fields,
@@ -118,8 +118,8 @@ impl Resolved {
                 }
                 out
             },
-            Resolved::Field(v) => format!("{v}\n"),
-            Resolved::Citation {
+            Found::Field(v) => format!("{v}\n"),
+            Found::Citation {
                 text,
                 link,
             } => {
@@ -128,12 +128,12 @@ impl Resolved {
                     None => format!("{text}\n"),
                 }
             },
-            Resolved::Path(p) => format!("{p}\n"),
-            Resolved::List(items) => items.iter().map(|i| format!("{i}\n")).collect::<String>(),
-            Resolved::Count(n) => format!("{n}\n"),
+            Found::Path(p) => format!("{p}\n"),
+            Found::List(items) => items.iter().map(|i| format!("{i}\n")).collect::<String>(),
+            Found::Count(n) => format!("{n}\n"),
             // Say why nothing is shown. In a document the silence is the point;
             // at a prompt it reads as a broken query.
-            Resolved::Hidden => {
+            Found::Hidden => {
                 "(resolves, and renders as nothing: it names an internal root)\n".to_string()
             },
         }
@@ -143,27 +143,27 @@ impl Resolved {
     /// the shape rather than read it.
     pub fn kind(&self) -> &'static str {
         match self {
-            Resolved::Table {
+            Found::Table {
                 ..
             } => "table",
-            Resolved::Row {
+            Found::Row {
                 ..
             } => "row",
-            Resolved::Field(_) => "field",
-            Resolved::Citation {
+            Found::Field(_) => "field",
+            Found::Citation {
                 ..
             } => "citation",
-            Resolved::Path(_) => "path",
-            Resolved::List(_) => "list",
-            Resolved::Count(_) => "count",
-            Resolved::Hidden => "hidden",
+            Found::Path(_) => "path",
+            Found::List(_) => "list",
+            Found::Count(_) => "count",
+            Found::Hidden => "hidden",
         }
     }
 
     /// The value as a plain string, for a method chain to narrow.
     pub fn as_scalar(&self) -> String {
         match self {
-            Resolved::List(items) => items.join(", "),
+            Found::List(items) => items.join(", "),
             other => other.to_markdown(),
         }
     }
@@ -196,10 +196,10 @@ fn unlink(s: &str) -> String {
 pub fn row_fields(ns: &RegistryNamespace, row: &RegistryRow) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for f in &ns.fields {
-        if let Some(v) = row.fields.get(&f.name) {
-            if !v.is_empty() {
-                out.push((f.name.clone(), v.clone()));
-            }
+        if let Some(v) = row.fields.get(&f.name)
+            && !v.is_empty()
+        {
+            out.push((f.name.clone(), v.clone()));
         }
     }
     out
