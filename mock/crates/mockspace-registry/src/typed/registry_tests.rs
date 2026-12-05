@@ -216,3 +216,27 @@ fn the_text_view_gives_todays_strings() {
         ]),
     ]);
 }
+
+/// Rows written under a kind's key as declared, a hyphen and a capital in it, are read under the
+/// folded kind, and a reference's root written as declared reaches them.
+#[test]
+fn rows_written_under_a_hyphenated_key_are_read_under_the_folded_kind() {
+    let (kinds, refused) = Kinds::from_layers(&[Layer {
+        label: "t",
+        text:  "[[registry.namespace]]\nkey = \"Ikiuni-Renderer\"\n[[registry.namespace.field]]\nname = \"n\"\ntype = \"string\"\n",
+    }]);
+    assert!(refused.is_empty(), "{refused:?}");
+    let mut reg = Registry::new(kinds);
+    reg.gather(
+        &Origin::Own,
+        &Table,
+        "a.toml",
+        b"[[Ikiuni-Renderer]]\nid = \"a_row\"\nn = \"x\"\n",
+    );
+    let reg = reg.close();
+    assert!(reg.refusals().is_empty(), "{:?}", reg.refusals());
+    assert!(reg.row("ikiuni_renderer", "a_row").is_some());
+    assert_eq!(TextView::of(&reg).rows.keys().collect::<Vec<_>>(), [
+        "ikiuni_renderer::a_row"
+    ]);
+}

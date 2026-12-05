@@ -239,9 +239,11 @@ fn unknown_keys(layer: &str, text: &str) -> Vec<Refusal> {
     out
 }
 
-/// A kind's name as names are folded: a hyphen is an underscore.
+/// A kind's name as every name a reference reads is folded, by `mockspace-refnames`: a hyphen is
+/// an underscore and a capital its lower case. A name that fold makes no name of is handed back as
+/// written, and a declaration of it is refused.
 pub(crate) fn fold_name(name: &str) -> String {
-    name.replace('-', "_")
+    mockspace_refnames::fold(name).map_or_else(|| name.to_string(), |f| f.to_string())
 }
 
 /// The declarations of `layers`, lowest first, folded into one entry per kind in the order each

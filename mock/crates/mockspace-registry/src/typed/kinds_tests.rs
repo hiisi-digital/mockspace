@@ -121,7 +121,10 @@ fn each_other_check_of_a_declaration_refuses_by_name() {
             "namespace-reserved-name",
         ),
         (
-            field("other", "").replace("key = \"other\"", "key = \"other\"\nvalue_field = \"x\""),
+            field("other", "").replace(
+                "key = \"other\"",
+                "key = \"other\"\nvalue_field = \"x\"\n[[registry.namespace.field]]\nname = \"x\"\ntype = \"string\"",
+            ),
             "row-reference-to-a-value-namespace",
         ),
     ];
@@ -208,4 +211,67 @@ fn a_field_holds_its_bounds_and_its_closed_set_on_each_member_and_not_on_an_expr
         f.typed(&Raw::Str("{{ reg::a::b }}".into())),
         Ok(Value::Expr(_))
     ));
+}
+
+/// `value_field` and `group_by` each name a field of their kind, and one naming no field is
+/// refused as `unfit-named-field`, naming the kind, the key and the field. The control of each
+/// names a field that is there.
+#[test]
+fn a_value_field_or_a_group_by_naming_no_field_is_refused() {
+    let field = "[[registry.namespace.field]]\nname = \"f\"\ntype = \"string\"\n";
+    for key in ["value_field", "group_by"] {
+        let (k, refused) = kinds(&format!(
+            "[[registry.namespace]]\nkey = \"k\"\n{key} = \"f\"\n{field}"
+        ));
+        assert!(
+            refused.is_empty(),
+            "{key}: the control names a field that is there: {refused:?}"
+        );
+        assert!(k.get("k").is_some());
+        let (k, refused) = kinds(&format!(
+            "[[registry.namespace]]\nkey = \"k\"\n{key} = \"gone\"\n{field}"
+        ));
+        assert_eq!(kinds_of(&refused), ["unfit-named-field"], "{key}");
+        let said = refused[0].to_string();
+        assert!(
+            said.contains("`k`") && said.contains(key) && said.contains("`gone`"),
+            "{said}"
+        );
+        assert!(
+            k.get("k").is_none(),
+            "{key}: a refused kind is out of the table whole"
+        );
+    }
+}
+
+/// A kind's key is folded by the fold of names every reference reads by: a hyphen is an
+/// underscore and a capital its lower case, and every lookup folds the same way.
+#[test]
+fn a_kinds_key_is_folded_as_a_name_and_every_lookup_folds_alike() {
+    let (k, refused) = kinds("[[registry.namespace]]\nkey = \"Ikiuni-Renderer\"\n");
+    assert!(refused.is_empty(), "{refused:?}");
+    let kind = k.get("ikiuni_renderer").expect("the folded key");
+    assert_eq!(kind.name, "ikiuni_renderer");
+    assert!(k.get("ikiuni-renderer").is_some() && k.get("Ikiuni-Renderer").is_some());
+}
+
+/// A key the fold of names makes no name of is refused as `malformed-namespace-key`, and the
+/// other kinds of its layer stand.
+#[test]
+fn a_kinds_key_no_fold_makes_a_name_of_is_refused() {
+    for key in ["", "_hidden", "a.b", "two words", "käsi"] {
+        let (k, refused) = kinds(&format!(
+            "[[registry.namespace]]\nkey = \"{key}\"\n\n[[registry.namespace]]\nkey = \"fine\"\n"
+        ));
+        assert_eq!(kinds_of(&refused), ["malformed-namespace-key"], "`{key}`");
+        assert!(
+            refused[0].to_string().contains(&format!("`{key}`")),
+            "{}",
+            refused[0]
+        );
+        assert!(
+            k.get("fine").is_some(),
+            "`{key}`: the other kind of the layer stands"
+        );
+    }
 }

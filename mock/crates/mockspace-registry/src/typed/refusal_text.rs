@@ -111,6 +111,24 @@ impl std::fmt::Display for Refusal {
                     "`{kind}` names `{field}` in its `path`, which is no field holding one row"
                 )
             },
+            Refusal::UnfitNamedField {
+                kind,
+                key,
+                field,
+            } => {
+                write!(
+                    f,
+                    "`{kind}` names `{field}` in its `{key}`, which is no field of it"
+                )
+            },
+            Refusal::MalformedKindKey {
+                key,
+            } => {
+                write!(
+                    f,
+                    "`{key}` is declared as a kind, and no fold of names makes a name of it"
+                )
+            },
             Refusal::RootCollision {
                 kind,
             } => {

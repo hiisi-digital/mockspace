@@ -182,6 +182,11 @@ fn check(
 ) -> Result<Kind, Vec<Refusal>> {
     let kind = || d.key.clone();
     let mut out = Vec::new();
+    if mockspace_refnames::fold(&d.key).is_none() {
+        out.push(Refusal::MalformedKindKey {
+            key: kind(),
+        });
+    }
     if crate::RESERVED_ROOTS.contains(&d.key.as_str()) {
         out.push(Refusal::ReservedName {
             kind: kind(),
@@ -274,6 +279,17 @@ fn check(
             values: f.values.clone().unwrap_or_default(),
             ..made
         });
+    }
+    for (key, named) in [("value_field", &d.value_field), ("group_by", &d.group_by)] {
+        if let Some(named) = named
+            && !fields.iter().any(|f: &Field| &f.name == named)
+        {
+            out.push(Refusal::UnfitNamedField {
+                kind:  kind(),
+                key:   key.to_string(),
+                field: named.clone(),
+            });
+        }
     }
     let path: Vec<String> = d
         .path

@@ -57,7 +57,7 @@ Verification: `cargo test -p mockspace-registry --features test-support typed::k
 
 ## Running note: where the source stands
 
-Steps 1 to 7 are committed as the deprecated changelist records them; the run of step 7 is `mock/research/202612050625_registry-gather-over-the-consumers.md`, kaski unread. Left: step 8, then the source lock and the close.
+Steps 1 to 8 are committed; the run of step 7 is `mock/research/202612050625_registry-gather-over-the-consumers.md`, kaski unread. Left: the source lock and the close.
 
 ## Comparison to deprecated changelist
 

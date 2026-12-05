@@ -63,6 +63,16 @@ pub enum Refusal {
         kind:  String,
         field: String,
     },
+    /// A `value_field` or a `group_by` naming no field of its kind.
+    UnfitNamedField {
+        kind:  String,
+        key:   String,
+        field: String,
+    },
+    /// A kind's key the fold of names makes no name of.
+    MalformedKindKey {
+        key: String,
+    },
     /// A kind whose name is also a citation root.
     RootCollision {
         kind: String,
@@ -219,6 +229,12 @@ impl Refusal {
             Refusal::UnfitPathField {
                 ..
             } => "unfit-path-field",
+            Refusal::UnfitNamedField {
+                ..
+            } => "unfit-named-field",
+            Refusal::MalformedKindKey {
+                ..
+            } => "malformed-namespace-key",
             Refusal::RootCollision {
                 ..
             } => "namespace-root-collision",

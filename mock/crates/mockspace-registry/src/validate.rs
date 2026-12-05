@@ -68,6 +68,8 @@ pub const FINDING_KINDS: &[&str] = &[
     "field-without-type",
     "reserved-field",
     "unfit-path-field",
+    "unfit-named-field",
+    "malformed-namespace-key",
     "namespace-root-collision",
     "namespace-reserved-name",
     "namespace-shadows-type",
