@@ -68,3 +68,12 @@ Everything else is gone and new. The exit code is 0 for no difference, 1 for a d
 - "Needs `rw-01a`, `rw-02a`": both are on the trunk, and the second is what gives references their resolver.
 - "A tree in the new shape" is read here as table files plus a declared kinds table; schema files and files that are one row are not there to read yet.
 - Another space gathered under a name: the registry reads it, the facts of a tree read one space, so a reference naming another space is `foreign` in both shapes as it is today.
+
+## What the runs over a real registry directory showed
+
+Holds for: the release binary built from the branch head, read-only over the working tree of one member repository's registry directory (420 rows in 22 files, no file that is no row, no row without an `id`), on 5 December 2026.
+
+- Read as the header of each table says, with the member's own list of reference fields: 5439 lines (3960 `field`, 420 each of `row`, `id` and `file`, 26 `reference`, 193 `stamp`), exit 0, nothing on stderr. Two runs print equal bytes, and the binary's own difference of the two outputs is empty with exit 0. The 5439 lines are the lines the binary printed before the change that folds the place's space.
+- Read as a declared tree, with the member's own `[[registry.namespace]]` declarations as the config's kinds: 5452 lines, exit 0, nothing on stderr, so the registry types and closes all 420 rows without a refusal.
+- The difference of the two is 13 lines, all `new`, all `reference` facts, all of a field named `topic`. The member's list of reference fields did not name that field; its kind declares it as the key of a row of another kind, so the declared shape finds a reference there by its declaration, and each lands `resolved`. No row moved, no value changed, no `file` fact differs, since both read the same directory.
+- What the run says of the plan: the references of a tree that a hand-kept list of field names finds are fewer than the references its kinds declare, and the difference shows it as a count of facts and not as a belief. A migration that reads a tree by its list of names and then by its declarations will show that count as `new` lines, which are the references the list never had and not a change of the tree.
