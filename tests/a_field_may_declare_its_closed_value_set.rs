@@ -29,7 +29,7 @@ fn write(path: &Path, content: &str) {
 
 /// A project with one namespace whose `rung` is a closed set of two.
 fn fixture(root: &Path, rung: &str) {
-    fs::create_dir_all(root.join(".git")).unwrap();
+    common::git_init(root);
     let mock = root.join("mock");
     write(
         &mock.join("Cargo.toml"),

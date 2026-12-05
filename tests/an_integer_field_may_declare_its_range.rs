@@ -23,7 +23,7 @@ fn write(path: &Path, content: &str) {
 /// A project with one namespace whose `weight` is declared as `field`, and one row
 /// holding `value` in it.
 fn fixture(root: &Path, field: &str, value: &str) {
-    fs::create_dir_all(root.join(".git")).unwrap();
+    common::git_init(root);
     let mock = root.join("mock");
     write(
         &mock.join("Cargo.toml"),

@@ -169,10 +169,10 @@ fn a_template_prints_a_namespace_as_a_table() {
     );
 }
 
-/// A template reading a row that does not exist is reported, and generation goes on. A plain
-/// run changes no file, so the report is a warning and the run succeeds.
+/// A template reading a row that does not exist is reported, and a plain run fails on it, as the
+/// commit gate does.
 #[test]
-fn a_template_reading_a_missing_row_warns_on_a_plain_generation() {
+fn a_template_reading_a_missing_row_fails_a_plain_generation() {
     let r = with_registry();
     write(
         &r.root.join("mock/ALPHA.md.tmpl"),
@@ -186,11 +186,11 @@ fn a_template_reading_a_missing_row_warns_on_a_plain_generation() {
         .unwrap();
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
-        out.status.success(),
-        "a plain run is not blocked by a reference:\n{stderr}"
+        !out.status.success(),
+        "a plain run is blocked by a reference:\n{stderr}"
     );
     assert!(
-        stderr.contains("warning [unresolved-reference]") && stderr.contains("ALPHA.md"),
+        stderr.contains("ERROR [unresolved-reference]") && stderr.contains("ALPHA.md"),
         "the reference was not reported against its document:\n{stderr}"
     );
 }

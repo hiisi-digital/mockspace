@@ -121,10 +121,10 @@ fn a_registry_whose_row_references_resolve_passes() {
     );
 }
 
-/// A reference to a row that no row declares gates the commit that stages its file, and is a
-/// warning on a plain run, which changes nothing.
+/// A reference to a row that no row declares fails a plain run, as it fails the commit that stages
+/// its file.
 #[test]
-fn a_slug_naming_no_row_warns_on_a_plain_run() {
+fn a_slug_naming_no_row_fails_a_plain_run() {
     assert!(
         taplo_present(),
         "taplo absent: a plain run exits 0 only when the schema check ran"
@@ -136,9 +136,9 @@ fn a_slug_naming_no_row_warns_on_a_plain_run() {
         &GOOD_ROWS.replace("slot = \"display\"", "slot = \"nosuch\""),
     );
     let out = run(tmp.path());
-    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
     assert!(
-        stderr(&out).contains("warning [unresolved-reference]"),
+        stderr(&out).contains("ERROR [unresolved-reference]"),
         "the reference was not reported: {}",
         stderr(&out)
     );

@@ -30,7 +30,7 @@ fn write(path: &Path, content: &str) {
 /// `lints_section` is spliced in verbatim, so a variant with no override at
 /// all is the empty string.
 fn fixture(root: &Path, lints_section: &str) {
-    fs::create_dir_all(root.join(".git")).unwrap();
+    common::git_init(root);
     let mock = root.join("mock");
     write(
         &mock.join("Cargo.toml"),

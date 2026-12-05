@@ -37,7 +37,7 @@ fn write(path: &Path, content: &str) {
 /// cargo gate forgives, so the fixture fails for the reason under test rather
 /// than for a missing workspace.
 fn fixture(root: &Path, duplicated: bool) {
-    fs::create_dir_all(root.join(".git")).unwrap();
+    common::git_init(root);
     let mock = root.join("mock");
     write(
         &mock.join("Cargo.toml"),
@@ -241,7 +241,7 @@ fn the_gate_holds_a_registry_with_no_validator_installed() {
 fn a_project_with_no_registry_does_not_need_the_tool() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     let root = tmp.path();
-    fs::create_dir_all(root.join(".git")).unwrap();
+    common::git_init(root);
     write(
         &root.join("mock/Cargo.toml"),
         "[workspace]\nmembers = []\nresolver = \"2\"\n",
@@ -270,7 +270,7 @@ fn a_project_with_no_registry_does_not_need_the_tool() {
 fn namespaces_with_no_rows_have_no_shape_to_verify() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     let root = tmp.path();
-    fs::create_dir_all(root.join(".git")).unwrap();
+    common::git_init(root);
     write(
         &root.join("mock/Cargo.toml"),
         "[workspace]\nmembers = []\nresolver = \"2\"\n",
@@ -295,15 +295,17 @@ description = "A focused implementation that answers a question."
     );
 }
 
-/// A reference that resolves to nothing is held to the registry's own rule: it blocks the run that
-/// changes the file holding it, and is a warning on a run that changes nothing, as a row citing a
-/// row that is gone is, so a row can be retired before every reference to it is gone.
+/// A reference that resolves to nothing fails the command.
 ///
-/// The commit gate and the push gate failing on it are held by `registry_unresolved_reference_gate`.
+/// The design puts dangling reference and duplicate identifier on one rung, both errors, both
+/// "because both mean the registry is lying". It is the finding `unresolved-reference`, with its
+/// file and line, and it fails a plain run as it fails the commit gate and the push gate, which
+/// `registry_unresolved_reference_gate` holds.
+///
 /// The control is the same document with the reference pointing at a row that exists. Without it,
-/// this passes for any binary that reports every document.
+/// this passes for any binary that fails on every document.
 #[test]
-fn a_reference_to_no_row_is_a_warning_on_a_run_that_changes_nothing() {
+fn a_reference_to_no_row_fails_the_command() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     let root = tmp.path();
     fixture(root, false);
@@ -311,10 +313,17 @@ fn a_reference_to_no_row_is_a_warning_on_a_run_that_changes_nothing() {
         &root.join("mock/PROJECT.md.tmpl"),
         "# fixture\n\nSee {{ reg::spike::no_such_row }} for the answer.\n",
     );
+    // A template git does not track is not read for references.
+    common::git_in_dir(root, &["add", "-A"]);
     let (code, err) = run_printing(root);
-    assert_eq!(code, Some(0), "{err}");
+    assert_eq!(
+        code,
+        Some(1),
+        "a reference resolving to nothing is rendered literally and must fail, because it looks \
+         checked and is not: {err}"
+    );
     assert!(
-        err.contains("warning [unresolved-reference]") && err.contains("PROJECT.md.tmpl:3"),
+        err.contains("ERROR [unresolved-reference]") && err.contains("PROJECT.md.tmpl:3"),
         "a reference resolving to nothing must be said, with its file and line: {err}"
     );
 }
@@ -367,7 +376,7 @@ fn an_unsubstituted_placeholder_does_not_fail_the_command() {
 /// The discriminating pair: same document, one of each. The reference is said and the placeholder
 /// is not.
 #[test]
-fn a_reference_beside_a_placeholder_is_still_said() {
+fn a_reference_beside_a_placeholder_still_fails() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     let root = tmp.path();
     fixture(root, false);
@@ -375,8 +384,9 @@ fn a_reference_beside_a_placeholder_is_still_said() {
         &root.join("mock/PROJECT.md.tmpl"),
         "# fixture\n\n{{abi_count}} of them, see {{ reg::spike::no_such_row }}.\n",
     );
+    common::git_in_dir(root, &["add", "-A"]);
     let (code, err) = run_printing(root);
-    assert_eq!(code, Some(0), "{err}");
+    assert_eq!(code, Some(1), "{err}");
     assert!(
         err.contains("[unresolved-reference]") && err.contains("no_such_row"),
         "the reference must still be said when a placeholder sits beside it: {err}"

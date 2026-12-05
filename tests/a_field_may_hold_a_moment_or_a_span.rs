@@ -28,7 +28,7 @@ fn fixture(root: &Path, ty: &str, value: &str) {
 
 /// As `fixture`, with the row's value written as `literal` in the TOML, quotes or none.
 fn fixture_literal(root: &Path, ty: &str, literal: &str) {
-    fs::create_dir_all(root.join(".git")).unwrap();
+    common::git_init(root);
     let mock = root.join("mock");
     write(
         &mock.join("Cargo.toml"),
