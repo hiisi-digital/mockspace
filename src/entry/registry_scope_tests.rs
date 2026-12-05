@@ -55,8 +55,8 @@ fn the_verdict_is_decided_by_the_scope_and_the_changed_files() {
 fn report_counts_the_gated_and_the_demoted() {
     let fs = || {
         vec![
-            finding("unknown-row-reference", when_changed("/r/a.toml")),
-            finding("unknown-row-reference", when_changed("/r/b.toml")),
+            finding("unresolved-reference", when_changed("/r/a.toml")),
+            finding("unresolved-reference", when_changed("/r/b.toml")),
             finding("duplicate-id", GateScope::Always),
         ]
     };
@@ -248,23 +248,28 @@ fn the_push_scope_sees_a_merge_of_a_branch_a_remote_has() {
 
 /// The gate each unresolved reference of a templated document takes, and whether its finding says
 /// how the older spelling is migrated: one row for each arm.
-fn dangling_of(found: &str) -> (GateScope, bool) {
+fn dangling_of(found: &str) -> Option<(GateScope, bool)> {
     let namespaces = std::collections::BTreeSet::from(["spike", "ikiuni-renderer"]);
     let out = dangling(
         "DOC.md",
         &[found],
         Some(Path::new("/r/DOC.md.tmpl")),
         &namespaces,
+        &std::collections::BTreeMap::new(),
     );
+    if out.is_empty() {
+        return None;
+    }
     assert_eq!(out.len(), 1, "{found}: {out:?}");
     let hint = out[0]
         .message
         .contains("`cargo mock migrate references-to-letkajenkka` rewrites");
-    (out[0].gate.clone(), hint)
+    Some((out[0].gate.clone(), hint))
 }
 
-// A reference to a row is scoped to its template, and a spelling the reference migration reads as a
-// row reference before the standard keeps that scope (provisional, in the design); any other text
+// A reference to a row under the standard is read from its source and is not reported from the
+// output, so it is said once; a spelling the reference migration reads as a row reference before
+// the standard keeps its scope to the template (provisional, in the design); any other text
 // the standard refuses gates every run. Both refused arms say how the older spelling is migrated,
 // and a reference the standard reads does not.
 //
@@ -275,21 +280,17 @@ fn dangling_of(found: &str) -> (GateScope, bool) {
 #[test]
 fn a_legacy_row_reference_keeps_the_template_scope_and_other_refused_text_gates_every_run() {
     let template = when_changed("/r/DOC.md.tmpl");
-    let table: [(&str, GateScope, bool); 7] = [
-        ("{{ spike::no_such_row }}", template.clone(), false),
-        (
-            "{{ ikiuni-renderer::no_such_row }}",
-            template.clone(),
-            false,
-        ),
-        ("{{ spike :: no_such_row }}", template.clone(), true),
-        ("{{spike ::no_such_row}}", template.clone(), true),
-        ("{{ spike::No-Such }}", GateScope::Always, true),
-        ("{{ Nope :: x }}", GateScope::Always, true),
-        ("{{ crates::nope }}", GateScope::Always, false),
+    let table: [(&str, Option<(GateScope, bool)>); 7] = [
+        ("{{ spike::no_such_row }}", None),
+        ("{{ ikiuni-renderer::no_such_row }}", None),
+        ("{{ spike :: no_such_row }}", Some((template.clone(), true))),
+        ("{{spike ::no_such_row}}", Some((template.clone(), true))),
+        ("{{ spike::No-Such }}", Some((GateScope::Always, true))),
+        ("{{ Nope :: x }}", Some((GateScope::Always, true))),
+        ("{{ crates::nope }}", Some((GateScope::Always, false))),
     ];
-    for (found, gate, hint) in table {
-        assert_eq!(dangling_of(found), (gate, hint), "{found}");
+    for (found, expected) in table {
+        assert_eq!(dangling_of(found), expected, "{found}");
     }
 }
 
@@ -302,6 +303,7 @@ fn a_computed_document_gates_every_reference() {
         &["{{ spike::x }}", "{{ spike :: y }}", "{{ Nope :: z }}"],
         None,
         &namespaces,
+        &std::collections::BTreeMap::new(),
     );
     assert!(out.iter().all(|f| f.gate == GateScope::Always), "{out:?}");
     assert_eq!(out.len(), 2, "{out:?}");

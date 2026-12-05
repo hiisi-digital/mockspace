@@ -168,12 +168,13 @@ pub(crate) fn printed(f: &RegistryFinding, level: Verdict) -> String {
 /// The findings for the references of one generated document that resolved to nothing and were
 /// rendered literally, `found` as the generation's scan gives them, braces included.
 ///
-/// A reference to a row gates the run that changes `template`, the document's template, as a row
-/// citing a missing row does; a computed document has no template, and its findings gate every
-/// run. A row reference is one into a declared namespace under the standard, with its root read in
-/// the host's naming (`ikiuni-renderer::a_row`), or one the reference migration reads as a row
-/// reference in the spelling before the standard and rewrites, which keeps the scope it had then,
-/// which the design holds as provisional. Everything else, a crate, an undeclared namespace, a text
+/// A reference to a row under the standard, one into a declared namespace with its root read in the
+/// host's naming (`ikiuni-renderer::a_row`), is not reported here: its source is read on every run
+/// through the resolver (`reference_files`), and the same fault would be said twice. One the
+/// reference migration reads as a row reference in the spelling before the standard and rewrites
+/// gates the run that changes `template`, the document's template, as it did then, which the design
+/// holds as provisional; a computed document has no template, and its findings gate every run.
+/// Everything else, a crate, an undeclared namespace, a text
 /// neither reading takes and the migration does not rewrite into a row reference, is a defect of
 /// the document itself and gates every run. A group holding a text neither reading takes says how
 /// a repository in the older spelling is migrated.
@@ -182,6 +183,7 @@ pub(crate) fn dangling(
     found: &[&str],
     template: Option<&Path>,
     namespaces: &std::collections::BTreeSet<&str>,
+    roots: &std::collections::BTreeMap<String, String>,
 ) -> Vec<RegistryFinding> {
     let inner = |e: &str| {
         e.trim_matches(|c: char| c == '{' || c == '}')
@@ -193,7 +195,11 @@ pub(crate) fn dangling(
         crate::registry::root(&text).is_some_and(|r| namespaces.contains(r))
             || mockspace_registry::legacy_refs::legacy_row_namespace(&text, namespaces).is_some()
     };
-    let (rows, rest): (Vec<&str>, Vec<&str>) = found.iter().copied().partition(is_row_ref);
+    // A reference to a row under the standard is read from its source on every run, by
+    // `reference_files` through the resolver, so it is not reported again from the output.
+    let standard = |e: &&str| crate::registry::names_a_row(&inner(e), roots);
+    let unread: Vec<&str> = found.iter().copied().filter(|e| !standard(e)).collect();
+    let (rows, rest): (Vec<&str>, Vec<&str>) = unread.iter().copied().partition(is_row_ref);
     let mut out = Vec::new();
     for (to_rows, group) in [(true, rows), (false, rest)] {
         if group.is_empty() {

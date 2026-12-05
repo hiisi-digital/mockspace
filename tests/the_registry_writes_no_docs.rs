@@ -190,7 +190,7 @@ fn a_template_reading_a_missing_row_warns_on_a_plain_generation() {
         "a plain run is not blocked by a reference:\n{stderr}"
     );
     assert!(
-        stderr.contains("warning [dangling-reference]") && stderr.contains("ALPHA.md"),
+        stderr.contains("warning [unresolved-reference]") && stderr.contains("ALPHA.md"),
         "the reference was not reported against its document:\n{stderr}"
     );
 }
@@ -216,7 +216,7 @@ fn a_template_reading_a_missing_row_fails_the_commit_staging_it() {
         "a staged template citing nothing passed:\n{stderr}"
     );
     assert!(
-        stderr.contains("ERROR [dangling-reference]"),
+        stderr.contains("ERROR [unresolved-reference]"),
         "the failure was not named:\n{stderr}"
     );
 }
@@ -301,7 +301,7 @@ fn a_template_reference_to_an_undeclared_root_fails_a_plain_generation() {
         "a reference to an undeclared root passed:\n{stderr}"
     );
     assert!(
-        stderr.contains("ERROR [dangling-reference]"),
+        stderr.contains("ERROR [unresolved-reference]"),
         "the failure was not named:\n{stderr}"
     );
 }

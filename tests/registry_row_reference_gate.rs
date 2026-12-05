@@ -138,7 +138,7 @@ fn a_slug_naming_no_row_warns_on_a_plain_run() {
     let out = run(tmp.path());
     assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
     assert!(
-        stderr(&out).contains("warning [unknown-row-reference]"),
+        stderr(&out).contains("warning [unresolved-reference]"),
         "the reference was not reported: {}",
         stderr(&out)
     );
@@ -161,7 +161,7 @@ fn a_slug_naming_no_row_fails_the_commit_staging_its_file() {
         .unwrap();
     assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
     assert!(
-        stderr(&out).contains("ERROR [unknown-row-reference]"),
+        stderr(&out).contains("ERROR [unresolved-reference]"),
         "the run failed, but not for this reason: {}",
         stderr(&out)
     );
@@ -265,7 +265,7 @@ fn a_bad_declaration_does_not_suppress_a_bad_slug_elsewhere() {
         "the typo must be reported: {err}"
     );
     assert!(
-        err.contains("unknown-row-reference"),
+        err.contains("unresolved-reference"),
         "and the unrelated bad slug must be reported in the same run: {err}"
     );
 }

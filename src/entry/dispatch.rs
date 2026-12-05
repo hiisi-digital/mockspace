@@ -1767,6 +1767,7 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
                     &refs,
                     template.as_deref(),
                     &namespaces,
+                    registry::RegistryEnv::roots(&cfg),
                 ));
             }
             let (gated, _) = registry_scope::report(findings, &changed);
@@ -2327,7 +2328,11 @@ fn registry_gate(
     // and which findings this run blocks on.
     let config_text = std::fs::read_to_string(&cfg.config_path);
     let checked = registry::check(cfg, registry, view, cycles, config_text.as_deref().ok());
-    let (gated, warned) = registry_scope::report(checked.findings, &changed);
+    // The references the files of this run hold: what the run changes, or all where it changes
+    // nothing. They are asked of the resolver, as the rows' own are.
+    let mut findings = checked.findings;
+    findings.extend(reference_files::findings(cfg, registry, view, &changed));
+    let (gated, warned) = registry_scope::report(findings, &changed);
     errors += gated;
     demoted += warned;
     // A warning by default, and the choice is deliberate under the rule

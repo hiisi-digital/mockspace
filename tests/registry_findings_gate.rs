@@ -84,6 +84,18 @@ fn run(root: &Path) -> Option<i32> {
         .code()
 }
 
+/// The same run, with what it printed.
+fn run_printing(root: &Path) -> (Option<i32>, String) {
+    let out = common::mockspace()
+        .current_dir(root.join("mock"))
+        .output()
+        .unwrap();
+    (
+        out.status.code(),
+        String::from_utf8_lossy(&out.stderr).to_string(),
+    )
+}
+
 /// The same run with `taplo` removed from `PATH` and nothing else touched.
 ///
 /// It shows the gate needs no validator installed. Emptying `PATH` outright would
@@ -283,18 +295,15 @@ description = "A focused implementation that answers a question."
     );
 }
 
-/// A reference that resolves to nothing fails the command.
+/// A reference that resolves to nothing is held to the registry's own rule: it blocks the run that
+/// changes the file holding it, and is a warning on a run that changes nothing, as a row citing a
+/// row that is gone is, so a row can be retired before every reference to it is gone.
 ///
-/// The design puts dangling reference and duplicate identifier on one rung,
-/// both errors, both "because both mean the registry is lying". The first
-/// version of this work gated duplicates and left this as a `warning:`, so half
-/// the sentence was enforced while the failure summary claimed both. A reviewer
-/// found it by reading the design the summary quoted.
-///
-/// The control is the same document with the reference pointing at a row that
-/// exists. Without it, this passes for any binary that fails on every document.
+/// The commit gate and the push gate failing on it are held by `registry_unresolved_reference_gate`.
+/// The control is the same document with the reference pointing at a row that exists. Without it,
+/// this passes for any binary that reports every document.
 #[test]
-fn a_reference_to_no_row_fails_the_command() {
+fn a_reference_to_no_row_is_a_warning_on_a_run_that_changes_nothing() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     let root = tmp.path();
     fixture(root, false);
@@ -302,11 +311,11 @@ fn a_reference_to_no_row_fails_the_command() {
         &root.join("mock/PROJECT.md.tmpl"),
         "# fixture\n\nSee {{ reg::spike::no_such_row }} for the answer.\n",
     );
-    assert_eq!(
-        run(root),
-        Some(1),
-        "a reference resolving to nothing is rendered literally and must fail, \
-         because it looks checked and is not"
+    let (code, err) = run_printing(root);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(
+        err.contains("warning [unresolved-reference]") && err.contains("PROJECT.md.tmpl:3"),
+        "a reference resolving to nothing must be said, with its file and line: {err}"
     );
 }
 
@@ -355,9 +364,10 @@ fn an_unsubstituted_placeholder_does_not_fail_the_command() {
     );
 }
 
-/// The discriminating pair: same document, one of each.
+/// The discriminating pair: same document, one of each. The reference is said and the placeholder
+/// is not.
 #[test]
-fn a_reference_beside_a_placeholder_still_fails() {
+fn a_reference_beside_a_placeholder_is_still_said() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     let root = tmp.path();
     fixture(root, false);
@@ -365,11 +375,16 @@ fn a_reference_beside_a_placeholder_still_fails() {
         &root.join("mock/PROJECT.md.tmpl"),
         "# fixture\n\n{{abi_count}} of them, see {{ reg::spike::no_such_row }}.\n",
     );
-    assert_eq!(
-        run(root),
-        Some(1),
-        "the reference must still gate when a placeholder sits beside it, or the \
-         distinction has been drawn by ignoring both"
+    let (code, err) = run_printing(root);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(
+        err.contains("[unresolved-reference]") && err.contains("no_such_row"),
+        "the reference must still be said when a placeholder sits beside it: {err}"
+    );
+    assert!(
+        !err.lines()
+            .any(|l| l.contains("[unresolved-reference]") && l.contains("abi_count")),
+        "the placeholder was taken for a reference: {err}"
     );
 }
 

@@ -149,7 +149,7 @@ fn a_commit_staging_the_citing_file_fails() {
     let out = gate(tmp.path(), "--commit");
     assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
     assert!(
-        stderr(&out).contains("ERROR [unknown-row-reference]"),
+        stderr(&out).contains("ERROR [unresolved-reference]"),
         "{}",
         stderr(&out)
     );
@@ -167,7 +167,7 @@ fn a_commit_staging_another_file_passes_with_the_warning() {
     let out = gate(tmp.path(), "--commit");
     assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
     assert!(
-        stderr(&out).contains("warning [unknown-row-reference]"),
+        stderr(&out).contains("warning [unresolved-reference]"),
         "{}",
         stderr(&out)
     );
@@ -210,7 +210,7 @@ fn a_push_of_a_commit_changing_the_citing_file_fails() {
     let out = gate(tmp.path(), "--strict");
     assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
     assert!(
-        stderr(&out).contains("ERROR [unknown-row-reference]"),
+        stderr(&out).contains("ERROR [unresolved-reference]"),
         "{}",
         stderr(&out)
     );
@@ -228,7 +228,7 @@ fn a_push_whose_commits_leave_the_citing_file_alone_passes_with_the_warning() {
     let out = gate(tmp.path(), "--strict");
     assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
     assert!(
-        stderr(&out).contains("warning [unknown-row-reference]"),
+        stderr(&out).contains("warning [unresolved-reference]"),
         "{}",
         stderr(&out)
     );
@@ -311,7 +311,7 @@ fn commit_dash_a_of_the_citing_file_fails_through_a_real_hook() {
         hook_log(&tmp)
     );
     assert!(
-        hook_log(&tmp).contains("ERROR [unknown-row-reference]"),
+        hook_log(&tmp).contains("ERROR [unresolved-reference]"),
         "{}",
         hook_log(&tmp)
     );
@@ -339,7 +339,7 @@ fn commit_of_a_path_naming_the_citing_file_fails_through_a_real_hook() {
         hook_log(&tmp)
     );
     assert!(
-        hook_log(&tmp).contains("ERROR [unknown-row-reference]"),
+        hook_log(&tmp).contains("ERROR [unresolved-reference]"),
         "{}",
         hook_log(&tmp)
     );
@@ -358,7 +358,7 @@ fn commit_dash_a_of_another_file_passes_through_a_real_hook() {
     let out = common::git_out_dir(tmp.path(), &["commit", "-q", "-a", "-m", "chore: edit"]);
     assert!(out.status.success(), "blocked:\n{}", hook_log(&tmp));
     assert!(
-        hook_log(&tmp).contains("warning [unknown-row-reference]"),
+        hook_log(&tmp).contains("warning [unresolved-reference]"),
         "{}",
         hook_log(&tmp)
     );
@@ -394,7 +394,7 @@ fn a_push_of_a_merge_changing_the_citing_file_fails() {
     let out = gate(tmp.path(), "--strict");
     assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
     assert!(
-        stderr(&out).contains("ERROR [unknown-row-reference]"),
+        stderr(&out).contains("ERROR [unresolved-reference]"),
         "{}",
         stderr(&out)
     );
