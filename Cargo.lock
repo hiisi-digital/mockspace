@@ -311,6 +311,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "mockspace-facts"
+version = "0.1.0"
+dependencies = [
+ "mockspace-manifest",
+ "mockspace-refnames",
+ "mockspace-registry",
+ "sha2",
+ "tomlfuse-parse",
+]
+
+[[package]]
 name = "mockspace-lint-rules"
 version = "0.0.0"
 dependencies = [

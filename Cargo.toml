@@ -18,6 +18,7 @@ members = [
     "mock/crates/mockspace-store",
     "mock/crates/mockspace-registry",
     "mock/crates/mockspace-refnames",
+    "mock/crates/mockspace-facts",
 ]
 
 [package]
