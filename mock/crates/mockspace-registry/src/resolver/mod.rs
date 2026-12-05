@@ -150,13 +150,8 @@ impl<'r> Resolver<'r> {
         self.registry
     }
 
-    /// The space a plain id written in `from` is read in, chosen here alone: the space it is
-    /// written in, so a space's references answer the same read alone and read by another.
-    fn plain_space(from: &Origin) -> Origin {
-        from.clone()
-    }
-
-    /// What `text`, written in the space `from`, answers.
+    /// What `text`, written in the space `from`, answers. A plain id, one with no space's name in
+    /// front, names the space it is written in.
     ///
     /// # Errors
     ///
@@ -183,7 +178,7 @@ impl<'r> Resolver<'r> {
                 }
                 (to.clone(), &names[1 ..])
             },
-            None => (Resolver::plain_space(from), names),
+            None => (from.clone(), names),
         };
         let kind = fold_name(&rest[0]);
         let Some(declared) = self.registry.kinds().get(&kind) else {

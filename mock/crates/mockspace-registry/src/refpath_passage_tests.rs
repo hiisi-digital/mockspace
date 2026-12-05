@@ -138,3 +138,32 @@ fn an_anchor_resolves_to_the_line_its_passage_starts_at() {
     std::fs::write(&file, format!("above\n{TEXT}")).unwrap();
     assert_eq!(line(Anchor::Heading("the_four_lanes".into())), Some(6));
 }
+
+#[test]
+fn a_heading_in_a_fenced_block_is_no_heading_and_ends_no_section() {
+    for fence in ["```", "~~~"] {
+        let text = format!("## A\n\nx\n{fence}\n## Hidden\n{fence}\n\ny\n## B\n");
+        assert_eq!(heading(&text, "hidden"), None, "inside {fence}");
+        assert_eq!(
+            heading(&text, "a").as_deref(),
+            Some(format!("## A\n\nx\n{fence}\n## Hidden\n{fence}\n\ny\n").as_str()),
+            "a section runs through a block of {fence}"
+        );
+        let after = format!("{fence}\n## Hidden\n{fence}\n## Shown\n\nbody\n");
+        assert_eq!(
+            heading(&after, "shown").as_deref(),
+            Some("## Shown\n\nbody\n"),
+            "a heading after a block of {fence} is one"
+        );
+    }
+}
+
+#[test]
+fn a_fence_of_one_kind_is_not_closed_by_the_other() {
+    let text = "~~~\n```\n## Hidden\n```\n~~~\n## Shown\n";
+    assert_eq!(heading(text, "hidden"), None);
+    assert_eq!(heading(text, "shown").as_deref(), Some("## Shown\n"));
+    let ticks = "```\n~~~\n## Hidden\n~~~\n```\n## Shown\n";
+    assert_eq!(heading(ticks, "hidden"), None);
+    assert_eq!(heading(ticks, "shown").as_deref(), Some("## Shown\n"));
+}

@@ -97,9 +97,33 @@ pub fn prefix<F: ResolverFixture>(f: &F) -> Result<(), String> {
     expect(&r, &Origin::Own, "home::note::b", "own|note::b")
 }
 
+/// What law 5 reads beside the texts made from the rows, each with the miss it is held to from the
+/// space read by another: a text the standard refuses, two names after a key, a first name that is
+/// no space's, and a `refsto` of a `refsto`. None is put under a space's name, which would make
+/// it another text.
+const EDGES: [(&str, fn(&Miss) -> bool, &str); 4] = [
+    ("note::B", |m| matches!(m, Miss::NotAnId(_)), "no id"),
+    (
+        "note::x::rel::more",
+        |m| matches!(m, Miss::NoField { .. }),
+        "no field",
+    ),
+    (
+        "nowhere::note::x",
+        |m| matches!(m, Miss::NothingNamed(_)),
+        "nothing named",
+    ),
+    (
+        "refsto(refsto(note::x))",
+        |m| matches!(m, Miss::NotARow(_)),
+        "not a row",
+    ),
+];
+
 /// Every text law 5 reads, generated from the rows of `reg`: the bare name of each of `spaces`,
 /// every row as a plain id, with every field its kind declares and with no row behind it, each
-/// also under every space's name, and every one of them as the argument of `refsto`.
+/// also under every space's name, the texts of [`EDGES`], and every one of them as the argument
+/// of `refsto`.
 fn texts_of(reg: &Registry<Closed>, spaces: &[&str]) -> Vec<String> {
     let mut plain = vec!["note::nobody".to_string()];
     for row in reg.rows() {
@@ -116,6 +140,7 @@ fn texts_of(reg: &Registry<Closed>, spaces: &[&str]) -> Vec<String> {
         texts.push(p.clone());
         texts.extend(spaces.iter().map(|s| format!("{s}::{p}")));
     }
+    texts.extend(EDGES.iter().map(|(text, ..)| (*text).to_string()));
     let citing: Vec<String> = texts.iter().map(|t| format!("refsto({t})")).collect();
     texts.extend(citing);
     texts
@@ -137,6 +162,17 @@ pub fn downward<F: ResolverFixture>(f: &F) -> Result<(), String> {
     let a = f.make(&alone, Some(FAR), &[]);
     let read_as = |o: &Origin| if *o == far() { "self".to_string() } else { named(o) };
     let alone_as = |o: &Origin| if *o == Origin::Own { "self".to_string() } else { named(o) };
+    for (text, owed, what) in EDGES {
+        match said_by(&r, &far(), text, &read_as) {
+            Err(miss) if owed(&miss) => {},
+            got => {
+                return Err(format!(
+                    "`{text}` from {:?} answered {got:?}, where {what} is owed",
+                    far()
+                ));
+            },
+        }
+    }
     for text in texts_of(&reg, &[HOME, FAR, "far_side", "third"]) {
         let bare = text
             .strip_prefix("refsto(")

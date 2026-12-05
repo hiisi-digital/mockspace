@@ -253,6 +253,41 @@ fn passes_a_wrong_type() -> Change {
     }
 }
 
+/// A resolver passing an answer that breaks its field's bounds over as no field.
+fn ignores_a_fields_bounds() -> Change {
+    Change {
+        answer: Some(|_, answered| {
+            match answered {
+                Err(why) if why.iter().all(|w| w.kind() == "value-out-of-bounds") => {
+                    Ok(Fields::new())
+                },
+                other => other,
+            }
+        }),
+        ..Change::default()
+    }
+}
+
+/// A resolver answering into fields of only some scalar types: it drops every moment and span.
+fn answers_only_some_scalars() -> Change {
+    Change {
+        answer: Some(|_, answered| {
+            answered.map(|fields| {
+                fields
+                    .into_iter()
+                    .filter(|(_, v)| {
+                        !matches!(
+                            v,
+                            Value::Date(_) | Value::Time(_) | Value::Datetime(_) | Value::Span(_)
+                        )
+                    })
+                    .collect()
+            })
+        }),
+        ..Change::default()
+    }
+}
+
 #[test]
 fn the_law_that_an_id_is_a_path_of_the_standard_refuses_a_resolver_folding_bad_names() {
     refuses(
@@ -337,12 +372,29 @@ fn the_law_that_an_expression_answers_its_fields_type_refuses_a_resolver_passing
     );
 }
 
+#[test]
+fn the_law_that_an_expression_answers_its_fields_bounds_refuses_a_resolver_ignoring_them() {
+    refuses(
+        contract::answers,
+        ignores_a_fields_bounds(),
+        "`value-out-of-bounds` is owed",
+    );
+}
+
+#[test]
+fn the_law_that_an_expression_answers_every_scalar_refuses_a_resolver_answering_only_some() {
+    refuses(contract::answers, answers_only_some_scalars(), "a `date`");
+}
+
 /// Every plant, what it does, and the laws that refuse it by their number. A plant is refused by
 /// its own law; the plant of law 3 by law 5 too, since a plain id read in the space reading it is
-/// a reach upward, which law 5 refuses over every text of a space read by another.
+/// a reach upward, which law 5 refuses over every text of a space read by another. The plants of
+/// laws 1 and 7 are refused by law 5 too, since a text the standard refuses and a key followed by two
+/// names are among the texts law 5 reads
+/// from a space read by another, and it holds each to its own miss.
 fn plants() -> Vec<(&'static str, Change, &'static [usize])> {
     vec![
-        ("folds bad names", folds_bad_names(), &[1]),
+        ("folds bad names", folds_bad_names(), &[1, 5]),
         (
             "stands in for a withheld id",
             stands_in_for_a_withheld_id(),
@@ -363,18 +415,30 @@ fn plants() -> Vec<(&'static str, Change, &'static [usize])> {
         (
             "drops the names after a field",
             drops_the_names_after_a_field(),
-            &[7],
+            &[5, 7],
         ),
         ("reads the directory", reads_the_directory(), &[8]),
         ("skips ref fields", skips_ref_fields(), &[9]),
         ("passes a wrong type", passes_a_wrong_type(), &[10]),
+        ("ignores a field's bounds", ignores_a_fields_bounds(), &[10]),
+        ("answers only some scalars", answers_only_some_scalars(), &[
+            10,
+        ]),
     ]
 }
 
 #[test]
 fn every_plant_is_refused_by_exactly_the_laws_named_for_it_and_passed_by_the_rest() {
     let laws = contract::laws::<Planted>();
-    assert_eq!(plants().len(), laws.len(), "a plant for every law");
+    let planted: std::collections::BTreeSet<usize> = plants()
+        .iter()
+        .flat_map(|(_, _, want)| want.iter().copied())
+        .collect();
+    assert_eq!(
+        planted,
+        (1 ..= laws.len()).collect(),
+        "a plant for every law"
+    );
     for (what, change, want) in plants() {
         let refusing: Vec<usize> = laws
             .iter()

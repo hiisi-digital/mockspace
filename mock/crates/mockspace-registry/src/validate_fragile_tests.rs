@@ -9,9 +9,9 @@ use std::fs;
 
 use super::*;
 
-/// The finding kinds of a row citing `cited` against a root `panel` holding `notes.md`, the root
+/// The findings of a row citing `cited` against a root `panel` holding `notes.md`, the root
 /// declared frozen where `frozen` says.
-fn kinds_found(cited: &str, frozen: bool) -> Vec<&'static str> {
+pub(super) fn found(cited: &str, frozen: bool) -> Vec<RegistryFinding> {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("panel").join("notes.md");
     fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -38,9 +38,11 @@ fn kinds_found(cited: &str, frozen: bool) -> Vec<&'static str> {
     let frozen: BTreeSet<String> =
         if frozen { BTreeSet::from(["panel".to_string()]) } else { BTreeSet::new() };
     validate_provenance(dir.path(), &roots, &frozen, &reg, &kinds)
-        .into_iter()
-        .map(|f| f.kind)
-        .collect()
+}
+
+/// The kinds of what [`found`] finds.
+fn kinds_found(cited: &str, frozen: bool) -> Vec<&'static str> {
+    found(cited, frozen).into_iter().map(|f| f.kind).collect()
 }
 
 #[test]

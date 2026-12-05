@@ -245,12 +245,65 @@ fn a_cycle_names_its_row_its_field_and_the_fields_on_the_way_in_order() {
     ]);
 }
 
+/// Kinds as declared and as every name a reference reads folds them: a hyphen is an underscore, a
+/// capital its lower case, and a name that starts with a digit takes a leading letter.
+const FOLDED: [(&str, &str); 5] = [
+    ("hyphen-kind", "hyphen_kind"),
+    ("CapKind", "capkind"),
+    ("Mixed-Cap-kind", "mixed_cap_kind"),
+    ("3d-asset", "t3d_asset"),
+    ("plain", "plain"),
+];
+
 #[test]
 fn every_rows_path_is_the_standards_read_of_its_kind_and_key() {
-    let reg = contract::world();
+    let declared: String = FOLDED
+        .iter()
+        .map(|(kind, _)| format!("[[registry.namespace]]\nkey = \"{kind}\"\n"))
+        .collect();
+    let (kinds, refused) = Kinds::from_layers(&[Layer {
+        label: "t",
+        text:  &declared,
+    }]);
+    assert!(
+        refused.is_empty(),
+        "control: the kinds are fit: {refused:?}"
+    );
+    let keys = ["a", "b::c", "d::e::f", "g_h::i_j"];
+    let mut reg = Registry::new(kinds);
+    let mut rows = 0;
+    for (kind, _) in FOLDED {
+        let text: String = keys
+            .iter()
+            .map(|key| format!("[[{kind}]]\nid = \"{key}\"\n"))
+            .collect();
+        reg.gather(
+            &Origin::Own,
+            &Table,
+            &format!("{kind}.toml"),
+            text.as_bytes(),
+        );
+        rows += keys.len();
+    }
+    let reg = reg.close();
+    assert_eq!(reg.rows().count(), rows, "control: every row was read");
+    let mut held: Vec<&str> = reg.rows().map(|r| r.id().kind()).collect();
+    held.sort_unstable();
+    held.dedup();
+    let mut want: Vec<&str> = FOLDED.iter().map(|(_, folded)| *folded).collect();
+    want.sort_unstable();
+    assert_eq!(held, want, "the kinds held are the declared ones, folded");
     for row in reg.rows() {
+        let (kind, key) = (row.id().kind(), row.id().key());
         let path = row.id().path();
-        assert_eq!(IdPath::parse(&path.to_string()).unwrap(), path);
+        let standard = IdPath::parse(&format!("{kind}::{key}")).unwrap();
+        assert_eq!(path, standard, "`{kind}::{key}`");
+        assert_eq!(path.names()[0], kind, "the first name of `{kind}::{key}`");
+        assert_eq!(
+            path.names().len(),
+            1 + key.split("::").count(),
+            "`{kind}::{key}`"
+        );
     }
 }
 
