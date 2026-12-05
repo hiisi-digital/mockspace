@@ -14,7 +14,7 @@ A reference is `{{ root::step::step }}`, a path in the letkajenkka standard. The
 related = ["tenet::engine_time", "bevy::time_step", "research::bevy_reference::notes::time"]
 ```
 
-- Two segments (`<ns>::<slug>`) is a link; three or more a citation. A link naming no row is `unknown-row-reference` (gates the commit or push of the file or template holding it, a warning otherwise, so a row can retire first); a link in the spelling before the standard is scoped the same way until `references-to-letkajenkka` rewrites it. A bad slug is `malformed-row-reference`, and it, any other text the standard refuses and every other finding gate every run.
+- Two segments (`<ns>::<slug>`) is a link; three or more a citation. A link naming no row is `unresolved-reference` (gates the commit or push of the file or template holding it, a warning otherwise, so a row can retire first); a link in the spelling before the standard is scoped the same way until `references-to-letkajenkka` rewrites it. A bad slug is `malformed-row-reference`, and it, any other text the standard refuses and every other finding gate every run.
 - Never a field per target namespace. A namespace-typed field is for a value that is by nature one namespace's.
 - Write a link once; `{{ refsto(tenet::engine_time) }}` and `cargo mock links tenet::engine_time` derive the other end. Never add the inverse.
 
