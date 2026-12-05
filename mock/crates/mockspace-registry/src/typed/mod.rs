@@ -72,6 +72,7 @@ mod decl;
 mod kinds;
 mod raw;
 mod refusal;
+mod refusal_text;
 mod registry;
 mod row;
 mod rowtype;
@@ -81,6 +82,7 @@ mod typing;
 mod value;
 
 pub use carrier::*;
+pub(crate) use decl::fold_name;
 pub use decl::{FieldDecl, KindDecl, Layer, fields_of};
 pub use kinds::*;
 pub use raw::*;

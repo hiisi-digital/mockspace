@@ -146,14 +146,17 @@ fn the_row_is_what_counts_and_the_file_is_not() {
 fn loaded(r: &Repo) -> mockspace::registry::Registry {
     let mock = r.root.join("mock");
     let cfg = mockspace::config::Config::from_dir(&mock);
-    mockspace::registry::load_registry_in_dir(&mock, &cfg.registry_namespaces)
+    mockspace::registry::load_registry_in_dir(&mock, &cfg.registry_kinds)
         .expect("the registry directory reads")
 }
 
 /// Each branch adds a row of the same table to a file of its own, in different directories.
 fn additions_to_different_files(r: &Repo, id_a: &str, id_dev: &str) {
     r.git(&["switch", "-q", "-c", "a"]);
-    write(&r.root.join("mock/registry/from/a/rows.toml"), &row(id_a, "x"));
+    write(
+        &r.root.join("mock/registry/from/a/rows.toml"),
+        &row(id_a, "x"),
+    );
     r.git(&["add", "-A"]);
     r.git(&["commit", "-q", "--no-verify", "-m", "chore: add a file on a"]);
     r.git(&["switch", "-q", "dev"]);
@@ -188,12 +191,20 @@ fn one_key_path_added_to_two_files_by_two_branches_is_refused_after_the_merge() 
     let reg = loaded(&r);
     let files: Vec<String> = reg.duplicates["probe::same"]
         .iter()
-        .map(|p| p.strip_prefix(r.root.join("mock")).unwrap().display().to_string())
+        .map(|p| {
+            p.strip_prefix(r.root.join("mock"))
+                .unwrap()
+                .display()
+                .to_string()
+        })
         .collect();
     assert_eq!(files, ["registry/dev.toml", "registry/from/a/rows.toml"]);
-    let found = mockspace::registry::validate(&[], &reg);
+    let found =
+        mockspace::registry::validate(&mockspace::registry::Kinds::from_layers(&[]).0, &reg);
     assert!(
-        found.iter().any(|f| f.kind == "duplicate-id" && f.message.contains("probe::same")),
+        found
+            .iter()
+            .any(|f| f.kind == "duplicate-id" && f.message.contains("probe::same")),
         "{:?}",
         found.iter().map(|f| &f.message).collect::<Vec<_>>()
     );

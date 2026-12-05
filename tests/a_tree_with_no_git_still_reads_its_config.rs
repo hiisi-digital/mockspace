@@ -67,9 +67,9 @@ fn tree(git: bool) -> (tempfile::TempDir, std::path::PathBuf) {
 /// builtins are filtered out because the engine supplies those whether the
 /// config was opened or not, so their presence says nothing.
 fn declared_namespaces(cfg: &Config) -> Vec<String> {
-    cfg.registry_namespaces
+    cfg.registry_kinds
         .iter()
-        .map(|n| n.key.clone())
+        .map(|n| n.name.clone())
         .filter(|k| k != "vocab" && k != "reference")
         .collect()
 }
@@ -126,12 +126,15 @@ fn a_tree_with_no_config_declares_no_namespaces() {
 /// as `key` where the type wants `name`, and the load answered with the empty
 /// configuration rather than with a complaint, which is why both arms above
 /// failed identically and read as one defect instead of two.
+///
+/// The config is the registry's declaration layer, and a declaration that does not
+/// read is refused by name as `unread-declaration`, which gates every run: the
+/// config is neither defaulted nor read as declaring nothing in silence.
 #[test]
-#[should_panic(expected = "does not parse")]
-fn a_config_that_does_not_parse_is_refused_rather_than_defaulted() {
+fn a_config_whose_declarations_do_not_read_is_refused_rather_than_defaulted() {
     let tmp = mockspace_manifest::scratch::tempdir().expect("tempdir");
     let root = tmp.path();
-    // Valid TOML, and not a config: the field key is wrong, which is the
+    // Valid TOML, and not a declaration: the field key is wrong, which is the
     // ordinary way one of these is malformed.
     fs::write(
         root.join("mockspace.toml"),
@@ -141,7 +144,18 @@ fn a_config_that_does_not_parse_is_refused_rather_than_defaulted() {
     .expect("write config");
     let mock = root.join("mock");
     fs::create_dir_all(&mock).expect("create mock dir");
-    let _ = Config::from_dir(&mock);
+    let cfg = Config::from_dir(&mock);
+    let (_, refused) = mockspace::registry::Kinds::from_layers(
+        &mockspace::registry::RegistryEnv::declarations(&cfg),
+    );
+    let kinds: Vec<&str> = refused
+        .iter()
+        .map(mockspace::registry::Refusal::kind)
+        .collect();
+    assert!(
+        kinds.contains(&"unread-declaration"),
+        "the malformed declaration went unreported: {refused:?}"
+    );
 }
 
 /// The control on that refusal: it fires on a config that is there and wrong,

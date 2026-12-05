@@ -37,9 +37,9 @@ fn value_to_string(v: &toml_edit::Item) -> String {
 /// the engine itself calls.
 pub fn load_registry_in_dir(
     mock_dir: &Path,
-    namespaces: &[RegistryNamespace],
+    kinds: &Kinds,
 ) -> Result<Registry, RegistryStoreError> {
-    load_registry_from(&RegistryStores::directory(mock_dir), namespaces, None)
+    load_registry_from(&RegistryStores::directory(mock_dir), kinds, None)
 }
 
 /// Load the rows of the namespaces in `wanted` only, or every row when it is `None`, from
@@ -50,12 +50,9 @@ pub fn load_registry_in_dir(
 /// file is also left out of `files_read`, because it was not read as registry data.
 pub fn load_registry_from(
     stores: &RegistryStores,
-    namespaces: &[RegistryNamespace],
+    kinds: &Kinds,
     wanted: Option<&BTreeSet<String>>,
 ) -> Result<Registry, RegistryStoreError> {
-    if namespaces.is_empty() {
-        return Ok(Registry::default());
-    }
     let mut files = Vec::new();
     for rel in stores.files()? {
         let text = stores
@@ -63,7 +60,7 @@ pub fn load_registry_from(
             .and_then(|bytes| String::from_utf8(bytes).ok());
         files.push((rel, text));
     }
-    Ok(rows_of_texts(stores.root(), files, namespaces, wanted))
+    Ok(rows_of_texts(stores.root(), files, kinds, wanted))
 }
 
 /// The rows of `files`, each a path under the registry `root` and its text (`None` for a
@@ -72,11 +69,11 @@ pub fn load_registry_from(
 pub(crate) fn rows_of_texts(
     root: &Path,
     files: Vec<(String, Option<String>)>,
-    namespaces: &[RegistryNamespace],
+    kinds: &Kinds,
     wanted: Option<&BTreeSet<String>>,
 ) -> Registry {
     let mut reg = Registry::default();
-    let known: BTreeSet<&str> = namespaces.iter().map(|n| n.key.as_str()).collect();
+    let known: BTreeSet<&str> = kinds.iter().map(|k| k.name.as_str()).collect();
     let source_of = |rel: &str| {
         rel.split('/')
             .fold(root.to_path_buf(), |p, part| p.join(part))
@@ -93,9 +90,11 @@ pub(crate) fn rows_of_texts(
             continue;
         };
         // A header written with inner spaces (`[[ key ]]`) is valid TOML and the needle does
-        // not find it, so such a file is parsed rather than skipped.
+        // not find it, so such a file is parsed rather than skipped. A kind is named folded, and
+        // its header may be written in the host's naming, so the text is folded as well.
+        let folded = if wanted.is_some() { text.replace('-', "_") } else { String::new() };
         if wanted.is_some()
-            && !needles.iter().any(|n| text.contains(n.as_str()))
+            && !needles.iter().any(|n| folded.contains(n.as_str()))
             && !text.contains("[[ ")
         {
             continue;
@@ -106,8 +105,9 @@ pub(crate) fn rows_of_texts(
             continue;
         };
 
-        for (key, item) in doc.iter() {
-            if !known.contains(key) || wanted.is_some_and(|w| !w.contains(key)) {
+        for (written, item) in doc.iter() {
+            let key = &crate::typed::fold_name(written);
+            if !known.contains(key.as_str()) || wanted.is_some_and(|w| !w.contains(key)) {
                 continue;
             }
             let Some(tables) = item.as_array_of_tables() else {
@@ -174,9 +174,10 @@ pub(crate) fn rows_of_texts(
 ///
 /// A name runs over letters, digits, `_` and `-`, so a key such as `ikiuni-renderer` is one
 /// name. Anything else ends it.
-fn namespace_names_in<'a>(text: &'a str, keys: &BTreeSet<&str>) -> BTreeSet<&'a str> {
+fn namespace_names_in(text: &str, keys: &BTreeSet<&str>) -> BTreeSet<String> {
     text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
-        .filter(|t| keys.contains(t))
+        .map(crate::typed::fold_name)
+        .filter(|t| keys.contains(t.as_str()))
         .collect()
 }
 
@@ -190,25 +191,22 @@ fn namespace_names_in<'a>(text: &'a str, keys: &BTreeSet<&str>) -> BTreeSet<&'a 
 /// The rows an expression reads, from `stores`: only the namespaces it names, and those they refer to.
 pub fn load_registry_for_expr_from(
     stores: &RegistryStores,
-    namespaces: &[RegistryNamespace],
+    kinds: &Kinds,
     expr: &str,
 ) -> Result<Registry, RegistryStoreError> {
     if expr.contains("refsto") || expr.contains("sourcesof") {
-        return load_registry_from(stores, namespaces, None);
+        return load_registry_from(stores, kinds, None);
     }
-    let keys: BTreeSet<&str> = namespaces.iter().map(|n| n.key.as_str()).collect();
-    let ref_fields = super::model::reference_fields(namespaces);
-    let mut wanted: BTreeSet<String> = namespace_names_in(expr, &keys)
-        .into_iter()
-        .map(String::from)
-        .collect();
+    let keys: BTreeSet<&str> = kinds.iter().map(|k| k.name.as_str()).collect();
+    let ref_fields = super::model::reference_fields(kinds);
+    let mut wanted: BTreeSet<String> = namespace_names_in(expr, &keys).into_iter().collect();
     loop {
-        let reg = load_registry_from(stores, namespaces, Some(&wanted))?;
+        let reg = load_registry_from(stores, kinds, Some(&wanted))?;
         let mut reach: BTreeSet<String> = BTreeSet::new();
-        for ns in namespaces.iter().filter(|n| wanted.contains(&n.key)) {
-            for f in &ns.fields {
-                let target = f.r#type.trim_end_matches("[]");
-                if keys.contains(target) {
+        for k in kinds.iter().filter(|k| wanted.contains(&k.name)) {
+            for f in &k.fields {
+                let Scalar::Row(target) = &f.ty.scalar else { continue };
+                if keys.contains(target.as_str()) {
                     reach.insert(target.to_string());
                 }
             }
@@ -218,11 +216,7 @@ pub fn load_registry_for_expr_from(
             for (field, text) in &row.fields {
                 // A `ref` field holds `namespace::slug` bare, with no `{{ }}` around it.
                 if text.contains("{{") || refs.is_some_and(|r| r.contains(field)) {
-                    reach.extend(
-                        namespace_names_in(text, &keys)
-                            .into_iter()
-                            .map(String::from),
-                    );
+                    reach.extend(namespace_names_in(text, &keys).into_iter());
                 }
             }
         }
@@ -235,5 +229,6 @@ pub fn load_registry_for_expr_from(
 
 /// The registry of a project, from the stores its config declares: the directory unless it mounts a ref.
 pub fn load_registry_for(cfg: &dyn RegistryEnv) -> Result<Registry, RegistryStoreError> {
-    load_registry_from(&cfg.registry_stores()?, cfg.namespaces(), None)
+    let (kinds, _) = Kinds::from_layers(&cfg.declarations());
+    load_registry_from(&cfg.registry_stores()?, &kinds, None)
 }

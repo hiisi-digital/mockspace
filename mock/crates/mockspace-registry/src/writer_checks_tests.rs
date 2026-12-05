@@ -53,7 +53,7 @@ fn a_write_the_checks_pass_alone_but_refuse_after_the_rebase_never_lands() {
     RegistryWriter::new(&a, &sa)
         .write(&put("ticket/seed.toml", &row("seed", "S")), "seed")
         .unwrap();
-    load_registry_from(&sb, &b.namespaces, None).unwrap();
+    load_registry_from(&sb, &crate::Kinds::from_layers(&b.declarations()).0, None).unwrap();
     RegistryWriter::new(&a, &sa)
         .write(&put("ticket/a.toml", &row("dup", "A")), "a")
         .unwrap();
@@ -197,10 +197,15 @@ fn findings_the_registry_already_had_are_not_new_however_many() {
 /// A document of the tree resolved against the registry as `stores` holds it now, and the tokens
 /// the generation's own scan (`unresolved_in_generated`) finds left in it.
 fn dangling_in(cfg: &Env, stores: &RegistryStores, document: &str) -> Vec<String> {
-    let reg = load_registry_from(stores, &cfg.namespaces, None).unwrap();
+    let reg = load_registry_from(
+        stores,
+        &crate::Kinds::from_layers(&cfg.declarations()).0,
+        None,
+    )
+    .unwrap();
     let rendered = resolve_all(
         document,
-        &cfg.namespaces,
+        &crate::Kinds::from_layers(&cfg.declarations()).0,
         &reg,
         &cfg.roots,
         &cfg.repo_root,

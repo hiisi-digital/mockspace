@@ -59,7 +59,6 @@
 //! a schema structurally cannot check is validated.
 
 pub mod append;
-mod bounds;
 mod check;
 mod env;
 pub mod legacy_refs;
@@ -84,10 +83,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub use bounds::*;
 pub use check::*;
 pub use env::*;
 pub use load::*;
+// The registry of text rows, named over the typed one until the loaders move onto the gather.
+pub use model::Registry;
 pub use model::*;
 pub use refpath::*;
 pub use refs::*;
@@ -97,6 +97,7 @@ pub use resolved::*;
 pub use rowref::*;
 pub use schema_replay::input_key;
 pub use stores::*;
+pub use typed::*;
 pub use validate::*;
 pub use writer::*;
 
@@ -133,10 +134,10 @@ pub fn cmd_query(cfg: &dyn RegistryEnv, expr: &str) -> std::process::ExitCode {
         return ExitCode::FAILURE;
     }
 
-    let namespaces = cfg.namespaces();
+    let (kinds, _) = Kinds::from_layers(&cfg.declarations());
     let registry = match cfg
         .registry_stores()
-        .and_then(|s| load_registry_for_expr_from(&s, namespaces, expr))
+        .and_then(|s| load_registry_for_expr_from(&s, &kinds, expr))
     {
         Ok(r) => r,
         Err(e) => {
@@ -145,19 +146,16 @@ pub fn cmd_query(cfg: &dyn RegistryEnv, expr: &str) -> std::process::ExitCode {
         },
     };
     let (registry, _) = resolve_data(
-        namespaces,
+        &kinds,
         &registry,
         cfg.roots(),
         cfg.repo_root(),
         cfg.docs_dir(),
         cfg,
     );
-    let by_key: std::collections::BTreeMap<&str, &RegistryNamespace> =
-        namespaces.iter().map(|n| (n.key.as_str(), n)).collect();
-
     match resolve_typed(
         expr.trim(),
-        &by_key,
+        &kinds,
         &registry,
         cfg.roots(),
         cfg.repo_root(),
@@ -178,12 +176,12 @@ pub fn cmd_query(cfg: &dyn RegistryEnv, expr: &str) -> std::process::ExitCode {
             // A query naming a column that does not exist is the common
             // mistake, and the columns are right there to list.
             let base = expr.trim().split(['.', ':']).next().unwrap_or("").trim();
-            if let Some(ns) = namespaces.iter().find(|n| n.key == base) {
+            if let Some(ns) = kinds.get(base) {
                 let (columns, rows) = table_cells(ns, &registry);
                 eprintln!("`{base}` has {} rows and these columns:", rows.len());
                 eprintln!("  {}", columns.join(", "));
             } else {
-                let known: Vec<&str> = namespaces.iter().map(|n| n.key.as_str()).collect();
+                let known: Vec<&str> = kinds.iter().map(|k| k.name.as_str()).collect();
                 if !known.is_empty() {
                     eprintln!("namespaces: {}", known.join(", "));
                 }

@@ -3,12 +3,12 @@
 // SPDX-License-Identifier: MPL-2.0     https://mozilla.org/MPL/2.0        contact@hiisi.digital
 //--------------------------------------------------------------------------------------------------
 
-use crate::RegistryEnv as _;
 use std::path::Path;
 
 use super::edit::append;
 use super::hook::{self, Taken};
 use super::parse;
+use crate::RegistryEnv as _;
 
 const FILE: &str = "\
 # the questions
@@ -177,7 +177,11 @@ fn project(remote: &mockspace_store::test_support::Remote, mounted: bool) -> cra
     let decl = if mounted { "\n[[registry.store]]\ndir = \"ticket\"\n" } else { "" };
     std::fs::write(root.join("mock/mockspace.toml"), format!("{CONFIG}{decl}")).unwrap();
     let cfg = crate::Env::from_dir(&root.join("mock")).unwrap();
-    crate::generate_schemas(&cfg.repo_root, &cfg.mock_dir, &cfg.namespaces);
+    crate::generate_schemas(
+        &cfg.repo_root,
+        &cfg.mock_dir,
+        &crate::Kinds::from_layers(&cfg.declarations()).0,
+    );
     cfg
 }
 

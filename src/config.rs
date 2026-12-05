@@ -123,9 +123,12 @@ pub struct Config {
     pub unprefixed_crates:      Vec<String>,
     pub abi_version:            u32,
     pub nuke_marker:            String,
-    /// Declared registry namespaces. Empty when the project declares none, and
-    /// every registry code path is a no-op in that case.
-    pub registry_namespaces:    Vec<crate::registry::RegistryNamespace>,
+    /// The config as the registry's declaration layer above the shipped kinds: what a refusal
+    /// names it by, and its text.
+    pub registry_declarations:  (String, String),
+    /// The kinds table those layers fold into, folded once as the config is read. The
+    /// refusals of the fold are the registry check's to report.
+    pub registry_kinds:         crate::registry::Kinds,
     /// The `[[registry.store]]` declarations: directories of the registry kept on a git ref.
     /// Empty means the whole registry is the directory, as it is for every project today.
     pub registry_stores:        Vec<crate::registry::RefDecl>,
@@ -542,7 +545,6 @@ struct RawRef {
     roots: BTreeMap<String, crate::registry::RefRoot>,
 }
 
-
 #[derive(Deserialize, Default)]
 #[cfg_attr(test, derive(serde::Serialize))]
 #[serde(default)]
@@ -920,9 +922,12 @@ impl Config {
             .iter()
             .flat_map(|r| r.store.iter())
             .map(|d| {
-                d.namespace
-                    .clone()
-                    .unwrap_or_else(|| format!("registry/{}", d.dir.as_deref().unwrap_or("").trim_matches('/')))
+                d.namespace.clone().unwrap_or_else(|| {
+                    format!(
+                        "registry/{}",
+                        d.dir.as_deref().unwrap_or("").trim_matches('/')
+                    )
+                })
             })
             .chain(std::iter::once(
                 raw.test
@@ -1098,6 +1103,7 @@ impl Config {
             repo_root.clone(),
             mock_dir.clone(),
             docs_dir.clone(),
+            (toml_path.display().to_string(), toml_content.clone()),
             raw.registry.take().unwrap_or_default(),
             raw.ref_cfg.as_ref().map_or(&no_roots, |r| &r.roots),
         );
@@ -1120,7 +1126,11 @@ impl Config {
             unprefixed_crates: raw.unprefixed_crates,
             abi_version: raw.abi_version.unwrap_or(1),
             nuke_marker: DEFAULT_NUKE_MARKER.to_string(),
-            registry_namespaces: registry_env.namespaces,
+            registry_kinds: crate::registry::Kinds::from_layers(
+                &crate::registry::RegistryEnv::declarations(&registry_env),
+            )
+            .0,
+            registry_declarations: registry_env.config,
             registry_stores: registry_env.stores,
             data_refs: raw.data_refs.clone(),
             data_ref_taken: taken,
@@ -1569,7 +1579,12 @@ fn git_answers_for(root: &Path) -> Result<bool, String> {
         .env("LC_ALL", "C")
         .current_dir(root)
         .output()
-        .map_err(|e| format!("git cannot be run to read the clone at {}: {e}", root.display()))?;
+        .map_err(|e| {
+            format!(
+                "git cannot be run to read the clone at {}: {e}",
+                root.display()
+            )
+        })?;
     if !out.status.success() {
         let stderr = String::from_utf8_lossy(&out.stderr);
         if stderr.contains("not a git repository") {
@@ -1616,7 +1631,12 @@ fn clone_says(repo_root: &Path, key: &str) -> Result<Option<bool>, String> {
         .args(["config", "--local", "--type=bool", "--get", &name])
         .current_dir(repo_root)
         .output()
-        .map_err(|e| format!("git cannot be run to read `{name}` of the clone at {}: {e}", repo_root.display()))?;
+        .map_err(|e| {
+            format!(
+                "git cannot be run to read `{name}` of the clone at {}: {e}",
+                repo_root.display()
+            )
+        })?;
     // 1 is git's answer for a key that is not set.
     if out.status.code() == Some(1) {
         return Ok(None);
@@ -1630,7 +1650,11 @@ fn clone_says(repo_root: &Path, key: &str) -> Result<Option<bool>, String> {
     match String::from_utf8_lossy(&out.stdout).trim() {
         "true" => Ok(Some(true)),
         "false" => Ok(Some(false)),
-        other => Err(format!("`{name}` in this clone's git config reads as `{other}`, not a boolean")),
+        other => {
+            Err(format!(
+                "`{name}` in this clone's git config reads as `{other}`, not a boolean"
+            ))
+        },
     }
 }
 
@@ -2311,7 +2335,11 @@ mod key_lists_cannot_rot {
             // guard working.
             // `tools` is read through toml_edit for the reason `lints` is, its values being a
             // scalar or an array per key (`tool_config::parse`).
-            if *k == "lints" || *k == "lint-crates" || *k == "tools" || launcher.iter().any(|l| l == k) {
+            if *k == "lints"
+                || *k == "lint-crates"
+                || *k == "tools"
+                || launcher.iter().any(|l| l == k)
+            {
                 continue;
             }
             assert!(

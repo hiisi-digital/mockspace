@@ -11,7 +11,16 @@
 //! Printing a finding, counting it against a run and scoping it to the files a run changed are the
 //! caller's: a finding says which runs it blocks (`gate`) and the caller knows which run it is.
 
-use crate::{GateScope, Registry, RegistryEnv, RegistryFinding, SchemaCheck, VerdictCache};
+use crate::{
+    GateScope,
+    Kinds,
+    Refusal,
+    Registry,
+    RegistryEnv,
+    RegistryFinding,
+    SchemaCheck,
+    VerdictCache,
+};
 
 /// What [`check`] found, in the order it is reported.
 pub struct Check {
@@ -61,42 +70,58 @@ pub fn check(
     config_text: Option<&str>,
     saved: Option<&dyn VerdictCache>,
 ) -> Check {
-    let namespaces = env.namespaces();
+    let (kinds, refused) = Kinds::from_layers(&env.declarations());
     let mut findings = cycles.to_vec();
-    findings.extend(crate::validate_provenance(env.repo_root(), env.roots(), env.frozen_roots(), registry, namespaces));
-    findings.extend(crate::namespace_root_collisions(namespaces, env.roots()));
-    findings.extend(crate::validate(namespaces, registry));
-    // The declarations, then the data. There is no gate between them: `row_reference_fields`
-    // already skips a field whose type names no namespace, so an unknown type suppresses its own
-    // field's rows and nothing else. A project-wide gate stood here and suppressed genuine findings
-    // in unrelated namespaces, which cost an author a second round of failures after fixing a typo
-    // somewhere they were not looking.
-    findings.extend(crate::unknown_field_types(namespaces));
-    findings.extend(crate::namespace_type_collisions(namespaces));
-    findings.extend(crate::value_field_targets(namespaces));
-    findings.extend(crate::misplaced_bounds(namespaces));
-    findings.extend(crate::unfit_values(namespaces));
-    findings.extend(crate::validate_row_references(registry, namespaces));
+    findings.extend(crate::validate_provenance(
+        env.repo_root(),
+        env.roots(),
+        env.frozen_roots(),
+        registry,
+        &kinds,
+    ));
+    // The declarations, then the data. A kind a check of its declaration refuses is not in the
+    // table, so it suppresses its own rows and nothing else.
+    let (inert, refused): (Vec<Refusal>, Vec<Refusal>) = refused
+        .into_iter()
+        .partition(|r| matches!(r, Refusal::UnknownKey { .. }));
+    findings.extend(refused.iter().map(finding_of));
+    findings.extend(
+        kinds
+            .root_collisions(env.roots().keys().map(String::as_str))
+            .iter()
+            .map(finding_of),
+    );
+    findings.extend(crate::validate(&kinds, registry));
+    findings.extend(crate::validate_row_references(registry, &kinds));
 
-    let inert_keys = config_text.map(crate::config_unknown_keys).unwrap_or_default();
+    let mut inert_keys: Vec<RegistryFinding> = inert.iter().map(finding_of).collect();
+    inert_keys.extend(
+        config_text
+            .map(crate::config_unknown_keys)
+            .unwrap_or_default(),
+    );
 
-    let shape = match crate::check_schemas(env.repo_root(), namespaces, saved) {
+    let shape = match crate::check_schemas(env.repo_root(), &kinds, saved) {
         SchemaCheck::Ran {
             failures,
         } if failures.is_empty() => Shape::Passed,
         SchemaCheck::Ran {
             failures,
-        } => Shape::Refused(
-            failures
-                .into_iter()
-                .map(|message| RegistryFinding {
-                    kind: "schema",
-                    message,
-                    source: None,
-                    gate: GateScope::Always,
-                })
-                .collect(),
-        ),
+        } => {
+            Shape::Refused(
+                failures
+                    .into_iter()
+                    .map(|message| {
+                        RegistryFinding {
+                            kind: "schema",
+                            message,
+                            source: None,
+                            gate: GateScope::Always,
+                        }
+                    })
+                    .collect(),
+            )
+        },
         // A run that could not check is not a run that passed. An unverifiable row shape reported
         // as success is a green that means nothing: every required field, every type and every
         // slug pattern went unchecked.
@@ -105,20 +130,32 @@ pub fn check(
         // namespaces are never empty and a test of them fails every project that has no registry
         // at all. Rows are the thing a schema verifies. No rows, nothing unverified.
         SchemaCheck::Unavailable if registry.rows.is_empty() => Shape::NothingToVerify,
-        SchemaCheck::Unavailable => Shape::Refused(vec![RegistryFinding {
-            kind:    "schema-unavailable",
-            message: format!(
-                "taplo is not installed, so the shape of {} row(s) is unverified: required fields, types and slug \
+        SchemaCheck::Unavailable => {
+            Shape::Refused(vec![RegistryFinding {
+                kind:    "schema-unavailable",
+                message: format!(
+                    "taplo is not installed, so the shape of {} row(s) is unverified: required fields, types and slug \
                  patterns were all unchecked. Install taplo.",
-                registry.rows.len()
-            ),
-            source:  None,
-            gate:    GateScope::Always,
-        }]),
+                    registry.rows.len()
+                ),
+                source:  None,
+                gate:    GateScope::Always,
+            }])
+        },
     };
     Check {
         findings,
         inert_keys,
         shape,
+    }
+}
+
+/// A refusal of the declarations or the registry, as the finding of its kind. It gates every run.
+pub(crate) fn finding_of(r: &Refusal) -> RegistryFinding {
+    RegistryFinding {
+        kind:    r.kind(),
+        message: r.to_string(),
+        source:  r.place().map(|p| std::path::PathBuf::from(p.file())),
+        gate:    GateScope::Always,
     }
 }

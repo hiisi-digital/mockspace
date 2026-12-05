@@ -22,8 +22,7 @@ mod tests;
 
 use std::process::ExitCode;
 
-use crate::RegistryEnv;
-use crate::{RegistryStores, RegistryWriter, load_registry_from};
+use crate::{Kinds, RegistryEnv, RegistryStores, RegistryWriter, load_registry_from};
 
 const USAGE: &str = "usage: cargo mock registry-append <namespace>::<id> <field> <value> [--local]";
 
@@ -56,24 +55,27 @@ fn parse<'a>(args: &[&'a str]) -> Result<Ask<'a>, String> {
 
 /// The file that holds the row, as a path under the registry root, after the namespace and
 /// the field are checked against what the project declares.
-fn file_of(cfg: &dyn RegistryEnv, stores: &RegistryStores, ask: &Ask<'_>) -> Result<String, String> {
-    let namespace = cfg
-        .namespaces()
-        .iter()
-        .find(|n| n.key == ask.ns)
+fn file_of(
+    cfg: &dyn RegistryEnv,
+    stores: &RegistryStores,
+    ask: &Ask<'_>,
+) -> Result<String, String> {
+    let (kinds, _) = Kinds::from_layers(&cfg.declarations());
+    let namespace = kinds
+        .get(ask.ns)
         .ok_or_else(|| format!("no registry namespace `{}` is declared", ask.ns))?;
     let declared = namespace
         .fields
         .iter()
         .find(|f| f.name == ask.field)
         .ok_or_else(|| format!("`{}` declares no field `{}`", ask.ns, ask.field))?;
-    if declared.r#type != "string[]" {
+    if declared.ty.to_string() != "string[]" {
         return Err(format!(
             "`{}.{}` is a {}, and only a string[] is appended to",
-            ask.ns, ask.field, declared.r#type
+            ask.ns, ask.field, declared.ty
         ));
     }
-    let reg = load_registry_from(stores, cfg.namespaces(), None).map_err(|e| e.to_string())?;
+    let reg = load_registry_from(stores, &kinds, None).map_err(|e| e.to_string())?;
     let source = reg
         .get(&format!("{}::{}", ask.ns, ask.id))
         .map(|r| r.source.clone())
@@ -101,20 +103,21 @@ fn step(cfg: &dyn RegistryEnv, args: &[&str]) -> Result<(), String> {
     // A delegate edits the tree, and the tree's copy of a directory kept on a ref is hidden, so
     // what it wrote there would be lost: the write goes through the writer.
     let kept_on_a_ref = stores.route(&rel).1 != ".";
-    if !ask.local && !kept_on_a_ref {
-        if let Some(delegate) = hook::find(cfg.repo_root()) {
-            let target = format!("{}::{}", ask.ns, ask.id);
-            let taken = hook::run(
-                &delegate,
-                cfg.repo_root(),
-                cfg.mock_dir(),
-                &target,
-                ask.field,
-                ask.value,
-            )?;
-            if taken == hook::Taken::Whole {
-                return Ok(());
-            }
+    if !ask.local
+        && !kept_on_a_ref
+        && let Some(delegate) = hook::find(cfg.repo_root())
+    {
+        let target = format!("{}::{}", ask.ns, ask.id);
+        let taken = hook::run(
+            &delegate,
+            cfg.repo_root(),
+            cfg.mock_dir(),
+            &target,
+            ask.field,
+            ask.value,
+        )?;
+        if taken == hook::Taken::Whole {
+            return Ok(());
         }
     }
     let text = stores

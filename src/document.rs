@@ -239,7 +239,7 @@ pub fn render(
 ) -> String {
     crate::registry::resolve_all(
         &ph.apply(content),
-        &cfg.registry_namespaces,
+        &cfg.registry_kinds,
         registry,
         &cfg.registry_roots,
         &cfg.repo_root,
@@ -345,10 +345,8 @@ pub fn sweep_retired(docs_dir: &Path, kept: &[PathBuf]) -> usize {
         if ours && std::fs::remove_file(path).is_ok() {
             swept += 1;
             let is_a_diagram = path.extension().and_then(|e| e.to_str()) == Some("dot");
-            if is_a_diagram {
-                if let Some(stem) = path.file_stem() {
-                    swept_stems.insert(stem.to_os_string());
-                }
+            if is_a_diagram && let Some(stem) = path.file_stem() {
+                swept_stems.insert(stem.to_os_string());
             }
         }
     }
@@ -645,11 +643,18 @@ mod tests {
             stamp_before, stamp_after,
             "the stamp did not move across the sleep, so the skip was never reached"
         );
-        assert!(!stamp_after.contains("unknown"), "no clock reading, so the stamp cannot move");
+        assert!(
+            !stamp_after.contains("unknown"),
+            "no clock reading, so the stamp cannot move"
+        );
         let again = render_one(&cfg, "the body");
 
         assert_eq!(again, path);
-        assert_eq!(std::fs::read(&path).unwrap(), first, "bytes changed with no input change");
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            first,
+            "bytes changed with no input change"
+        );
         assert_eq!(
             std::fs::metadata(&path).unwrap().modified().unwrap(),
             pinned,
@@ -673,7 +678,10 @@ mod tests {
         render_one(&cfg, "the body, changed");
 
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.contains("the body, changed"), "the new body was not written:\n{text}");
+        assert!(
+            text.contains("the body, changed"),
+            "the new body was not written:\n{text}"
+        );
         assert_ne!(
             std::fs::metadata(&path).unwrap().modified().unwrap(),
             pinned,
@@ -723,7 +731,10 @@ mod tests {
         let index = DocIndex::build(&planned, &cfg);
 
         assert_eq!(id.file_name(&cfg), "140_PLAN_VALIDATE.md");
-        assert_eq!(index.crate_doc("plan-validate"), Some("140_PLAN_VALIDATE.md"));
+        assert_eq!(
+            index.crate_doc("plan-validate"),
+            Some("140_PLAN_VALIDATE.md")
+        );
     }
 
     #[test]
@@ -929,4 +940,3 @@ pub fn design_templates(cfg: &Config) -> Vec<DesignTemplate> {
 
     out
 }
-

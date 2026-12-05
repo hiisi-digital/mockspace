@@ -11,29 +11,39 @@
 
 use super::*;
 
-pub(super) fn ns(key: &str, fields: &[(&str, &str)]) -> RegistryNamespace {
-    RegistryNamespace {
-        key:         key.into(),
-        title:       None,
-        description: None,
-        value_field: None,
-        group_by:    None,
-        fields:      fields
-            .iter()
-            .map(|(name, ty)| {
-                RegistryField {
-                    name:        (*name).into(),
-                    r#type:      (*ty).into(),
-                    required:    false,
-                    description: None,
-                    visibility:  FieldVisibility::Public,
-                    values:      Vec::new(),
-                    min:         None,
-                    max:         None,
-                }
-            })
-            .collect(),
+/// One kind's declaration, as a layer writes it.
+pub(super) fn ns(key: &str, fields: &[(&str, &str)]) -> String {
+    let mut out = format!("[[registry.namespace]]\nkey = \"{key}\"\n");
+    for (name, ty) in fields {
+        out.push_str(&format!(
+            "[[registry.namespace.field]]\nname = \"{name}\"\ntype = \"{ty}\"\n"
+        ));
     }
+    out
+}
+
+/// What the declarations given, as one layer, fold and check into.
+pub(super) fn folded(decls: &[String]) -> (Kinds, Vec<Refusal>) {
+    let text = decls.join("\n");
+    Kinds::from_layers(&[Layer {
+        label: "t",
+        text:  &text,
+    }])
+}
+
+/// The kinds of declarations a test holds fit.
+pub(super) fn kinds_of(decls: &[String]) -> Kinds {
+    let (kinds, refused) = folded(decls);
+    assert!(
+        refused.is_empty(),
+        "control: the declarations are fit: {refused:?}"
+    );
+    kinds
+}
+
+/// The finding kinds the declarations given are refused as.
+pub(super) fn refused(decls: &[String]) -> Vec<&'static str> {
+    folded(decls).1.iter().map(Refusal::kind).collect()
 }
 
 /// A registry of several rows across several namespaces, which the shared
@@ -43,7 +53,7 @@ pub(super) fn reg(rows: &[(&str, &str, &[(&str, &str)])]) -> Registry {
     for (namespace, slug, fields) in rows {
         let row = RegistryRow {
             slug:      (*slug).into(),
-            namespace: (*namespace).into(),
+            namespace: crate::typed::fold_name(namespace),
             source:    PathBuf::from("t.toml"),
             fields:    fields
                 .iter()
@@ -52,7 +62,7 @@ pub(super) fn reg(rows: &[(&str, &str, &[(&str, &str)])]) -> Registry {
         };
         let q = row.qualified();
         reg.by_namespace
-            .entry((*namespace).into())
+            .entry(crate::typed::fold_name(namespace))
             .or_default()
             .push(q.clone());
         reg.rows.insert(q, row);
@@ -66,7 +76,7 @@ pub(super) fn kinds(found: &[RegistryFinding]) -> Vec<&str> {
 
 #[test]
 fn a_slug_naming_a_row_that_exists_is_accepted() {
-    let nss = [ns("slot", &[]), ns("answer", &[("slot", "slot")])];
+    let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("slot", "slot")])]);
     let r = reg(&[("slot", "display", &[]), ("answer", "niri", &[("slot", "display")])]);
     assert!(
         validate_row_references(&r, &nss).is_empty(),
@@ -81,7 +91,7 @@ fn a_slug_naming_a_row_that_exists_is_accepted() {
 /// set, and every reference in the corpus passed.
 #[test]
 fn a_slug_naming_no_row_is_reported() {
-    let nss = [ns("slot", &[]), ns("answer", &[("slot", "slot")])];
+    let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("slot", "slot")])]);
     let r = reg(&[("slot", "display", &[]), ("answer", "niri", &[("slot", "audio")])]);
     let found = validate_row_references(&r, &nss);
     assert_eq!(kinds(&found), ["unknown-row-reference"], "{found:?}");
@@ -97,7 +107,7 @@ fn a_slug_naming_no_row_is_reported() {
 /// reference to it.
 #[test]
 fn the_same_bad_value_in_an_untyped_field_is_not_reported() {
-    let nss = [ns("slot", &[]), ns("answer", &[("slot", "string[]")])];
+    let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("slot", "string[]")])]);
     let r = reg(&[("slot", "display", &[]), ("answer", "niri", &[("slot", "audio")])]);
     assert!(
         validate_row_references(&r, &nss).is_empty(),
@@ -116,7 +126,7 @@ fn the_same_bad_value_in_an_untyped_field_is_not_reported() {
 /// distinction to get a clean gate.
 #[test]
 fn an_explicitly_empty_list_is_no_entries_rather_than_one_empty_one() {
-    let nss = [ns("probe", &[]), ns("law", &[("evidence", "probe[]")])];
+    let nss = kinds_of(&[ns("probe", &[]), ns("law", &[("evidence", "probe[]")])]);
     let r = reg(&[("probe", "the_sweep", &[]), ("law", "associativity", &[("evidence", "")])]);
     assert!(
         validate_row_references(&r, &nss).is_empty(),
@@ -134,7 +144,7 @@ fn an_explicitly_empty_list_is_no_entries_rather_than_one_empty_one() {
 /// prevent, and the fix keeps it by testing the whole value before splitting.
 #[test]
 fn a_stray_separator_inside_a_real_list_is_still_reported() {
-    let nss = [ns("probe", &[]), ns("law", &[("evidence", "probe[]")])];
+    let nss = kinds_of(&[ns("probe", &[]), ns("law", &[("evidence", "probe[]")])]);
     let r = reg(&[
         ("probe", "the_sweep", &[]),
         ("law", "associativity", &[(
@@ -150,14 +160,14 @@ fn a_stray_separator_inside_a_real_list_is_still_reported() {
 /// over lines and arrive here as a blank.
 #[test]
 fn a_list_holding_only_whitespace_is_also_no_entries() {
-    let nss = [ns("probe", &[]), ns("law", &[("evidence", "probe[]")])];
+    let nss = kinds_of(&[ns("probe", &[]), ns("law", &[("evidence", "probe[]")])]);
     let r = reg(&[("probe", "the_sweep", &[]), ("law", "associativity", &[("evidence", "  ")])]);
     assert!(validate_row_references(&r, &nss).is_empty());
 }
 
 #[test]
 fn a_qualified_value_is_refused_and_the_message_says_what_to_write() {
-    let nss = [ns("slot", &[]), ns("answer", &[("slot", "slot")])];
+    let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("slot", "slot")])]);
     let r = reg(&[("slot", "display", &[]), ("answer", "niri", &[("slot", "slot::display")])]);
     let found = validate_row_references(&r, &nss);
     assert_eq!(kinds(&found), ["malformed-row-reference"], "{found:?}");
@@ -170,7 +180,7 @@ fn a_qualified_value_is_refused_and_the_message_says_what_to_write() {
 
 #[test]
 fn a_near_miss_names_the_slug_it_is_near() {
-    let nss = [ns("slot", &[]), ns("answer", &[("slot", "slot")])];
+    let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("slot", "slot")])]);
     let r = reg(&[("slot", "compositor", &[]), ("answer", "niri", &[("slot", "compositer")])]);
     let found = validate_row_references(&r, &nss);
     assert!(
@@ -185,7 +195,7 @@ fn a_near_miss_names_the_slug_it_is_near() {
 /// distance of two and suggested `at` for `on`.
 #[test]
 fn an_unrelated_slug_is_not_offered_as_a_correction() {
-    let nss = [ns("slot", &[]), ns("answer", &[("slot", "slot")])];
+    let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("slot", "slot")])]);
     let r = reg(&[("slot", "at", &[]), ("answer", "x", &[("slot", "on")])]);
     let found = validate_row_references(&r, &nss);
     assert!(
@@ -197,18 +207,19 @@ fn an_unrelated_slug_is_not_offered_as_a_correction() {
 
 #[test]
 fn a_type_naming_nothing_is_reported() {
-    let nss = [ns("slot", &[]), ns("answer", &[("slot", "slott")])];
-    let found = unknown_field_types(&nss);
-    assert_eq!(kinds(&found), ["unknown-field-type"], "{found:?}");
+    let found = refused(&[ns("slot", &[]), ns("answer", &[("slot", "slott")])]);
+    assert_eq!(found, ["unknown-field-type"]);
 }
 
 #[test]
 fn a_type_naming_a_declared_namespace_is_not_reported() {
-    let nss = [ns("slot", &[]), ns("answer", &[("slot", "slot"), ("slots", "slot[]")])];
-    assert!(unknown_field_types(&nss).is_empty());
+    assert!(
+        refused(&[ns("slot", &[]), ns("answer", &[("slot", "slot"), ("slots", "slot[]")])])
+            .is_empty()
+    );
 }
 
-/// The scalar types, written out rather than read from `SCALAR_TYPES`.
+/// The scalar types, written out rather than read from `SCALARS`.
 ///
 /// Building the fixture from the same constant the check reads makes a
 /// closed loop: removing `boolean` from the list would keep this green
@@ -217,30 +228,33 @@ fn a_type_naming_a_declared_namespace_is_not_reported() {
 /// the code.
 #[test]
 fn every_scalar_type_is_accepted() {
-    let literal = [
-        "string", "string[]", "integer", "boolean", "ref", "ref[]", "date", "time", "datetime",
-        "span",
-    ];
-    let fields: Vec<(&str, &str)> = literal.iter().map(|t| (*t, *t)).collect();
-    let nss = [ns("answer", &fields)];
-    let found = unknown_field_types(&nss);
+    let literal = ["string", "integer", "boolean", "ref", "date", "time", "datetime", "span"];
+    let fields: Vec<(String, String)> = literal
+        .iter()
+        .flat_map(|t| {
+            [((*t).to_string(), (*t).to_string()), (format!("{t}_list"), format!("{t}[]"))]
+        })
+        .collect();
+    let fields: Vec<(&str, &str)> = fields
+        .iter()
+        .map(|(n, t)| (n.as_str(), t.as_str()))
+        .collect();
+    let found = refused(&[ns("answer", &fields)]);
     assert!(found.is_empty(), "a scalar type was reported: {found:?}");
     assert_eq!(
         literal.len(),
-        SCALAR_TYPES.len(),
+        SCALARS.len(),
         "a scalar type was added or removed and this list did not follow"
     );
 }
 
 /// Every scalar type shadows, by a literal list as above: the scalar is checked
-/// first, so a namespace sharing the name is unreachable by any field. The
-/// calendar types were added after `string` and were not covered.
+/// first, so a namespace sharing the name is unreachable by any field.
 #[test]
 fn a_namespace_named_after_a_scalar_type_is_refused() {
     for name in ["string", "integer", "boolean", "ref", "date", "time", "datetime", "span"] {
-        let nss = [ns(name, &[]), ns("answer", &[])];
         assert_eq!(
-            kinds(&namespace_type_collisions(&nss)),
+            refused(&[ns(name, &[]), ns("answer", &[])]),
             ["namespace-shadows-type"],
             "`{name}` shadows the scalar of that name"
         );
@@ -252,7 +266,7 @@ fn a_namespace_named_after_a_scalar_type_is_refused() {
 fn a_namespace_resembling_a_scalar_type_is_not_refused() {
     for name in ["slot", "dates", "spans", "timestamp", "datetimes"] {
         assert!(
-            namespace_type_collisions(&[ns(name, &[])]).is_empty(),
+            refused(&[ns(name, &[])]).is_empty(),
             "`{name}` is not a scalar type"
         );
     }
@@ -260,7 +274,7 @@ fn a_namespace_resembling_a_scalar_type_is_not_refused() {
 
 #[test]
 fn an_array_field_validates_every_element() {
-    let nss = [ns("slot", &[]), ns("answer", &[("slots", "slot[]")])];
+    let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("slots", "slot[]")])]);
     let r = reg(&[
         ("slot", "display", &[]),
         ("answer", "niri", &[("slots", "display, audio, input")]),
@@ -275,7 +289,7 @@ fn an_array_field_validates_every_element() {
 
 #[test]
 fn referrers_finds_the_rows_that_point_at_one() {
-    let nss = [ns("slot", &[]), ns("answer", &[("slot", "slot")])];
+    let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("slot", "slot")])]);
     let r = reg(&[
         ("slot", "display", &[]),
         ("answer", "niri", &[("slot", "display")]),
@@ -293,14 +307,14 @@ fn referrers_finds_the_rows_that_point_at_one() {
 /// test above and be wrong about every project that writes prose.
 #[test]
 fn an_untyped_field_holding_the_same_slug_is_not_a_referrer() {
-    let nss = [ns("slot", &[]), ns("answer", &[("note", "string")])];
+    let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("note", "string")])]);
     let r = reg(&[("slot", "display", &[]), ("answer", "niri", &[("note", "display")])]);
     assert!(referrers(&r, &nss, "slot::display").is_empty());
 }
 
 #[test]
 fn a_row_nothing_points_at_has_no_referrers() {
-    let nss = [ns("slot", &[]), ns("answer", &[("slot", "slot")])];
+    let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("slot", "slot")])]);
     let r = reg(&[
         ("slot", "display", &[]),
         ("slot", "audio", &[]),
@@ -314,7 +328,7 @@ fn a_row_nothing_points_at_has_no_referrers() {
 
 #[test]
 fn a_partial_slug_match_is_not_a_referrer() {
-    let nss = [ns("slot", &[]), ns("answer", &[("slot", "slot")])];
+    let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("slot", "slot")])]);
     let r = reg(&[("slot", "display", &[]), ("answer", "niri", &[("slot", "display_scaling")])]);
     assert!(
         referrers(&r, &nss, "slot::display").is_empty(),
@@ -324,7 +338,7 @@ fn a_partial_slug_match_is_not_a_referrer() {
 
 /// The referrers of `q` as the reverse edges give them, which is what the view a lint and a
 /// tool are handed is built from.
-fn by_edges(r: &Registry, nss: &[RegistryNamespace], q: &str) -> Vec<String> {
+fn by_edges(r: &Registry, nss: &Kinds, q: &str) -> Vec<String> {
     reverse_edges(r, nss).get(q).cloned().unwrap_or_default()
 }
 
@@ -332,7 +346,7 @@ fn by_edges(r: &Registry, nss: &[RegistryNamespace], q: &str) -> Vec<String> {
 /// `refsto` computes, or a check and a document disagree about the same data.
 #[test]
 fn the_reverse_edges_are_the_ones_refsto_computes() {
-    let nss = [ns("slot", &[]), ns("answer", &[("slot", "slot[]")])];
+    let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("slot", "slot[]")])]);
     let r = reg(&[
         ("slot", "display", &[]),
         ("slot", "audio", &[]),
@@ -355,7 +369,7 @@ fn the_reverse_edges_are_the_ones_refsto_computes() {
 /// so a view built by scanning every field would fail this.
 #[test]
 fn an_untyped_field_contributes_no_edge_to_the_view() {
-    let nss = [ns("slot", &[]), ns("answer", &[("slot", "string")])];
+    let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("slot", "string")])]);
     let r = reg(&[("slot", "display", &[]), ("answer", "niri", &[("slot", "display")])]);
     assert!(
         by_edges(&r, &nss, "slot::display").is_empty(),
@@ -377,7 +391,7 @@ fn an_untyped_field_contributes_no_edge_to_the_view() {
 /// built before that finding can stop anything.
 #[test]
 fn a_dangling_reference_is_not_an_edge_in_either_direction() {
-    let nss = [ns("slot", &[]), ns("answer", &[("slot", "slot")])];
+    let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("slot", "slot")])]);
     let r = reg(&[("slot", "display", &[]), ("answer", "niri", &[("slot", "ghost")])]);
     assert!(
         referrers(&r, &nss, "slot::ghost").is_empty(),
@@ -394,10 +408,15 @@ fn a_dangling_reference_is_not_an_edge_in_either_direction() {
 /// nothing.
 #[test]
 fn a_reference_to_a_row_that_exists_is_an_edge_in_both() {
-    let nss = [ns("slot", &[]), ns("answer", &[("slot", "slot")])];
+    let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("slot", "slot")])]);
     let r = reg(&[("slot", "display", &[]), ("answer", "niri", &[("slot", "display")])]);
     assert_eq!(referrers(&r, &nss, "slot::display"), ["answer::niri"]);
-    assert_eq!(by_edges(&r, &nss, "slot::display"), [
-        "answer::niri"
-    ]);
+    assert_eq!(by_edges(&r, &nss, "slot::display"), ["answer::niri"]);
+}
+
+/// An environment whose one declaration layer is `decls`.
+pub(super) fn env_of(decls: &[String]) -> crate::Env {
+    let mut cfg = crate::Env::from_dir(Path::new("/nonexistent")).unwrap();
+    cfg.config = ("t".into(), decls.join("\n"));
+    cfg
 }

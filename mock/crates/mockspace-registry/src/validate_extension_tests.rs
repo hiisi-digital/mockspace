@@ -19,23 +19,14 @@ fn findings(files: &[&str], cited: &str) -> Vec<RegistryFinding> {
         fs::create_dir_all(p.parent().unwrap()).unwrap();
         fs::write(p, "one\ntwo\n").unwrap();
     }
-    let ns = RegistryNamespace {
-        key:         "law".into(),
-        title:       None,
-        description: None,
-        value_field: None,
-        group_by:    None,
-        fields:      vec![RegistryField {
-            name:        "rests_on".into(),
-            r#type:      "ref[]".into(),
-            required:    false,
-            description: None,
-            visibility:  FieldVisibility::Public,
-            values:      Vec::new(),
-            min:         None,
-            max:         None,
-        }],
-    };
+    let (kinds, refused) = Kinds::from_layers(&[Layer {
+        label: "t",
+        text:  "[[registry.namespace]]\nkey = \"law\"\n[[registry.namespace.field]]\nname = \"rests_on\"\ntype = \"ref[]\"\n",
+    }]);
+    assert!(
+        refused.is_empty(),
+        "control: the declaration is fit: {refused:?}"
+    );
     let row = RegistryRow {
         slug:      "seam".into(),
         namespace: "law".into(),
@@ -50,7 +41,7 @@ fn findings(files: &[&str], cited: &str) -> Vec<RegistryFinding> {
     reg.rows.insert(q, row);
     let roots = BTreeMap::from([("panel".to_string(), "panel".to_string())]);
     let frozen = BTreeSet::from(["panel".to_string()]);
-    validate_provenance(dir.path(), &roots, &frozen, &reg, std::slice::from_ref(&ns))
+    validate_provenance(dir.path(), &roots, &frozen, &reg, &kinds)
 }
 
 const PROBES: &[&str] = &[
@@ -79,12 +70,26 @@ fn an_ambiguous_citation_is_told_the_spelling_of_each_file_where_only_extensions
 
     let found = findings(PROBES, "panel::probes::run::1");
     assert_eq!(found[0].kind, "ambiguous-provenance");
-    assert!(found[0].message.contains("`run` has no extension, so it has no spelling"), "{}", found[0].message);
-    assert!(found[0].message.contains("panel::probes::run<sh>::1"), "{}", found[0].message);
+    assert!(
+        found[0]
+            .message
+            .contains("`run` has no extension, so it has no spelling"),
+        "{}",
+        found[0].message
+    );
+    assert!(
+        found[0].message.contains("panel::probes::run<sh>::1"),
+        "{}",
+        found[0].message
+    );
 
     let found = findings(&["case/Foo.md", "case/foo.sh"], "panel::case::foo::1");
     assert_eq!(found[0].kind, "ambiguous-provenance");
-    assert!(found[0].message.contains("differ before the first dot"), "{}", found[0].message);
+    assert!(
+        found[0].message.contains("differ before the first dot"),
+        "{}",
+        found[0].message
+    );
 }
 
 // Mutation: treating `NeedlessExtension` as found lets `alone<md>` pass; no finding for the two

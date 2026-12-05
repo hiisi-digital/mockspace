@@ -145,8 +145,6 @@ name = "registry-load-world"
 version = "0.0.0"
 dependencies = [
  "mockspace-registry",
- "serde",
- "toml_edit",
 ]
 
 [[package]]

@@ -48,3 +48,12 @@ Verification: a fixture registry renders equal before and after; `tests/registry
 `tests/foreign_registry_loads.rs` with `MOCKSPACE_FOREIGN_REGISTRY` naming each consumer's tree at a named commit; the findings of each, and each consumer that could not be read, listed.
 
 Verification: the file is committed and names every consumer of the day topic, read or unread.
+
+## Running note: where the source stands
+
+Step 6 is taken as two commits, each building with its tests green, since the declarations and the rows meet only at the loader's signature:
+
+- 6a, the declarations: `RegistryEnv::declarations`, `Env` holding the config as its layer, `RegistryDecl` with the stores only, `Env::from_parts` taking the config; every reader of `RegistryNamespace` on `Kinds` and `Kind`; `RegistryNamespace`, `RegistryField`, `builtin_vocab`, `builtin_reference`, `with_builtins`, `BUILTIN_NAMESPACES`, `bounds.rs`, the key lists, the namespace part of `config_unknown_keys`, `namespace_root_collisions` and the declaration checks of `rowref` deleted, their refusals reported from the kinds by `check`; `generate_schemas` on `&Kinds`; a kind's name folded at every lookup, as the kinds table folds it; the engine's config holding its layer and its kinds.
+- 6b, the rows: the loaders onto the gather with the partial load kept, `resolve_data` returning a `TextView` and every reader on it, `Registry` of `model.rs`, `RegistryRow` and `UnquotedTime` deleted, the schema check, its replay, `Shape`, `VerdictCache` and the dependency on `mockspace-verdicts` deleted, the writer reading back through the carrier, `registry-append` on path keys, `rows-gate`, the engine's views, and the bench's arms of today's loader deleted with their results kept.
+
+Done: steps 1 to 5, 6a. Left: 6b, step 7, the source lock and the close.

@@ -8,7 +8,7 @@
 
 use std::collections::BTreeSet;
 
-use super::tests::{kinds, ns, reg};
+use super::tests::{kinds, kinds_of, ns, reg};
 use super::*;
 
 fn keys<'a>(names: &[&'a str]) -> BTreeSet<&'a str> {
@@ -19,7 +19,7 @@ fn keys<'a>(names: &[&'a str]) -> BTreeSet<&'a str> {
 fn an_item_of_two_segments_naming_a_namespace_is_a_link() {
     assert_eq!(
         link_target("slot::display", &keys(&["slot"])),
-        Some(("slot", "display"))
+        Some(("slot".to_string(), "display"))
     );
 }
 
@@ -45,7 +45,7 @@ fn two_segments_naming_no_namespace_are_not_a_link() {
 
 #[test]
 fn a_link_naming_a_row_that_exists_is_accepted() {
-    let nss = [ns("slot", &[]), ns("answer", &[("related", "ref[]")])];
+    let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("related", "ref[]")])]);
     let r = reg(&[("slot", "display", &[]), ("answer", "niri", &[("related", "slot::display")])]);
     assert!(validate_links(&r, &nss).is_empty());
 }
@@ -54,7 +54,7 @@ fn a_link_naming_a_row_that_exists_is_accepted() {
 /// test above just as well.
 #[test]
 fn a_link_naming_no_row_is_reported() {
-    let nss = [ns("slot", &[]), ns("answer", &[("related", "ref[]")])];
+    let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("related", "ref[]")])]);
     let r = reg(&[("slot", "display", &[]), ("answer", "niri", &[("related", "slot::audio")])]);
     let found = validate_links(&r, &nss);
     assert_eq!(kinds(&found), ["unknown-row-reference"], "{found:?}");
@@ -70,19 +70,33 @@ fn a_link_naming_no_row_is_reported() {
 // never sees it; this fails on the second assertion.
 #[test]
 fn a_link_with_a_bad_slug_is_no_link_and_the_citation_check_names_the_rule() {
-    let nss = [ns("slot", &[]), ns("answer", &[("related", "ref[]")])];
+    let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("related", "ref[]")])]);
     let r =
         reg(&[("slot", "display", &[]), ("answer", "niri", &[("related", "slot::Not-A-Slug")])]);
     assert!(validate_links(&r, &nss).is_empty());
-    let found = validate_provenance(Path::new("/nonexistent"), &BTreeMap::new(), &BTreeSet::new(), &r, &nss);
+    let found = validate_provenance(
+        Path::new("/nonexistent"),
+        &BTreeMap::new(),
+        &BTreeSet::new(),
+        &r,
+        &nss,
+    );
     assert_eq!(kinds(&found), ["malformed-provenance"], "{found:?}");
-    assert!(found[0].message.contains("uppercase"), "{}", found[0].message);
-    assert!(found[0].message.contains(crate::MIGRATION), "{}", found[0].message);
+    assert!(
+        found[0].message.contains("uppercase"),
+        "{}",
+        found[0].message
+    );
+    assert!(
+        found[0].message.contains(crate::MIGRATION),
+        "{}",
+        found[0].message
+    );
 }
 
 #[test]
 fn one_dangling_link_among_good_ones_is_the_only_finding() {
-    let nss = [ns("slot", &[]), ns("answer", &[("related", "ref[]")])];
+    let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("related", "ref[]")])]);
     let r = reg(&[
         ("slot", "display", &[]),
         ("slot", "audio", &[]),
@@ -99,14 +113,14 @@ fn one_dangling_link_among_good_ones_is_the_only_finding() {
 /// not one.
 #[test]
 fn an_untyped_field_is_not_checked_for_links() {
-    let nss = [ns("slot", &[]), ns("answer", &[("related", "string[]")])];
+    let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("related", "string[]")])]);
     let r = reg(&[("answer", "niri", &[("related", "slot::gone")])]);
     assert!(validate_links(&r, &nss).is_empty());
 }
 
 #[test]
 fn an_explicitly_empty_link_list_is_no_links() {
-    let nss = [ns("slot", &[]), ns("answer", &[("related", "ref[]")])];
+    let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("related", "ref[]")])]);
     let r = reg(&[("answer", "niri", &[("related", "")])]);
     assert!(validate_links(&r, &nss).is_empty());
 }
@@ -115,7 +129,7 @@ fn an_explicitly_empty_link_list_is_no_links() {
 /// are checked through it and no caller has a second function to remember.
 #[test]
 fn the_row_reference_check_covers_links() {
-    let nss = [ns("slot", &[]), ns("answer", &[("related", "ref[]")])];
+    let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("related", "ref[]")])]);
     let r = reg(&[("answer", "niri", &[("related", "slot::gone")])]);
     assert_eq!(kinds(&validate_row_references(&r, &nss)), [
         "unknown-row-reference"
@@ -126,7 +140,7 @@ fn the_row_reference_check_covers_links() {
 /// as one: that report would make the field unusable for the thing it is for.
 #[test]
 fn the_provenance_check_leaves_a_link_alone() {
-    let nss = [ns("slot", &[]), ns("answer", &[("related", "ref[]")])];
+    let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("related", "ref[]")])]);
     let r = reg(&[("slot", "display", &[]), ("answer", "niri", &[("related", "slot::display")])]);
     let found = validate_provenance(
         Path::new("/nonexistent"),
@@ -142,7 +156,7 @@ fn the_provenance_check_leaves_a_link_alone() {
 /// citation, so the skip above is for links and not for every short item.
 #[test]
 fn the_provenance_check_still_reports_a_short_item_naming_no_namespace() {
-    let nss = [ns("slot", &[]), ns("answer", &[("related", "ref[]")])];
+    let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("related", "ref[]")])]);
     let r = reg(&[("answer", "niri", &[("related", "nothing::display")])]);
     let found = validate_provenance(
         Path::new("/nonexistent"),
@@ -158,17 +172,23 @@ fn the_provenance_check_still_reports_a_short_item_naming_no_namespace() {
 /// finds, and the same edge reaches a lint through the view.
 #[test]
 fn a_link_is_a_reverse_edge() {
-    let nss = [ns("slot", &[]), ns("answer", &[("related", "ref[]")])];
+    let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("related", "ref[]")])]);
     let r = reg(&[("slot", "display", &[]), ("answer", "niri", &[("related", "slot::display")])]);
     assert_eq!(referrers(&r, &nss, "slot::display"), ["answer::niri"]);
-    assert_eq!(reverse_edges(&r, &nss).get("slot::display").cloned().unwrap_or_default(), ["answer::niri"]);
+    assert_eq!(
+        reverse_edges(&r, &nss)
+            .get("slot::display")
+            .cloned()
+            .unwrap_or_default(),
+        ["answer::niri"]
+    );
 }
 
 /// The control: a link to a row nothing declares is no edge, as a typed
 /// reference to one is none.
 #[test]
 fn a_link_to_no_row_is_no_edge() {
-    let nss = [ns("slot", &[]), ns("answer", &[("related", "ref[]")])];
+    let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("related", "ref[]")])]);
     let r = reg(&[("answer", "niri", &[("related", "slot::gone")])]);
     assert!(referrers(&r, &nss, "slot::gone").is_empty());
 }
@@ -176,7 +196,7 @@ fn a_link_to_no_row_is_no_edge() {
 /// A file citation in the same field makes no edge.
 #[test]
 fn a_citation_in_a_link_field_is_no_edge() {
-    let nss = [ns("slot", &[]), ns("answer", &[("related", "ref[]")])];
+    let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("related", "ref[]")])]);
     let r = reg(&[
         ("slot", "display", &[]),
         ("answer", "niri", &[("related", "slot::design::display")]),
@@ -187,7 +207,7 @@ fn a_citation_in_a_link_field_is_no_edge() {
 /// The scalar `ref` type holds one link as well.
 #[test]
 fn a_scalar_ref_field_holds_a_link() {
-    let nss = [ns("slot", &[]), ns("answer", &[("related", "ref")])];
+    let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("related", "ref")])]);
     let r = reg(&[("slot", "display", &[]), ("answer", "niri", &[("related", "slot::display")])]);
     assert_eq!(referrers(&r, &nss, "slot::display"), ["answer::niri"]);
 }
@@ -196,7 +216,7 @@ fn a_scalar_ref_field_holds_a_link() {
 /// reached by both is listed once.
 #[test]
 fn a_row_linked_by_a_typed_field_and_a_link_is_listed_once() {
-    let nss = [ns("slot", &[]), ns("answer", &[("slot", "slot"), ("related", "ref[]")])];
+    let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("slot", "slot"), ("related", "ref[]")])]);
     let r = reg(&[
         ("slot", "display", &[]),
         ("answer", "niri", &[
@@ -209,7 +229,7 @@ fn a_row_linked_by_a_typed_field_and_a_link_is_listed_once() {
 
 #[test]
 fn the_report_lists_both_ends_with_their_fields() {
-    let nss = [ns("slot", &[]), ns("answer", &[("slot", "slot"), ("related", "ref[]")])];
+    let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("slot", "slot"), ("related", "ref[]")])]);
     let r = reg(&[
         ("slot", "display", &[]),
         ("answer", "niri", &[
@@ -231,7 +251,7 @@ fn the_report_lists_both_ends_with_their_fields() {
 /// all, are errors that say which.
 #[test]
 fn the_report_refuses_what_is_not_a_row() {
-    let nss = [ns("slot", &[]), ns("answer", &[("related", "ref[]")])];
+    let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("related", "ref[]")])]);
     let r = reg(&[("slot", "display", &[])]);
     let missing = links_report(&r, &nss, "slot::displya").unwrap_err();
     assert!(missing.contains("no row `slot::displya`"), "{missing}");
@@ -247,11 +267,12 @@ fn the_report_refuses_what_is_not_a_row() {
 /// whole pipeline for the reason the typed cell's test is.
 #[test]
 fn a_link_cell_renders_as_the_slug_of_the_row_it_names() {
-    let nss = vec![ns("slot", &[]), ns("answer", &[("related", "ref[]")])];
+    let decls = vec![ns("slot", &[]), ns("answer", &[("related", "ref[]")])];
+    let nss = kinds_of(&decls);
     let r = reg(&[("slot", "display", &[]), ("answer", "niri", &[("related", "slot::display")])]);
     let mut cfg = crate::Env::from_dir(Path::new("/nonexistent")).unwrap();
-    cfg.namespaces = nss.clone();
-    let table = render_table(&nss[1], &r, &cfg);
+    cfg.config = ("t".into(), decls.join("\n"));
+    let table = render_table(&nss, nss.get("answer").unwrap(), &r, &cfg);
     let rendered = resolve_all(
         &table,
         &nss,
@@ -268,11 +289,12 @@ fn a_link_cell_renders_as_the_slug_of_the_row_it_names() {
 /// The control: a file citation in the same cell stays the text it was.
 #[test]
 fn a_citation_cell_stays_text() {
-    let nss = vec![ns("slot", &[]), ns("answer", &[("related", "ref[]")])];
+    let decls = vec![ns("slot", &[]), ns("answer", &[("related", "ref[]")])];
+    let nss = kinds_of(&decls);
     let r = reg(&[("answer", "niri", &[("related", "mock::design::12")])]);
     let mut cfg = crate::Env::from_dir(Path::new("/nonexistent")).unwrap();
-    cfg.namespaces = nss.clone();
-    let table = render_table(&nss[1], &r, &cfg);
+    cfg.config = ("t".into(), decls.join("\n"));
+    let table = render_table(&nss, nss.get("answer").unwrap(), &r, &cfg);
     assert!(table.contains("| mock::design::12 |"), "{table}");
     assert!(!table.contains("{{"), "{table}");
 }
@@ -282,7 +304,7 @@ fn a_citation_cell_stays_text() {
 /// each naming the field.
 #[test]
 fn a_link_is_listed_from_both_ends_with_its_field() {
-    let nss = [ns("slot", &[]), ns("answer", &[("related", "ref[]")])];
+    let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("related", "ref[]")])]);
     let r = reg(&[("slot", "display", &[]), ("answer", "niri", &[("related", "slot::display")])]);
     let from = links_of(&r, &nss, "answer::niri");
     assert_eq!(from.outgoing, [Link::new("related", "slot::display")]);
@@ -299,26 +321,30 @@ fn a_link_is_listed_from_both_ends_with_its_field() {
 /// declaration that made it ambiguous is reported beside it.
 #[test]
 fn a_namespace_named_like_a_root_is_a_link_and_the_setup_is_reported() {
-    let nss = [ns("research", &[]), ns("answer", &[("related", "ref[]")])];
+    let nss = kinds_of(&[ns("research", &[]), ns("answer", &[("related", "ref[]")])]);
     assert_eq!(
         link_target("research::dir", &keys(&["research"])),
-        Some(("research", "dir"))
+        Some(("research".to_string(), "dir"))
     );
     let r = reg(&[("answer", "niri", &[("related", "research::dir")])]);
     let found = validate_links(&r, &nss);
     assert_eq!(kinds(&found), ["unknown-row-reference"], "{found:?}");
     let roots = BTreeMap::from([("research".to_string(), "research".to_string())]);
-    let setup = namespace_root_collisions(&nss, &roots);
-    assert_eq!(kinds(&setup), ["namespace-root-collision"], "{setup:?}");
+    let setup = nss.root_collisions(roots.keys().map(String::as_str));
+    let named: Vec<&str> = setup.iter().map(Refusal::kind).collect();
+    assert_eq!(named, ["namespace-root-collision"], "{setup:?}");
 }
 
 /// The control: the same root with no namespace of that name is no collision, and
 /// the item is a citation prefix and not a link.
 #[test]
 fn a_root_no_namespace_shares_is_no_collision_and_its_short_item_is_no_link() {
-    let nss = [ns("answer", &[("related", "ref[]")])];
+    let nss = kinds_of(&[ns("answer", &[("related", "ref[]")])]);
     let roots = BTreeMap::from([("research".to_string(), "research".to_string())]);
-    assert!(namespace_root_collisions(&nss, &roots).is_empty());
+    assert!(
+        nss.root_collisions(roots.keys().map(String::as_str))
+            .is_empty()
+    );
     assert_eq!(link_target("research::dir", &keys(&["answer"])), None);
 }
 
@@ -326,7 +352,7 @@ fn a_root_no_namespace_shares_is_no_collision_and_its_short_item_is_no_link() {
 /// outgoing and once incoming and `refsto` finds the row among its own referrers.
 #[test]
 fn a_row_linking_itself_is_listed_at_both_ends() {
-    let nss = [ns("answer", &[("related", "ref[]")])];
+    let nss = kinds_of(&[ns("answer", &[("related", "ref[]")])]);
     let r = reg(&[("answer", "niri", &[("related", "answer::niri")])]);
     assert!(validate_links(&r, &nss).is_empty());
     let both = links_of(&r, &nss, "answer::niri");
@@ -340,7 +366,8 @@ fn a_row_linking_itself_is_listed_at_both_ends() {
 /// one, in the order the cell was written.
 #[test]
 fn a_cell_with_a_link_and_two_citations_keeps_the_link_and_the_public_citation() {
-    let nss = vec![ns("slot", &[]), ns("answer", &[("related", "ref[]")])];
+    let decls = vec![ns("slot", &[]), ns("answer", &[("related", "ref[]")])];
+    let nss = kinds_of(&decls);
     let r = reg(&[
         ("slot", "display", &[]),
         ("answer", "niri", &[(
@@ -349,9 +376,9 @@ fn a_cell_with_a_link_and_two_citations_keeps_the_link_and_the_public_citation()
         )]),
     ]);
     let mut cfg = crate::Env::from_dir(Path::new("/nonexistent")).unwrap();
-    cfg.namespaces = nss.clone();
+    cfg.config = ("t".into(), decls.join("\n"));
     cfg.internal_roots = ["seed".to_string()].into_iter().collect();
-    let table = render_table(&nss[1], &r, &cfg);
+    let table = render_table(&nss, nss.get("answer").unwrap(), &r, &cfg);
     let rendered = resolve_all(
         &table,
         &nss,
@@ -373,7 +400,8 @@ fn a_cell_with_a_link_and_two_citations_keeps_the_link_and_the_public_citation()
 /// name of an internal root: the cell drops the citation and keeps the link.
 #[test]
 fn an_internal_root_filter_does_not_eat_a_link() {
-    let nss = vec![ns("slot", &[]), ns("answer", &[("related", "ref[]")])];
+    let decls = vec![ns("slot", &[]), ns("answer", &[("related", "ref[]")])];
+    let nss = kinds_of(&decls);
     let r = reg(&[
         ("slot", "display", &[]),
         ("answer", "niri", &[(
@@ -382,9 +410,9 @@ fn an_internal_root_filter_does_not_eat_a_link() {
         )]),
     ]);
     let mut cfg = crate::Env::from_dir(Path::new("/nonexistent")).unwrap();
-    cfg.namespaces = nss.clone();
+    cfg.config = ("t".into(), decls.join("\n"));
     cfg.internal_roots = ["slot".to_string()].into_iter().collect();
-    let table = render_table(&nss[1], &r, &cfg);
+    let table = render_table(&nss, nss.get("answer").unwrap(), &r, &cfg);
     assert!(table.contains("{{ slot::display }}"), "{table}");
     assert!(!table.contains("slot::notes"), "{table}");
 }
@@ -393,22 +421,37 @@ fn an_internal_root_filter_does_not_eat_a_link() {
 /// any other, the namespace written as it was declared. A slug after it is the standard's spelling alone.
 #[test]
 fn a_reference_into_a_hyphenated_namespace_resolves() {
-    let k = keys(&["ikiuni-renderer"]);
-    assert_eq!(link_target("ikiuni-renderer::c_one", &k), Some(("ikiuni-renderer", "c_one")));
-    let nss = [ns("ikiuni-renderer", &[]), ns("answer", &[("related", "ref[]")])];
-    let r = reg(&[("ikiuni-renderer", "c_one", &[]), ("answer", "niri", &[("related", "ikiuni-renderer::c_one")])]);
+    let k = keys(&["ikiuni_renderer"]);
+    assert_eq!(
+        link_target("ikiuni-renderer::c_one", &k),
+        Some(("ikiuni_renderer".to_string(), "c_one"))
+    );
+    let nss = kinds_of(&[ns("ikiuni-renderer", &[]), ns("answer", &[("related", "ref[]")])]);
+    let r = reg(&[
+        ("ikiuni-renderer", "c_one", &[]),
+        ("answer", "niri", &[("related", "ikiuni-renderer::c_one")]),
+    ]);
     assert!(validate_links(&r, &nss).is_empty());
-    assert!(links_report(&r, &nss, "ikiuni-renderer::c_one").is_ok_and(|t| t.contains("answer::niri")));
+    assert!(
+        links_report(&r, &nss, "ikiuni-renderer::c_one").is_ok_and(|t| t.contains("answer::niri"))
+    );
 }
 
 /// The control: a hyphenated namespace nobody declared is refused, and a hyphen past the root is read as
 /// no name.
 #[test]
 fn a_reference_into_an_undeclared_hyphenated_namespace_is_refused() {
-    let k = keys(&["ikiuni-renderer"]);
+    let k = keys(&["ikiuni_renderer"]);
     assert_eq!(link_target("ikiuni-other::c_one", &k), None);
-    assert_eq!(link_target("ikiuni-renderer::c-one", &k), None, "a hyphen past the root is no slug");
-    let nss = [ns("ikiuni-renderer", &[])];
+    assert_eq!(
+        link_target("ikiuni-renderer::c-one", &k),
+        None,
+        "a hyphen past the root is no slug"
+    );
+    let nss = kinds_of(&[ns("ikiuni-renderer", &[])]);
     let r = reg(&[("ikiuni-renderer", "c_one", &[])]);
-    assert!(links_report(&r, &nss, "ikiuni-other::c_one").is_err_and(|e| e.contains("declared namespace")));
+    assert!(
+        links_report(&r, &nss, "ikiuni-other::c_one")
+            .is_err_and(|e| e.contains("declared namespace"))
+    );
 }

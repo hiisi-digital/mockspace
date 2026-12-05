@@ -106,9 +106,27 @@ pub fn root_unknown_keys(config_text: &str) -> Vec<RegistryFinding> {
 }
 
 /// Every key of the config that deserializes into nothing: the root's, then those of the tables the
-/// registry reads (`mockspace_registry::config_unknown_keys`).
+/// registry reads (`mockspace_registry::config_unknown_keys`), then those of its kind declarations,
+/// as the read of the config as a declaration layer reports them.
 pub fn config_unknown_keys(config_text: &str) -> Vec<RegistryFinding> {
     let mut found = root_unknown_keys(config_text);
     found.extend(mockspace_registry::config_unknown_keys(config_text));
+    let (_, refused) = crate::registry::Kinds::from_layers(&[crate::registry::Layer {
+        label: "mockspace.toml",
+        text:  config_text,
+    }]);
+    found.extend(
+        refused
+            .iter()
+            .filter(|r| matches!(r, crate::registry::Refusal::UnknownKey { .. }))
+            .map(|r| {
+                RegistryFinding {
+                    kind:    r.kind(),
+                    message: r.to_string(),
+                    source:  None,
+                    gate:    GateScope::Always,
+                }
+            }),
+    );
     found
 }

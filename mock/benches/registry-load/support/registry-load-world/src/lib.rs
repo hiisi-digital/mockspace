@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
 use mockspace_registry::typed::{Kinds, Layer, Origin, Registry, Table};
-use mockspace_registry::{RegistryNamespace, RegistryStores, load_registry_from};
+use mockspace_registry::{RegistryStores, load_registry_from};
 
 /// One generated registry.
 pub struct World {
@@ -83,28 +83,16 @@ fn make(n: usize) -> World {
     }
 }
 
-#[derive(serde::Deserialize)]
-struct Config {
-    registry: Declared,
-}
-
-#[derive(serde::Deserialize)]
-struct Declared {
-    namespace: Vec<RegistryNamespace>,
-}
-
 /// Today's loader: the declarations read from the config, every file read and its rows loaded as
 /// text. 1 where it loaded every row it should.
 pub fn today(w: &World, one: bool) -> u64 {
-    let declared: Config = toml_edit::de::from_str(&w.config).expect("the world's config");
+    let (kinds, _) = Kinds::from_layers(&[Layer {
+        label: "config",
+        text:  &w.config,
+    }]);
     let stores = RegistryStores::directory(&w.mock_dir);
     let wanted: BTreeSet<String> = ["k0".to_string()].into();
-    let reg = load_registry_from(
-        &stores,
-        &declared.registry.namespace,
-        one.then_some(&wanted),
-    )
-    .expect("a load");
+    let reg = load_registry_from(&stores, &kinds, one.then_some(&wanted)).expect("a load");
     u64::from(reg.rows.len() == if one { w.rows_one } else { w.rows })
 }
 

@@ -191,7 +191,8 @@ impl<'a> RegistryWriter<'a> {
                 "[schema-unavailable] the registry could not be laid out for the schema check: {e}"
             )];
         }
-        match check_schemas(&scratch.0, cfg.namespaces(), None) {
+        let (kinds, _) = Kinds::from_layers(&cfg.declarations());
+        match check_schemas(&scratch.0, &kinds, None) {
             SchemaCheck::Ran { failures } => {
                 // taplo's log is not the same twice: a line it writes in one run is missing from the
                 // next, and it names the copy it read. Only whether it failed is stable, so that is the
@@ -241,11 +242,8 @@ impl<'a> RegistryWriter<'a> {
     fn problems(&self, files: &Files, changed: &BTreeSet<String>, on_ref: bool) -> Vec<String> {
         let cfg = self.cfg;
         let mut out = Vec::new();
-        let known: BTreeSet<&str> = cfg
-            .namespaces()
-            .iter()
-            .map(|n| n.key.as_str())
-            .collect();
+        let (kinds, _) = Kinds::from_layers(&cfg.declarations());
+        let known: BTreeSet<&str> = kinds.iter().map(|k| k.name.as_str()).collect();
         for (rel, text) in files.iter().filter(|(r, _)| changed.contains(r)) {
             let Some(text) = text else { continue };
             match text.parse::<toml_edit::DocumentMut>() {
@@ -268,13 +266,8 @@ impl<'a> RegistryWriter<'a> {
         if !on_ref {
             return out;
         }
-        let reg = rows_of_texts(
-            self.stores.root(),
-            files.clone(),
-            cfg.namespaces(),
-            None,
-        );
-        let ns = cfg.namespaces();
+        let reg = rows_of_texts(self.stores.root(), files.clone(), &kinds, None);
+        let ns = &kinds;
         let findings = validate(ns, &reg)
             .into_iter()
             .chain(validate_row_references(&reg, ns))
@@ -288,14 +281,8 @@ impl<'a> RegistryWriter<'a> {
         out.extend(findings.map(|f| format!("[{}] {}", f.kind, f.message)));
         if on_ref {
             // the gate counts the cycles `resolve_data` names among the registry findings
-            let (_, cycles) = resolve_data(
-                ns,
-                &reg,
-                cfg.roots(),
-                cfg.repo_root(),
-                cfg.docs_dir(),
-                cfg,
-            );
+            let (_, cycles) =
+                resolve_data(ns, &reg, cfg.roots(), cfg.repo_root(), cfg.docs_dir(), cfg);
             out.extend(
                 cycles
                     .into_iter()
@@ -346,12 +333,14 @@ fn refuse_new(old: &[String], new: Vec<String>) -> Result<(), RegistryStoreError
     }
     let fresh: Vec<String> = new
         .into_iter()
-        .filter(|p| match had.get_mut(p.as_str()) {
-            Some(n) if *n > 0 => {
-                *n -= 1;
-                false
-            },
-            _ => true,
+        .filter(|p| {
+            match had.get_mut(p.as_str()) {
+                Some(n) if *n > 0 => {
+                    *n -= 1;
+                    false
+                },
+                _ => true,
+            }
         })
         .collect();
     if fresh.is_empty() { Ok(()) } else { Err(RegistryStoreError::Refused(fresh)) }

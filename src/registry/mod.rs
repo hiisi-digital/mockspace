@@ -31,8 +31,11 @@ impl RegistryEnv for Config {
         &self.docs_dir
     }
 
-    fn namespaces(&self) -> &[RegistryNamespace] {
-        &self.registry_namespaces
+    fn declarations(&self) -> Vec<Layer<'_>> {
+        vec![Layer {
+            label: &self.registry_declarations.0,
+            text:  &self.registry_declarations.1,
+        }]
     }
 
     fn stores(&self) -> &[RefDecl] {
@@ -128,10 +131,7 @@ impl Config {
 /// declared field types, which are configuration. Handing over the answer keeps that knowledge
 /// in one place, and a lint asking "what references this" cannot get a different answer from
 /// `refsto` in a document.
-pub fn build_view(
-    reg: &Registry,
-    namespaces: &[RegistryNamespace],
-) -> mockspace_lint_rules::RegistryView {
+pub fn build_view(reg: &Registry, namespaces: &Kinds) -> mockspace_lint_rules::RegistryView {
     let rows: BTreeMap<String, mockspace_lint_rules::RowFields> = reg
         .rows
         .iter()
@@ -157,6 +157,94 @@ mod parity_tests;
 mod tests {
     use super::*;
 
+    /// A kind as these tests declare it, written out as the text of a declaration layer.
+    #[derive(Clone)]
+    struct RegistryNamespace {
+        key:         String,
+        title:       Option<String>,
+        description: Option<String>,
+        value_field: Option<String>,
+        group_by:    Option<String>,
+        fields:      Vec<RegistryField>,
+    }
+
+    /// A field as these tests declare it.
+    #[derive(Clone)]
+    struct RegistryField {
+        name:        String,
+        r#type:      String,
+        required:    bool,
+        description: Option<String>,
+        visibility:  FieldVisibility,
+        values:      Vec<String>,
+        min:         Option<i64>,
+        max:         Option<i64>,
+    }
+
+    /// The declarations of `nss`, as one layer's text.
+    fn decl_of(nss: &[RegistryNamespace]) -> String {
+        let q = |s: &str| format!("{s:?}");
+        let mut out = String::new();
+        for n in nss {
+            out.push_str(&format!("[[registry.namespace]]\nkey = {}\n", q(&n.key)));
+            for (k, v) in [
+                ("title", &n.title),
+                ("description", &n.description),
+                ("value_field", &n.value_field),
+                ("group_by", &n.group_by),
+            ] {
+                if let Some(v) = v {
+                    out.push_str(&format!("{k} = {}\n", q(v)));
+                }
+            }
+            for f in &n.fields {
+                out.push_str(&format!(
+                    "[[registry.namespace.field]]\nname = {}\ntype = {}\nrequired = {}\n",
+                    q(&f.name),
+                    q(&f.r#type),
+                    f.required
+                ));
+                if let Some(d) = &f.description {
+                    out.push_str(&format!("description = {}\n", q(d)));
+                }
+                if f.visibility == FieldVisibility::Internal {
+                    out.push_str("visibility = \"internal\"\n");
+                }
+                if !f.values.is_empty() {
+                    let vs: Vec<String> = f.values.iter().map(|v| q(v)).collect();
+                    out.push_str(&format!("values = [{}]\n", vs.join(", ")));
+                }
+                if let Some(m) = f.min {
+                    out.push_str(&format!("min = {m}\n"));
+                }
+                if let Some(m) = f.max {
+                    out.push_str(&format!("max = {m}\n"));
+                }
+            }
+        }
+        out
+    }
+
+    /// The kinds `nss` fold into, held fit.
+    fn kinds(nss: &[RegistryNamespace]) -> Kinds {
+        let text = decl_of(nss);
+        let (kinds, refused) = Kinds::from_layers(&[Layer {
+            label: "t",
+            text:  &text,
+        }]);
+        assert!(
+            refused.is_empty(),
+            "control: the declarations are fit: {refused:?}"
+        );
+        kinds
+    }
+
+    /// `cfg` with `nss` as its declarations.
+    fn with_kinds(cfg: &mut crate::config::Config, nss: &[RegistryNamespace]) {
+        cfg.registry_declarations = ("t".into(), decl_of(nss));
+        cfg.registry_kinds = kinds(nss);
+    }
+
     fn ns(key: &str, value_field: Option<&str>) -> RegistryNamespace {
         RegistryNamespace {
             key:         key.into(),
@@ -168,11 +256,37 @@ mod tests {
         }
     }
 
+    /// What the checks of the folded kinds refuse of `nss`, read as one layer, with the kinds that
+    /// collide with `roots`, as the findings they report as.
+    fn collisions(
+        nss: &[RegistryNamespace],
+        roots: &BTreeMap<String, String>,
+    ) -> Vec<RegistryFinding> {
+        let text = decl_of(nss);
+        let (kinds, mut refused) = Kinds::from_layers(&[Layer {
+            label: "t",
+            text:  &text,
+        }]);
+        refused.extend(kinds.root_collisions(roots.keys().map(String::as_str)));
+        refused
+            .iter()
+            .map(|r| {
+                RegistryFinding {
+                    kind:    r.kind(),
+                    message: r.to_string(),
+                    source:  None,
+                    gate:    GateScope::Always,
+                }
+            })
+            .collect()
+    }
+
     fn r_all(text: &str, nss: &[RegistryNamespace], reg: &Registry) -> String {
-        let cfg = crate::config::Config::from_dir(Path::new("/nonexistent"));
+        let mut cfg = crate::config::Config::from_dir(Path::new("/nonexistent"));
+        with_kinds(&mut cfg, nss);
         resolve_all(
             text,
-            nss,
+            &kinds(nss),
             reg,
             &BTreeMap::new(),
             Path::new("/r"),
@@ -258,7 +372,7 @@ mod tests {
             let cfg = crate::config::Config::from_dir(Path::new("/nonexistent"));
             resolve_all(
                 s,
-                &nss,
+                &kinds(&nss),
                 &reg,
                 &roots,
                 Path::new("/r"),
@@ -282,7 +396,7 @@ mod tests {
         // the short form is safe everywhere; a project's own namespace stays
         // behind reg:: to read as what it is.
         let reg = reg_with("xpbd", "vocab", &[("what", "constraint projection")]);
-        let nss = with_builtins(&[]);
+        let nss: Vec<RegistryNamespace> = Vec::new();
         assert_eq!(
             r_all("{{ vocab::xpbd::what }}", &nss, &reg),
             "constraint projection"
@@ -312,14 +426,18 @@ mod tests {
         // Short by default: it has to fit a table cell beside hundreds of
         // others, and the full form is one reference away.
         assert_eq!(
-            r_all("{{ reference::burns_hunt }}", &with_builtins(&[]), &reg),
+            r_all(
+                "{{ reference::burns_hunt }}",
+                &Vec::<RegistryNamespace>::new(),
+                &reg
+            ),
             "Burns and Hunt 2013"
         );
         // The full form on request, for prose that wants the title.
         assert_eq!(
             r_all(
                 "{{ reference::burns_hunt::citation }}",
-                &with_builtins(&[]),
+                &Vec::<RegistryNamespace>::new(),
                 &reg
             ),
             "Burns and Hunt, The Visibility Buffer (JCGT 2013)"
@@ -328,7 +446,7 @@ mod tests {
         assert_eq!(
             r_all(
                 "{{ reference::burns_hunt::year }}",
-                &with_builtins(&[]),
+                &Vec::<RegistryNamespace>::new(),
                 &reg
             ),
             "2013"
@@ -380,7 +498,7 @@ mod tests {
             &BTreeMap::new(),
             &BTreeSet::new(),
             &reg,
-            std::slice::from_ref(&ns),
+            &kinds(std::slice::from_ref(&ns)),
         );
         assert!(
             found.iter().any(|f| f.kind == "unknown-provenance-root"),
@@ -413,7 +531,7 @@ mod tests {
             &BTreeMap::new(),
             &BTreeSet::new(),
             &reg,
-            std::slice::from_ref(&ns),
+            &kinds(std::slice::from_ref(&ns)),
         );
         assert!(
             found.iter().any(|f| f.kind == "unknown-provenance-root"),
@@ -447,7 +565,7 @@ mod tests {
             &BTreeMap::new(),
             &BTreeSet::new(),
             &reg,
-            std::slice::from_ref(&ns),
+            &kinds(std::slice::from_ref(&ns)),
         );
         let msg = &found
             .iter()
@@ -485,7 +603,7 @@ mod tests {
             &BTreeMap::new(),
             &BTreeSet::new(),
             &reg,
-            std::slice::from_ref(&ns),
+            &kinds(std::slice::from_ref(&ns)),
         );
         assert!(
             found.is_empty(),
@@ -508,7 +626,12 @@ mod tests {
             ("seed_id", "[24B]"),
         ]);
         let cfg = crate::config::Config::from_dir(Path::new("/nonexistent"));
-        let table = render_table(&ns, &reg, &cfg);
+        let table = render_table(
+            &kinds(std::slice::from_ref(&ns)),
+            kinds(std::slice::from_ref(&ns)).get(&ns.key).unwrap(),
+            &reg,
+            &cfg,
+        );
         assert!(table.contains("what"), "{table}");
         assert!(
             !table.contains("seed_id"),
@@ -542,7 +665,7 @@ mod tests {
         let r = |s: &str| {
             resolve_all(
                 s,
-                &[],
+                &kinds(&[]),
                 &reg,
                 &cfg.registry_roots.clone(),
                 Path::new("/r"),
@@ -573,7 +696,12 @@ mod tests {
             "provenance",
             "seed::design::844, mock::design::12",
         )]);
-        let table = render_table(&ns, &reg, &cfg);
+        let table = render_table(
+            &kinds(std::slice::from_ref(&ns)),
+            kinds(std::slice::from_ref(&ns)).get(&ns.key).unwrap(),
+            &reg,
+            &cfg,
+        );
         assert!(
             !table.contains("seed::design"),
             "internal root survived: {table}"
@@ -591,7 +719,12 @@ mod tests {
         let mut ns = ns("law", None);
         ns.fields = vec![field("provenance", FieldVisibility::Public)];
         let reg = reg_with("keys", "law", &[("provenance", "seed::design::844")]);
-        let table = render_table(&ns, &reg, &cfg);
+        let table = render_table(
+            &kinds(std::slice::from_ref(&ns)),
+            kinds(std::slice::from_ref(&ns)).get(&ns.key).unwrap(),
+            &reg,
+            &cfg,
+        );
         assert!(!table.contains("provenance"), "empty column kept: {table}");
     }
 
@@ -607,7 +740,12 @@ mod tests {
             "what",
             "std::mem::swap is not a citation",
         )]);
-        let table = render_table(&ns, &reg, &cfg);
+        let table = render_table(
+            &kinds(std::slice::from_ref(&ns)),
+            kinds(std::slice::from_ref(&ns)).get(&ns.key).unwrap(),
+            &reg,
+            &cfg,
+        );
         assert!(
             table.contains("std::mem::swap is not a citation"),
             "{table}"
@@ -644,7 +782,7 @@ mod tests {
         cfg.docs_dir = docs.clone();
         cfg.repo_root = tmp.path().to_path_buf();
         cfg.crate_prefix = "proj".into();
-        cfg.registry_namespaces = vec![ns("law", None)];
+        with_kinds(&mut cfg, &vec![ns("law", None)]);
 
         let reg = reg_with("keys", "law", &[("statement", "a key is closed")]);
         let crates = crate::parse::discover_crates_in(&cfg.src_dirs, &cfg.crate_prefix);
@@ -718,7 +856,7 @@ mod tests {
         let reg = Registry::default();
         let out = resolve_all(
             "see {{ crates::plan_validate }} now",
-            &[],
+            &kinds(&[]),
             &reg,
             &BTreeMap::new(),
             tmp.path(),
@@ -751,7 +889,7 @@ mod tests {
         let reg = Registry::default();
         let out = resolve_all(
             "see {{ crates::plan_validate }} now",
-            &[],
+            &kinds(&[]),
             &reg,
             &BTreeMap::new(),
             tmp.path(),
@@ -788,7 +926,7 @@ mod tests {
         cfg.repo_root = tmp.path().to_path_buf();
         cfg.crate_prefix = "proj".into();
         let nss = vec![ns("law", None)];
-        cfg.registry_namespaces = nss.clone();
+        with_kinds(&mut cfg, &nss.clone());
 
         let plan = vec![crate::document::Planned::computed(
             crate::document::DocId::Crate {
@@ -818,8 +956,14 @@ mod tests {
         reg.by_namespace.get_mut("law").unwrap().push(q.clone());
         reg.rows.insert(q, row);
 
-        let (resolved, findings) =
-            resolve_data(&nss, &reg, &BTreeMap::new(), tmp.path(), &docs, &cfg);
+        let (resolved, findings) = resolve_data(
+            &kinds(&nss),
+            &reg,
+            &BTreeMap::new(),
+            tmp.path(),
+            &docs,
+            &cfg,
+        );
         assert!(findings.is_empty(), "{findings:?}");
         let got = resolved
             .get("law::derived")
@@ -842,7 +986,7 @@ mod tests {
         const ROWS: usize = 15_000;
         let mut cfg = crate::config::Config::from_dir(Path::new("/nonexistent"));
         let nss = vec![ns("law", None)];
-        cfg.registry_namespaces = nss.clone();
+        with_kinds(&mut cfg, &nss.clone());
 
         let mut reg = reg_with("base", "law", &[("statement", "closed")]);
         for i in 0 .. ROWS {
@@ -864,7 +1008,7 @@ mod tests {
 
         let started = std::time::Instant::now();
         let (resolved, findings) = resolve_data(
-            &nss,
+            &kinds(&nss),
             &reg,
             &BTreeMap::new(),
             Path::new("/r"),
@@ -918,7 +1062,7 @@ mod tests {
         let nss = vec![ns("law", None)];
         let out = resolve_all(
             "{{ pathof(law::keys) }}",
-            &nss,
+            &kinds(&nss),
             &reg,
             &BTreeMap::new(),
             Path::new("/r"),
@@ -945,7 +1089,7 @@ mod tests {
         let r = |e: &str| {
             resolve_all(
                 e,
-                &nss,
+                &kinds(&nss),
                 &reg,
                 &BTreeMap::new(),
                 Path::new("/r"),
@@ -1005,7 +1149,7 @@ mod tests {
         let nss = vec![ns("law", None)];
         let out = resolve_all(
             "rests on {{ sourcesof(law::keys) }}.",
-            &nss,
+            &kinds(&nss),
             &reg,
             &cfg.registry_roots.clone(),
             Path::new("/r"),
@@ -1026,7 +1170,7 @@ mod tests {
         let reg = Registry::default();
         let out = resolve_all(
             "from {{ pathof(seed::design::844) }}.",
-            &[],
+            &kinds(&[]),
             &reg,
             &cfg.registry_roots.clone(),
             Path::new("/r"),
@@ -1072,7 +1216,7 @@ mod tests {
         let roots = [("law".to_string(), "docs/law".to_string())]
             .into_iter()
             .collect();
-        let found = namespace_root_collisions(&[ns("law", None)], &roots);
+        let found = collisions(&[ns("law", None)], &roots);
         assert_eq!(found.len(), 1, "{found:?}");
         assert!(found[0].message.contains("ambiguous"), "{found:?}");
     }
@@ -1083,7 +1227,7 @@ mod tests {
         // does not partition anything: it gives one name two schemas, and the
         // rows of one are read against the other with nothing saying so.
         let roots = std::collections::BTreeMap::new();
-        let found = namespace_root_collisions(&[ns("query", None), ns("query", None)], &roots);
+        let found = collisions(&[ns("query", None), ns("query", None)], &roots);
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0].kind, "duplicate-namespace-key", "{found:?}");
         assert!(found[0].message.contains('`'), "{found:?}");
@@ -1096,7 +1240,7 @@ mod tests {
         // what a check that fires on every roster would produce, and the two
         // are indistinguishable from one assertion.
         let roots = std::collections::BTreeMap::new();
-        let found = namespace_root_collisions(
+        let found = collisions(
             &[ns("query", None), ns("capture", None), ns("ruling", None)],
             &roots,
         );
@@ -1109,8 +1253,7 @@ mod tests {
         // count says how many schemas are in play. A single finding for a
         // triple would read as one stray duplicate.
         let roots = std::collections::BTreeMap::new();
-        let found =
-            namespace_root_collisions(&[ns("q", None), ns("q", None), ns("q", None)], &roots);
+        let found = collisions(&[ns("q", None), ns("q", None), ns("q", None)], &roots);
         assert_eq!(found.len(), 2, "{found:?}");
     }
 
@@ -1122,7 +1265,7 @@ mod tests {
         let roots = [("law".to_string(), "docs/law".to_string())]
             .into_iter()
             .collect();
-        let found = namespace_root_collisions(&[ns("law", None), ns("law", None)], &roots);
+        let found = collisions(&[ns("law", None), ns("law", None)], &roots);
         let kinds: Vec<&str> = found.iter().map(|f| f.kind).collect();
         assert!(kinds.contains(&"duplicate-namespace-key"), "{found:?}");
         assert!(kinds.contains(&"namespace-root-collision"), "{found:?}");
@@ -1139,8 +1282,7 @@ mod tests {
         let roots = [("law".to_string(), "docs/law".to_string())]
             .into_iter()
             .collect();
-        let found =
-            namespace_root_collisions(&[ns("law", None), ns("law", None), ns("reg", None)], &roots);
+        let found = collisions(&[ns("law", None), ns("law", None), ns("reg", None)], &roots);
         let kinds: std::collections::BTreeSet<&str> = found.iter().map(|f| f.kind).collect();
         assert_eq!(
             kinds.len(),
@@ -1223,11 +1365,9 @@ mod tests {
     fn q(expr: &str) -> Found {
         let (reg, nss) = three_laws();
         let cfg = crate::config::Config::from_dir(Path::new("/nonexistent"));
-        let by_key: BTreeMap<&str, &RegistryNamespace> =
-            nss.iter().map(|n| (n.key.as_str(), n)).collect();
         resolve_typed(
             expr,
-            &by_key,
+            &kinds(&nss),
             &reg,
             &BTreeMap::new(),
             Path::new("/r"),
@@ -1310,12 +1450,10 @@ mod tests {
     fn an_unknown_verb_does_not_resolve() {
         let (reg, nss) = three_laws();
         let cfg = crate::config::Config::from_dir(Path::new("/nonexistent"));
-        let by_key: BTreeMap<&str, &RegistryNamespace> =
-            nss.iter().map(|n| (n.key.as_str(), n)).collect();
         assert!(
             resolve_typed(
                 "law.nope(x)",
-                &by_key,
+                &kinds(&nss),
                 &reg,
                 &BTreeMap::new(),
                 Path::new("/r"),
@@ -1328,7 +1466,7 @@ mod tests {
         assert!(
             resolve_typed(
                 "law.where(nope~x)",
-                &by_key,
+                &kinds(&nss),
                 &reg,
                 &BTreeMap::new(),
                 Path::new("/r"),
@@ -1349,8 +1487,11 @@ mod tests {
 
     #[test]
     fn vocab_and_the_builtin_roots_need_no_declaration() {
-        let merged = with_builtins(&[]);
-        assert!(merged.iter().any(|n| n.key == "vocab"));
+        let merged = kinds(&[]);
+        assert!(
+            merged.get("vocab").is_some(),
+            "the shipped kinds come without a declaration"
+        );
         let roots = builtin_roots("mock");
         assert_eq!(roots.get("mock").map(String::as_str), Some("mock"));
         assert_eq!(roots.get("live").map(String::as_str), Some("."));

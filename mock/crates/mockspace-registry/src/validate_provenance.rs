@@ -7,7 +7,6 @@
 
 use super::*;
 
-
 /// Check every provenance reference in the registry against the declared roots.
 ///
 /// Three ways a reference can be wrong, and all three are silent without this:
@@ -29,7 +28,7 @@ pub fn validate_provenance(
     roots: &BTreeMap<String, String>,
     frozen: &BTreeSet<String>,
     reg: &Registry,
-    namespaces: &[super::RegistryNamespace],
+    kinds: &super::Kinds,
 ) -> Vec<RegistryFinding> {
     let _scope = crate::refpath::cache_scope();
     let mut out = Vec::new();
@@ -38,8 +37,8 @@ pub fn validate_provenance(
     // consumer, and silently ignored every other reference-bearing field a
     // project declared. The design says provenance is deliberately not
     // universal; the hardcoded name made it universal anyway.
-    let bearing = super::reference_fields(namespaces);
-    let keys = super::namespace_keys(namespaces);
+    let bearing = super::reference_fields(kinds);
+    let keys = super::namespace_keys(kinds);
 
     for row in reg.rows.values() {
         let empty = Vec::new();

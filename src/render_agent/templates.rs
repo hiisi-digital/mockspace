@@ -57,7 +57,7 @@ pub(crate) fn generate_builtin_templates(cfg: &Config, pack: &LintPack) -> Built
         "- `{}::<crate>` -> a crate, linked to its generated document; short or full name\n",
         crate::registry::CRATE_ROOT
     ));
-    for ns in crate::registry::BUILTIN_NAMESPACES {
+    for ns in cfg.registry_kinds.bare_roots() {
         roots_doc.push_str(&format!(
             "- `{ns}::<slug>` -> the builtin `{ns}` namespace\n"
         ));
@@ -92,7 +92,7 @@ pub(crate) fn generate_builtin_templates(cfg: &Config, pack: &LintPack) -> Built
     }
 
     let mut ns_doc = String::new();
-    for ns in &cfg.registry_namespaces {
+    for ns in cfg.registry_kinds.iter() {
         let value = ns
             .value_field
             .as_ref()
@@ -130,14 +130,9 @@ pub(crate) fn generate_builtin_templates(cfg: &Config, pack: &LintPack) -> Built
             .fields
             .iter()
             .filter_map(|f| {
-                let (target, many) = crate::registry::row_reference_target(&f.r#type)?;
-                cfg.registry_namespaces
-                    .iter()
-                    .any(|n| n.key == target)
-                    .then(|| {
-                        let card = if many { "slugs" } else { "a slug" };
-                        format!("`{}` takes {card} from `{target}`", f.name)
-                    })
+                let crate::registry::Scalar::Row(target) = &f.ty.scalar else { return None };
+                let card = if f.ty.list { "slugs" } else { "a slug" };
+                Some(format!("`{}` takes {card} from `{target}`", f.name))
             })
             .collect();
         let relation_note = if relations.is_empty() {
@@ -147,7 +142,7 @@ pub(crate) fn generate_builtin_templates(cfg: &Config, pack: &LintPack) -> Built
         };
         ns_doc.push_str(&format!(
             "- `{}::<slug>`: {}{}{}{}\n",
-            ns.key,
+            ns.name,
             short_sentence(&ns.description.clone().unwrap_or_else(|| ns.title())),
             value,
             relation_note,
@@ -384,7 +379,7 @@ The `mockup-workflow` skill: gate boundaries and the validation pipeline. The `m
             .chain(declared_canon.clone())
             .collect(),
             body:     {
-                let body = substitute_builtin_vars(
+                substitute_builtin_vars(
                 r#"## The canon, design, code chain
 
 Each tier governs the one below.
@@ -412,8 +407,7 @@ The `canon-tiers` skill has the rest.
                     &mock_rel, project_name, crate_prefix,
                 )
                 .replace("{canon_location}", &canon_location)
-                .replace("{canon_view}", &canon_view);
-                body
+                .replace("{canon_view}", &canon_view)
             },
         },
     ];
@@ -462,9 +456,9 @@ The `canon-tiers` skill has the rest.
     // why a snapshot rather than only the instruction to run the commands.
     if cfg.agent.catalogues {
         rules.push(BuiltinRule {
-            name: "catalogues".to_string(),
+            name:     "catalogues".to_string(),
             apply_to: vec!["**".to_string()],
-            body: super::catalogue::body(cfg, pack),
+            body:     super::catalogue::body(cfg, pack),
         });
     }
 
@@ -1023,8 +1017,8 @@ mod canon_location_is_derived {
             "control: the fixture declares no canon paths"
         );
         assert!(
-            !cfg.registry_namespaces.is_empty(),
-            "control: the builtins are there, which is why `is_empty` is the wrong test"
+            cfg.registry_kinds.iter().next().is_some(),
+            "control: the shipped kinds are there, which is why a test of being empty is the wrong one"
         );
 
         let r = generate_builtin_templates(&cfg, &LintPack::default())

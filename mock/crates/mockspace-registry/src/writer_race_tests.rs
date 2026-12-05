@@ -7,10 +7,10 @@
 //! a real bare repository throughout.
 
 use mockspace_store::StoreError;
+use mockspace_store::test_support::git;
 
 use super::*;
 use crate::test_world::*;
-use mockspace_store::test_support::git;
 
 #[test]
 fn a_write_lands_on_the_ref_and_reads_back_through_the_loader() {
@@ -22,7 +22,8 @@ fn a_write_lands_on_the_ref_and_reads_back_through_the_loader() {
         .unwrap();
     assert!(applied.changed && applied.commit.is_some());
     assert!(w.remote_file("t.toml").unwrap().contains("id = \"one\""));
-    let reg = load_registry_from(&s, &cfg.namespaces, None).unwrap();
+    let reg =
+        load_registry_from(&s, &crate::Kinds::from_layers(&cfg.declarations()).0, None).unwrap();
     assert_eq!(ids(&reg), ["ticket::one"]);
     assert_eq!(
         reg.rows["ticket::one"].source,
@@ -40,7 +41,8 @@ fn a_lost_race_is_resolved_by_the_registry_merge_for_rows_added_on_both_sides() 
         .write(&put("ticket/t.toml", &row("first", "First")), "seed")
         .unwrap();
     // B reads the registry as it is, then A writes, then B writes on what it read.
-    let seen = load_registry_from(&sb, &b.namespaces, None).unwrap();
+    let seen =
+        load_registry_from(&sb, &crate::Kinds::from_layers(&b.declarations()).0, None).unwrap();
     assert_eq!(ids(&seen), ["ticket::first"]);
     let ours_a = format!("{}{}", row("first", "First"), row("from_a", "A"));
     RegistryWriter::new(&a, &sa)
@@ -67,7 +69,7 @@ fn a_row_changed_two_ways_is_not_merged_and_the_winner_stands() {
     RegistryWriter::new(&a, &sa)
         .write(&put("ticket/t.toml", &row("x", "Base")), "seed")
         .unwrap();
-    load_registry_from(&sb, &b.namespaces, None).unwrap();
+    load_registry_from(&sb, &crate::Kinds::from_layers(&b.declarations()).0, None).unwrap();
     RegistryWriter::new(&a, &sa)
         .write(&put("ticket/t.toml", &row("x", "From A")), "a")
         .unwrap();
@@ -100,7 +102,8 @@ fn a_failed_fetch_is_an_error_and_never_an_empty_registry() {
         w.tmp.join("gone.git").to_str().unwrap(),
     ]);
     let s = stores(&cfg);
-    let err = load_registry_from(&s, &cfg.namespaces, None).unwrap_err();
+    let err = load_registry_from(&s, &crate::Kinds::from_layers(&cfg.declarations()).0, None)
+        .unwrap_err();
     assert!(
         matches!(err, RegistryStoreError::Store {
             source: StoreError::Fetch { .. },
@@ -116,10 +119,14 @@ fn a_failed_fetch_is_an_error_and_never_an_empty_registry() {
     let w2 = World::new();
     let ok = w2.env_of("ok", true);
     assert_eq!(
-        load_registry_from(&stores(&ok), &ok.namespaces, None)
-            .unwrap()
-            .rows
-            .len(),
+        load_registry_from(
+            &stores(&ok),
+            &crate::Kinds::from_layers(&ok.declarations()).0,
+            None
+        )
+        .unwrap()
+        .rows
+        .len(),
         0
     );
 }
@@ -146,7 +153,12 @@ fn a_failed_fetch_reaches_the_callers_as_an_error_too() {
     );
     let stores = cfg.registry_stores().unwrap();
     assert!(
-        load_registry_for_expr_from(&stores, &cfg.namespaces, "ticket").is_err(),
+        load_registry_for_expr_from(
+            &stores,
+            &crate::Kinds::from_layers(&cfg.declarations()).0,
+            "ticket"
+        )
+        .is_err(),
         "the query's load"
     );
     // the control: the same project with a reachable remote loads
@@ -154,4 +166,3 @@ fn a_failed_fetch_reaches_the_callers_as_an_error_too() {
     let ok = fine.env_of("b", true);
     assert!(load_registry_for(&ok).is_ok());
 }
-

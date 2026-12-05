@@ -52,6 +52,11 @@ impl Kind {
     pub fn field(&self, name: &str) -> Option<&Field> {
         self.fields.iter().find(|f| f.name == name)
     }
+
+    /// What a rendered document heads the kind with: its `title`, else its name.
+    pub fn title(&self) -> String {
+        self.title.clone().unwrap_or_else(|| self.name.clone())
+    }
 }
 
 /// The kinds table. Its only constructor reads declaration layers.
@@ -93,7 +98,9 @@ impl Kinds {
         )
     }
 
+    /// The kind of `name`, written as a kind is declared or as names are folded.
     pub fn get(&self, name: &str) -> Option<&Kind> {
+        let name = super::decl::fold_name(name);
         self.kinds.iter().find(|k| k.name == name)
     }
 

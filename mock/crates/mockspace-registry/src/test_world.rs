@@ -8,10 +8,10 @@
 
 use std::path::PathBuf;
 
+use mockspace_store::test_support::Remote;
 use mockspace_store::{RefPair, RefStore, RetryPolicy};
 
 use super::*;
-use mockspace_store::test_support::Remote;
 
 pub const CONFIG: &str = r#"project_name = "fixture"
 crate_prefix = "fixture"
@@ -66,7 +66,11 @@ impl World {
     pub fn env_of(&self, name: &str, mounted: bool) -> Env {
         let root = self.project(name, mounted);
         let cfg = Env::from_dir(&root.join("mock")).unwrap();
-        crate::generate_schemas(&cfg.repo_root, &cfg.mock_dir, &cfg.namespaces);
+        crate::generate_schemas(
+            &cfg.repo_root,
+            &cfg.mock_dir,
+            &crate::Kinds::from_layers(&cfg.declarations()).0,
+        );
         cfg
     }
 
@@ -81,7 +85,8 @@ impl World {
 /// The ref-mounted stores of `cfg`, with no waiting between attempts.
 pub fn stores(cfg: &dyn RegistryEnv) -> RegistryStores {
     let pair = RefPair::branch_form("registry/ticket").unwrap();
-    let store = RefStore::new(cfg.repo_root(), "origin", pair).with_retry(RetryPolicy::immediate(4));
+    let store =
+        RefStore::new(cfg.repo_root(), "origin", pair).with_retry(RetryPolicy::immediate(4));
     RegistryStores::directory(cfg.mock_dir())
         .mount("ticket", Box::new(store))
         .unwrap()

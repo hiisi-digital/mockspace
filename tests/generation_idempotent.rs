@@ -153,7 +153,7 @@ fn passthrough_templates_expand_placeholders() {
         "fixture must start with no docs/ so the render path owns creating it"
     );
 
-    let registry = mockspace::registry::load_registry_in_dir(&cfg.mock_dir, &cfg.registry_namespaces)
+    let registry = mockspace::registry::load_registry_in_dir(&cfg.mock_dir, &cfg.registry_kinds)
         .expect("the registry directory reads");
     let written = {
         let plan = mockspace::document::plan(&cfg, &Default::default());
@@ -381,9 +381,7 @@ fn snapshot(dir: &Path) -> std::collections::BTreeMap<String, String> {
 ///
 /// Bytes rather than text, because the rendered graph is a PNG and a text read
 /// of it fails and is skipped, which is how `snapshot` above never saw it.
-fn stamped(
-    dir: &Path,
-) -> std::collections::BTreeMap<String, (Vec<u8>, std::time::SystemTime)> {
+fn stamped(dir: &Path) -> std::collections::BTreeMap<String, (Vec<u8>, std::time::SystemTime)> {
     fn walk(
         root: &Path,
         at: &Path,

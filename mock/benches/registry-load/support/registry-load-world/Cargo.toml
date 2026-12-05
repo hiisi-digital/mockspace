@@ -10,7 +10,5 @@ path = "src/lib.rs"
 
 [dependencies]
 mockspace-registry = { path = "../../../../crates/mockspace-registry" }
-toml_edit = { version = "0.22", features = ["serde"] }
-serde = { version = "1", features = ["derive"] }
 
 [workspace]

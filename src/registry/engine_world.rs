@@ -17,7 +17,7 @@ impl EngineClone for mockspace_registry::test_world::World {
     fn clone_of(&self, name: &str, mounted: bool) -> Config {
         let root = self.project(name, mounted);
         let cfg = Config::from_dir(&root.join("mock"));
-        crate::registry::generate_schemas(&cfg.repo_root, &cfg.mock_dir, &cfg.registry_namespaces);
+        crate::registry::generate_schemas(&cfg.repo_root, &cfg.mock_dir, &cfg.registry_kinds);
         cfg
     }
 }

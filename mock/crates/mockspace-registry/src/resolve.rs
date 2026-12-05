@@ -17,7 +17,7 @@ use super::*;
 /// unresolved reference rather than a plausible-looking wrong one.
 pub fn resolve_all(
     text: &str,
-    namespaces: &[RegistryNamespace],
+    kinds: &Kinds,
     reg: &Registry,
     roots: &BTreeMap<String, String>,
     repo_root: &Path,
@@ -29,21 +29,18 @@ pub fn resolve_all(
     // reference inside a row's field is already inlined by the time a table
     // carrying it expands, and re-running over the output would only find
     // references a document wrote about itself.
-    resolve_once(text, namespaces, reg, roots, repo_root, docs_dir, cfg)
+    resolve_once(text, kinds, reg, roots, repo_root, docs_dir, cfg)
 }
 
 fn resolve_once(
     text: &str,
-    namespaces: &[RegistryNamespace],
+    kinds: &Kinds,
     reg: &Registry,
     roots: &BTreeMap<String, String>,
     repo_root: &Path,
     docs_dir: &Path,
     cfg: &dyn RegistryEnv,
 ) -> String {
-    let by_key: BTreeMap<&str, &RegistryNamespace> =
-        namespaces.iter().map(|n| (n.key.as_str(), n)).collect();
-
     let mut out = String::with_capacity(text.len());
     let mut fences = mockspace_refnames::Fences::new();
     for (i, line) in text.lines().enumerate() {
@@ -57,7 +54,7 @@ fn resolve_once(
         let mut rewritten = line.to_string();
         let mut dropped_any = false;
         for (token, expr) in placeholder_exprs(line) {
-            if let Some(rep) = resolve_expr(&expr, &by_key, reg, roots, repo_root, docs_dir, cfg) {
+            if let Some(rep) = resolve_expr(&expr, kinds, reg, roots, repo_root, docs_dir, cfg) {
                 if rep.is_empty() {
                     dropped_any = true;
                 }
@@ -381,7 +378,7 @@ fn parse_predicate(arg: &str) -> Option<(String, String, bool)> {
 /// Where the named thing is declared: the file to open to change it.
 fn resolve_pathof(
     expr: &str,
-    by_key: &BTreeMap<&str, &RegistryNamespace>,
+    kinds: &Kinds,
     reg: &Registry,
     repo_root: &Path,
     cfg: &dyn RegistryEnv,
@@ -398,7 +395,7 @@ fn resolve_pathof(
     if segs.first() == Some(&REGISTRY_ROOT) {
         segs.remove(0);
     }
-    if segs.len() == 2 && by_key.contains_key(segs[0]) {
+    if segs.len() == 2 && kinds.get(segs[0]).is_some() {
         let row = reg.get(&format!("{}::{}", segs[0], segs[1]))?;
         return Some(rel_to_repo(&row.source, repo_root));
     }
@@ -421,7 +418,7 @@ fn resolve_pathof(
 /// drops here too rather than leaking through a second door.
 fn resolve_sourcesof(
     expr: &str,
-    by_key: &BTreeMap<&str, &RegistryNamespace>,
+    kinds: &Kinds,
     reg: &Registry,
     roots: &BTreeMap<String, String>,
     repo_root: &Path,
@@ -432,13 +429,13 @@ fn resolve_sourcesof(
     if segs.first() == Some(&REGISTRY_ROOT) {
         segs.remove(0);
     }
-    if segs.len() != 2 || !by_key.contains_key(segs[0]) {
+    if segs.len() != 2 || !kinds.get(segs[0]).is_some() {
         return None;
     }
     let row = reg.get(&format!("{}::{}", segs[0], segs[1]))?;
     let raw = row.fields.get("provenance")?;
     let rendered: Vec<String> = crate::refpath::list(raw)
-        .filter_map(|c| resolve_expr(c, by_key, reg, roots, repo_root, docs_dir, cfg))
+        .filter_map(|c| resolve_expr(c, kinds, reg, roots, repo_root, docs_dir, cfg))
         .filter(|r| !r.is_empty())
         .collect();
     Some(rendered.join(", "))
@@ -456,7 +453,7 @@ fn resolve_sourcesof(
 /// result is the finding rather than an absence of one.
 fn resolve_refsto(
     expr: &str,
-    by_key: &BTreeMap<&str, &RegistryNamespace>,
+    kinds: &Kinds,
     reg: &Registry,
     roots: &BTreeMap<String, String>,
     repo_root: &Path,
@@ -467,7 +464,7 @@ fn resolve_refsto(
     if segs.first() == Some(&REGISTRY_ROOT) {
         segs.remove(0);
     }
-    if segs.len() != 2 || !by_key.contains_key(segs[0]) {
+    if segs.len() != 2 || !kinds.get(segs[0]).is_some() {
         return None;
     }
     let qualified = format!("{}::{}", segs[0], segs[1]);
@@ -476,9 +473,9 @@ fn resolve_refsto(
     // answer is the one a reader is most likely to act on.
     reg.get(&qualified)?;
     Some(
-        super::referrers(reg, cfg.namespaces(), &qualified)
+        super::referrers(reg, kinds, &qualified)
             .into_iter()
-            .filter_map(|q| resolve_expr(&q, by_key, reg, roots, repo_root, docs_dir, cfg))
+            .filter_map(|q| resolve_expr(&q, kinds, reg, roots, repo_root, docs_dir, cfg))
             .collect(),
     )
 }
@@ -493,21 +490,21 @@ fn rel_to_repo(path: &Path, repo_root: &Path) -> String {
 
 fn resolve_expr(
     expr: &str,
-    by_key: &BTreeMap<&str, &RegistryNamespace>,
+    kinds: &Kinds,
     reg: &Registry,
     roots: &BTreeMap<String, String>,
     repo_root: &Path,
     docs_dir: &Path,
     cfg: &dyn RegistryEnv,
 ) -> Option<String> {
-    resolve_typed(expr, by_key, reg, roots, repo_root, docs_dir, cfg).map(|r| r.to_markdown())
+    resolve_typed(expr, kinds, reg, roots, repo_root, docs_dir, cfg).map(|r| r.to_markdown())
 }
 
 /// A namespace's whole table, as a value.
-fn table_of(ns: &RegistryNamespace, reg: &Registry) -> Found {
+fn table_of(ns: &Kind, reg: &Registry) -> Found {
     let (columns, rows) = table_cells(ns, reg);
     Found::Table {
-        namespace: ns.key.clone(),
+        namespace: ns.name.clone(),
         columns,
         rows,
     }
@@ -520,7 +517,7 @@ fn table_of(ns: &RegistryNamespace, reg: &Registry) -> Found {
 /// a parser, and both are answering the identical lookup.
 pub fn resolve_typed(
     expr: &str,
-    by_key: &BTreeMap<&str, &RegistryNamespace>,
+    kinds: &Kinds,
     reg: &Registry,
     roots: &BTreeMap<String, String>,
     repo_root: &Path,
@@ -531,7 +528,7 @@ pub fn resolve_typed(
     // `pathof(crates::store).dir()`. Split off first, so the base expression is
     // resolved by the ordinary path and the methods only ever see a string.
     if let Some((base, methods)) = split_methods(expr) {
-        let value = resolve_typed(&base, by_key, reg, roots, repo_root, docs_dir, cfg)?;
+        let value = resolve_typed(&base, kinds, reg, roots, repo_root, docs_dir, cfg)?;
         return apply_methods(value, &methods);
     }
 
@@ -544,15 +541,14 @@ pub fn resolve_typed(
     // `sourcesof(x)` is what x RESTS ON: its provenance. Plural, because
     // provenance is an array and a claim usually has several sources.
     if let Some(inner) = crate::operation(expr, "pathof") {
-        return resolve_pathof(inner, by_key, reg, repo_root, cfg).map(Found::Path);
+        return resolve_pathof(inner, kinds, reg, repo_root, cfg).map(Found::Path);
     }
     if let Some(inner) = crate::operation(expr, "refsto") {
-        return resolve_refsto(inner, by_key, reg, roots, repo_root, docs_dir, cfg)
-            .map(Found::List);
+        return resolve_refsto(inner, kinds, reg, roots, repo_root, docs_dir, cfg).map(Found::List);
     }
 
     if let Some(inner) = crate::operation(expr, "sourcesof") {
-        return resolve_sourcesof(inner, by_key, reg, roots, repo_root, docs_dir, cfg).map(
+        return resolve_sourcesof(inner, kinds, reg, roots, repo_root, docs_dir, cfg).map(
             |joined| {
                 Found::List(
                     joined
@@ -602,23 +598,23 @@ pub fn resolve_typed(
     // have already been substituted by the time this runs, so a single segment
     // that names a namespace can only mean the namespace.
     if parts.len() == 1 {
-        return by_key.get(parts[0]).map(|ns| table_of(ns, reg));
+        return kinds.get(parts[0]).map(|ns| table_of(ns, reg));
     }
 
-    if parts.first().is_some_and(|p| by_key.contains_key(p)) && parts.len() >= 2 {
+    if parts.first().is_some_and(|p| kinds.get(p).is_some()) && parts.len() >= 2 {
         let rewritten = format!("{}::{}", REGISTRY_ROOT, parts.join("::"));
-        return resolve_typed(&rewritten, by_key, reg, roots, repo_root, docs_dir, cfg);
+        return resolve_typed(&rewritten, kinds, reg, roots, repo_root, docs_dir, cfg);
     }
 
     if parts.first() == Some(&REGISTRY_ROOT) {
         return match parts.len() {
             // A whole namespace: its table, inline.
-            2 => by_key.get(parts[1]).map(|ns| table_of(ns, reg)),
+            2 => kinds.get(parts[1]).map(|ns| table_of(ns, reg)),
             // A row, or a field on it.
             3 | 4 if parts[1] == "reference" => {
                 let qualified = format!("{}::{}", parts[1], parts[2]);
                 let row = reg.get(&qualified)?;
-                if !by_key.contains_key("reference") {
+                if !kinds.get("reference").is_some() {
                     return None;
                 }
 
@@ -643,7 +639,7 @@ pub fn resolve_typed(
             3 | 4 => {
                 let qualified = format!("{}::{}", parts[1], parts[2]);
                 let row = reg.get(&qualified)?;
-                let ns = by_key.get(row.namespace.as_str())?;
+                let ns = kinds.get(row.namespace.as_str())?;
                 if parts.len() == 4 {
                     if parts[3] == "id" {
                         return Some(Found::Field(row.slug.clone()));
@@ -665,13 +661,13 @@ pub fn resolve_typed(
                     // through the same path as the field's table cell, so a field
                     // reference and the cell agree, and a slug that names no row is
                     // reported rather than passed through.
-                    if let Some(target) = ns
-                        .fields
-                        .iter()
-                        .find(|f| f.name == parts[3])
-                        .and_then(|f| super::row_reference_target(&f.r#type))
-                        .map(|(t, _)| t)
-                        .filter(|t| cfg.namespaces().iter().any(|n| n.key == *t))
+                    if let Some(target) =
+                        ns.fields.iter().find(|f| f.name == parts[3]).and_then(|f| {
+                            match &f.ty.scalar {
+                                Scalar::Row(t) => Some(t.as_str()),
+                                _ => None,
+                            }
+                        })
                     {
                         let raw = row.fields.get(parts[3])?;
                         return Some(Found::List(
@@ -686,10 +682,8 @@ pub fn resolve_typed(
                                     // made one path loud and the other silent
                                     // about the identical bad value, and a
                                     // field of two slugs rendered as one.
-                                    resolve_expr(
-                                        &expr, by_key, reg, roots, repo_root, docs_dir, cfg,
-                                    )
-                                    .unwrap_or_else(|| format!("{{{{ {expr} }}}}"))
+                                    resolve_expr(&expr, kinds, reg, roots, repo_root, docs_dir, cfg)
+                                        .unwrap_or_else(|| format!("{{{{ {expr} }}}}"))
                                 })
                                 .collect(),
                         ));
@@ -786,23 +780,20 @@ pub fn resolve_typed(
 /// alternative is a document that ships with unexplained placeholders and no
 /// clue which rows caused it.
 pub fn resolve_data(
-    namespaces: &[RegistryNamespace],
+    kinds: &Kinds,
     reg: &Registry,
     roots: &BTreeMap<String, String>,
     repo_root: &Path,
     docs_dir: &Path,
     cfg: &dyn RegistryEnv,
 ) -> (Registry, Vec<RegistryFinding>) {
-    let by_key: BTreeMap<&str, &RegistryNamespace> =
-        namespaces.iter().map(|n| (n.key.as_str(), n)).collect();
     let mut done: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
     let mut findings = Vec::new();
 
     // What every row's resolution reads and none changes, built once. The namespace index in
     // particular lists every row of the registry, so a copy of it per row cost rows times
     // registry. An ad-hoc spike on a real registry (outside the bench harness, no committed artifact) put it at seconds a run.
-    let ns_keys: BTreeSet<String> = by_key.keys().map(|k| k.to_string()).collect();
-    let namespaces: Vec<RegistryNamespace> = by_key.values().map(|n| (*n).clone()).collect();
+    let ns_keys: BTreeSet<String> = kinds.iter().map(|k| k.name.clone()).collect();
     // The view a row resolves against: the namespace index, and the rows it cites, put in and
     // taken out for each row. Deliberately without the corpus-level `files_read`,
     // `unquoted_times` and `duplicates`, which nothing reads off a per-row view.
@@ -819,9 +810,8 @@ pub fn resolve_data(
         resolve_row(
             id,
             reg,
-            &by_key,
+            kinds,
             &ns_keys,
-            &namespaces,
             &mut view,
             roots,
             repo_root,
@@ -855,9 +845,8 @@ pub fn resolve_data(
 fn resolve_row(
     id: &str,
     reg: &Registry,
-    by_key: &BTreeMap<&str, &RegistryNamespace>,
+    kinds: &Kinds,
     ns_keys: &BTreeSet<String>,
-    namespaces: &[RegistryNamespace],
     view: &mut Registry,
     roots: &BTreeMap<String, String>,
     repo_root: &Path,
@@ -895,8 +884,8 @@ fn resolve_row(
     for value in row.fields.values() {
         for (dep, _) in find_registry_refs(value, ns_keys) {
             resolve_row(
-                &dep, reg, by_key, ns_keys, namespaces, view, roots, repo_root, docs_dir, cfg,
-                done, path, findings,
+                &dep, reg, kinds, ns_keys, view, roots, repo_root, docs_dir, cfg, done, path,
+                findings,
             );
         }
     }
@@ -927,7 +916,7 @@ fn resolve_row(
         .map(|(k, v)| {
             (
                 k.clone(),
-                resolve_once(v, namespaces, view, roots, repo_root, docs_dir, cfg),
+                resolve_once(v, kinds, view, roots, repo_root, docs_dir, cfg),
             )
         })
         .collect();

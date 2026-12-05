@@ -5,9 +5,8 @@
 
 //! The schema check: the generated schemas run against the registry data by a TOML validator.
 
-use crate::VerdictCache;
-
 use super::*;
+use crate::VerdictCache;
 
 /// The outcome of delegating schema validation to a TOML validator.
 pub enum SchemaCheck {
@@ -32,20 +31,20 @@ pub enum SchemaCheck {
 /// absence is reported rather than passed over.
 pub fn check_schemas(
     repo_root: &Path,
-    namespaces: &[RegistryNamespace],
+    kinds: &Kinds,
     saved: Option<&dyn VerdictCache>,
 ) -> SchemaCheck {
-    check_schemas_with(std::ffi::OsStr::new("taplo"), repo_root, namespaces, saved)
+    check_schemas_with(std::ffi::OsStr::new("taplo"), repo_root, kinds, saved)
 }
 
 /// [`check_schemas`] with the validator named, so a test can stand a counting one in for taplo.
 pub fn check_schemas_with(
     program: &std::ffi::OsStr,
     repo_root: &Path,
-    namespaces: &[RegistryNamespace],
+    kinds: &Kinds,
     saved: Option<&dyn VerdictCache>,
 ) -> SchemaCheck {
-    if namespaces.is_empty() {
+    if kinds.iter().next().is_none() {
         return SchemaCheck::Ran {
             failures: Vec::new(),
         };
@@ -62,7 +61,9 @@ pub fn check_schemas_with(
     // each judged again.
     let mut version = probe.stdout.clone();
     version.extend_from_slice(&probe.stderr);
-    let env_changes_taplo = ["TAPLO_CONFIG", "RUST_LOG"].iter().any(|v| std::env::var_os(v).is_some());
+    let env_changes_taplo = ["TAPLO_CONFIG", "RUST_LOG"]
+        .iter()
+        .any(|v| std::env::var_os(v).is_some());
     let key_of = |cache: &dyn VerdictCache| {
         super::schema_replay::input_key(cache, repo_root, &version, env_changes_taplo)
     };
@@ -101,10 +102,10 @@ pub fn check_schemas_with(
             }
             // Saved only if the inputs are still what the check began with: a file edited while
             // taplo ran must not get this pass saved under its old content.
-            if let Some((cache, key)) = &key {
-                if key_of(*cache).as_deref() == Some(key.as_str()) {
-                    cache.remember(key, super::schema_replay::PASSED);
-                }
+            if let Some((cache, key)) = &key
+                && key_of(*cache).as_deref() == Some(key.as_str())
+            {
+                cache.remember(key, super::schema_replay::PASSED);
             }
             SchemaCheck::Ran {
                 failures: Vec::new(),

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
 
-use super::{GENERATED_MARKER, RegistryNamespace, SchemaCheck, builtin_vocab, check_schemas_with, input_key};
+use super::{GENERATED_MARKER, Kinds, SchemaCheck, check_schemas_with, input_key};
 use crate::lint::verdicts::DiskVerdicts;
 
 /// What mockspace writes at the root: marked as generated, with the registry as its include.
@@ -27,12 +27,26 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let f = Self { root: mockspace_manifest::scratch::tempdir().unwrap(), store: mockspace_manifest::scratch::tempdir().unwrap(), bin: mockspace_manifest::scratch::tempdir().unwrap() };
+        let f = Self {
+            root:  mockspace_manifest::scratch::tempdir().unwrap(),
+            store: mockspace_manifest::scratch::tempdir().unwrap(),
+            bin:   mockspace_manifest::scratch::tempdir().unwrap(),
+        };
         fs::create_dir_all(f.root.path().join("mock/registry")).unwrap();
-        fs::write(f.root.path().join("mock/registry/a.toml"), "[[vocab]]\nid = \"a\"\n").unwrap();
+        fs::write(
+            f.root.path().join("mock/registry/a.toml"),
+            "[[vocab]]\nid = \"a\"\n",
+        )
+        .unwrap();
         fs::write(f.root.path().join(".taplo.toml"), GENERATED_CONFIG).unwrap();
         fs::create_dir_all(f.root.path().join("target/mockspace/registry-schemas")).unwrap();
-        fs::write(f.root.path().join("target/mockspace/registry-schemas/registry.schema.json"), "{}").unwrap();
+        fs::write(
+            f.root
+                .path()
+                .join("target/mockspace/registry-schemas/registry.schema.json"),
+            "{}",
+        )
+        .unwrap();
         f.taplo(0, 2, "taplo 0.10.0");
         f
     }
@@ -60,11 +74,19 @@ impl Fixture {
     }
 
     fn check(&self, program: &Path) -> SchemaCheck {
-        let _serial = ENV_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let disk = DiskVerdicts::open_in(self.store.path(), Path::new("/repo"), "pack").expect("a store");
+        let _serial = ENV_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let disk =
+            DiskVerdicts::open_in(self.store.path(), Path::new("/repo"), "pack").expect("a store");
         let store = &disk;
-        let namespaces: Vec<RegistryNamespace> = vec![builtin_vocab()];
-        check_schemas_with(&OsString::from(program), self.root.path(), &namespaces, Some(store))
+        let namespaces = Kinds::from_layers(&[]).0;
+        check_schemas_with(
+            &OsString::from(program),
+            self.root.path(),
+            &namespaces,
+            Some(store),
+        )
     }
 
     fn passes(&self) -> bool {
@@ -86,7 +108,11 @@ fn an_unchanged_tree_replays_the_pass_and_does_not_run_taplo_again() {
 fn a_changed_registry_file_is_judged_again() {
     let f = Fixture::new();
     assert!(f.passes());
-    fs::write(f.root.path().join("mock/registry/a.toml"), "[[vocab]]\nid = \"b\"\n").unwrap();
+    fs::write(
+        f.root.path().join("mock/registry/a.toml"),
+        "[[vocab]]\nid = \"b\"\n",
+    )
+    .unwrap();
     assert!(f.passes());
     assert_eq!(f.runs(), 2, "a moved registry file runs taplo again");
     assert!(f.passes());
@@ -97,7 +123,11 @@ fn a_changed_registry_file_is_judged_again() {
 fn a_new_registry_file_is_judged_again() {
     let f = Fixture::new();
     assert!(f.passes());
-    fs::write(f.root.path().join("mock/registry/b.toml"), "[[vocab]]\nid = \"c\"\n").unwrap();
+    fs::write(
+        f.root.path().join("mock/registry/b.toml"),
+        "[[vocab]]\nid = \"c\"\n",
+    )
+    .unwrap();
     assert!(f.passes());
     assert_eq!(f.runs(), 2);
 }
@@ -106,10 +136,20 @@ fn a_new_registry_file_is_judged_again() {
 fn a_changed_taplo_config_schema_or_taplo_version_is_judged_again() {
     let f = Fixture::new();
     assert!(f.passes());
-    fs::write(f.root.path().join(".taplo.toml"), format!("{GENERATED_CONFIG}# moved\n")).unwrap();
+    fs::write(
+        f.root.path().join(".taplo.toml"),
+        format!("{GENERATED_CONFIG}# moved\n"),
+    )
+    .unwrap();
     assert!(f.passes());
     assert_eq!(f.runs(), 2, "the config moved");
-    fs::write(f.root.path().join("target/mockspace/registry-schemas/registry.schema.json"), "{\"x\":1}").unwrap();
+    fs::write(
+        f.root
+            .path()
+            .join("target/mockspace/registry-schemas/registry.schema.json"),
+        "{\"x\":1}",
+    )
+    .unwrap();
     assert!(f.passes());
     assert_eq!(f.runs(), 3, "the schema moved");
     f.taplo(0, 2, "taplo 0.11.0");
@@ -123,7 +163,11 @@ fn a_failure_is_never_replayed_as_a_pass() {
     f.taplo(1, 2, "taplo 0.10.0");
     assert!(!f.passes());
     assert!(!f.passes());
-    assert_eq!(f.runs(), 2, "a failing tree runs taplo each time and keeps failing");
+    assert_eq!(
+        f.runs(),
+        2,
+        "a failing tree runs taplo each time and keeps failing"
+    );
 }
 
 #[test]
@@ -140,7 +184,10 @@ fn an_absent_taplo_is_unavailable_and_a_replay_does_not_cover_for_it() {
     let f = Fixture::new();
     assert!(f.passes());
     let missing = f.bin.path().join("no-such-taplo");
-    assert!(matches!(f.check(&missing), SchemaCheck::Unavailable), "an earlier pass does not make a missing taplo pass");
+    assert!(
+        matches!(f.check(&missing), SchemaCheck::Unavailable),
+        "an earlier pass does not make a missing taplo pass"
+    );
     assert_eq!(f.runs(), 1);
 }
 
@@ -161,7 +208,11 @@ fn a_toml_outside_the_include_that_moves_is_judged_again() {
     assert_eq!(f.runs(), 2, "a toml taplo might read moved");
     fs::write(f.root.path().join("elsewhere/target/y.toml"), "a = 2\n").unwrap();
     assert!(f.passes());
-    assert_eq!(f.runs(), 3, "only the root target directory is left out, not every one");
+    assert_eq!(
+        f.runs(),
+        3,
+        "only the root target directory is left out, not every one"
+    );
 }
 
 #[test]
@@ -175,15 +226,27 @@ fn a_config_the_project_wrote_is_never_replayed() {
     )
     .unwrap();
     assert!(f.passes());
-    fs::write(f.root.path().join("schemas/custom.json"), "{\"changed\":true}").unwrap();
+    fs::write(
+        f.root.path().join("schemas/custom.json"),
+        "{\"changed\":true}",
+    )
+    .unwrap();
     assert!(f.passes());
-    assert_eq!(f.runs(), 2, "a schema the key does not hold moved, so the check ran again");
+    assert_eq!(
+        f.runs(),
+        2,
+        "a schema the key does not hold moved, so the check ran again"
+    );
 }
 
 #[test]
 fn a_second_taplo_config_is_never_replayed() {
     let f = Fixture::new();
-    fs::write(f.root.path().join("taplo.toml"), "include = [\"**/*.toml\"]\n").unwrap();
+    fs::write(
+        f.root.path().join("taplo.toml"),
+        "include = [\"**/*.toml\"]\n",
+    )
+    .unwrap();
     assert!(f.passes());
     assert!(f.passes());
     assert_eq!(f.runs(), 2);
@@ -193,7 +256,11 @@ fn a_second_taplo_config_is_never_replayed() {
 fn a_registry_file_naming_its_own_schema_is_never_replayed() {
     let f = Fixture::new();
     fs::write(f.root.path().join("s.json"), "{}").unwrap();
-    fs::write(f.root.path().join("mock/registry/a.toml"), "#:schema ../../s.json\n[[vocab]]\nid = \"a\"\n").unwrap();
+    fs::write(
+        f.root.path().join("mock/registry/a.toml"),
+        "#:schema ../../s.json\n[[vocab]]\nid = \"a\"\n",
+    )
+    .unwrap();
     assert!(f.passes());
     fs::write(f.root.path().join("s.json"), "{\"changed\":true}").unwrap();
     assert!(f.passes());
@@ -205,7 +272,10 @@ fn an_environment_that_names_another_config_gives_no_key() {
     let f = Fixture::new();
     let disk = DiskVerdicts::open_in(f.store.path(), Path::new("/repo"), "pack").expect("a store");
     let store = &disk;
-    assert!(input_key(store, f.root.path(), b"taplo 0.10.0", false).is_some(), "the control: a plain tree has a key");
+    assert!(
+        input_key(store, f.root.path(), b"taplo 0.10.0", false).is_some(),
+        "the control: a plain tree has a key"
+    );
     assert!(input_key(store, f.root.path(), b"taplo 0.10.0", true).is_none());
 }
 
@@ -238,7 +308,11 @@ fn real_root() -> TempDir {
     fs::create_dir_all(p.join("mock/registry")).unwrap();
     fs::create_dir_all(p.join("target/mockspace/registry-schemas")).unwrap();
     fs::write(p.join("mock/registry/a.toml"), "[[vocab]]\nid = \"a\"\n").unwrap();
-    fs::write(p.join("target/mockspace/registry-schemas/registry.schema.json"), "{}").unwrap();
+    fs::write(
+        p.join("target/mockspace/registry-schemas/registry.schema.json"),
+        "{}",
+    )
+    .unwrap();
     fs::write(
         p.join(".taplo.toml"),
         format!(
@@ -250,13 +324,16 @@ fn real_root() -> TempDir {
 }
 
 fn taplo_installed() -> bool {
-    std::process::Command::new("taplo").arg("--version").output().is_ok()
+    std::process::Command::new("taplo")
+        .arg("--version")
+        .output()
+        .is_ok()
 }
 
 fn real_check(root: &Path, store: &Path) -> bool {
     let disk = DiskVerdicts::open_in(store, Path::new("/repo"), "pack").expect("a store");
     let store = &disk;
-    let namespaces: Vec<RegistryNamespace> = vec![builtin_vocab()];
+    let namespaces = Kinds::from_layers(&[]).0;
     matches!(
         check_schemas_with(&OsString::from("taplo"), root, &namespaces, Some(store)),
         SchemaCheck::Ran { failures } if failures.is_empty()
@@ -265,18 +342,30 @@ fn real_check(root: &Path, store: &Path) -> bool {
 
 /// Pass once with real taplo, break something taplo reads, and expect the next check to fail.
 fn breaks_after_a_pass(prepare: impl Fn(&Path), break_it: impl Fn(&Path)) {
-    assert!(taplo_installed(), "these tests run the real taplo; put it on PATH (the bootstrap installs it)");
+    assert!(
+        taplo_installed(),
+        "these tests run the real taplo; put it on PATH (the bootstrap installs it)"
+    );
     let (root, store) = (real_root(), mockspace_manifest::scratch::tempdir().unwrap());
     prepare(root.path());
-    assert!(real_check(root.path(), store.path()), "the control: the tree passes real taplo");
+    assert!(
+        real_check(root.path(), store.path()),
+        "the control: the tree passes real taplo"
+    );
     assert!(real_check(root.path(), store.path()), "and replays");
     break_it(root.path());
-    assert!(!real_check(root.path(), store.path()), "real taplo fails the broken tree, so a replay must not pass it");
+    assert!(
+        !real_check(root.path(), store.path()),
+        "real taplo fails the broken tree, so a replay must not pass it"
+    );
 }
 
 #[test]
 fn real_taplo_a_broken_toml_under_the_root_target_is_not_replayed_as_a_pass() {
-    breaks_after_a_pass(|_| {}, |p| fs::write(p.join("target/broken.toml"), "bad = =\n").unwrap());
+    breaks_after_a_pass(
+        |_| {},
+        |p| fs::write(p.join("target/broken.toml"), "bad = =\n").unwrap(),
+    );
 }
 
 #[test]
@@ -293,9 +382,19 @@ fn real_taplo_a_schema_bound_by_a_root_dollar_schema_key_is_not_replayed() {
         |p| {
             fs::create_dir_all(p.join("other")).unwrap();
             fs::write(p.join("other/s.json"), "{}").unwrap();
-            fs::write(p.join("other/x.toml"), "\"$schema\" = \"./s.json\"\nname = \"x\"\n").unwrap();
+            fs::write(
+                p.join("other/x.toml"),
+                "\"$schema\" = \"./s.json\"\nname = \"x\"\n",
+            )
+            .unwrap();
         },
-        |p| fs::write(p.join("other/s.json"), "{\"type\":\"object\",\"required\":[\"need\"]}").unwrap(),
+        |p| {
+            fs::write(
+                p.join("other/s.json"),
+                "{\"type\":\"object\",\"required\":[\"need\"]}",
+            )
+            .unwrap()
+        },
     );
 }
 
@@ -318,14 +417,23 @@ fn real_taplo_a_hand_edited_generated_config_is_not_replayed() {
             let cfg = fs::read_to_string(p.join(".taplo.toml")).unwrap();
             fs::write(p.join(".taplo.toml"), format!("{cfg}\n[[rule]]\ninclude = [\"mock/registry/**/*.toml\"]\nschema.path = \"custom.json\"\n")).unwrap();
         },
-        |p| fs::write(p.join("custom.json"), "{\"type\":\"object\",\"required\":[\"need\"]}").unwrap(),
+        |p| {
+            fs::write(
+                p.join("custom.json"),
+                "{\"type\":\"object\",\"required\":[\"need\"]}",
+            )
+            .unwrap()
+        },
     );
 }
 
 #[test]
 fn real_taplo_a_schema_bound_by_an_escaped_key_or_a_spaced_directive_is_not_replayed() {
     for (name, body) in [
-        ("escaped", "\"\\U00000024schema\" = \"./s.json\"\nname = \"x\"\n"),
+        (
+            "escaped",
+            "\"\\U00000024schema\" = \"./s.json\"\nname = \"x\"\n",
+        ),
         ("spaced", "#: schema ./s.json\nname = \"x\"\n"),
         ("tabbed", "#:\tschema ./s.json\nname = \"x\"\n"),
     ] {
@@ -336,7 +444,13 @@ fn real_taplo_a_schema_bound_by_an_escaped_key_or_a_spaced_directive_is_not_repl
                 fs::write(p.join("other/s.json"), "{}").unwrap();
                 fs::write(p.join("other/x.toml"), body).unwrap();
             },
-            |p| fs::write(p.join("other/s.json"), "{\"type\":\"object\",\"required\":[\"need\"]}").unwrap(),
+            |p| {
+                fs::write(
+                    p.join("other/s.json"),
+                    "{\"type\":\"object\",\"required\":[\"need\"]}",
+                )
+                .unwrap()
+            },
         );
     }
 }
@@ -354,7 +468,13 @@ fn real_taplo_a_directory_reached_by_a_second_name_is_checked_under_both() {
                 )
                 .unwrap();
             },
-            |p| std::os::unix::fs::symlink(Path::new("..").join(dir), p.join("mock/registry/linked")).unwrap(),
+            |p| {
+                std::os::unix::fs::symlink(
+                    Path::new("..").join(dir),
+                    p.join("mock/registry/linked"),
+                )
+                .unwrap()
+            },
         );
     }
 }
@@ -378,7 +498,11 @@ fn a_file_edited_while_taplo_runs_does_not_get_the_pass_saved_under_its_old_cont
     assert!(f.passes());
     fs::write(&reg, original).unwrap();
     assert!(f.passes());
-    assert_eq!(f.runs(), 2, "the first pass began on content that moved, so it was not saved");
+    assert_eq!(
+        f.runs(),
+        2,
+        "the first pass began on content that moved, so it was not saved"
+    );
 }
 
 #[test]
@@ -394,21 +518,29 @@ fn a_failed_version_probe_is_never_keyed() {
     mockspace_manifest::write_executable(&path, body).unwrap();
     assert!(f.passes());
     assert!(f.passes());
-    assert_eq!(f.runs(), 2, "a validator that cannot say its version is run every time");
+    assert_eq!(
+        f.runs(),
+        2,
+        "a validator that cannot say its version is run every time"
+    );
 }
 
 #[test]
 fn taplo_config_and_rust_log_in_the_environment_are_read_and_stop_the_replay() {
     for var in ["TAPLO_CONFIG", "RUST_LOG"] {
         let f = Fixture::new();
-        let _serial = ENV_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _serial = ENV_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         // SAFETY: every check in this module holds `ENV_LOCK`, so no other thread reads the
         // environment while it is set.
         unsafe { std::env::set_var(var, "x") };
         drop(_serial);
         assert!(f.passes());
         assert!(f.passes());
-        let _serial = ENV_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _serial = ENV_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         unsafe { std::env::remove_var(var) };
         drop(_serial);
         assert_eq!(f.runs(), 2, "{var} set: taplo ran both times");

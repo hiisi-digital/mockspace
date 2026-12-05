@@ -27,12 +27,12 @@ use super::*;
 fn a_row_reference_cell_is_its_slug() {
     let nss = vec![ns("slot", &[]), ns("answer", &[("slot", "slot")])];
     let r = reg(&[("slot", "display", &[]), ("answer", "niri", &[("slot", "display")])]);
-    let mut cfg = crate::Env::from_dir(Path::new("/nonexistent")).unwrap();
-    cfg.namespaces = nss.clone();
-    let table = render_table(&nss[1], &r, &cfg);
+    let cfg = env_of(&nss);
+    let kinds = kinds_of(&nss);
+    let table = render_table(&kinds, kinds.get("answer").unwrap(), &r, &cfg);
     let rendered = resolve_all(
         &table,
-        &nss,
+        &kinds,
         &r,
         &BTreeMap::new(),
         Path::new("/repo"),
@@ -56,9 +56,9 @@ fn a_row_reference_cell_is_its_slug() {
 fn an_untyped_cell_holding_the_same_value_stays_text() {
     let nss = vec![ns("slot", &[]), ns("answer", &[("slot", "string[]")])];
     let r = reg(&[("slot", "display", &[]), ("answer", "niri", &[("slot", "display")])]);
-    let mut cfg = crate::Env::from_dir(Path::new("/nonexistent")).unwrap();
-    cfg.namespaces = nss.clone();
-    let table = render_table(&nss[1], &r, &cfg);
+    let cfg = env_of(&nss);
+    let kinds = kinds_of(&nss);
+    let table = render_table(&kinds, kinds.get("answer").unwrap(), &r, &cfg);
     assert!(
         !table.contains("{{"),
         "an ordinary field was rendered as a reference: {table}"
@@ -66,12 +66,11 @@ fn an_untyped_cell_holding_the_same_value_stays_text() {
     assert!(table.contains("| display |"), "{table}");
 }
 
-fn resolved(text: &str, nss: &[RegistryNamespace], r: &Registry) -> String {
-    let mut cfg = crate::Env::from_dir(Path::new("/nonexistent")).unwrap();
-    cfg.namespaces = nss.to_vec();
+fn resolved(text: &str, nss: &[String], r: &Registry) -> String {
+    let cfg = env_of(nss);
     resolve_all(
         text,
-        nss,
+        &kinds_of(nss),
         r,
         &BTreeMap::new(),
         Path::new("/repo"),
@@ -80,7 +79,7 @@ fn resolved(text: &str, nss: &[RegistryNamespace], r: &Registry) -> String {
     )
 }
 
-fn answered() -> (Vec<RegistryNamespace>, Registry) {
+fn answered() -> (Vec<String>, Registry) {
     let nss = vec![ns("slot", &[]), ns("answer", &[("slot", "slot")])];
     let r = reg(&[
         ("slot", "display", &[]),
@@ -133,7 +132,10 @@ fn a_row_reference_field_keeps_a_slug_that_names_no_row() {
         ("slot", "display", &[]),
         ("answer", "niri", &[("slot", "nosuch"), ("note", "nosuch")]),
     ]);
-    assert_eq!(resolved("{{ answer::niri::slot }}", &nss, &r), "{{ slot::nosuch }}");
+    assert_eq!(
+        resolved("{{ answer::niri::slot }}", &nss, &r),
+        "{{ slot::nosuch }}"
+    );
     assert_eq!(resolved("{{ answer::niri::note }}", &nss, &r), "nosuch");
 }
 
@@ -168,18 +170,20 @@ fn a_field_reference_to_a_missing_row_keeps_its_reference() {
 fn the_cell_and_the_field_reference_agree_about_a_missing_row() {
     let nss = vec![ns("slot", &[]), ns("answer", &[("slot", "slot[]")])];
     let r = reg(&[("slot", "display", &[]), ("answer", "niri", &[("slot", "display, nosuch")])]);
-    let mut cfg = crate::Env::from_dir(Path::new("/nonexistent")).unwrap();
-    cfg.namespaces = nss.clone();
-    let table = render_table(&nss[1], &r, &cfg);
+    let cfg = env_of(&nss);
+    let kinds = kinds_of(&nss);
+    let table = render_table(&kinds, kinds.get("answer").unwrap(), &r, &cfg);
     assert!(table.contains("{{ slot::nosuch }}"), "{table}");
 }
 
 #[test]
 fn a_reference_into_a_value_namespace_is_refused_at_the_declaration() {
-    let mut slot = ns("slot", &[("use", "string")]);
-    slot.value_field = Some("use".into());
-    let nss = [slot, ns("answer", &[("slot", "slot")])];
-    assert_eq!(kinds(&value_field_targets(&nss)), [
+    let slot = ns("slot", &[("use", "string")]).replacen(
+        "key = \"slot\"\n",
+        "key = \"slot\"\nvalue_field = \"use\"\n",
+        1,
+    );
+    assert_eq!(refused(&[slot, ns("answer", &[("slot", "slot")])]), [
         "row-reference-to-a-value-namespace"
     ]);
 }
@@ -188,13 +192,14 @@ fn a_reference_into_a_value_namespace_is_refused_at_the_declaration() {
 /// is about the declaration rather than about row references generally.
 #[test]
 fn a_reference_into_an_ordinary_namespace_is_not_refused() {
-    let nss = [ns("slot", &[("use", "string")]), ns("answer", &[("slot", "slot")])];
-    assert!(value_field_targets(&nss).is_empty());
+    assert!(
+        refused(&[ns("slot", &[("use", "string")]), ns("answer", &[("slot", "slot")])]).is_empty()
+    );
 }
 
 #[test]
 fn a_stray_separator_is_reported_wherever_it_sits() {
-    let nss = [ns("slot", &[]), ns("answer", &[("slots", "slot[]")])];
+    let nss = kinds_of(&[ns("slot", &[]), ns("answer", &[("slots", "slot[]")])]);
     for raw in [", display", "display, , display", "display, "] {
         let r = reg(&[("slot", "display", &[]), ("answer", "niri", &[("slots", raw)])]);
         let found = validate_row_references(&r, &nss);

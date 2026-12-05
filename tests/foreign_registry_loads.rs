@@ -44,7 +44,7 @@
 
 use std::path::{Path, PathBuf};
 
-use mockspace::registry::{Registry, RegistryNamespace};
+use mockspace::registry::{Kinds, Registry};
 
 fn foreign_mock_dir() -> PathBuf {
     let raw = std::env::var("MOCKSPACE_FOREIGN_REGISTRY").unwrap_or_else(|_| {
@@ -87,20 +87,17 @@ fn foreign_mock_dir() -> PathBuf {
 /// all and failed the coverage assertion on a registry that had loaded fine.
 /// Both are pinned as tests below. The file already condemned this exact
 /// mistake in its own earlier revision and then committed it here.
-fn namespaces_with_files_but_no_rows(
-    namespaces: &[RegistryNamespace],
-    reg: &Registry,
-) -> Vec<String> {
+fn namespaces_with_files_but_no_rows(namespaces: &Kinds, reg: &Registry) -> Vec<String> {
     let mut out = Vec::new();
-    for ns in namespaces {
+    for ns in namespaces.iter() {
         // A namespace has files if any file the loader read declares it, which
         // is the same question the loader answered when it built `by_namespace`.
         let has_files = reg
             .files_read
             .iter()
-            .any(|p| file_declares_namespace(p, &ns.key));
-        if has_files && reg.by_namespace.get(&ns.key).is_none_or(Vec::is_empty) {
-            out.push(ns.key.clone());
+            .any(|p| file_declares_namespace(p, &ns.name));
+        if has_files && reg.by_namespace.get(&ns.name).is_none_or(Vec::is_empty) {
+            out.push(ns.name.clone());
         }
     }
     out
@@ -146,14 +143,14 @@ fn a_foreign_registry_parses_and_validates() {
     // `<mock_dir>/registry`, so pointing this at a repo root finds the config
     // and none of the rows.
     let cfg = mockspace::config::Config::from_dir(&mock_dir);
-    let namespaces = &cfg.registry_namespaces;
+    let namespaces = &cfg.registry_kinds;
 
     assert!(
-        !namespaces.is_empty(),
+        namespaces.iter().count() > 2,
         "the foreign project declares no namespaces, so this arm proves nothing. \
          Point the variable at a project that declares some."
     );
-    eprintln!("namespaces declared: {}", namespaces.len());
+    eprintln!("kinds declared: {}", namespaces.iter().count());
 
     let reg = mockspace::registry::load_registry_in_dir(&mock_dir, namespaces)
         .expect("the registry directory reads");
@@ -361,18 +358,18 @@ fn the_drop_detection_reports_a_namespace_with_files_and_no_rows() {
     // single namespace reports three.
     let cfg = mockspace::config::Config::from_dir(mock);
     assert!(
-        cfg.registry_namespaces.iter().any(|n| n.key == "ghostns"),
+        cfg.registry_kinds.get("ghostns").is_some(),
         "the fixture's own declaration did not parse, so this proves nothing \
          about the loader. Parsed: {:?}",
-        cfg.registry_namespaces
+        cfg.registry_kinds
             .iter()
-            .map(|n| &n.key)
+            .map(|n| &n.name)
             .collect::<Vec<_>>()
     );
 
-    let reg = mockspace::registry::load_registry_in_dir(mock, &cfg.registry_namespaces)
+    let reg = mockspace::registry::load_registry_in_dir(mock, &cfg.registry_kinds)
         .expect("the registry directory reads");
-    let found = namespaces_with_files_but_no_rows(&cfg.registry_namespaces, &reg);
+    let found = namespaces_with_files_but_no_rows(&cfg.registry_kinds, &reg);
     assert_eq!(
         found,
         vec!["ghostns".to_string()],
@@ -393,14 +390,14 @@ fn the_drop_detection_reports_a_namespace_with_files_and_no_rows() {
         "[[ghostns]]\nid = \"real\"\n",
     )
     .unwrap();
-    let reg = mockspace::registry::load_registry_in_dir(mock, &cfg.registry_namespaces)
+    let reg = mockspace::registry::load_registry_in_dir(mock, &cfg.registry_kinds)
         .expect("the registry directory reads");
     assert_eq!(
         reg.by_namespace.get("ghostns").map(Vec::len),
         Some(1),
         "a well-formed row did not load, so the emptiness above was the fixture"
     );
-    let found = namespaces_with_files_but_no_rows(&cfg.registry_namespaces, &reg);
+    let found = namespaces_with_files_but_no_rows(&cfg.registry_kinds, &reg);
     assert!(
         found.is_empty(),
         "a namespace with a real row must not be reported as files-with-no-rows: \
@@ -465,7 +462,7 @@ type = "ref[]"
     // nothing, and the count below is zero for a reason that has nothing to do
     // with resolution. It has already earned its place: an earlier revision
     // wrote `[[registry.namespace.fields]]`, plural, and this is what said so.
-    let ref_fields = mockspace::registry::reference_fields(&cfg.registry_namespaces);
+    let ref_fields = mockspace::registry::reference_fields(&cfg.registry_kinds);
     assert_eq!(
         ref_fields.get("ruling").map(Vec::as_slice),
         Some(["provenance".to_string()].as_slice()),
@@ -473,7 +470,7 @@ type = "ref[]"
          inspects a citation. Parsed: {ref_fields:?}"
     );
 
-    let reg = mockspace::registry::load_registry_in_dir(mock, &cfg.registry_namespaces)
+    let reg = mockspace::registry::load_registry_in_dir(mock, &cfg.registry_kinds)
         .expect("the registry directory reads");
     assert_eq!(reg.rows.len(), 2, "the fixture's own rows did not load");
 
@@ -482,7 +479,7 @@ type = "ref[]"
         &cfg.registry_roots,
         &cfg.frozen_roots,
         &reg,
-        &cfg.registry_namespaces,
+        &cfg.registry_kinds,
     );
     for f in &findings {
         eprintln!("finding: {f:?}");
@@ -536,7 +533,7 @@ fn the_drop_detection_sees_a_drop_in_a_file_nested_two_levels_deep() {
     .unwrap();
 
     let cfg = mockspace::config::Config::from_dir(mock);
-    let reg = mockspace::registry::load_registry_in_dir(mock, &cfg.registry_namespaces)
+    let reg = mockspace::registry::load_registry_in_dir(mock, &cfg.registry_kinds)
         .expect("the registry directory reads");
 
     // Premise, not subject: the loader reached the nested file.
@@ -550,7 +547,7 @@ fn the_drop_detection_sees_a_drop_in_a_file_nested_two_levels_deep() {
         "the fixture's row loaded, so there is no drop here to detect"
     );
 
-    let found = namespaces_with_files_but_no_rows(&cfg.registry_namespaces, &reg);
+    let found = namespaces_with_files_but_no_rows(&cfg.registry_kinds, &reg);
     assert_eq!(
         found,
         vec!["law".to_string()],
@@ -586,7 +583,7 @@ fn the_drop_detection_follows_the_table_key_not_the_file_name() {
     .unwrap();
 
     let cfg = mockspace::config::Config::from_dir(mock);
-    let reg = mockspace::registry::load_registry_in_dir(mock, &cfg.registry_namespaces)
+    let reg = mockspace::registry::load_registry_in_dir(mock, &cfg.registry_kinds)
         .expect("the registry directory reads");
 
     assert!(
@@ -594,7 +591,7 @@ fn the_drop_detection_follows_the_table_key_not_the_file_name() {
         "the fixture's row loaded, so there is no drop here to detect"
     );
 
-    let found = namespaces_with_files_but_no_rows(&cfg.registry_namespaces, &reg);
+    let found = namespaces_with_files_but_no_rows(&cfg.registry_kinds, &reg);
     assert_eq!(
         found,
         vec!["law".to_string()],
@@ -632,7 +629,7 @@ fn the_drop_detection_sees_a_plain_table_where_an_array_was_meant() {
     std::fs::write(mock.join("registry/law.toml"), "[law]\nid = \"a\"\n").unwrap();
 
     let cfg = mockspace::config::Config::from_dir(mock);
-    let reg = mockspace::registry::load_registry_in_dir(mock, &cfg.registry_namespaces)
+    let reg = mockspace::registry::load_registry_in_dir(mock, &cfg.registry_kinds)
         .expect("the registry directory reads");
 
     // Premise, not subject: the loader read the file and produced nothing.
@@ -647,7 +644,7 @@ fn the_drop_detection_sees_a_plain_table_where_an_array_was_meant() {
          detect and this test is about something that no longer happens"
     );
 
-    let found = namespaces_with_files_but_no_rows(&cfg.registry_namespaces, &reg);
+    let found = namespaces_with_files_but_no_rows(&cfg.registry_kinds, &reg);
     assert_eq!(
         found,
         vec!["law".to_string()],

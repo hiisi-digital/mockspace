@@ -49,7 +49,7 @@ fn seen(env: &dyn RegistryEnv) -> String {
         env.repo_root(),
         env.mock_dir(),
         env.docs_dir(),
-        env.namespaces(),
+        env.declarations(),
         env.stores(),
         env.roots(),
         env.frozen_roots(),
@@ -100,7 +100,11 @@ fn the_engine_and_a_tool_without_it_derive_the_same_registry_in_every_layout() {
             let alone = Env::from_dir(&mock).unwrap();
             assert_eq!(seen(&engine), seen(&alone), "git {git}, config {at:?}");
             let declares = seen(&alone).contains("\"ticket\"");
-            assert_eq!(declares, !matches!(at, At::Nowhere), "git {git}, config {at:?}: the declaration was read");
+            assert_eq!(
+                declares,
+                !matches!(at, At::Nowhere),
+                "git {git}, config {at:?}: the declaration was read"
+            );
         }
     }
 }
@@ -110,7 +114,10 @@ fn the_comparison_sees_a_registry_that_differs() {
     // the control of the test above: two projects that declare different things do not read alike
     let (_a, with) = layout(true, At::Mock);
     let (_b, without) = layout(true, At::Nowhere);
-    let (with, without) = (Env::from_dir(&with).unwrap(), Env::from_dir(&without).unwrap());
+    let (with, without) = (
+        Env::from_dir(&with).unwrap(),
+        Env::from_dir(&without).unwrap(),
+    );
     let masked = |env: &Env| seen(env).lines().skip(3).collect::<Vec<_>>().join("\n");
     assert_ne!(masked(&with), masked(&without));
 }
@@ -127,9 +134,18 @@ fn the_kinds_the_engine_emits_itself_are_listed_once_and_emitted() {
             sources.push_str(&std::fs::read_to_string(&path).unwrap());
         }
     }
-    assert!(sources.contains(include_str!("../entry/dispatch.rs")), "the control: the dispatch is among the files read");
+    assert!(
+        sources.contains(include_str!("../entry/dispatch.rs")),
+        "the control: the dispatch is among the files read"
+    );
     for kind in super::RENDER_FINDING_KINDS {
-        assert!(sources.contains(&format!("kind: \"{kind}\"")), "`{kind}` is listed and the engine does not emit it");
-        assert!(!super::FINDING_KINDS.contains(kind), "`{kind}` is in the registry crate's list too");
+        assert!(
+            sources.contains(&format!("kind: \"{kind}\"")),
+            "`{kind}` is listed and the engine does not emit it"
+        );
+        assert!(
+            !super::FINDING_KINDS.contains(kind),
+            "`{kind}` is in the registry crate's list too"
+        );
     }
 }
