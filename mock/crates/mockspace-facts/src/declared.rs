@@ -30,7 +30,7 @@ use mockspace_registry::typed::{
 use mockspace_registry::{Resolver, RowId};
 
 use crate::config::{ConfigRefusal, Settings, Source, directory, text, wrong};
-use crate::emit::{Item, Lookup, Scan, Written, emit};
+use crate::emit::{Asked, Item, Lookup, Written, emit};
 use crate::fact::Fact;
 use crate::resolve::{Landed, Targets, Tree};
 use crate::row::{Refusal, Row, RowReader, Value};
@@ -40,19 +40,51 @@ use crate::walk::files_of;
 
 /// A tree whose kinds are declared: the space it is of, the directory of its table files, the
 /// text that declares its kinds, and what both shapes are read with.
+///
+/// It is made by reading a config text, which `Described::from_text` does, and holds its fields
+/// private, so no value of it carries a declaration that reading has not checked:
+///
+/// ```compile_fail,E0451
+/// let _ = mockspace_facts::Declared {
+///     space:    "here".to_string(),
+///     dir:      "registry".to_string(),
+///     layer:    String::new(),
+///     settings: mockspace_facts::Settings::default(),
+/// };
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Declared {
-    /// The name of the space the tree is of, by which a reference may name it.
-    pub space:    String,
-    /// The directory of the table files, from the root of the run.
-    pub dir:      String,
-    /// The text of the config, handed to the registry whole as the layer that declares the kinds.
-    pub layer:    String,
-    /// What both shapes are read with.
-    pub settings: Settings,
+    space:    String,
+    dir:      String,
+    layer:    String,
+    settings: Settings,
 }
 
 impl Declared {
+    /// The name of the space the tree is of, by which a reference may name it.
+    #[must_use]
+    pub fn space(&self) -> &str {
+        &self.space
+    }
+
+    /// The directory of the table files, from the root of the run.
+    #[must_use]
+    pub fn dir(&self) -> &str {
+        &self.dir
+    }
+
+    /// The text of the config, handed to the registry whole as the layer that declares the kinds.
+    #[must_use]
+    pub fn layer(&self) -> &str {
+        &self.layer
+    }
+
+    /// What both shapes are read with.
+    #[must_use]
+    pub const fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
     /// The declared shape of the config `layer`, whose top-level pairs are `top`.
     ///
     /// # Errors
@@ -115,12 +147,12 @@ impl Shape for Declared {
             text:  &self.layer,
         }]);
         refusals.extend(declared.iter().map(refusal));
-        let source = Source {
-            under:     self.dir.clone(),
-            readers:   Vec::new(),
-            extension: "toml".to_string(),
-            space:     String::new(),
-        };
+        let source = Source::new(
+            self.dir.clone(),
+            Vec::new(),
+            "toml".to_string(),
+            String::new(),
+        );
         let mut gathering = Registry::new(kinds);
         for file in files_of(root, &source, &mut refusals) {
             match fs::read(root.join(&file)) {
@@ -135,12 +167,7 @@ impl Shape for Declared {
         }
         let closed = gathering.close();
         refusals.extend(closed.refusals().iter().map(refusal));
-        let roots: Vec<&str> = self
-            .settings
-            .roots
-            .iter()
-            .map(|r| r.name.as_str())
-            .collect();
+        let roots: Vec<&str> = self.settings.roots().iter().map(|r| r.name()).collect();
         let resolver = Resolver::new(&closed, Some(&self.space), &roots);
         refusals.extend(resolver.refusals().iter().map(refusal));
 
@@ -151,10 +178,7 @@ impl Shape for Declared {
         let tree = Tree::new(root);
         let lookup = Lookup {
             settings: &self.settings,
-            scan:     Scan {
-                reference_fields:  &[],
-                reference_markers: &[],
-            },
+            scan:     None,
             targets:  &landing,
             tree:     &tree,
         };
@@ -185,14 +209,8 @@ fn items_of(closed: &Registry<Closed>) -> Vec<Item> {
         let mut refs = Vec::new();
         for (name, value) in row.fields() {
             fields.push((name.clone(), plain(value)));
-            let target = row.kind().and_then(|k| k.field(name)).and_then(|f| {
-                match &f.ty.scalar {
-                    Scalar::Row(kind) => Some(kind.as_str()),
-                    _ => None,
-                }
-            });
-            if let Some(kind) = target {
-                written(kind, name, value, &mut refs);
+            if let Some(field) = row.kind().and_then(|k| k.field(name)) {
+                written(&field.ty.scalar, name, value, &mut refs);
             }
         }
         items.push(Item {
@@ -210,17 +228,27 @@ fn items_of(closed: &Registry<Closed>) -> Vec<Item> {
     items
 }
 
-/// The references a value of a field typed as the kind `kind` writes, one for each key.
-fn written(kind: &str, field: &str, value: &Typed<Unresolved>, out: &mut Vec<Written>) {
-    match value {
-        Typed::Row(key) => {
-            out.push(Written {
-                field: field.to_string(),
-                value: key.clone(),
-                text:  format!("{kind}::{key}"),
-            });
+/// The references a value of a field typed `scalar` writes, one for each member of a list. The
+/// registry takes the same four as edges: a key in a field typed as a kind, a path in a `ref`
+/// field, and a whole expression in either.
+fn written(scalar: &Scalar, field: &str, value: &Typed<Unresolved>, out: &mut Vec<Written>) {
+    let one = |value: String, text: String, asked: Asked| {
+        Written {
+            field: field.to_string(),
+            value,
+            text,
+            asked,
+        }
+    };
+    match (value, scalar) {
+        (Typed::Row(key), Scalar::Row(kind)) => {
+            out.push(one(key.clone(), format!("{kind}::{key}"), Asked::Key));
         },
-        Typed::List(items) => items.iter().for_each(|i| written(kind, field, i, out)),
+        (Typed::Ref(path), Scalar::Ref) => out.push(one(path.clone(), path.clone(), Asked::Path)),
+        (Typed::Expr(e), Scalar::Ref | Scalar::Row(_)) => {
+            out.push(one(value.text(), e.text().to_string(), Asked::Path));
+        },
+        (Typed::List(items), _) => items.iter().for_each(|i| written(scalar, field, i, out)),
         _ => {},
     }
 }
@@ -293,13 +321,6 @@ impl Targets for Landing<'_> {
                 }
                 | Miss::NotARow(_),
             ) => None,
-        }
-    }
-
-    fn named(&self, id: &str) -> Landed {
-        Landed {
-            to:    id.to_string(),
-            state: "dead",
         }
     }
 }

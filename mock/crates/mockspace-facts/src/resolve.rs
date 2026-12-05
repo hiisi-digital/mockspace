@@ -85,8 +85,12 @@ pub trait Targets {
     /// `None` where it is not, and the string is a rooted citation or names what the run does not
     /// read.
     fn landed(&self, segs: &[&str]) -> Option<Landed>;
+}
 
-    /// Where a plain name that stands for the id of a row lands.
+/// Where a plain name that stands for the id of a row lands. Only a shape whose config lists the
+/// fields and markers a plain name is a reference by has any; the other never asks.
+pub trait Names {
+    /// Where the plain name `id` lands.
     fn named(&self, id: &str) -> Landed;
 }
 
@@ -100,7 +104,9 @@ impl Targets for Index {
             state,
         })
     }
+}
 
+impl Names for Index {
     fn named(&self, id: &str) -> Landed {
         let (to, state) = match Index::plain(self, id) {
             Plain::None => ("-".to_string(), "dead"),

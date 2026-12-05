@@ -117,11 +117,20 @@ fn parse<'a>(text: &'a str, side: &'static str) -> Result<Vec<Line<'a>>, NotFact
     if text.is_empty() {
         return Ok(Vec::new());
     }
+    let cut = !text.ends_with('\n');
     let body = text.strip_suffix('\n').unwrap_or(text);
+    let last = body.split('\n').count();
     body.split('\n')
         .enumerate()
         .map(|(i, whole)| {
-            Line::parse(whole).map_err(|why| {
+            let line = Line::parse(whole).and_then(|l| {
+                if cut && i + 1 == last {
+                    Err("the last line has no line break after it".to_string())
+                } else {
+                    Ok(l)
+                }
+            });
+            line.map_err(|why| {
                 NotFacts {
                     side,
                     line: i + 1,
@@ -201,7 +210,8 @@ fn paired(before: &Line, after: &Line) -> String {
 ///
 /// # Errors
 ///
-/// [`NotFacts`] naming the side and the line of the first line of either text that is no fact.
+/// [`NotFacts`] naming the side and the line of the first line of either text that is no fact, or
+/// of the last line of a text that has no line break after it.
 pub fn difference(before: &str, after: &str) -> Result<Difference, NotFacts> {
     let (before, after) = (parse(before, "before")?, parse(after, "after")?);
     let (gone, new) = unshared(before, after);

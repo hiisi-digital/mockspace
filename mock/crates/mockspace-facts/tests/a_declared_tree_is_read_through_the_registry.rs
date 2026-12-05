@@ -27,7 +27,11 @@ const CFG: &str = "space = \"here\"\n\
     [[registry.namespace.field]]\nname = \"tenet\"\ntype = \"tenet\"\n\
     [[registry.namespace.field]]\nname = \"done\"\ntype = \"boolean\"\n\
     [[registry.namespace.field]]\nname = \"at\"\ntype = \"date\"\n\
-    [[registry.namespace.field]]\nname = \"n\"\ntype = \"integer\"\n";
+    [[registry.namespace.field]]\nname = \"n\"\ntype = \"integer\"\n\
+    [[registry.namespace.field]]\nname = \"link\"\ntype = \"ref\"\n\
+    [[registry.namespace.field]]\nname = \"links\"\ntype = \"ref[]\"\n\
+    [[registry.namespace.field]]\nname = \"peers\"\ntype = \"tenet[]\"\n\
+    [[registry.namespace.field]]\nname = \"note\"\ntype = \"string\"\n";
 
 fn read(root: &Path) -> Run {
     let shape = Described::from_text(CFG).unwrap();
@@ -144,6 +148,11 @@ fn a_row_the_registry_refuses_is_a_refusal_and_gives_no_facts() {
     assert!(run.refusals.iter().all(|r| r.file == "registry/bad.toml"));
     let got = lines(&run);
     assert!(got.iter().all(|l| !l.contains("tenet::u")), "{got:#?}");
+    // The row with no `id` is a row the registry refuses, so it gives no facts at all: the facts
+    // of the tree are those of the tree without the file.
+    let alone = tree();
+    let without = lines(&read(alone.as_ref()));
+    assert_eq!(got, without);
 }
 
 #[test]
@@ -173,5 +182,197 @@ fn a_kind_declared_wrong_is_a_refusal_of_the_run() {
     )
     .unwrap();
     let run = facts(tmp.as_ref(), &shape, &[]);
-    assert!(!run.refusals.is_empty());
+    let reasons: Vec<&str> = run.refusals.iter().map(|r| r.reason.as_str()).collect();
+    let named: Vec<_> = run
+        .refusals
+        .iter()
+        .filter(|r| r.file == "the config" && r.reason.starts_with("unknown-field-type"))
+        .collect();
+    assert_eq!(named.len(), 1, "{reasons:?}");
+    assert!(named[0].reason.contains("nothing"), "{}", named[0].reason);
+}
+
+fn has(got: &[String], line: &str) -> bool {
+    got.iter().any(|l| l == line)
+}
+
+fn on_a_place<'a>(got: &'a [String], place: &str) -> Vec<&'a String> {
+    let head = format!("reference\t{place}\t");
+    got.iter().filter(|l| l.starts_with(&head)).collect()
+}
+
+#[test]
+fn a_field_typed_ref_is_a_reference_by_its_declaration_resolved_or_dead() {
+    let tmp = tree();
+    write(
+        tmp.as_ref(),
+        "registry/r.toml",
+        "[[step]]\nid = \"first::a\"\nlink = \"tenet::first\"\n\n\
+         [[step]]\nid = \"first::b\"\nlink = \"tenet::gone\"\n",
+    );
+    let run = read(tmp.as_ref());
+    assert!(run.refusals.is_empty(), "{:?}", run.refusals);
+    let got = lines(&run);
+    assert_eq!(
+        on_a_place(&got, "step::first::a::link"),
+        ["reference\tstep::first::a::link\ttenet::first\tto=tenet::first\tstate=resolved"],
+        "{got:#?}"
+    );
+    assert_eq!(
+        on_a_place(&got, "step::first::b::link"),
+        ["reference\tstep::first::b::link\ttenet::gone\tto=tenet::gone\tstate=dead"],
+        "{got:#?}"
+    );
+}
+
+#[test]
+fn a_ref_naming_no_space_or_kind_is_foreign_and_so_is_a_plain_name_in_a_ref() {
+    let tmp = tree();
+    write(
+        tmp.as_ref(),
+        "registry/r.toml",
+        "[[step]]\nid = \"first::a\"\nlink = \"elsewhere::x\"\n\n\
+         [[step]]\nid = \"first::b\"\nlink = \"first\"\n",
+    );
+    let run = read(tmp.as_ref());
+    let got = lines(&run);
+    assert_eq!(
+        on_a_place(&got, "step::first::a::link"),
+        ["reference\tstep::first::a::link\telsewhere::x\tto=elsewhere::x\tstate=foreign"],
+        "{got:#?}"
+    );
+    assert_eq!(
+        on_a_place(&got, "step::first::b::link"),
+        ["reference\tstep::first::b::link\tfirst\tto=first\tstate=foreign"],
+        "{got:#?}"
+    );
+}
+
+#[test]
+fn a_list_of_rows_is_a_reference_for_each_member_resolved_or_dead() {
+    let tmp = tree();
+    write(
+        tmp.as_ref(),
+        "registry/r.toml",
+        "[[step]]\nid = \"first::a\"\npeers = [\"first\", \"gone\"]\n",
+    );
+    let got = lines(&read(tmp.as_ref()));
+    let on = on_a_place(&got, "step::first::a::peers");
+    assert_eq!(
+        on,
+        [
+            "reference\tstep::first::a::peers\tfirst\tto=tenet::first\tstate=resolved",
+            "reference\tstep::first::a::peers\tgone\tto=tenet::gone\tstate=dead",
+        ],
+        "{got:#?}"
+    );
+}
+
+#[test]
+fn a_list_of_ref_is_a_reference_for_each_member_resolved_or_dead() {
+    let tmp = tree();
+    write(
+        tmp.as_ref(),
+        "registry/r.toml",
+        "[[step]]\nid = \"first::a\"\nlinks = [\"tenet::first\", \"tenet::gone\"]\n",
+    );
+    let got = lines(&read(tmp.as_ref()));
+    assert_eq!(
+        on_a_place(&got, "step::first::a::links"),
+        [
+            "reference\tstep::first::a::links\ttenet::first\tto=tenet::first\tstate=resolved",
+            "reference\tstep::first::a::links\ttenet::gone\tto=tenet::gone\tstate=dead",
+        ],
+        "{got:#?}"
+    );
+}
+
+#[test]
+fn a_field_typed_as_a_kind_with_a_path_for_its_key_prints_one_reference_not_two() {
+    let tmp = tree();
+    write(
+        tmp.as_ref(),
+        "registry/t.toml",
+        "[[tenet]]\nid = \"first\"\nwhat = \"x\"\n\n[[tenet]]\nid = \"sec::ond\"\nwhat = \"y\"\n",
+    );
+    write(
+        tmp.as_ref(),
+        "registry/r.toml",
+        "[[step]]\nid = \"first::a\"\npeers = [\"sec::ond\"]\n",
+    );
+    let got = lines(&read(tmp.as_ref()));
+    assert_eq!(
+        on_a_place(&got, "step::first::a::peers"),
+        ["reference\tstep::first::a::peers\tsec::ond\tto=tenet::sec::ond\tstate=resolved"],
+        "{got:#?}"
+    );
+}
+
+#[test]
+fn a_row_whose_key_is_a_path_prints_no_reference_at_its_own_id() {
+    let tmp = tree();
+    let got = lines(&read(tmp.as_ref()));
+    assert!(
+        has(&got, "field\tstep::first::s1::id\tfirst::s1"),
+        "{got:#?}"
+    );
+    assert!(
+        on_a_place(&got, "step::first::s1::id").is_empty(),
+        "{got:#?}"
+    );
+}
+
+#[test]
+fn a_string_field_with_a_path_is_still_a_candidate_by_its_shape_once() {
+    let tmp = tree();
+    write(
+        tmp.as_ref(),
+        "registry/r.toml",
+        "[[step]]\nid = \"first::a\"\nnote = \"tenet::first\"\n",
+    );
+    let got = lines(&read(tmp.as_ref()));
+    assert_eq!(
+        on_a_place(&got, "step::first::a::note"),
+        ["reference\tstep::first::a::note\ttenet::first\tto=tenet::first\tstate=resolved"],
+        "{got:#?}"
+    );
+}
+
+#[test]
+fn a_plain_name_in_a_string_is_no_reference_in_this_shape() {
+    let tmp = tree();
+    write(
+        tmp.as_ref(),
+        "registry/r.toml",
+        "[[step]]\nid = \"first::a\"\nnote = \"first\"\n",
+    );
+    let got = lines(&read(tmp.as_ref()));
+    assert!(
+        on_a_place(&got, "step::first::a::note").is_empty(),
+        "{got:#?}"
+    );
+}
+
+#[test]
+fn a_ref_whose_first_name_is_a_root_is_a_citation_and_no_reference() {
+    let tmp = tree();
+    write(tmp.as_ref(), "mock/plan.md", "# a plan\n");
+    write(
+        tmp.as_ref(),
+        "registry/r.toml",
+        "[[step]]\nid = \"first::a\"\nlink = \"mock::plan\"\n",
+    );
+    let text = format!("{CFG}\n[[root]]\nname = \"mock\"\nunder = \"mock\"\n");
+    let shape = Described::from_text(&text).unwrap();
+    let got = lines(&facts(tmp.as_ref(), &shape, &[]));
+    assert_eq!(
+        got.iter()
+            .filter(|l| {
+                (l.starts_with("citation\t") || l.starts_with("reference\t"))
+                    && l.contains("step::first::a::link\tmock::plan")
+            })
+            .collect::<Vec<_>>(),
+        ["citation\tstep::first::a::link\tmock::plan\tstate=exists"],
+        "{got:#?}"
+    );
 }

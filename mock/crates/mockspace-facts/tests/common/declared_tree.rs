@@ -23,6 +23,7 @@ pub fn declared_tree(root: &Path) {
          [[registry.namespace.field]]\nname = \"needs\"\ntype = \"tenet\"\n\n\
          [[registry.namespace]]\nkey = \"ticket\"\n\
          [[registry.namespace.field]]\nname = \"part_of\"\ntype = \"tenet\"\n\
+         [[registry.namespace.field]]\nname = \"see\"\ntype = \"ref\"\n\
          [[registry.namespace.field]]\nname = \"related\"\ntype = \"ref[]\"\n\n\
          [[root]]\nname = \"mock\"\nunder = \"mock\"\n",
     );
@@ -30,12 +31,13 @@ pub fn declared_tree(root: &Path) {
         root,
         "registry/tenets.toml",
         "[[tenet]]\nid = \"first\"\nwhat = \"the first\"\ncites = [\"second\"]\nneeds = \"second\"\n\n\
-         [[tenet]]\nid = \"second\"\nwhat = \"see notes/202612011200_plan/README.md for it\"\n",
+         [[tenet]]\nid = \"second\"\nwhat = \"see notes/202612011200_plan/README.md for it\"\n\n\
+         [[tenet]]\nid = \"third::deep\"\nwhat = \"a row whose key is a path\"\n",
     );
     write(
         root,
         "registry/tickets.toml",
-        "[[ticket]]\nid = \"t1\"\npart_of = \"first\"\nrelated = [\"tenet::first\", \
+        "[[ticket]]\nid = \"t1\"\npart_of = \"first\"\nsee = \"tenet::third::deep\"\nrelated = [\"tenet::first\", \
          \"mock::t202612011200_plan::readme\"]\n",
     );
     write(root, "notes/202612011200_plan/README.md", "# a plan\n");

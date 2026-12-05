@@ -14,7 +14,7 @@ use crate::row::Refusal;
 /// The files of `source` under `root`, from the root, sorted: every file below the source's
 /// directory whose name ends as the source says. A directory that cannot be listed is a refusal.
 pub(crate) fn files_of(root: &Path, source: &Source, refusals: &mut Vec<Refusal>) -> Vec<String> {
-    let under = source.under.trim_matches('/');
+    let under = source.under().trim_matches('/');
     let rel = if under == "." { String::new() } else { under.to_string() };
     let mut out = Vec::new();
     walk(root, &rel, source, &mut out, refusals);
@@ -73,7 +73,7 @@ fn walk(
             });
         } else if is_dir {
             walk(root, &path, source, out, refusals);
-        } else if matches_extension(&name, &source.extension) {
+        } else if matches_extension(&name, source.extension()) {
             out.push(path);
         }
     }

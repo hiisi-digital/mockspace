@@ -89,3 +89,29 @@ fn the_keys_both_shapes_have_are_read_alike() {
         assert_eq!(first, declared, "{text}");
     }
 }
+
+#[test]
+fn a_registry_namespace_that_is_no_array_of_tables_is_refused_naming_the_key() {
+    for text in [
+        "space = \"here\"\n[registry]\nnamespace = \"tenet\"\n",
+        "space = \"here\"\n[registry]\nnamespace = 3\n",
+        "space = \"here\"\n[registry]\nnamespace = true\n",
+    ] {
+        let why = refused(text);
+        assert!(why.contains("registry.namespace"), "{text}: {why}");
+        assert!(why.contains("an array of tables"), "{text}: {why}");
+    }
+}
+
+#[test]
+fn a_registry_dir_that_is_no_string_is_refused_naming_the_key() {
+    for text in [
+        "space = \"here\"\n[registry]\ndir = 3\n",
+        "space = \"here\"\n[registry]\ndir = [\"registry\"]\n",
+        "space = \"here\"\n[registry]\ndir = true\n",
+    ] {
+        let why = refused(text);
+        assert!(why.contains("registry.dir"), "{text}: {why}");
+        assert!(why.contains("a string"), "{text}: {why}");
+    }
+}

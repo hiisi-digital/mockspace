@@ -15,18 +15,68 @@ use crate::stamp::DEFAULT_FORMS;
 use crate::toml::{value_of, with_toml};
 
 /// A directory of rows and how its files are read.
+///
+/// It is made by reading a config text or by [`Default`], and holds its fields private, so no
+/// value of it holds a directory the reading refused:
+///
+/// ```compile_fail,E0451
+/// let _ = mockspace_facts::Source {
+///     under:     "../outside".to_string(),
+///     readers:   Vec::new(),
+///     extension: String::new(),
+///     space:     String::new(),
+/// };
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Source {
+    under:     String,
+    readers:   Vec<String>,
+    extension: String,
+    space:     String,
+}
+
+impl Source {
+    /// A source of the directory `under`, which the reading of a config has already put in its
+    /// normal form, or the shape that has a directory of its own has checked.
+    pub(crate) const fn new(
+        under: String,
+        readers: Vec<String>,
+        extension: String,
+        space: String,
+    ) -> Self {
+        Self {
+            under,
+            readers,
+            extension,
+            space,
+        }
+    }
+
     /// The directory, from the root of the run. `.` is the root.
-    pub under:     String,
+    #[must_use]
+    pub fn under(&self) -> &str {
+        &self.under
+    }
+
     /// The names of the readers each file is read by, from the readers the run is handed. More
     /// than one is a check that they read the file alike.
-    pub readers:   Vec<String>,
+    #[must_use]
+    pub fn readers(&self) -> &[String] {
+        &self.readers
+    }
+
     /// The files read: those whose name ends in `.` and this. Empty takes the files whose name has
     /// no dot.
-    pub extension: String,
+    #[must_use]
+    pub fn extension(&self) -> &str {
+        &self.extension
+    }
+
     /// What a reader that files rows under no space of its own calls this source's rows.
-    pub space:     String,
+    #[must_use]
+    pub fn space(&self) -> &str {
+        &self.space
+    }
 }
 
 impl Default for Source {
@@ -41,28 +91,57 @@ impl Default for Source {
 }
 
 /// A name a rooted reference starts at, and the directory it stands for.
+///
+/// It is made by reading a config text and holds its fields private:
+///
+/// ```compile_fail,E0451
+/// let _ = mockspace_facts::Root {
+///     name:  "docs".to_string(),
+///     under: "/etc".to_string(),
+/// };
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Root {
+    name:  String,
+    under: String,
+}
+
+impl Root {
     /// The first name of the reference, as written.
-    pub name:  String,
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
     /// The directory, from the root of the run.
-    pub under: String,
+    #[must_use]
+    pub fn under(&self) -> &str {
+        &self.under
+    }
 }
 
 /// What both shapes of a tree are read with: where a rooted reference starts, which paths a value
 /// cites, what a stamped name looks like and how long a field prints whole.
+///
+/// It is made by reading a config text or by [`Default`], and holds its fields private, so no
+/// value of it holds an `inline_max` of zero or a root the reading refused:
+///
+/// ```compile_fail,E0451
+/// let _ = mockspace_facts::Settings {
+///     citation_prefixes: Vec::new(),
+///     citation_fields:   Vec::new(),
+///     roots:             Vec::new(),
+///     stamp_forms:       Vec::new(),
+///     inline_max:        0,
+/// };
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
-    /// What a path cited inside a string begins with.
-    pub citation_prefixes: Vec<String>,
-    /// The fields whose whole value is a path.
-    pub citation_fields:   Vec<String>,
-    /// Where a rooted reference starts.
-    pub roots:             Vec<Root>,
-    /// The forms a stamped name takes, tried in order.
-    pub stamp_forms:       Vec<String>,
-    /// The longest value a `field` fact prints whole.
-    pub inline_max:        usize,
+    citation_prefixes: Vec<String>,
+    citation_fields:   Vec<String>,
+    roots:             Vec<Root>,
+    stamp_forms:       Vec<String>,
+    inline_max:        usize,
 }
 
 impl Default for Settings {
@@ -78,6 +157,36 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// What a path cited inside a string begins with.
+    #[must_use]
+    pub fn citation_prefixes(&self) -> &[String] {
+        &self.citation_prefixes
+    }
+
+    /// The fields whose whole value is a path.
+    #[must_use]
+    pub fn citation_fields(&self) -> &[String] {
+        &self.citation_fields
+    }
+
+    /// Where a rooted reference starts.
+    #[must_use]
+    pub fn roots(&self) -> &[Root] {
+        &self.roots
+    }
+
+    /// The forms a stamped name takes, tried in order.
+    #[must_use]
+    pub fn stamp_forms(&self) -> &[String] {
+        &self.stamp_forms
+    }
+
+    /// The longest value a `field` fact prints whole, a count above zero.
+    #[must_use]
+    pub const fn inline_max(&self) -> usize {
+        self.inline_max
+    }
+
     /// Take `key` where it is one of these settings, and say whether it was.
     ///
     /// # Errors
@@ -103,18 +212,58 @@ impl Settings {
 }
 
 /// Every setting of a run over a tree read as the header of each table says.
+///
+/// It is made by reading a config text or by [`Default`], and holds its fields private, so no
+/// value of it holds what the reading refuses:
+///
+/// ```compile_fail,E0451
+/// let _ = mockspace_facts::Config {
+///     sources:           Vec::new(),
+///     identity_fields:   Vec::new(),
+///     reference_fields:  Vec::new(),
+///     reference_markers: Vec::new(),
+///     settings:          mockspace_facts::Settings::default(),
+/// };
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Config {
+    sources:           Vec<Source>,
+    identity_fields:   Vec<String>,
+    reference_fields:  Vec<String>,
+    reference_markers: Vec<String>,
+    settings:          Settings,
+}
+
+impl Config {
     /// The directories read, each with its readers.
-    pub sources:           Vec<Source>,
+    #[must_use]
+    pub fn sources(&self) -> &[Source] {
+        &self.sources
+    }
+
     /// The fields that name a row, the first one a row has wins.
-    pub identity_fields:   Vec<String>,
+    #[must_use]
+    pub fn identity_fields(&self) -> &[String] {
+        &self.identity_fields
+    }
+
     /// The fields whose plain strings are references to the id of a row.
-    pub reference_fields:  Vec<String>,
+    #[must_use]
+    pub fn reference_fields(&self) -> &[String] {
+        &self.reference_fields
+    }
+
     /// The words after which a name in a string is a reference to the id of a row.
-    pub reference_markers: Vec<String>,
+    #[must_use]
+    pub fn reference_markers(&self) -> &[String] {
+        &self.reference_markers
+    }
+
     /// What both shapes are read with.
-    pub settings:          Settings,
+    #[must_use]
+    pub const fn settings(&self) -> &Settings {
+        &self.settings
+    }
 }
 
 impl Default for Config {

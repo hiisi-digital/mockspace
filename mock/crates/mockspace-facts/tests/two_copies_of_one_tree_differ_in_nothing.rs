@@ -52,7 +52,8 @@ fn the_same_two_copies_with_one_value_changed_differ_and_say_so() {
         b.path(),
         "registry/tenets.toml",
         "[[tenet]]\nid = \"first\"\nwhat = \"the first, changed\"\ncites = [\"second\"]\nneeds = \"second\"\n\n\
-         [[tenet]]\nid = \"second\"\nwhat = \"see notes/202612011200_plan/README.md for it\"\n",
+         [[tenet]]\nid = \"second\"\nwhat = \"see notes/202612011200_plan/README.md for it\"\n\n\
+         [[tenet]]\nid = \"third::deep\"\nwhat = \"a row whose key is a path\"\n",
     );
     let (code, text) = differ(a.path(), b.path());
     assert_eq!(code, Some(1));

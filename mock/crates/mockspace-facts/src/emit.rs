@@ -9,20 +9,32 @@ use std::collections::BTreeMap;
 
 use crate::config::Settings;
 use crate::fact::{Fact, Inlined, Kind, inline};
-use crate::resolve::{Landed, Targets, Tree, folded};
+use crate::resolve::{Landed, Names, Targets, Tree, folded};
 use crate::row::{Row, Value};
 use crate::scan::{Cited, after_markers, name_tokens, prefixed_paths, shape_segments, whole_path};
 use crate::stamp::first_form;
 
+/// How the resolver is asked about what a field declared to refer writes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Asked {
+    /// A key of a row of a declared kind, asked as `<kind>::<key>`: a row that is not there is
+    /// `dead`.
+    Key,
+    /// A path, asked as written: a landing, else a citation of a root, else `foreign`.
+    Path,
+}
+
 /// A reference a row writes because its kind declares the field to hold one: the field, what was
-/// written, and the text the resolver is asked.
+/// written, the text the resolver is asked, and how.
 pub struct Written {
     /// The field it is written in.
     pub field: String,
     /// What the row wrote.
     pub value: String,
-    /// `<kind>::<key>`, which the resolver is asked.
+    /// What the resolver is asked: `<kind>::<key>` for a key, the path for a path.
     pub text:  String,
+    /// How it is asked.
+    pub asked: Asked,
 }
 
 /// One row as read, with the file it was read from and the reader that read it where readers
@@ -38,7 +50,7 @@ pub struct Item {
     pub id_of:  Option<String>,
     /// The row.
     pub row:    Row,
-    /// The references the row's kind declares.
+    /// The references the row's kind declares, one for each value written in such a field.
     pub refs:   Vec<Written>,
 }
 
@@ -48,14 +60,23 @@ impl Item {
     pub fn place(&self) -> String {
         format!("{}::{}", folded(&self.row.space), self.key)
     }
+
+    /// Whether a reference for the strings of `field` is already said: it gave the row's key,
+    /// which refers to nothing, or its kind declares it a reference and `refs` holds each value.
+    fn answers(&self, field: &str) -> bool {
+        self.id_of.as_deref() == Some(field) || self.refs.iter().any(|w| w.field == field)
+    }
 }
 
-/// What the strings of a row are scanned with beyond the settings of both shapes.
+/// What the strings of a row are scanned with where a config lists fields and markers: only the
+/// shape that has a config for them has it.
 pub struct Scan<'a> {
     /// The fields whose plain strings are references to the id of a row.
     pub reference_fields:  &'a [String],
     /// The words after which a name in a string is a reference to the id of a row.
     pub reference_markers: &'a [String],
+    /// Where a plain name lands.
+    pub names:             &'a dyn Names,
 }
 
 /// What a value is resolved against: the settings, the scan, where references land and the files
@@ -63,8 +84,8 @@ pub struct Scan<'a> {
 pub struct Lookup<'a> {
     /// What both shapes are read with.
     pub settings: &'a Settings,
-    /// What the strings are scanned with.
-    pub scan:     Scan<'a>,
+    /// What the strings are scanned with for plain names, where the shape has any.
+    pub scan:     Option<Scan<'a>>,
     /// Where a written reference lands.
     pub targets:  &'a dyn Targets,
     /// The files under the root.
@@ -104,26 +125,41 @@ fn emit_item(it: &Item, lookup: &Lookup, out: &mut Vec<Fact>) {
         out.push(tag(field_fact(
             &field_place,
             value,
-            lookup.settings.inline_max,
+            lookup.settings.inline_max(),
         )));
         let mut strings = Vec::new();
         value.strings(&mut strings);
         for s in strings {
-            string_facts(lookup, &field_place, name, s, &tag, out);
+            string_facts(lookup, &field_place, (name, it.answers(name)), s, &tag, out);
         }
     }
     for written in &it.refs {
         let field_place = format!("{place}::{}", written.field);
         let segs: Vec<&str> = written.text.split("::").collect();
-        let landed = lookup.targets.landed(&segs).unwrap_or_else(|| {
-            Landed {
-                to:    written.text.clone(),
-                state: "dead",
-            }
-        });
-        out.push(tag(Fact::new(Kind::Reference, field_place, &written.value)
-            .with("to", landed.to)
-            .with("state", landed.state)));
+        let fact = match written.asked {
+            Asked::Path => {
+                shaped(
+                    &field_place,
+                    &written.value,
+                    &segs,
+                    lookup.settings,
+                    lookup.targets,
+                    lookup.tree,
+                )
+            },
+            Asked::Key => {
+                let landed = lookup.targets.landed(&segs).unwrap_or_else(|| {
+                    Landed {
+                        to:    written.text.clone(),
+                        state: "dead",
+                    }
+                });
+                Fact::new(Kind::Reference, field_place, &written.value)
+                    .with("to", landed.to)
+                    .with("state", landed.state)
+            },
+        };
+        out.push(tag(fact));
     }
 }
 
@@ -137,12 +173,12 @@ fn stamps(
 ) {
     let mut seen: BTreeMap<&str, usize> = BTreeMap::new();
     for token in name_tokens(s) {
-        if first_form(&settings.stamp_forms, token).is_some() {
+        if first_form(settings.stamp_forms(), token).is_some() {
             *seen.entry(token).or_default() += 1;
         }
     }
     for (token, count) in seen {
-        let Some((form, len)) = first_form(&settings.stamp_forms, token) else {
+        let Some((form, len)) = first_form(settings.stamp_forms(), token) else {
             continue;
         };
         let folded_name =
@@ -158,10 +194,14 @@ fn stamps(
     }
 }
 
+/// The facts of one string of a field. `answered` says the field's references are already said:
+/// it gave the row's key or its kind declares it, so the string is read for no reference by its
+/// shape, by a listed field or by a marker, and what the field cites by a path and its stamped
+/// names are read as everywhere.
 fn string_facts(
     lookup: &Lookup,
     place: &str,
-    field: &str,
+    (field, answered): (&str, bool),
     s: &str,
     tag: &dyn Fn(Fact) -> Fact,
     out: &mut Vec<Fact>,
@@ -173,21 +213,26 @@ fn string_facts(
         tree,
     } = lookup;
     let targets: &dyn Targets = *targets;
-    if let Some(segs) = shape_segments(s) {
-        out.push(tag(shaped(place, s, &segs, settings, targets, tree)));
-    } else if scan.reference_fields.iter().any(|f| f == field)
-        && !s.is_empty()
-        && !s.contains(char::is_whitespace)
-    {
-        out.push(tag(plain(place, s, targets)));
+    if !answered {
+        if let Some(segs) = shape_segments(s) {
+            out.push(tag(shaped(place, s, &segs, settings, targets, tree)));
+        } else if let Some(scan) = scan
+            && scan.reference_fields.iter().any(|f| f == field)
+            && !s.is_empty()
+            && !s.contains(char::is_whitespace)
+        {
+            out.push(tag(plain(place, s, scan.names)));
+        }
+        if let Some(scan) = scan {
+            for name in after_markers(s, scan.reference_markers) {
+                out.push(tag(plain(place, name, scan.names)));
+            }
+        }
     }
-    for name in after_markers(s, scan.reference_markers) {
-        out.push(tag(plain(place, name, targets)));
-    }
-    for cited in prefixed_paths(s, &settings.citation_prefixes) {
+    for cited in prefixed_paths(s, settings.citation_prefixes()) {
         out.push(tag(path_fact(place, &cited, tree)));
     }
-    if settings.citation_fields.iter().any(|f| f == field)
+    if settings.citation_fields().iter().any(|f| f == field)
         && let Some(cited) = whole_path(s)
     {
         out.push(tag(path_fact(place, &cited, tree)));
@@ -211,11 +256,11 @@ fn shaped(
             .with("state", landed.state);
     }
     if let Some(root) = settings
-        .roots
+        .roots()
         .iter()
-        .find(|r| folded(&r.name) == folded(segs[0]))
+        .find(|r| folded(r.name()) == folded(segs[0]))
     {
-        let reached = tree.reach(&root.under, &segs[1 ..]);
+        let reached = tree.reach(root.under(), &segs[1 ..]);
         let fact = Fact::new(Kind::Citation, place, s).with("state", reached.state);
         return match reached.anchor {
             Some(anchor) => fact.with("anchor", anchor),
@@ -228,8 +273,8 @@ fn shaped(
 }
 
 /// A name that is the id of a row, wherever the row lies.
-fn plain(place: &str, id: &str, targets: &dyn Targets) -> Fact {
-    let landed = targets.named(id);
+fn plain(place: &str, id: &str, names: &dyn Names) -> Fact {
+    let landed = names.named(id);
     Fact::new(Kind::Reference, place, id)
         .with("to", landed.to)
         .with("state", landed.state)

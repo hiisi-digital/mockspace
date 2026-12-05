@@ -5,14 +5,14 @@
 
 //! A run: read the sources, then say what the rows say.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
 use crate::config::Config;
 use crate::emit::{Item, Lookup, Scan, emit};
 use crate::fact::{Fact, Kind, digest};
-use crate::resolve::{Index, Tree};
+use crate::resolve::{Index, Tree, folded};
 use crate::row::{Refusal, Row, RowReader, Value};
 use crate::shape::Shape;
 use crate::walk::files_of;
@@ -77,27 +77,27 @@ struct Gathered {
 impl Shape for Config {
     fn facts(&self, root: &Path, readers: &[&dyn RowReader]) -> Run {
         let mut got = Gathered::default();
-        for source in &self.sources {
+        for source in self.sources() {
             let mut chosen: Vec<&dyn RowReader> = Vec::new();
-            for name in &source.readers {
+            for name in source.readers() {
                 match readers.iter().find(|r| r.name() == name) {
                     Some(r) => chosen.push(*r),
                     None => {
                         got.refusals.push(Refusal {
-                            file:   source.under.clone(),
+                            file:   source.under().to_string(),
                             reason: format!("no reader named `{name}` was given to the run"),
                         });
                     },
                 }
             }
-            if chosen.len() != source.readers.len() {
+            if chosen.len() != source.readers().len() {
                 continue;
             }
             let start = got.items.len();
             let read = SourceRead {
                 root,
                 readers: &chosen,
-                space: &source.space,
+                space: source.space(),
                 config: self,
             };
             for file in files_of(root, source, &mut got.refusals) {
@@ -107,17 +107,19 @@ impl Shape for Config {
                 refuse_repeated_keys(&mut got.items, start, &mut got.refusals);
             }
         }
+        refuse_spellings(&mut got.items, &mut got.refusals);
         let mut index = Index::default();
         for it in &got.items {
             index.add(&it.row.space, &it.key);
         }
         let tree = Tree::new(root);
         let lookup = Lookup {
-            settings: &self.settings,
-            scan:     Scan {
-                reference_fields:  &self.reference_fields,
-                reference_markers: &self.reference_markers,
-            },
+            settings: self.settings(),
+            scan:     Some(Scan {
+                reference_fields:  self.reference_fields(),
+                reference_markers: self.reference_markers(),
+                names:             &index,
+            }),
             targets:  &index,
             tree:     &tree,
         };
@@ -156,7 +158,7 @@ fn read_file(read: &SourceRead, file: &str, got: &mut Gathered) {
     let all_read = oks.len() == read.readers.len();
     let same_count = oks.iter().all(|o| o.1.rows.len() == first.1.rows.len());
     let mut push = |row: &Row, reader: Option<&str>| {
-        let (key, id_of) = key_of(row, &read.config.identity_fields);
+        let (key, id_of) = key_of(row, read.config.identity_fields());
         got.items.push(Item {
             file: file.to_string(),
             reader: reader.map(str::to_string),
@@ -232,5 +234,46 @@ fn refuse_repeated_keys(items: &mut Vec<Item>, start: usize, refusals: &mut Vec<
                 items.push(it);
             },
         }
+    }
+}
+
+/// Withhold every row of one folded space and one key that is written under headers of more than
+/// one spelling, as the registry withholds two rows of one id, and refuse it once, naming the key,
+/// the space and each header with the file it stands in. Rows written alike under one header are
+/// not this: they stay, an equal pair of lines.
+fn refuse_spellings(items: &mut Vec<Item>, refusals: &mut Vec<Refusal>) {
+    let mut written: BTreeMap<(String, String), BTreeSet<(String, String)>> = BTreeMap::new();
+    for it in items.iter() {
+        written
+            .entry((folded(&it.row.space), it.key.clone()))
+            .or_default()
+            .insert((it.row.space.clone(), it.file.clone()));
+    }
+    written.retain(|_, at| {
+        at.iter()
+            .map(|(header, _)| header)
+            .collect::<BTreeSet<_>>()
+            .len()
+            > 1
+    });
+    items.retain(|it| !written.contains_key(&(folded(&it.row.space), it.key.clone())));
+    for ((space, key), at) in written {
+        let headers: Vec<String> = at
+            .iter()
+            .map(|(header, file)| format!("`{header}` in {file}"))
+            .collect();
+        let file = at
+            .iter()
+            .map(|(_, file)| file)
+            .min()
+            .cloned()
+            .unwrap_or_default();
+        refusals.push(Refusal {
+            file,
+            reason: format!(
+                "the key `{key}` of the space `{space}` is written under headers that fold alike, {}; every row of it is withheld",
+                headers.join(" and ")
+            ),
+        });
     }
 }

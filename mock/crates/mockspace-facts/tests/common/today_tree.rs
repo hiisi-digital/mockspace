@@ -23,12 +23,13 @@ pub fn today_tree(root: &Path) {
         root,
         "reg/a.toml",
         "[[tenet]]\nid = \"first\"\nwhat = \"the first\"\ncites = [\"second\"]\nneeds = \"second\"\n\n\
-         [[tenet]]\nid = \"second\"\nwhat = \"see notes/202612011200_plan/README.md for it\"\n",
+         [[tenet]]\nid = \"second\"\nwhat = \"see notes/202612011200_plan/README.md for it\"\n\n\
+         [[tenet]]\nid = \"third::deep\"\nwhat = \"a row whose key is a path\"\n",
     );
     write(
         root,
         "reg/b.toml",
-        "[[ticket]]\nid = \"t1\"\npart_of = \"first\"\nrelated = [\"tenet::first\", \
+        "[[ticket]]\nid = \"t1\"\npart_of = \"first\"\nsee = \"tenet::third::deep\"\nrelated = [\"tenet::first\", \
          \"mock::t202612011200_plan::readme\"]\n",
     );
     write(root, "notes/202612011200_plan/README.md", "# a plan\n");
