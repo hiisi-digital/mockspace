@@ -59,7 +59,7 @@ What a commit does not reread: unchanged files. What it still reads: the whole r
 
 ## What this leaves open
 
-- A reference in a comment of source and a marker citing a ticket are read by lints in another repository, not here.
+- A reference in a comment of source and a marker that cites an id are read by lints in another repository, not here.
 - A backticked `namespace::slug` in prose is not a reference by the syntax's own rule, and no gate here reads it as one. Whether prose naming a row must be a reference is a second rule over the registry's titles and ids, and is not taken by this work.
 
 ## Observed after the work
