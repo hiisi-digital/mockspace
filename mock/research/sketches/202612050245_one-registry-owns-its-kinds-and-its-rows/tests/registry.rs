@@ -34,7 +34,7 @@ fn every_type_is_typed_and_projects_to_todays_text() {
     let reg = read(contract::kinds(), &[(
         &Table,
         "a.toml",
-        &String::from_utf8(Table_write()).unwrap(),
+        &String::from_utf8(table_bytes()).unwrap(),
     )]);
     assert!(reg.refusals().is_empty(), "{:?}", reg.refusals());
     let row = reg.row("every", "a::b").unwrap();
@@ -52,8 +52,7 @@ fn every_type_is_typed_and_projects_to_todays_text() {
     assert_eq!(text("f_string"), "a {{ templated }} text");
 }
 
-#[allow(non_snake_case)]
-fn Table_write() -> Vec<u8> {
+fn table_bytes() -> Vec<u8> {
     use contract::CarrierFixture;
     Table.write(&[contract::full()])
 }
