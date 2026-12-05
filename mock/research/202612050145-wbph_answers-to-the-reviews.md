@@ -264,3 +264,17 @@ Both seats rechecked the revision blind of each other. Each mark ANSWERED IN PAR
 ### The four questions, after the rechecks
 
 Both seats found each of the four left open by his words and the round's proposal among the open answers. Question 2 is now the spelling alone: whether an expression may stand in a `string` field is settled by "all fields". No new question is his.
+
+## Answers to the read before the lock
+
+The third reader's verdict was lock after six fixes. Each is taken; none was found wrong on evidence. Two of the reader's low notes are taken with them, since each is a line of the changelist the source would otherwise have to meet as written.
+
+- H1, `Resolved` and `Refusal` already in the crate: taken. The old are renamed at step 6, `Found` and `NotAReference`; refpath's refusal is not folded into the one vocabulary (`held`, appended; changelist, what the source owes and the design document's verification).
+- M3, the build order: taken. `Raw` and the typing of one raw value in step 1, bounds and sets in step 2, the rest of the raw form in step 3; the new types in the module `typed`, not glob re-exported until step 6 (`cut`, appended; changelist, what the source owes).
+- M1, the declaration read off `toml_edit`: taken as a backlog item naming `renki-manifest-serde` (`decl`, appended; changelist, the backlog).
+- M2, the "Identity" change: taken. An origin its caller names, no workspace; one id read twice refused as `duplicate-id` naming every place (`held`, appended; changelist, "Identity").
+- M4, how the consumers' run is done: taken. `tests/foreign_registry_loads.rs` per consumer at a named commit, findings under `mock/research/`, an unreadable consumer named as unread (`day`, appended; changelist, before the source lock).
+- L2, `notko` unpinned: taken, `=0.0.1` (`decl`, appended; changelist).
+- L3, the bench's consumer-tree point: taken. A generated registry of fifteen kinds over 3000 rows (`cut`, appended; changelist).
+- L5, "the merge rule's owner" in the backlog: taken, named `renki-config`.
+- L1 and L4: no change to the round; the owed suite checks each refusal for what it names, as the carrier topic says.
