@@ -5,75 +5,120 @@
 
 //! The references the rows themselves hold.
 
-use std::path::Path;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
-use super::{Reading, References, finding};
-use crate::typed::fold_name;
+use super::{Reading, References, finding, read_by_the_resolver};
 use crate::{Kinds, RegistryFinding, TextRow};
+
+/// The text of the files rows were read from, each asked for once.
+struct Texts<'f, F: Fn(&Path) -> Option<String>> {
+    read: &'f F,
+    kept: BTreeMap<PathBuf, Option<String>>,
+}
+
+impl<F: Fn(&Path) -> Option<String>> Texts<'_, F> {
+    fn of(&mut self, file: &Path) -> Option<&str> {
+        self.kept
+            .entry(file.to_path_buf())
+            .or_insert_with(|| (self.read)(file))
+            .as_deref()
+    }
+
+    /// The line of `file` the `nth` placeholder written as `whole` in the value of `field` of the
+    /// row that starts on `row_line` stands on, counted in a multi-line string. The row's own line
+    /// where the text of the file is not to be had or does not hold it.
+    fn line_of(&mut self, row: &TextRow, field: &str, whole: &str, nth: usize) -> u32 {
+        let Some(text) = self.of(&row.source) else { return row.line };
+        let Some(value) = crate::typed::value_range(text.as_bytes(), row.line, field) else {
+            return row.line;
+        };
+        let held = &text[value.clone()];
+        let at = held.match_indices(whole).nth(nth).map_or(0, |(at, _)| at);
+        crate::typed::line_of(text.as_bytes(), value.start + at)
+    }
+}
 
 impl References<'_> {
     /// The finding for each reference to a row that answers nothing in the rows of the registry: a
     /// key in a field typed as a kind, an item of a `ref` or `ref[]` field, and a placeholder in
     /// any field. A value that is no slug is `malformed-row-reference` and is not asked.
-    pub fn in_rows(&self, kinds: &Kinds) -> Vec<RegistryFinding> {
+    ///
+    /// `texts` gives the text of a file a row was read from, to name the line a placeholder in a
+    /// field stands on; where it gives none, the finding names the row's first line.
+    pub fn in_rows(
+        &self,
+        kinds: &Kinds,
+        texts: &impl Fn(&Path) -> Option<String>,
+    ) -> Vec<RegistryFinding> {
         let typed = crate::row_reference_fields(kinds);
         let linking = crate::reference_fields(kinds);
         let declared = crate::namespace_keys(kinds);
         let none = Vec::new();
+        let mut files = Texts {
+            read: texts,
+            kept: BTreeMap::new(),
+        };
         let mut out = Vec::new();
         for row in self.view.rows() {
             for (field, target) in typed.get(&row.kind).unwrap_or(&none) {
                 for key in items(row, field).filter(|k| crate::is_valid_slug(k)) {
-                    self.miss_in(&mut out, row, field, &format!("{target}::{key}"));
+                    self.miss_in(&mut out, row, field, "", &format!("{target}::{key}"));
                 }
             }
             for field in linking.get(&row.kind).unwrap_or(&Vec::new()) {
                 for item in items(row, field) {
-                    let Ok(names) = crate::names(item) else { continue };
-                    let is_link = crate::link_target(item, &declared).is_some();
-                    let unnamed = names.len() == 2
-                        && !self.roots.contains(&fold_name(names[0]))
-                        && !declared.contains(fold_name(names[0]).as_str());
-                    if is_link || unnamed {
-                        self.miss_in(&mut out, row, field, item);
+                    if read_by_the_resolver(item, &self.roots, &declared) {
+                        self.miss_in(&mut out, row, field, "the item ", item);
                     }
                 }
             }
             for (field, value) in &row.fields {
+                let mut seen: BTreeMap<String, usize> = BTreeMap::new();
                 for (_, whole, expr) in super::text::placeholders(value, Reading::Template) {
+                    let nth = seen.entry(whole.clone()).or_default();
+                    let at = *nth;
+                    *nth += 1;
                     let Some(miss) = self.missed(&expr) else { continue };
-                    // A placeholder in a field was read by nothing before, and a field may quote text written
-                    // in another project, so it is held as a document is.
-                    out.push(self.in_row(row, field, &whole, &miss, Reading::Document));
+                    let line = files.line_of(row, field, &whole, at);
+                    out.push(self.in_row(row, line, field, &whole, &miss));
                 }
             }
         }
         out
     }
 
-    fn miss_in(&self, out: &mut Vec<RegistryFinding>, row: &TextRow, field: &str, path: &str) {
+    /// The finding for `path` read from `field` of `row`, when it answers nothing; `how` says what
+    /// the field holds it as, an item of a list or a key of the kind the field is typed as.
+    fn miss_in(
+        &self,
+        out: &mut Vec<RegistryFinding>,
+        row: &TextRow,
+        field: &str,
+        how: &str,
+        path: &str,
+    ) {
         if let Some(miss) = self.ask(path) {
-            out.push(self.in_row(row, field, &format!("`{path}`"), &miss, Reading::Template));
+            out.push(self.in_row(row, row.line, field, &format!("{how}`{path}`"), &miss));
         }
     }
 
     fn in_row(
         &self,
         row: &TextRow,
+        line: u32,
         field: &str,
         what: &str,
         miss: &crate::resolver::Miss,
-        reading: Reading,
     ) -> RegistryFinding {
         finding(
             Path::new(&row.source),
-            Some(row.line),
+            Some(line),
             format!(
                 "{}: field `{field}` holds {what}, which does not resolve: {miss}.{}",
                 row.qualified(),
                 self.near(miss)
             ),
-            super::scope(miss, &row.source, reading),
         )
     }
 }

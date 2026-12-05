@@ -33,6 +33,8 @@ pub(crate) mod cargo_gate;
 mod dispatch;
 pub(crate) mod edit;
 pub(crate) mod escape_hatch;
+#[cfg(test)]
+mod escape_hatch_move_tests;
 mod graph_picture;
 pub(crate) mod help;
 mod help_for;
@@ -40,16 +42,16 @@ mod make_first;
 mod message;
 #[cfg(test)]
 mod message_identity_tests;
-#[cfg(test)]
-mod escape_hatch_move_tests;
 pub(crate) use dispatch::*;
 mod nuke;
 pub(crate) use nuke::*;
-pub(crate) mod registry_scope;
+mod panel;
 pub(crate) mod reference_files;
 #[cfg(test)]
-mod registry_scope_tests;
-mod panel;
+mod reference_files_tests;
+pub(crate) mod registry_report;
+#[cfg(test)]
+mod registry_report_tests;
 mod subcmd;
 mod test;
 pub(crate) mod test_benches;

@@ -39,6 +39,7 @@ pub fn validate_provenance(
     // universal; the hardcoded name made it universal anyway.
     let bearing = super::reference_fields(kinds);
     let keys = super::namespace_keys(kinds);
+    let folded = crate::unresolved::folded_roots(roots);
 
     for row in reg.rows() {
         let empty = Vec::new();
@@ -50,7 +51,7 @@ pub fn validate_provenance(
                 // rather than reading it against a root. So is an item of two
                 // names whose first is no root: it names a namespace nothing
                 // declares, and the resolver says so.
-                if super::link_target(item, &keys).is_some() || names_no_root(item, roots) {
+                if crate::unresolved::read_by_the_resolver(item, &folded, &keys) {
                     continue;
                 }
                 let p = match FileRef::read(item) {
@@ -65,7 +66,6 @@ pub fn validate_provenance(
                             ),
                             source:  Some(row.source.clone()),
                             line:    Some(row.line),
-                            gate:    GateScope::Always,
                         });
                         continue;
                     },
@@ -82,7 +82,6 @@ pub fn validate_provenance(
                     ),
                     source: Some(row.source.clone()),
                     line: Some(row.line),
-                    gate:   GateScope::Always,
                 });
                     continue;
                 };
@@ -100,7 +99,6 @@ pub fn validate_provenance(
                             ),
                             source:  Some(row.source.clone()),
                             line:    Some(row.line),
-                            gate:    GateScope::Always,
                         });
                         continue;
                     },
@@ -116,7 +114,6 @@ pub fn validate_provenance(
                         ),
                         source: Some(row.source.clone()),
                         line: Some(row.line),
-                        gate:   GateScope::Always,
                     });
                         continue;
                     },
@@ -135,7 +132,6 @@ pub fn validate_provenance(
                             ),
                             source:  Some(row.source.clone()),
                             line:    Some(row.line),
-                            gate:    GateScope::Always,
                         });
                         continue;
                     },
@@ -151,7 +147,6 @@ pub fn validate_provenance(
                     ),
                     source: Some(row.source.clone()),
                     line: Some(row.line),
-                    gate:   GateScope::Always,
                 });
                 }
                 match resolve_anchor(&target, &p.anchor()) {
@@ -178,7 +173,6 @@ pub fn validate_provenance(
                         },
                         source: Some(row.source.clone()),
                         line: Some(row.line),
-                        gate:   GateScope::Always,
                     });
                     },
                 }
@@ -186,15 +180,6 @@ pub fn validate_provenance(
         }
     }
     out
-}
-
-/// Whether `item` is a path of two names whose first is no root of the project, so it is no
-/// citation by path and the resolver is the one to say what it names.
-fn names_no_root(item: &str, roots: &BTreeMap<String, String>) -> bool {
-    match crate::names(item.trim()).ok().as_deref() {
-        Some(&[first, _]) => !roots.contains_key(first),
-        _ => false,
-    }
 }
 
 #[cfg(test)]

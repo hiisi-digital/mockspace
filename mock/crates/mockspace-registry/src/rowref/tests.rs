@@ -109,7 +109,8 @@ pub(super) fn unresolved(view: &TextView, kinds: &Kinds) -> Vec<RegistryFinding>
     let closed = closed_of(view, kinds);
     let resolver = crate::Resolver::new(&closed, Some("home"), &[]);
     let text = TextView::of(&closed);
-    crate::References::new(&resolver, &text, &BTreeMap::new()).in_rows(kinds)
+    crate::References::new(&resolver, &text, &BTreeMap::new())
+        .in_rows(kinds, &crate::unresolved::from_disk)
 }
 
 #[test]

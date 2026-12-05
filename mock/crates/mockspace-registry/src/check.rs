@@ -8,14 +8,13 @@
 //! Each check is a function of its own in this crate, and which of them run and in what order is
 //! decided here and nowhere else, so two tools that keep a
 //! registry agree on what a passing one is by calling this and not by listing the checks alike.
-//! Printing a finding, counting it against a run and scoping it to the files a run changed are the
-//! caller's: a finding says which runs it blocks (`gate`) and the caller knows which run it is.
+//! Printing a finding and counting it against a run are the caller's: every finding blocks every run.
 
-use crate::{Closed, GateScope, Kinds, Refusal, Registry, RegistryEnv, RegistryFinding, TextView};
+use crate::{Closed, Kinds, Refusal, Registry, RegistryEnv, RegistryFinding, TextView};
 
 /// What [`check`] found, in the order it is reported.
 pub struct Check {
-    /// What the rows and the declarations are held to. Each blocks the runs its `gate` names.
+    /// What the rows and the declarations are held to. Each blocks every run.
     pub findings:   Vec<RegistryFinding>,
     /// Keys of the config that nothing reads, so the declaration they sit in does less than it
     /// says. Advisory unless the caller's project says otherwise: an inert key does not stop the
@@ -69,7 +68,10 @@ pub fn check(
     let resolver = crate::Resolver::for_env(registry, env);
     findings.extend(resolver.refusals().iter().map(finding_of));
     findings.extend(crate::validate_row_references(view, &kinds));
-    findings.extend(crate::References::new(&resolver, view, env.roots()).in_rows(&kinds));
+    findings.extend(
+        crate::References::new(&resolver, view, env.roots())
+            .in_rows(&kinds, &crate::unresolved::from_disk),
+    );
 
     let mut inert_keys: Vec<RegistryFinding> = inert.iter().map(finding_of).collect();
     inert_keys.extend(
@@ -90,6 +92,5 @@ pub(crate) fn finding_of(r: &Refusal) -> RegistryFinding {
         message: r.detail(),
         source:  r.place().map(|p| std::path::PathBuf::from(p.file())),
         line:    r.place().map(|p| p.line()),
-        gate:    GateScope::Always,
     }
 }

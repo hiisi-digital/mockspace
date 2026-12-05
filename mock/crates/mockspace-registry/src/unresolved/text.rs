@@ -27,11 +27,14 @@ pub(super) fn placeholders(text: &str, reading: Reading) -> Vec<(u32, String, St
             Reading::Document => without_code_spans(line),
         };
         let number = u32::try_from(index + 1).unwrap_or(u32::MAX);
-        found.extend(
-            crate::placeholder_exprs(&line)
-                .into_iter()
-                .map(|(whole, expr)| (number, whole, expr)),
-        );
+        for (span, expr) in crate::placeholder_spans(&line) {
+            // In a document a backslash before the opening braces leaves the placeholder as an
+            // example.
+            if reading == Reading::Document && line[.. span.start].ends_with('\\') {
+                continue;
+            }
+            found.push((number, line[span].to_string(), expr.to_string()));
+        }
     }
     found
 }

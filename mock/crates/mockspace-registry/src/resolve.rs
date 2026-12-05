@@ -866,7 +866,6 @@ fn resolve_row(
             ),
             source: reg.get(id).map(|r| r.source.clone()),
             line: reg.get(id).map(|r| r.line),
-            gate:   GateScope::Always,
         });
         return;
     }

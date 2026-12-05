@@ -12,7 +12,7 @@ use std::path::Path;
 use super::*;
 use crate::typed::{Closed, Kinds, Layer, Registry, Table};
 
-const DECLARED: &str = r#"
+pub(super) const DECLARED: &str = r#"
 [[registry.namespace]]
 key = "slot"
 
@@ -32,10 +32,10 @@ name = "text"
 type = "string"
 "#;
 
-const ROWS: &str = "[[slot]]\nid = \"display\"\n\n[[answer]]\nid = \"niri\"\nslot = \"display\"\n\n\
+pub(super) const ROWS: &str = "[[slot]]\nid = \"display\"\n\n[[answer]]\nid = \"niri\"\nslot = \"display\"\n\n\
                     [[reference]]\nid = \"paper\"\ntitle = \"A paper\"\n";
 
-fn kinds() -> Kinds {
+pub(super) fn kinds() -> Kinds {
     let (kinds, refused) = Kinds::from_layers(&[Layer {
         label: "t",
         text:  DECLARED,
@@ -48,7 +48,7 @@ fn kinds() -> Kinds {
 }
 
 /// A registry of `ROWS` and `more`, closed, in a space named `home`.
-fn registry(more: &str) -> Registry<Closed> {
+pub(super) fn registry(more: &str) -> Registry<Closed> {
     let mut reg = Registry::new(kinds());
     let text = format!("{ROWS}\n{more}");
     reg.gather(&Origin::Own, &Table, "a.toml", text.as_bytes());
@@ -61,7 +61,7 @@ fn registry(more: &str) -> Registry<Closed> {
     closed
 }
 
-fn roots() -> BTreeMap<String, String> {
+pub(super) fn roots() -> BTreeMap<String, String> {
     [("mock", "mock"), ("live", ".")]
         .into_iter()
         .map(|(k, v)| (k.to_string(), v.to_string()))
@@ -69,22 +69,24 @@ fn roots() -> BTreeMap<String, String> {
 }
 
 /// What `more`, rows added to the control rows, reports of its rows.
-fn in_rows(more: &str) -> Vec<RegistryFinding> {
+pub(super) fn in_rows(more: &str) -> Vec<RegistryFinding> {
     let closed = registry(more);
     let resolver = Resolver::new(&closed, Some("home"), &["mock", "live", "crates", "reg"]);
     let view = TextView::of(&closed);
-    References::new(&resolver, &view, &roots()).in_rows(&kinds())
+    let text = format!("{ROWS}\n{more}");
+    let read = |p: &Path| (p == Path::new("a.toml")).then(|| text.clone());
+    References::new(&resolver, &view, &roots()).in_rows(&kinds(), &read)
 }
 
 /// What `text` reports of itself, read as `reading`.
-fn in_text(text: &str, reading: Reading) -> Vec<RegistryFinding> {
+pub(super) fn in_text(text: &str, reading: Reading) -> Vec<RegistryFinding> {
     let closed = registry("");
     let resolver = Resolver::new(&closed, Some("home"), &["mock", "live", "crates", "reg"]);
     let view = TextView::of(&closed);
     References::new(&resolver, &view, &roots()).in_text(Path::new("t.md"), text, reading)
 }
 
-fn kinds_of(found: &[RegistryFinding]) -> Vec<&str> {
+pub(super) fn kinds_of(found: &[RegistryFinding]) -> Vec<&str> {
     found.iter().map(|f| f.kind).collect()
 }
 
@@ -106,7 +108,6 @@ fn a_dangling_key_in_a_typed_field_is_reported_at_its_row() {
     );
     assert_eq!(found[0].source.as_deref(), Some(Path::new("a.toml")));
     assert_eq!(found[0].line, Some(12));
-    assert_eq!(found[0].gate, GateScope::WhenChanged("a.toml".into()));
 }
 
 #[test]
@@ -141,11 +142,6 @@ fn a_namespace_nothing_declares_in_a_link_is_reported_by_the_resolver() {
         "{}",
         found[0].message
     );
-    assert_eq!(
-        found[0].gate,
-        GateScope::Always,
-        "an undeclared namespace blocks every run"
-    );
 }
 
 #[test]
@@ -166,10 +162,8 @@ fn a_placeholder_in_a_string_field_is_read_at_its_row() {
         ["unresolved-reference", "unresolved-reference"],
         "{found:?}"
     );
-    assert!(found.iter().all(|f| f.line == Some(12)), "{found:?}");
-    // A field may quote text written elsewhere, so it is held as a document is.
-    let scoped = GateScope::WhenChanged("a.toml".into());
-    assert!(found.iter().all(|f| f.gate == scoped), "{found:?}");
+    // The line of the placeholder, which is the line of the field.
+    assert!(found.iter().all(|f| f.line == Some(14)), "{found:?}");
     let ok = in_rows("[[law]]\nid = \"a\"\ntext = \"see {{ slot::display }}\"\n");
     assert!(ok.is_empty(), "{ok:?}");
 }
@@ -192,14 +186,6 @@ fn a_dangling_slug_and_an_undeclared_namespace_in_a_text_are_reported_at_their_l
                 .starts_with("{{ slot::nosuch }} does not resolve")
         );
         assert_eq!(found[0].source.as_deref(), Some(Path::new("t.md")));
-        assert_eq!(found[0].gate, GateScope::WhenChanged("t.md".into()));
-        // A namespace nothing declares is a defect of a template wherever it is written, and a
-        // document was held to nothing before, so it blocks only the run that changes it.
-        let namespace = match reading {
-            Reading::Template => GateScope::Always,
-            Reading::Document => GateScope::WhenChanged("t.md".into()),
-        };
-        assert_eq!(found[1].gate, namespace);
     }
 }
 

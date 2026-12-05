@@ -7,23 +7,26 @@
 //!
 //! Every answer is the resolver's, asked from the space the registry is of. This module reads what
 //! is written, decides which texts are references to a row and turns each miss into a finding with
-//! its file and line; it looks no row up itself.
+//! its file and line; it looks no row up itself. Every finding blocks every run.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use crate::resolver::{Miss, Resolver};
 use crate::typed::{Origin, fold_name};
-use crate::{CRATE_ROOT, GateScope, REGISTRY_ROOT, RegistryFinding, TextView};
+use crate::{CRATE_ROOT, REGISTRY_ROOT, RegistryFinding, TextView};
 
 mod rows;
 mod text;
 
 #[cfg(test)]
+mod placement_tests;
+#[cfg(test)]
 mod tests;
 
 /// How a text is read: a template is rendered, so every placeholder in it is read; a document is
-/// prose, in which a placeholder inside an inline code span is an example.
+/// prose, in which a placeholder inside an inline code span, or with a backslash before its
+/// opening braces, is an example.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reading {
     Template,
@@ -45,12 +48,10 @@ impl<'r> References<'r> {
         view: &'r TextView,
         roots: &BTreeMap<String, String>,
     ) -> Self {
-        let mut roots: BTreeSet<String> = roots.keys().map(|k| fold_name(k)).collect();
-        roots.insert(CRATE_ROOT.to_string());
         References {
             resolver,
             view,
-            roots,
+            roots: folded_roots(roots),
         }
     }
 
@@ -64,7 +65,6 @@ impl<'r> References<'r> {
                     file,
                     Some(line),
                     format!("{whole} does not resolve: {miss}.{}", self.near(&miss)),
-                    scope(&miss, file, reading),
                 ))
             })
             .collect()
@@ -77,15 +77,12 @@ impl<'r> References<'r> {
         self.ask(&path)
     }
 
-    /// Why the id `path` answers nothing, when it does not. `id`, and `citation` on the `reference`
-    /// kind, are fields the renderer computes and are no miss.
+    /// Why the id `path` answers nothing, when it does not. A field the renderer computes is no
+    /// miss, and the resolver says which (`Miss::is_computed_field`).
     fn ask(&self, path: &str) -> Option<Miss> {
         match self.resolver.resolve(&Origin::Own, path) {
             Ok(_) => None,
-            Err(Miss::NoField {
-                ref field,
-                ..
-            }) if field == "id" || field == "citation" => None,
+            Err(miss) if miss.is_computed_field() => None,
             Err(miss) => Some(miss),
         }
     }
@@ -103,35 +100,49 @@ impl<'r> References<'r> {
     }
 }
 
-/// The finding of a miss, blocking the runs `gate` says.
-fn finding(file: &Path, line: Option<u32>, message: String, gate: GateScope) -> RegistryFinding {
+/// The finding of a miss. It blocks every run.
+fn finding(file: &Path, line: Option<u32>, message: String) -> RegistryFinding {
     RegistryFinding {
         kind: "unresolved-reference",
         message,
         source: Some(file.to_path_buf()),
         line,
-        gate,
     }
 }
 
-/// Which runs a miss blocks. A row that is not there may be retired on purpose, before the last
-/// reference to it is gone, so it blocks the run that changes the file holding the reference. A
-/// first name that is no space and no kind, or an id the standard refuses, is a defect of what
-/// holds it, and blocks every run when it stands in a `ref` item or a template, which were held
-/// to it before. A document, and a placeholder in a field, which may quote text written in another
-/// project, were held to nothing before, so every miss in one blocks only the run that changes
-/// it.
-fn scope(miss: &Miss, file: &Path, reading: Reading) -> GateScope {
-    match (reading, miss) {
-        (
-            Reading::Template,
-            Miss::NothingNamed(_)
-            | Miss::NotAnId(_)
-            | Miss::CrossesSpaces {
-                ..
-            },
-        ) => GateScope::Always,
-        _ => GateScope::WhenChanged(file.to_path_buf()),
+/// The text of `file` on disk, where it can be read.
+pub(crate) fn from_disk(file: &Path) -> Option<String> {
+    std::fs::read_to_string(file).ok()
+}
+
+/// The roots of a project as every name is read, folded, and the root of the crates, which is a
+/// root of every project.
+pub(crate) fn folded_roots(roots: &BTreeMap<String, String>) -> BTreeSet<String> {
+    let mut folded: BTreeSet<String> = roots.keys().map(|k| fold_name(k)).collect();
+    folded.insert(CRATE_ROOT.to_string());
+    folded
+}
+
+/// Whether the resolver reads `item`, an item of a `ref` or `ref[]` field: a link to a row, or a
+/// path of two names whose first name, folded, is no root and no kind, which the resolver answers
+/// as a miss. Any other item is a citation by path, which the citation reader reads. The one
+/// answer of the reader of rows and of the check of provenance, so no item is skipped by both and
+/// none is read by both.
+pub(crate) fn read_by_the_resolver(
+    item: &str,
+    roots: &BTreeSet<String>,
+    declared: &BTreeSet<&str>,
+) -> bool {
+    let Ok(names) = crate::names(item.trim()) else { return false };
+    if crate::link_target(item, declared).is_some() {
+        return true;
+    }
+    match names.as_slice() {
+        &[first, _] => {
+            let first = fold_name(first);
+            !roots.contains(&first) && !declared.contains(first.as_str())
+        },
+        _ => false,
     }
 }
 
@@ -140,7 +151,5 @@ fn scope(miss: &Miss, file: &Path, reading: Reading) -> GateScope {
 /// postfix chain and the operation are taken off. A reader of what is left unread asks this, so a
 /// reference is said once.
 pub fn names_a_row(expr: &str, roots: &BTreeMap<String, String>) -> bool {
-    let mut folded: BTreeSet<String> = roots.keys().map(|k| fold_name(k)).collect();
-    folded.insert(CRATE_ROOT.to_string());
-    text::row_path(expr, &folded).is_some()
+    text::row_path(expr, &folded_roots(roots)).is_some()
 }

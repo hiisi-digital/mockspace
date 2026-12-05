@@ -157,31 +157,6 @@ pub fn preset_shorthand(old: &str) -> Outcome {
     same_or(old, folded.join("::"))
 }
 
-/// The namespace a row reference in the spelling before the standard names: `Some` where the
-/// standard refuses `old` and this migration rewrites it into a reference into one of
-/// `namespaces`, and `None` for every other text, one the standard reads among them.
-///
-/// A gate that finds such a reference resolving to nothing scopes it as it scoped a reference to a
-/// row before the standard, and every other text the standard refuses gates every run.
-#[must_use]
-pub fn legacy_row_namespace<'a>(old: &'a str, namespaces: &BTreeSet<&str>) -> Option<&'a str> {
-    let s = old.trim();
-    if letkajenkka::Query::parse(s).is_ok() {
-        return None;
-    }
-    let root = *steps(s).first()?;
-    if !namespaces.contains(crate::typed::fold_name(root).as_str()) {
-        return None;
-    }
-    // a reference into a namespace is read without the roots or the tree, so none are given
-    let ctx = Ctx {
-        repo_root: Path::new(""),
-        roots: &BTreeMap::new(),
-        namespaces,
-    };
-    matches!(expr(s, &ctx), Outcome::Rewritten(_)).then_some(root)
-}
-
 /// The steps of a reference in the spelling before the standard, which tolerated whitespace beside
 /// a separator: cut at each separator, each trimmed.
 fn steps(s: &str) -> Vec<&str> {

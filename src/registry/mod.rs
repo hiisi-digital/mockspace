@@ -144,8 +144,9 @@ pub fn build_view(reg: &TextView, namespaces: &Kinds) -> mockspace_lint_rules::R
 }
 
 /// The finding kinds the engine emits beside the registry crate's (`FINDING_KINDS`): what only a
-/// rendered document can show, which a tool that renders none never finds.
-pub const RENDER_FINDING_KINDS: &[&str] = &["dangling-reference"];
+/// rendered document can show, and a listing of the templates and documents git could not make,
+/// which a tool that renders and reads none never finds.
+pub const ENGINE_FINDING_KINDS: &[&str] = &["dangling-reference", "references-not-read"];
 mod config_keys;
 #[cfg(test)]
 pub(crate) mod engine_world;
@@ -276,7 +277,6 @@ mod tests {
                     message: r.to_string(),
                     source:  None,
                     line:    None,
-                    gate:    GateScope::Always,
                 }
             })
             .collect()
@@ -362,13 +362,10 @@ mod tests {
     }
 
     #[test]
-    fn an_unknown_row_or_field_is_left_alone_and_reported() {
+    fn an_unknown_row_or_field_is_left_alone() {
         let reg = reg_with("xpbd", "vocab", &[("what", "w")]);
         let text = "{{ reg::vocab::nope }} and {{ reg::vocab::xpbd::missing }}";
         assert_eq!(r_all(text, &[ns("vocab", None)], &reg), text);
-        let d = dangling_references(text, &reg, &["vocab".to_string()].into_iter().collect());
-        assert!(d.contains("vocab::nope"), "{d:?}");
-        assert!(d.contains("vocab::xpbd::missing"), "{d:?}");
     }
 
     #[test]

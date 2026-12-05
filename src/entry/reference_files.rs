@@ -5,11 +5,13 @@
 
 //! The files a run reads for references to rows, and what it finds in them.
 //!
-//! A finding of an unresolved reference blocks only the run that changes the file it stands in, so
-//! a run that changes files reads those of them that hold references, and a run that changes
-//! nothing, or whose changes git could not say, reads every one under the mock directory and prints
-//! warnings. The cost of the commit and push gates is then bounded by the change, whatever the size
-//! of the tree.
+//! Every run reads every file that holds references, whatever the run changes: a reference that
+//! answers nothing blocks every run, so a row cannot be deleted or renamed while a template or a
+//! document still cites it. The files are the ones git tracks, listed once, as the index of the run
+//! holds them, so a file staged and not yet committed is read and a file that is untracked or
+//! ignored is not. A directory is never walked, so a link to one is not followed, and an entry git
+//! lists as a link is not read. A file is read whole, whatever its size, and one that is not UTF-8
+//! text is not a document and is not read.
 //!
 //! What holds references: the templates (`*.md.tmpl`) and the markdown documents under the mock
 //! directory that the engine did not write, other than the agent templates under `agent/`. A page
@@ -17,28 +19,35 @@
 //! carries references that resolve to nothing as its examples.
 
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
-use super::registry_scope::Changed;
 use crate::config::Config;
 use crate::registry::{self, Reading, References, RegistryFinding, Resolver, TextView};
 
-/// The findings for every reference to a row in the files `changed` makes this run read that
-/// answers nothing.
+/// The findings for every reference to a row, in every file of the run, that answers nothing.
 pub(crate) fn findings(
     cfg: &Config,
     registry: &registry::Registry<registry::Closed>,
     view: &TextView,
-    changed: &Changed,
 ) -> Vec<RegistryFinding> {
-    let files = match changed {
-        Changed::Files(paths) => {
-            paths
-                .iter()
-                .filter(|p| holds_references(cfg, p))
-                .cloned()
-                .collect()
+    let index = super::env::hook_index_file().map(|i| cfg.repo_root.join(i));
+    let files = match tracked(&cfg.repo_root, &cfg.mock_dir, index.as_deref()) {
+        Ok(files) => {
+            files
+                .into_iter()
+                .filter(|f| holds_references(cfg, f))
+                .collect::<Vec<_>>()
         },
-        Changed::NotCommit | Changed::Unknown => every_file(cfg),
+        Err(why) => {
+            return vec![RegistryFinding {
+                kind:    "references-not-read",
+                message: format!(
+                    "the templates and documents were not read for references, because {why}"
+                ),
+                source:  None,
+                line:    None,
+            }];
+        },
     };
     if files.is_empty() {
         return Vec::new();
@@ -47,7 +56,11 @@ pub(crate) fn findings(
     let references = References::new(&resolver, view, registry::RegistryEnv::roots(cfg));
     let mut out = Vec::new();
     for file in files {
-        let Ok(text) = std::fs::read_to_string(&file) else { continue };
+        if std::fs::symlink_metadata(&file).is_ok_and(|m| !m.is_file()) {
+            continue;
+        }
+        let Ok(bytes) = std::fs::read(&file) else { continue };
+        let Ok(text) = String::from_utf8(bytes) else { continue };
         let reading = if is_template(&file) { Reading::Template } else { Reading::Document };
         if reading == Reading::Document && crate::render_design::is_generated(&text) {
             continue;
@@ -70,25 +83,49 @@ fn holds_references(cfg: &Config, path: &Path) -> bool {
         && !path.starts_with(cfg.mock_dir.join("agent"))
 }
 
-/// Every file under the mock directory that holds references, in order.
-fn every_file(cfg: &Config) -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    let mut pending = vec![cfg.mock_dir.clone()];
-    while let Some(dir) = pending.pop() {
-        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let name = entry.file_name();
-            let name = name.to_string_lossy();
-            if path.is_dir() {
-                if name != "target" && !name.starts_with('.') {
-                    pending.push(path);
-                }
-            } else if holds_references(cfg, &path) {
-                out.push(path);
-            }
-        }
+/// The files git tracks under `under`, as absolute paths in order, in the index `index` where the
+/// run was started by a hook that has one, else the repository's. An entry git lists as a link or
+/// as another repository is left out: only what is a file of this one is read.
+///
+/// # Errors
+///
+/// Why git could not list them: a check that could not run is not a check that passed.
+pub(crate) fn tracked(
+    root: &Path,
+    under: &Path,
+    index: Option<&Path>,
+) -> Result<Vec<PathBuf>, String> {
+    let under = under.strip_prefix(root).unwrap_or(Path::new("."));
+    let under = if under.as_os_str().is_empty() { Path::new(".") } else { under };
+    let mut git = Command::new("git");
+    git.arg("-C")
+        .arg(root)
+        .args(["ls-files", "-z", "--cached", "--stage", "--"])
+        .arg(under);
+    if let Some(index) = index {
+        git.env("GIT_INDEX_FILE", index);
     }
-    out.sort();
-    out
+    let out = git
+        .output()
+        .map_err(|e| format!("git could not be run: {e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "git does not list the files of {}: {}",
+            root.display(),
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    let mut paths: Vec<PathBuf> = out
+        .stdout
+        .split(|b| *b == 0)
+        .filter_map(|record| {
+            let record = std::str::from_utf8(record).ok()?;
+            let (meta, path) = record.split_once('\t')?;
+            let mode = meta.split(' ').next()?;
+            (mode != "120000" && mode != "160000").then(|| root.join(path))
+        })
+        .collect();
+    paths.sort();
+    paths.dedup();
+    Ok(paths)
 }

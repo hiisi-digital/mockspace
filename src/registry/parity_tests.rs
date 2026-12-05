@@ -138,9 +138,13 @@ fn the_kinds_the_engine_emits_itself_are_listed_once_and_emitted() {
         sources.contains(include_str!("../entry/dispatch.rs")),
         "the control: the dispatch is among the files read"
     );
-    for kind in super::RENDER_FINDING_KINDS {
+    for kind in super::ENGINE_FINDING_KINDS {
         assert!(
-            sources.contains(&format!("kind: \"{kind}\"")),
+            sources
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .contains(&format!("kind: \"{kind}\"")),
             "`{kind}` is listed and the engine does not emit it"
         );
         assert!(

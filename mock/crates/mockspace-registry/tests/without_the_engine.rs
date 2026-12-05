@@ -71,7 +71,12 @@ fn findings(env: &Env) -> Vec<&'static str> {
     validate(&reg)
         .into_iter()
         .chain(validate_row_references(&view, &kinds(env)))
-        .chain(References::new(&resolver, &view, env.roots()).in_rows(&kinds(env)))
+        .chain(
+            References::new(&resolver, &view, env.roots())
+                .in_rows(&kinds(env), &|file: &std::path::Path| {
+                    std::fs::read_to_string(file).ok()
+                }),
+        )
         .map(|f| f.kind)
         .collect()
 }
@@ -176,7 +181,6 @@ fn one_call_holds_a_registry_to_everything_and_says_what_blocks() {
         message: "a cycle".into(),
         source:  None,
         line:    None,
-        gate:    mockspace_registry::GateScope::Always,
     };
     let misspelt = format!("{CONFIG}\n[[registry.namspace]]\nkey = \"lost\"\n");
     let checked =

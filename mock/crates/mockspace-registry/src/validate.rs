@@ -16,27 +16,11 @@ pub struct RegistryFinding {
     /// than for the registry as a whole.
     pub kind:    &'static str,
     pub message: String,
-    /// Where to print it from: the file the finding is about, when it has one. Says nothing about
-    /// whether the finding gates; `gate` does.
+    /// Where to print it from: the file the finding is about, when it has one.
     pub source:  Option<PathBuf>,
     /// The line of `source` the finding is about: set for a finding about a row or a source of the
     /// registry, from its place; none for one about a whole file, such as a template.
     pub line:    Option<u32>,
-    /// Which runs the finding blocks, set where the finding is made.
-    pub gate:    GateScope,
-}
-
-/// Which runs a registry finding blocks.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum GateScope {
-    /// Every run blocks on it. The default for anything about the registry itself: duplicate
-    /// identifiers, cycles, provenance, declarations, values.
-    Always,
-    /// A reference to a row. Only a run whose changed files include this one (the file that holds
-    /// the reference) blocks; any other run reports it as a warning, so a row can be retired
-    /// before every citation of it is gone, and the error arrives with the next change to the
-    /// citing file.
-    WhenChanged(PathBuf),
 }
 
 /// The finding kinds this validation produces, for per-kind severity config.
@@ -154,7 +138,6 @@ pub fn config_unknown_keys(config_text: &str) -> Vec<RegistryFinding> {
                     ),
                     source:  None,
                     line:    None,
-                    gate:    GateScope::Always,
                 });
             }
         }
@@ -190,7 +173,6 @@ pub fn config_unknown_keys(config_text: &str) -> Vec<RegistryFinding> {
                         ),
                         source:  None,
                         line:    None,
-                        gate:    GateScope::Always,
                     });
                 }
             }
@@ -212,7 +194,6 @@ pub fn config_unknown_keys(config_text: &str) -> Vec<RegistryFinding> {
                 ),
                 source:  None,
                 line:    None,
-                gate:    GateScope::Always,
             });
         }
     }

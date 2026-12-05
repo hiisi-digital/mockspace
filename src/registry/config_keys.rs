@@ -10,7 +10,7 @@
 //! what may stand there is kept here, beside the struct it mirrors, and a tool that keeps a
 //! registry without the engine is not told that the engine's keys are unknown.
 
-use crate::registry::{GateScope, RegistryFinding};
+use crate::registry::RegistryFinding;
 
 /// Keys the document **root** may carry. Mirrors `RawConfig`, plus the one
 /// section it deliberately does not deserialize.
@@ -101,7 +101,6 @@ pub fn root_unknown_keys(config_text: &str) -> Vec<RegistryFinding> {
             ),
             source:  None,
             line:    None,
-            gate:    GateScope::Always,
         })
         .collect()
 }
@@ -126,7 +125,6 @@ pub fn config_unknown_keys(config_text: &str) -> Vec<RegistryFinding> {
                     message: r.to_string(),
                     source:  None,
                     line:    None,
-                    gate:    GateScope::Always,
                 }
             }),
     );

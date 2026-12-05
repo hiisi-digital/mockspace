@@ -94,32 +94,6 @@ pub fn find_registry_refs(
     }
     found
 }
-/// References naming a row that does not exist, or a field that row does not
-/// carry. Both are silent without a check: the first renders as nothing
-/// useful, the second renders as empty.
-pub fn dangling_references(
-    text: &str,
-    reg: &TextView,
-    namespaces: &BTreeSet<String>,
-) -> BTreeSet<String> {
-    let mut out = BTreeSet::new();
-    for (qualified, field) in find_registry_refs(text, namespaces) {
-        match reg.get(&qualified) {
-            None => {
-                out.insert(qualified.clone());
-            },
-            Some(row) => {
-                if let Some(f) = &field
-                    && f != "id"
-                    && !row.fields.contains_key(f)
-                {
-                    out.insert(format!("{qualified}::{f}"));
-                }
-            },
-        }
-    }
-    out
-}
 
 /// A relative path from `from` (a directory) to `to`, in forge-link form.
 pub(crate) fn relative_from(from: &Path, to: &Path) -> String {

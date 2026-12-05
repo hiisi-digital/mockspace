@@ -54,6 +54,33 @@ impl Carrier for Table {
     }
 }
 
+/// Where the value of `field` stands in the bytes of a table file, for the row that starts on
+/// `row_line`: the byte range of the written value, quotes and a multi-line string included.
+pub(crate) fn value_range(
+    bytes: &[u8],
+    row_line: u32,
+    field: &str,
+) -> Option<core::ops::Range<usize>> {
+    with_toml(bytes, |root| {
+        for top in root
+            .children()
+            .filter(|t| t.holds() == Holds::ArrayOfTables)
+        {
+            for table in top.children().filter(|t| line_at(bytes, t) == row_line) {
+                for c in table.children() {
+                    let name = c.key().map(|k| text_of(k.name())).unwrap_or_default();
+                    if name == field {
+                        return c.value_span();
+                    }
+                }
+            }
+        }
+        None
+    })
+    .ok()
+    .flatten()
+}
+
 /// The first line an entry is written on.
 fn line_at(bytes: &[u8], e: &Entry<'_, '_>) -> u32 {
     let at = e

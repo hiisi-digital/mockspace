@@ -261,6 +261,19 @@ impl<'r> Resolve<'r> for Resolver<'r> {
 #[cfg(test)]
 mod tests;
 
+impl Miss {
+    /// Whether this is the absence of a field the renderer computes and no row declares: `id` of
+    /// any row, and `citation` of a `reference` row. It answers nothing here and is no fault of
+    /// what asked.
+    pub fn is_computed_field(&self) -> bool {
+        matches!(
+            self,
+            Miss::NoField { row, field }
+                if field == "id" || (field == "citation" && row.kind() == "reference")
+        )
+    }
+}
+
 impl std::fmt::Display for Miss {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {

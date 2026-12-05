@@ -1654,10 +1654,7 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
     //
     // The rule is the one the code already applies when it chooses which word
     // to print: what is reported as ERROR blocks, what is reported as a warning
-    // does not. The one reclassification is `registry_scope::verdict`: a finding
-    // that is a reference to a row (`GateScope::WhenChanged`) is a warning on a
-    // run that does not change the file holding the reference, and an error on
-    // one that does. Every other finding is an error on every run.
+    // does not. Every finding of the registry is an error on every run.
     let mut registry_errors = 0usize;
 
     // Printed and counted by one function, shared with the commit gate.
@@ -1736,18 +1733,12 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
         if !unresolved.is_empty() {
             let total: usize = unresolved.iter().map(|(_, v)| v.len()).sum();
             // A dangling reference is an error on the design's own rung ("both mean the
-            // registry is lying"), but a reference to a row gates the run that changes the
-            // citing file, like a row citing a missing row (`registry_scope`). The citing file
-            // is the template the document is generated from; a computed document has none and
-            // the finding gates every run.
+            // registry is lying") on every run; the finding names the template the document is
+            // generated from, where it has one.
             //
             // Reported at the output rather than per render path, because several paths
             // generate documents and two of them silently did not resolve references at all.
-            let changed = registry_scope::Changed::of_run(mode, &cfg.repo_root);
             let mut findings = Vec::new();
-            // Which of them gates which run is `registry_scope::dangling`'s to say.
-            let namespaces: std::collections::BTreeSet<&str> =
-                cfg.registry_kinds.iter().map(|k| k.name.as_str()).collect();
             for (file, found) in &unresolved {
                 let template = plan.iter().find_map(|p| {
                     match &p.source {
@@ -1762,16 +1753,14 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
                     .filter(|e| is_reference(e))
                     .map(String::as_str)
                     .collect();
-                findings.extend(registry_scope::dangling(
+                findings.extend(registry_report::dangling(
                     file,
                     &refs,
                     template.as_deref(),
-                    &namespaces,
                     registry::RegistryEnv::roots(&cfg),
                 ));
             }
-            let (gated, _) = registry_scope::report(findings, &changed);
-            registry_errors += gated;
+            registry_errors += registry_report::report(findings);
             if total > refs_unresolved {
                 eprintln!(
                     "  warning: {} placeholder(s) rendered literally in {} document(s). Not \
@@ -2305,13 +2294,8 @@ fn registry_gate(
         return 0;
     }
     let mut errors = 0usize;
-    // A finding blocks unless its own `gate` says otherwise. Only a reference to a row is scoped
-    // (`GateScope::WhenChanged`): it blocks the run that changes the file holding the citation and
-    // is a warning elsewhere. Everything else, duplicate identifiers, cycles, provenance,
-    // declarations, values, blocks every run. `registry_scope::report` is the one place that
-    // decides it.
-    let changed = registry_scope::Changed::of_run(mode, &cfg.repo_root);
-    let mut demoted = 0usize;
+    // Every finding blocks every run: `registry_report::report` is the one place that prints and
+    // counts them.
     eprintln!("--- registry ---");
     let schemas = registry::generate_schemas(&cfg.repo_root, &cfg.mock_dir, &cfg.registry_kinds);
     if schemas > 0 {
@@ -2328,13 +2312,10 @@ fn registry_gate(
     // and which findings this run blocks on.
     let config_text = std::fs::read_to_string(&cfg.config_path);
     let checked = registry::check(cfg, registry, view, cycles, config_text.as_deref().ok());
-    // The references the files of this run hold: what the run changes, or all where it changes
-    // nothing. They are asked of the resolver, as the rows' own are.
+    // The references the templates and documents hold, asked of the resolver as the rows' own are.
     let mut findings = checked.findings;
-    findings.extend(reference_files::findings(cfg, registry, view, &changed));
-    let (gated, warned) = registry_scope::report(findings, &changed);
-    errors += gated;
-    demoted += warned;
+    findings.extend(reference_files::findings(cfg, registry, view));
+    errors += registry_report::report(findings);
     // A warning by default, and the choice is deliberate under the rule
     // stated above: what prints ERROR blocks, and an inert key does not stop
     // the registry from being correct. It stops the author from knowing their
@@ -2364,14 +2345,14 @@ fn registry_gate(
                     Level::Info | Level::Warn => {
                         eprintln!(
                             "{}",
-                            registry_scope::printed(&f, registry_scope::Verdict::Warning)
+                            registry_report::printed(&f, registry_report::Verdict::Warning)
                         );
                     },
                     Level::Error => {
                         errors += 1;
                         eprintln!(
                             "{}",
-                            registry_scope::printed(&f, registry_scope::Verdict::Error)
+                            registry_report::printed(&f, registry_report::Verdict::Error)
                         );
                     },
                 }
@@ -2387,12 +2368,6 @@ fn registry_gate(
                 cfg.config_path.display()
             );
         },
-    }
-    if demoted > 0 {
-        eprintln!(
-            "  {demoted} finding(s) reported as warnings: no changed file carries them. They \
-             gate the commit that next changes the file they are in."
-        );
     }
     errors
 }

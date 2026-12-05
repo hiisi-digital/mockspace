@@ -155,7 +155,10 @@ impl<'a> RegistryWriter<'a> {
                 resolve_data(&reg, cfg.roots(), cfg.repo_root(), cfg.docs_dir(), cfg);
             found.extend(validate_row_references(&view, &kinds));
             let resolver = Resolver::for_env(&reg, cfg);
-            found.extend(References::new(&resolver, &view, cfg.roots()).in_rows(&kinds));
+            found.extend(
+                References::new(&resolver, &view, cfg.roots())
+                    .in_rows(&kinds, &crate::unresolved::from_disk),
+            );
             found.extend(validate_provenance(
                 cfg.repo_root(),
                 cfg.roots(),

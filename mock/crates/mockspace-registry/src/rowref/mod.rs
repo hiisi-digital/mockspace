@@ -102,7 +102,6 @@ fn malformed_slug(row: &TextRow, field: &str, item: &str, hint: String) -> Regis
         ),
         source:  Some(row.source.clone()),
         line:    Some(row.line),
-        gate:    GateScope::Always,
     }
 }
 
