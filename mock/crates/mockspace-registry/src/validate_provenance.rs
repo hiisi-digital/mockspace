@@ -167,8 +167,8 @@ pub fn validate_provenance(
                                 p.render(),
                                 p.path_text()
                             ),
-                            Anchor::Lines(n, _) => format!(
-                                "{}: `{}` points past the end of {} ({n} requested). Line citations only stay true in a root that does not change; declare the root frozen or cite a heading.",
+                            Anchor::Lines(_, hi) => format!(
+                                "{}: `{}` points past the end of {} ({hi} requested). Line citations only stay true in a root that does not change; declare the root frozen or cite a heading.",
                                 row.qualified(),
                                 p.render(),
                                 p.path_text()
@@ -189,3 +189,11 @@ pub fn validate_provenance(
 #[cfg(test)]
 #[path = "validate_extension_tests.rs"]
 mod extension_tests;
+
+#[cfg(test)]
+#[path = "validate_fragile_tests.rs"]
+mod fragile_tests;
+
+#[cfg(test)]
+#[path = "validate_span_tests.rs"]
+mod span_tests;

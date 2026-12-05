@@ -6,7 +6,7 @@
 //! One vocabulary of what the declarations and the registry refuse.
 
 use super::carrier::Place;
-use super::row::RowId;
+use super::row::{Origin, RowId};
 
 /// A refusal, carrying everything it names. [`Refusal::kind`] is the finding kind it reports as.
 #[derive(Clone, Debug, PartialEq)]
@@ -196,6 +196,49 @@ pub enum Refusal {
         readings: usize,
         place:    Place,
     },
+    /// A space with no name, or one the fold makes no name of.
+    UnnamedSpace {
+        origin: Origin,
+    },
+    /// A space named like a kind, so a reference's first name would read two ways.
+    SpaceNamedLikeAKind {
+        space: String,
+    },
+    /// A space named like a citation root.
+    SpaceNamedLikeARoot {
+        space: String,
+    },
+    /// Two spaces or more under one name, every one of them.
+    SpaceNamedTwice {
+        space:   String,
+        origins: Vec<Origin>,
+    },
+    /// An expression whose answer is not of its field's type, naming both.
+    AnswerOfWrongType {
+        kind:     String,
+        key:      String,
+        field:    String,
+        declared: String,
+        answered: String,
+        place:    Place,
+    },
+    /// An expression that answers nothing, and why.
+    UnresolvedExpression {
+        kind:  String,
+        key:   String,
+        field: String,
+        expr:  String,
+        why:   String,
+        place: Place,
+    },
+    /// A field whose answer leads back to itself, with the fields on the way.
+    ExpressionCycle {
+        kind:    String,
+        key:     String,
+        field:   String,
+        through: Vec<String>,
+        place:   Place,
+    },
 }
 
 impl Refusal {
@@ -295,6 +338,27 @@ impl Refusal {
             Refusal::UnfoldableId {
                 ..
             } => "unfoldable-id",
+            Refusal::UnnamedSpace {
+                ..
+            } => "unnamed-space",
+            Refusal::SpaceNamedLikeAKind {
+                ..
+            } => "space-named-like-a-kind",
+            Refusal::SpaceNamedLikeARoot {
+                ..
+            } => "space-named-like-a-root",
+            Refusal::SpaceNamedTwice {
+                ..
+            } => "space-named-twice",
+            Refusal::AnswerOfWrongType {
+                ..
+            } => "answer-of-wrong-type",
+            Refusal::UnresolvedExpression {
+                ..
+            } => "unresolved-expression",
+            Refusal::ExpressionCycle {
+                ..
+            } => "expression-cycle",
         }
     }
 }

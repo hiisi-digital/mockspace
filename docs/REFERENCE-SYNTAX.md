@@ -86,6 +86,24 @@ name is the leaf. A key with no such reading, or more than one, is refused as
 `unfoldable-id`. The folded fields are never written: one written on the row is
 refused as `folded-field-written`.
 
+## Spaces
+
+A registry is of one space, and may read others into it. Each space has a name: its
+own is the config's `project_name`, and a space read into it goes by the name it is
+read under. That name is the space's row for itself, and `{{ other }}` written in a
+space that reads `other` names that space.
+
+A reference into another space starts with that space's name: `other::note::time`.
+A space read by another names only itself that way, never the space reading it or a
+third, so nothing it writes reaches up or across. A space may not be named like a
+namespace or a root, since the first name of a reference would then read two ways,
+and two spaces may not share a name.
+
+A reference with no space's name in front is a plain id, and it means the space it is
+written in. A space's own references therefore mean the same whether it is read alone
+or read by another, and a plain id written in a space read by another never names a
+row of the space reading it. There is no setting for it.
+
 ## Roots
 
 `reg` is the registry. `mock` is the mock directory and `live` is the
@@ -417,7 +435,9 @@ registry's own stores and writes it back to that ref, never into the tree.
 An operation is a name and one query in parentheses. `refsto` is reserved by the syntax, and `pathof` and `sourcesof` are
 mockspace's own, each taking one query: `{{ pathof(mock::design::12) }}`. The postfix
 chain after a finished operation, `{{ pathof(crates::store).dir() }}`, is mockspace's too
-and is no part of the syntax, which has no step after an operation. The
+and is no part of the syntax, which has no step after an operation. `refsto(<id>)`
+answers the rows citing a row, through every field a namespace declares as a
+reference, each with the field it cites in. The
 syntax also has sets (`{a, b}`), wildcards (`*`, `**`) and constraints (`<name>`); a reference here is a plain path of
 names, so each of those is refused where a row or a citation is expected.
 
@@ -446,6 +466,19 @@ range `value-out-of-bounds`, and an expression that does not parse
 `malformed-expression`. Over the whole set: `duplicate-id`, `id-is-a-branch`,
 `unfoldable-id` and `folded-field-written`. A row refused for one field is
 reported and kept out; the other rows of its file stand.
+
+The spaces a registry reads are checked too, and each refusal is a finding: a space
+with no name is `unnamed-space`, one named like a namespace or a root
+`space-named-like-a-kind` or `space-named-like-a-root`, and two under one name
+`space-named-twice`.
+
+A field written as one whole expression is answered on request with a value of the
+field's type: an answer of another type is `answer-of-wrong-type`, one that answers
+nothing `unresolved-expression`, a field whose answer leads back to itself
+`expression-cycle`, and an answer is held to the field's bounds and closed set as a
+written value is. Those refusals go to whoever asked for the answers. No check asks
+yet, so none of them is reported, and nothing resolves an expression when the
+registry is loaded.
 
 The JSON Schema generated from the declarations is what an editor reads, for
 completion and for marking a value as it is typed. It gates nothing.

@@ -1,0 +1,50 @@
+383fef2 chore: lock src changelist 202612051440-ixih
+e6bb65c docs: name the files the source changelist adds
+a135569 docs: regenerate the registry document
+e6f82c6 feat: answer every id by one resolver over the spaces a registry reads
+c082271 docs: write the source changelist of one resolver of ids
+e2b4d1a chore: lock doc changelist 202612051440-ixih
+51c35c1 docs: design one resolver of ids and the spaces it reads
+62454d1 docs: open the round of one resolver of ids
+ef99625 docs: record what the trunk holds of one resolver of ids
+80ef137 feat: give a registry finding its line and read rows by one reader
+0c93321 docs: regenerate the registry document
+020c2e2 chore: close design round 202612051407
+5a5da31 chore: lock src changelist 202612051407
+4c49d83 style: format `migrate_refs_bytes_tests.rs`
+3ec3167 fix: word one parse refusal for the merge scan and the strings reader
+2d78b43 chore: lock doc changelist 202612051407
+d447e17 docs: word one parse refusal for both readers
+bfcc12d Merge remote-tracking branch 'origin/dev'
+5f73d50 chore: close design round 202612051330
+8ed40a1 chore: lock src changelist 202612051332
+bc51c0f fix: print a finding's place once and read strings through the reader
+1e1f21d chore: lock doc changelist 202612051330
+995526c docs: file and design the found defects of round 202612051246
+0166705 feat: print the facts of a tree with `mockspace-facts`
+6ed5f96 docs: word the search of a round without the word it searches for
+8abfee7 chore: regenerate generated files after merge
+3e933ec Merge remote-tracking branch 'origin/dev'
+ae0a47f chore: close design round 202612051302
+0a9eea2 chore: lock src changelist 202612051303
+ad36f5a fix: pair a loose key with its file and quote table keys
+5f3f4d7 chore: lock doc changelist 202612051302
+69ceb08 docs: pair a loose key with its file and quote table keys
+ef9c26e docs: file the topic of the second read and reword the round files
+e792502 chore: close design round 202612051246
+2da5157 chore: lock src changelist 202612051248
+8fb917e feat: give each finding its line and cut merges via `tomlfuse-parse`
+db3cbf9 chore: lock doc changelist 202612051246
+f971181 docs: design the merge driver's reader, the eighth law and a finding's line
+050922b docs: file the topic of rows split across files and where a finding points
+cd5035d research: say what the trunk holds of table files merging into rows
+77a7547 chore: close design round 202612051223
+680297b chore: lock src changelist 202612051223
+4093ccd docs: name the attributes the round removes without quoting them
+6335118 refactor: take no allow in the facts crate or its tests
+d3da595 chore: commit the header of `.taplo.toml` as the engine writes it
+bb8becb chore: lock doc changelist 202612051223
+c07ad80 docs: open the round that removes the allows
+d7be6b5 docs: file the topic that removes the allows
+19061d0 chore: close design round 202612051207
+1c6898e chore: lock src changelist 202612051208

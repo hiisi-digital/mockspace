@@ -95,6 +95,12 @@ pub const FINDING_KINDS: &[&str] = &[
     "duplicate-id",
     "id-is-a-branch",
     "unfoldable-id",
+    // Refused by the resolver, of the spaces a registry read. The refusals of a row's answers are
+    // no finding kinds: no check asks for a row's answers.
+    "unnamed-space",
+    "space-named-like-a-kind",
+    "space-named-like-a-root",
+    "space-named-twice",
 ];
 
 /// Keys a `[ref.roots.<name>]` table may carry. Mirrors `RawRefRoot`.

@@ -475,8 +475,11 @@ pub enum Location {
 
 #[path = "refpath_listing.rs"]
 mod listing;
+#[path = "refpath_passage.rs"]
+mod passage;
 use listing::listing;
 pub use listing::{CacheScope, cache_scope, dir_reads};
+use passage::heading_line;
 
 /// Every file under `dir` that `names` reach, the last name being the file's own.
 fn walk(dir: &Path, names: &[String], out: &mut Vec<PathBuf>) {
@@ -502,28 +505,23 @@ pub fn heading_in(file: &Path, name: &str) -> Option<(usize, String)> {
     let text = fs::read_to_string(file).ok()?;
     let mut fences = mockspace_refnames::Fences::new();
     let mut found = text.lines().enumerate().filter_map(|(i, l)| {
-        let trimmed = l.trim_start();
-        if !fences.prose(l) || !trimmed.starts_with('#') {
+        if !fences.prose(l) {
             return None;
         }
-        let title = trimmed.trim_start_matches('#').trim();
+        let (_, title) = heading_line(l)?;
         (heading_name(title).as_deref() == Some(name)).then(|| (i + 1, forge_slug(title)))
     });
     let one = found.next()?;
     found.next().is_none().then_some(one)
 }
 
-/// The line an anchor stands at in `file`: a heading's line, or the first line of a span that is
-/// inside the file.
+/// The line an anchor stands at in `file`: the line its passage starts at, so a heading's line or
+/// the first line of a span inside the file. `None` where the anchor stands for no passage.
 #[must_use]
 pub fn resolve_anchor(file: &Path, anchor: &Anchor) -> Option<usize> {
-    match anchor {
-        Anchor::Lines(lo, hi) => {
-            let count = fs::read_to_string(file).ok()?.lines().count() as u64;
-            (*hi <= count).then(|| usize::try_from(*lo).ok()).flatten()
-        },
-        Anchor::Heading(name) => heading_in(file, name).map(|(line, _)| line),
-    }
+    let text = fs::read_to_string(file).ok()?;
+    let (from, _) = anchor.span(&text)?;
+    Some(text.get(.. from)?.matches('\n').count() + 1)
 }
 
 #[cfg(test)]

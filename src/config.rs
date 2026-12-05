@@ -1106,6 +1106,7 @@ impl Config {
             (toml_path.display().to_string(), toml_content.clone()),
             raw.registry.take().unwrap_or_default(),
             raw.ref_cfg.as_ref().map_or(&no_roots, |r| &r.roots),
+            Some(project_name.clone()),
         );
         Ok(Config {
             mock_dir,

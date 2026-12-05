@@ -37,6 +37,9 @@ pub trait RegistryEnv {
     fn prose_roots(&self) -> &BTreeMap<String, String>;
     /// Roots whose citations are dropped from generated documents.
     fn internal_roots(&self) -> &BTreeSet<String>;
+    /// The name of the space the registry is of, the config's `project_name`, by which a reference
+    /// names it. `None` where the config names none.
+    fn space(&self) -> Option<&str>;
     /// The stores of this project's registry: its directory, with each `[[registry.store]]`
     /// directory mounted on its ref.
     fn registry_stores(&self) -> Result<crate::RegistryStores, crate::RegistryStoreError> {
@@ -68,6 +71,8 @@ pub struct Env {
     pub frozen_roots:   BTreeSet<String>,
     pub prose_roots:    BTreeMap<String, String>,
     pub internal_roots: BTreeSet<String>,
+    /// The space's own name, the config's `project_name`.
+    pub space:          Option<String>,
 }
 
 impl RegistryEnv for Env {
@@ -108,6 +113,10 @@ impl RegistryEnv for Env {
 
     fn internal_roots(&self) -> &BTreeSet<String> {
         &self.internal_roots
+    }
+
+    fn space(&self) -> Option<&str> {
+        self.space.as_deref()
     }
 }
 
@@ -165,9 +174,10 @@ pub struct RegistryDecl {
 #[derive(Default, serde::Deserialize)]
 #[serde(default)]
 struct Declared {
-    registry: RegistryDecl,
+    project_name: Option<String>,
+    registry:     RegistryDecl,
     #[serde(rename = "ref")]
-    refs:     DeclaredRefs,
+    refs:         DeclaredRefs,
 }
 
 #[derive(Default, serde::Deserialize)]
@@ -230,6 +240,7 @@ impl Env {
         config: (String, String),
         registry: RegistryDecl,
         ref_roots: &BTreeMap<String, RefRoot>,
+        space: Option<String>,
     ) -> Self {
         let mock_rel = mock_dir
             .strip_prefix(&repo_root)
@@ -251,6 +262,7 @@ impl Env {
         Self {
             config,
             stores: registry.store,
+            space,
             roots,
             frozen_roots: named(|v| v.frozen).collect(),
             prose_roots: ref_roots
@@ -290,6 +302,7 @@ impl Env {
             config,
             declared.registry,
             &declared.refs.roots,
+            declared.project_name,
         ))
     }
 }

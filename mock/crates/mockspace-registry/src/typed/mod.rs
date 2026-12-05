@@ -92,5 +92,6 @@ pub use registry::*;
 pub use row::*;
 pub use table::*;
 pub use text::*;
+pub(crate) use typing::Misfit;
 pub use value::*;
 pub use written::{WrittenString, strings_written};

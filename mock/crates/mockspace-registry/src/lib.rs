@@ -70,6 +70,7 @@ mod refs;
 mod render;
 mod resolve;
 mod resolved;
+pub mod resolver;
 mod rowref;
 mod stores;
 #[cfg(any(test, feature = "test-support"))]
@@ -91,6 +92,7 @@ pub use refs::*;
 pub use render::*;
 pub use resolve::*;
 pub use resolved::*;
+pub use resolver::Resolver;
 pub use rowref::*;
 pub use stores::*;
 pub use typed::*;
