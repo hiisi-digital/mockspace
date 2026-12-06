@@ -50,10 +50,14 @@ pub struct Graph {
     pub members:         Vec<String>,
     /// What a bare `cargo test` in the workspace root reaches.
     pub default_members: Vec<String>,
+    /// The directory cargo gives as the workspace's root, empty where the metadata
+    /// did not say.
+    pub workspace_root:  PathBuf,
 }
 
 impl Graph {
-    /// Asks cargo.
+    /// Asks cargo, and keeps of the members those at or under `mock_dir` where the
+    /// workspace's root is a directory above it.
     pub fn read(mock_dir: &Path) -> Result<Graph, String> {
         let out = crate::entry::cargo_gate::cargo(mock_dir, &["metadata", "--format-version", "1"])
             .output()
@@ -64,7 +68,48 @@ impl Graph {
                 String::from_utf8_lossy(&out.stderr).trim()
             ));
         }
-        Graph::from_metadata(&String::from_utf8_lossy(&out.stdout))
+        Graph::from_metadata(&String::from_utf8_lossy(&out.stdout)).map(|g| g.within(mock_dir))
+    }
+
+    /// The manifest cargo took as the workspace's, where the metadata named its root, and
+    /// `<mock_dir>/Cargo.toml` where it did not.
+    pub fn manifest(&self, mock_dir: &Path) -> PathBuf {
+        if self.workspace_root.as_os_str().is_empty() {
+            mock_dir.join("Cargo.toml")
+        } else {
+            self.workspace_root.join("Cargo.toml")
+        }
+    }
+
+    /// The graph for the mock directory's members tree.
+    ///
+    /// Where the workspace's root is the mock directory, the graph as cargo gave it. Where
+    /// it is a directory above, the members are those at or under `mock_dir`, and the default
+    /// members are the same: a manifest that is also a package has that package alone for
+    /// its default, and the members of a workspace that lists a launcher beside `mock/` are
+    /// not the mock's. The packages are not narrowed, since a dependency edge may leave
+    /// the members tree.
+    pub fn within(mut self, mock_dir: &Path) -> Graph {
+        let resolved = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+        if self.workspace_root.as_os_str().is_empty()
+            || resolved(&self.workspace_root) == resolved(mock_dir)
+        {
+            return self;
+        }
+        let under = resolved(mock_dir);
+        let kept: Vec<String> = self
+            .members
+            .iter()
+            .filter(|m| {
+                self.packages
+                    .get(*m)
+                    .is_some_and(|p| resolved(&p.dir).starts_with(&under))
+            })
+            .cloned()
+            .collect();
+        self.default_members = kept.clone();
+        self.members = kept;
+        self
     }
 
     /// The graph out of `cargo metadata --format-version 1`. A package from a
@@ -155,6 +200,7 @@ impl Graph {
             None => graph.members.clone(),
         };
         graph.default_members.sort();
+        graph.workspace_root = PathBuf::from(v["workspace_root"].as_str().unwrap_or_default());
         Ok(graph)
     }
 
@@ -221,6 +267,48 @@ mod tests {
             pkg("v", ""),
             r#"{"id":"serde","name":"serde","source":"registry+https://github.com/rust-lang/crates.io-index","manifest_path":"/registry/serde/Cargo.toml","dependencies":[]}"#,
         )
+    }
+
+    /// A root that is a package and a workspace: the package `r` at the root, `m` under `mock/`
+    /// and `l` beside it, with the root package alone as the default.
+    fn rooted(root: &str) -> String {
+        let pkg = |id: &str, at: &str| {
+            format!(
+                r#"{{"id":"{id}","name":"{id}","source":null,"manifest_path":"{at}/Cargo.toml","dependencies":[]}}"#
+            )
+        };
+        format!(
+            r#"{{"packages":[{},{},{}],"workspace_members":["r","m","l"],"workspace_default_members":["r"],"workspace_root":"{root}"}}"#,
+            pkg("r", "/w"),
+            pkg("m", "/w/mock/crates/m"),
+            pkg("l", "/w/launcher"),
+        )
+    }
+
+    #[test]
+    fn a_root_that_is_a_package_is_narrowed_to_the_members_under_mock() {
+        let g = Graph::from_metadata(&rooted("/w")).unwrap().within(Path::new("/w/mock"));
+        assert_eq!(g.members, vec!["m"], "the root package and the launcher are not the mock's");
+        assert_eq!(g.default_members, vec!["m"], "the root package alone is not the default");
+        assert!(g.packages.contains_key("l"), "a package outside the members tree stays an edge target");
+        assert_eq!(g.manifest(Path::new("/w/mock")), PathBuf::from("/w/Cargo.toml"));
+    }
+
+    #[test]
+    fn a_workspace_root_at_the_mock_directory_is_left_whole() {
+        let whole = Graph::from_metadata(&rooted("/w/mock")).unwrap();
+        let g = whole.clone().within(Path::new("/w/mock"));
+        assert_eq!(g, whole);
+        assert_eq!(g.members, vec!["l", "m", "r"]);
+        assert_eq!(g.default_members, vec!["r"]);
+    }
+
+    #[test]
+    fn a_graph_that_names_no_root_is_left_whole_and_its_manifest_is_the_mock_directorys() {
+        let json = rooted("/w").replace(r#","workspace_root":"/w""#, "");
+        let whole = Graph::from_metadata(&json).unwrap();
+        assert_eq!(whole.clone().within(Path::new("/w/mock")), whole);
+        assert_eq!(whole.manifest(Path::new("/w/mock")), PathBuf::from("/w/mock/Cargo.toml"));
     }
 
     #[test]
