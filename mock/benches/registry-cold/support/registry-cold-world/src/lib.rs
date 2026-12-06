@@ -8,7 +8,9 @@ use std::process::Command;
 use std::sync::{Mutex, OnceLock};
 
 /// The engine's verdict store, its own source compiled here, so the warm arm opens and reads the
-/// store a run of the engine does.
+/// store a run of the engine does. The bench tree is rerun when the files of a crate a bench
+/// manifest takes by path move, and the engine's file named below is in none of them: a change to the engine's store alone
+/// does not rerun the bench tree, and `cargo mock test --benches` asks for it.
 #[path = "../../../../../../src/lint/verdicts.rs"]
 pub mod verdicts;
 
