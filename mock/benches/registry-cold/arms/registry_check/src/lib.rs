@@ -1,6 +1,6 @@
 //! `registry-cold`, arm `registry_check`: `registry_cold_world::registry_check` over the world of the
-//! point, today's check of the registry with nothing kept. The world is made once per point and
-//! process, in the untimed setup.
+//! point, the check of the registry from nothing, with no index kept. The world is made once per
+//! point and process, in the untimed setup.
 
 use mockspace_bench_core::{FfiBenchCall, abi_hash, timed};
 use registry_cold_world::{registry_check, world};

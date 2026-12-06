@@ -1,24 +1,32 @@
-//! The world the arms of `registry-cold` read: a project with a generated registry on disk, made
-//! once per point and process in the untimed setup, and the two cold builds over its row files.
-//!
-//! The project is in no repository, so the registry's store tracks nothing and today's check reads
-//! every file, as it does on every run; muisti's repository index walks the same files.
+//! The world the arms of `registry-cold` read: a project with a generated registry on disk, its row
+//! files staged in a work tree, made once per point and process in the untimed setup, and the two
+//! checks of it, from nothing and through a warm index.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::{Mutex, OnceLock};
 
-use mockspace_registry::{Env, TextView, check, load_registry_for};
-use muisti::repo::{DocClass, RepoIndex, Root};
+use mockspace::lint::verdicts::DiskVerdicts;
+use mockspace_registry::{
+    Env,
+    Kinds,
+    RegistryEnv,
+    TextView,
+    check,
+    load_registry_for,
+    load_registry_kept,
+};
+use mockspace_verdicts::VerdictCache;
 
-/// A generated project: its mock directory, the config's text, and how many rows and files the
-/// registry holds.
+/// A generated project: its repository, its mock directory, where its verdict store is kept, the
+/// config's text, and how many rows the registry holds.
 pub struct World {
+    pub repo:     PathBuf,
     pub mock_dir: PathBuf,
+    pub store:    PathBuf,
     pub config:   String,
     pub rows:     usize,
-    pub files:    usize,
 }
 
 const ROWS_A_FILE: usize = 50;
@@ -39,11 +47,24 @@ pub fn world(n: usize) -> &'static World {
         .or_insert_with(|| Box::leak(Box::new(make(n))))
 }
 
+fn git(dir: &Path, args: &[&str]) {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_INDEX_FILE")
+        .output()
+        .expect("git runs");
+    assert!(out.status.success(), "git {args:?}");
+}
+
 fn make(n: usize) -> World {
     let kinds = kinds_at(n);
     let root = std::env::temp_dir().join(format!("registry-cold-world-{}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
-    let mock_dir = root.join("mock");
+    let repo = root.join("repo");
+    let mock_dir = repo.join("mock");
     let mut config = String::from("project_name = \"world\"\ncrate_prefix = \"world\"\n\n");
     for k in 0 .. kinds {
         config.push_str(&format!(
@@ -68,25 +89,26 @@ fn make(n: usize) -> World {
             (i / kinds) * kinds + k
         ));
     }
-    let mut files = 0;
     for (k, rows) in by_kind.iter().enumerate() {
         let dir = mock_dir.join("registry").join(format!("k{k}"));
         std::fs::create_dir_all(&dir).expect("the world's directory");
         for (f, chunk) in rows.chunks(ROWS_A_FILE).enumerate() {
             std::fs::write(dir.join(format!("f{f}.toml")), chunk.concat())
                 .expect("a file of the world");
-            files += 1;
         }
     }
+    git(&repo, &["init", "-q"]);
+    git(&repo, &["add", "-A"]);
     World {
+        repo,
         mock_dir,
+        store: root.join("verdicts"),
         config,
         rows: n,
-        files,
     }
 }
 
-/// Today's check of the registry, cold: every file read, gathered, closed and checked, with no
+/// The check of the registry from nothing: every file read, gathered, closed and checked, with no
 /// index kept. 1 where it gave every row and found nothing.
 pub fn registry_check(w: &World) -> u64 {
     let env = Env::from_dir(&w.mock_dir).expect("the world's config reads");
@@ -96,16 +118,18 @@ pub fn registry_check(w: &World) -> u64 {
     u64::from(view.len() == w.rows && checked.findings.is_empty())
 }
 
-/// muisti's repository index, cold: a new index file, the registry's directory walked into it with
-/// the word-only ranking. 1 where every file was added.
-pub fn muisti_repo_index(w: &World) -> u64 {
-    static RUN: AtomicUsize = AtomicUsize::new(0);
-    let dir = w.mock_dir.with_file_name("index");
-    let db = dir.join(format!("{}.sqlite", RUN.fetch_add(1, Ordering::Relaxed)));
-    let mut index = RepoIndex::open(&db).expect("the index opens");
-    let root = Root::walked(w.mock_dir.join("registry"), "", DocClass::Canon);
-    let refreshed = index.refresh(&[root], None).expect("the index refreshes");
-    drop(index);
-    let _ = std::fs::remove_dir_all(&dir);
-    u64::from(refreshed.added == w.files)
+/// The same check through the registry index the engine's verdict store keeps: the store opened,
+/// the registry loaded through it, closed and checked. 1 where it gave every row, found nothing,
+/// and read no source, which holds once a load has warmed the store.
+pub fn registry_index_warm(w: &World) -> u64 {
+    let store = DiskVerdicts::open_in(&w.store, &w.repo, "registry-cold");
+    let env = Env::from_dir(&w.mock_dir).expect("the world's config reads");
+    let kinds = Kinds::from_layers(&env.declarations()).0;
+    let stores = env.registry_stores().expect("the world's stores");
+    let kept = store.as_ref().map(|s| s as &dyn VerdictCache);
+    let (reg, reads) =
+        load_registry_kept(&stores, &kinds, None, kept).expect("the world's registry loads");
+    let view = TextView::of(&reg);
+    let checked = check(&env, &reg, &view, &[], Some(&w.config));
+    u64::from(view.len() == w.rows && checked.findings.is_empty() && reads.read() == 0)
 }

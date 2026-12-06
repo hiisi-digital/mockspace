@@ -10,8 +10,8 @@ path = "src/lib.rs"
 
 [dependencies]
 mockspace-registry = { path = "../../../../crates/mockspace-registry" }
-# The second arm: the repository index of muisti, built with its word-only ranking, so no model is
-# fetched or run. Pinned by revision; its document handlers are left out, since it reads TOML here.
-muisti = { git = "https://github.com/orgrinrt/muisti", rev = "7a1b1cc753c48d0975ed5ac83b5a7b9eef106bc8", default-features = false }
+# The engine, for its verdict store, which keeps the registry index the warm arm checks through.
+mockspace = { path = "../../../../.." }
+mockspace-verdicts = { path = "../../../../../verdicts" }
 
 [workspace]

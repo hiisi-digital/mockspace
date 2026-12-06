@@ -1,12 +1,14 @@
-# A cold build over one generated registry, two ways: today's check of the registry, every file read,
-# gathered, closed and checked with no index kept; and muisti's repository index, a new index file
-# with the registry's directory walked into it under the word-only ranking. Points are rows: 100,
-# 1000 and 10000 over three kinds, and 3000 over fifteen. The arms output 1 where each built what it
-# should, so they agree by construction and a wrong build fails validation. The world is generated
-# on disk in the untimed setup; the muisti arm removes its index file inside the timed run.
-title = "registry-cold: today's registry check and muisti's repository index, built cold"
+# One generated registry checked two ways: from nothing, every file read, gathered, closed and
+# checked with no index kept; and through the registry index the engine's verdict store keeps,
+# warmed by one load in the untimed setup, the store opened inside the timed run as a run of the
+# engine opens it. Points are rows: 100, 1000 and 10000 over three kinds, and 3000 over fifteen.
+# The row files are staged in a work tree, so git's index vouches for every one. The arms output 1
+# where each checked what it should, and the warm arm only where it read no source, so they agree
+# by construction and a wrong check fails validation. The world is generated on disk in the
+# untimed setup. A run of an arm since withdrawn stays under the bench's results as it was written.
+title = "registry-cold: the registry check from nothing and through a warm index"
 workload = "default"
-arms = ["registry_check", "muisti_repo_index"]
+arms = ["registry_check", "registry_index_warm"]
 points = [100, 1000, 3000, 10000]
 baseline = "registry_check"
 may_differ = false
