@@ -374,10 +374,11 @@ pub fn git_init(root: &Path) {
     git_in_dir(root, &["init", "-q", "-b", "dev"]);
 }
 
-/// A bare repository as `origin`, beside the work tree at `root`, with everything committed so far
-/// pushed to it.
+/// A bare repository as `origin`, inside the git directory of the work tree at `root`, so nothing is
+/// written outside the root and nothing the tree lists, with everything committed so far pushed to
+/// it.
 pub fn push_base(root: &Path) {
-    let remote = root.parent().unwrap().join("remote.git");
+    let remote = root.join(".git").join("remote.git");
     let remote = remote.to_str().unwrap();
     git_in_dir(root, &["init", "-q", "--bare", remote]);
     git_in_dir(root, &["remote", "add", "origin", remote]);

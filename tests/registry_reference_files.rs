@@ -4,8 +4,8 @@
 //--------------------------------------------------------------------------------------------------
 
 //! Which files the gates read for references to rows: the ones git tracks, whole, whatever their
-//! size. An untracked file and an ignored one are not read, a link to a directory above is not
-//! followed, and a link to a file is not read. Each arm has its control, the same fault in a tracked
+//! size. An untracked file and an ignored one are not read, and a link is read as the tracked file
+//! of the tree it reaches or said not read. Each arm has its control, the same fault in a tracked
 //! file, which is red, so that the quiet arms are not a gate that reads nothing. A tracked file that
 //! cannot be read, missing from the working tree or not UTF-8 in its path or its text, is never
 //! passed over: it fails the commit gate, the push gate and a plain run, named.
@@ -54,28 +54,66 @@ fn an_untracked_file_and_an_ignored_one_are_not_read_and_a_tracked_one_is() {
     assert!(red_at(&gate(&tmp, "--strict"), "research/tracked.md:3:"));
 }
 
+/// A tracked link to a file git tracks in the tree is read as that file, under its own path, once,
+/// whether the file is among those a run reads or not, and says nothing of its own. A tracked link
+/// to anything else, a document outside the tree or a directory, is said not read, naming the link,
+/// and what it reaches is not read. A link whose name holds no references is not looked at.
 #[test]
-fn a_link_to_a_directory_above_ends_and_is_not_followed_and_a_link_to_a_file_is_not_read() {
+fn a_link_to_a_tracked_file_is_read_as_that_file_and_any_other_link_is_said_not_read() {
     assert!(taplo_present(), "taplo absent: the schema check fails every arm without it");
     let tmp = repo(&[("research/note.md", FAULT)]);
+    write(&tmp.root.join("TOP.md"), "# Top\n\nSee {{ slot::attop }} here.\n");
+    let outside = mockspace_manifest::scratch::tempdir().unwrap();
+    write(&outside.path().join("target.md"), "x {{ slot::vialink }}\n");
+    std::fs::create_dir_all(outside.path().join("d")).unwrap();
     std::os::unix::fs::symlink("../..", tmp.mock("research/up")).unwrap();
     std::os::unix::fs::symlink("note.md", tmp.mock("research/copy.md")).unwrap();
+    std::os::unix::fs::symlink("../../TOP.md", tmp.mock("research/top.md")).unwrap();
+    std::os::unix::fs::symlink(outside.path().join("target.md"), tmp.mock("research/link.md")).unwrap();
+    std::os::unix::fs::symlink(outside.path().join("d"), tmp.mock("research/dirlink.md")).unwrap();
     common::git_in_dir(&tmp.root, &["add", "-A"]);
-    let out = gate(&tmp, "--commit");
-    assert!(red_at(&out, "research/note.md:3:"), "{}", stderr(&out));
-    let err = stderr(&out);
-    assert!(!err.contains("research/up/"), "a link to a directory was followed: {err}");
-    assert!(!err.contains("copy.md"), "a link to a file was read: {err}");
-    let said = err.lines().filter(|l| l.contains("[unresolved-reference]")).count();
-    assert_eq!(said, 1, "one fault is said once: {err}");
+    let commit_gate = gate(&tmp, "--commit");
     commit(&tmp);
-    let out = plain(&tmp);
-    assert!(red_at(&out, "research/note.md:3:"), "{}", stderr(&out));
-    let said = stderr(&out)
-        .lines()
-        .filter(|l| l.contains("[unresolved-reference]"))
-        .count();
-    assert_eq!(said, 1, "a plain run read a file through a link: {}", stderr(&out));
+    for (name, out) in [("commit", commit_gate), ("plain", plain(&tmp))] {
+        let err = stderr(&out);
+        assert!(red_at(&out, "research/note.md:3:"), "{name}: {err}");
+        assert!(red_at(&out, "TOP.md:3:"), "{name}: the file a link reaches was not read: {err}");
+        let said = err.lines().filter(|l| l.contains("[unresolved-reference]")).count();
+        assert_eq!(said, 2, "{name}: each fault is said once, under its own path: {err}");
+        for link in ["research/link.md", "research/dirlink.md"] {
+            assert!(
+                err.lines().any(|l| l.contains("ERROR [references-not-read]") && l.contains(link)),
+                "{name}: {link} was passed over: {err}"
+            );
+        }
+        assert!(!err.contains("vialink"), "{name}: a file outside the tree was read: {err}");
+        assert!(!err.contains("research/up"), "{name}: a link to a directory was followed: {err}");
+        assert!(!err.contains("copy.md"), "{name}: a link said something of its own: {err}");
+    }
+}
+
+/// The files a commit gate reads are the ones the index lists, and their text is the working
+/// tree's, the limit of every gate of the engine: a fault staged and put right in the working tree
+/// passes, and a fault only in the working tree is red. The push gate reads the working tree too, so
+/// a committed fault put right there and not committed passes.
+#[test]
+fn a_gate_judges_the_text_of_the_working_tree() {
+    assert!(taplo_present(), "taplo absent: the schema check fails every arm without it");
+    const GOOD: &str = "# Note\n\nSee {{ slot::display }} here.\n";
+    let staged = repo(&[("research/note.md", GOOD)]);
+    stage(&staged, "research/note.md", FAULT);
+    write(&staged.mock("research/note.md"), GOOD);
+    assert!(quiet(&gate(&staged, "--commit")), "{}", stderr(&gate(&staged, "--commit")));
+    let on_disk = repo(&[("research/note.md", GOOD)]);
+    stage(&on_disk, "research/other.md", "# Other\n");
+    write(&on_disk.mock("research/note.md"), FAULT);
+    assert!(red_at(&gate(&on_disk, "--commit"), "research/note.md:3:"));
+    let pushed = repo(&[("research/note.md", GOOD)]);
+    push_base(&pushed.root);
+    stage(&pushed, "research/note.md", FAULT);
+    commit(&pushed);
+    write(&pushed.mock("research/note.md"), GOOD);
+    assert!(quiet(&gate(&pushed, "--strict")), "{}", stderr(&gate(&pushed, "--strict")));
 }
 
 /// The commit gate, then the push gate and a plain run after the commit, each failing on a file
