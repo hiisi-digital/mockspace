@@ -24,10 +24,12 @@ pub(crate) struct Headers {
 impl Headers {
     /// The headers of `bytes`: each line whose first characters past its indent are `[[`, its name
     /// running to the first `]]`, trimmed of spaces and tabs and unquoted. A dotted or escaped
-    /// name, or a header with no closing `]]`, is one this reading cannot name alone.
+    /// name, or a header with no closing `]]`, is one this reading cannot name alone. The text is
+    /// read past one leading byte order mark, as the carrier's parser reads it.
     pub(crate) fn of(bytes: &[u8]) -> Self {
         let mut out = Self::default();
         let text = String::from_utf8_lossy(bytes);
+        let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
         for line in text.lines() {
             let Some(rest) = line.trim_start_matches([' ', '\t']).strip_prefix("[[") else {
                 continue;
