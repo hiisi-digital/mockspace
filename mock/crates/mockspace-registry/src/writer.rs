@@ -148,7 +148,7 @@ impl<'a> RegistryWriter<'a> {
             .filter(|(r, _)| on_ref || changed.contains(r) || changed.is_empty())
             .map(|(r, t)| (r.clone(), t.clone().map(String::into_bytes)))
             .collect();
-        let reg = gathered(self.stores.root(), read, &kinds, None);
+        let reg = gathered(self.stores.root(), read, &kinds);
         let mut found = validate(&reg);
         if on_ref {
             let (view, cycles) =

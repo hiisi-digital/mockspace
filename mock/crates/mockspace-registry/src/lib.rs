@@ -61,6 +61,7 @@
 pub mod append;
 mod check;
 mod env;
+mod index;
 pub mod legacy_refs;
 mod load;
 pub mod merge;
@@ -85,6 +86,7 @@ use std::path::{Path, PathBuf};
 
 pub use check::*;
 pub use env::*;
+pub use index::{Reads, load_registry_kept};
 pub use load::*;
 pub use model::*;
 pub use refpath::*;
@@ -112,7 +114,11 @@ pub const GENERATED_MARKER: &str = "AUTO-GENERATED: DO NOT EDIT DIRECTLY";
 ///
 /// The alternative, a query path with a syntax of its own, would be two
 /// languages to learn and two resolvers to keep in agreement.
-pub fn cmd_query(cfg: &dyn RegistryEnv, expr: &str) -> std::process::ExitCode {
+pub fn cmd_query(
+    cfg: &dyn RegistryEnv,
+    expr: &str,
+    kept: Option<&dyn mockspace_verdicts::VerdictCache>,
+) -> std::process::ExitCode {
     use std::process::ExitCode;
 
     if expr.trim().is_empty() {
@@ -135,7 +141,7 @@ pub fn cmd_query(cfg: &dyn RegistryEnv, expr: &str) -> std::process::ExitCode {
     let (kinds, _) = Kinds::from_layers(&cfg.declarations());
     let registry = match cfg
         .registry_stores()
-        .and_then(|s| load_registry_for_expr_from(&s, &kinds, expr))
+        .and_then(|s| load_registry_for_expr_from(&s, &kinds, expr, kept))
     {
         Ok(r) => r,
         Err(e) => {

@@ -215,6 +215,8 @@ fn an_append_in_the_tree_asks_the_delegate_and_without_one_writes_the_file() {
     let file = cfg.mock_dir.join("registry/ticket/t.toml");
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(&file, ROW).unwrap();
+    // a file of the tree is a source once tracked
+    mockspace_store::test_support::git(&cfg.repo_root, &["add", "-A"]);
     super::step(&cfg, &["ticket::one", "answers", "plain"]).unwrap();
     assert!(
         std::fs::read_to_string(&file)

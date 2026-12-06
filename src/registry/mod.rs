@@ -143,6 +143,28 @@ pub fn build_view(reg: &TextView, namespaces: &Kinds) -> mockspace_lint_rules::R
     mockspace_lint_rules::RegistryView::new(rows, reverse_edges(reg, namespaces))
 }
 
+/// The engine's keeper of the registry index: its verdict store, under the identity the run's lints
+/// are saved under, so one store holds both and opening one never sweeps the other's away.
+pub fn keeper(cfg: &Config, identity: &str) -> Option<crate::lint::verdicts::DiskVerdicts> {
+    crate::lint::verdicts::DiskVerdicts::open(&cfg.repo_root, identity)
+}
+
+/// The registry of a run, loaded once through its index kept by [`keeper`], and what the load read.
+pub fn load_for_run(
+    cfg: &Config,
+    identity: &str,
+) -> Result<(Registry<Closed>, Reads), RegistryStoreError> {
+    let kept = keeper(cfg, identity);
+    let (kinds, _) = Kinds::from_layers(&cfg.declarations());
+    load_registry_kept(
+        &cfg.registry_stores()?,
+        &kinds,
+        None,
+        kept.as_ref()
+            .map(|k| k as &dyn mockspace_lint_rules::verdict::VerdictCache),
+    )
+}
+
 /// The finding kinds the engine emits beside the registry crate's (`FINDING_KINDS`): what only a
 /// rendered document can show, which a tool that renders none never finds.
 pub const RENDER_FINDING_KINDS: &[&str] = &["dangling-reference"];

@@ -863,7 +863,13 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
                     .nth(1)
                     .map(String::as_str)
                     .unwrap_or("");
-                return registry::cmd_query(&cfg, expr);
+                let kept = registry::keeper(&cfg, &pack.identity);
+                return registry::cmd_query(
+                    &cfg,
+                    expr,
+                    kept.as_ref()
+                        .map(|k| k as &dyn mockspace_lint_rules::verdict::VerdictCache),
+                );
             },
             "links" => {
                 let id = args
@@ -1235,6 +1241,21 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
         );
     }
 
+    // --- The registry, once a run ---
+    // Loaded once through its index, kept with the lints' verdicts, and read by every step of the
+    // run after this: the lints, the gate and the documents. Nothing between here and the
+    // documents writes a registry file.
+    let registry = match registry::load_for_run(&cfg, &pack.identity) {
+        Ok((r, reads)) => {
+            eprintln!("--- registry index: {reads} ---");
+            r
+        },
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::FAILURE;
+        },
+    };
+
     // --- Lints ---
     if !generate_only {
         eprintln!("--- running lints ---");
@@ -1242,15 +1263,9 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
         // The registry, flattened once for both arms. A repo lint checking it gets
         // the same rows and the same reverse edges a document's `refsto` resolves
         // against, rather than a second reading of the same files.
-        let lint_registry = match registry::load_registry_for(&cfg) {
-            Ok(r) => r,
-            Err(e) => {
-                eprintln!("error: {e}");
-                return ExitCode::FAILURE;
-            },
-        };
-        let lint_registry_view =
-            registry::build_view(&registry::TextView::of(&lint_registry), &cfg.registry_kinds);
+        let lint_registry = &registry;
+        let lint_text = registry::TextView::of(lint_registry);
+        let lint_registry_view = registry::build_view(&lint_text, &cfg.registry_kinds);
         // The panel ledger lives here rather than in the lint crate, so the answer
         // is computed once and handed over, the same way the registry view is.
         let open_panels: Vec<String> = crate::panel::load_all(&cfg.mock_dir)
@@ -1297,13 +1312,7 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
         //     than a weaker check.
         if lint_only {
             let registry_errors = mockspace_lint_rules::timing::time("phase:registry-gate", || {
-                registry_gate(
-                    &cfg,
-                    &lint_registry,
-                    &registry::TextView::of(&lint_registry),
-                    &[],
-                    mode,
-                )
+                registry_gate(&cfg, lint_registry, &lint_text, &[], mode)
             });
             if registry_errors > 0 {
                 eprintln!("registry check failed: {registry_errors} error(s)");
@@ -1600,16 +1609,9 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
     }
 
     // --- Registry ---
-    // Loaded before the passthrough templates because they resolve references
-    // against it. A project declaring no namespaces gets an empty registry and
-    // every step below is a no-op.
-    let registry = match registry::load_registry_for(&cfg) {
-        Ok(r) => r,
-        Err(e) => {
-            eprintln!("error: {e}");
-            return ExitCode::FAILURE;
-        },
-    };
+    // The run's one load, made before the lints, is what the passthrough templates resolve
+    // references against. A project declaring no namespaces has an empty registry and every step
+    // below is a no-op.
 
     // The index is built before ANY reference resolves, including the ones
     // held inside row data. Resolving data against an empty index was the

@@ -23,6 +23,9 @@ renki-config = "=0.0.3-rc.1"
 notko = "=0.0.1"
 # The names of a reference, folded and read plain, as every mockspace crate reads them.
 mockspace-refnames = { path = "../mockspace-refnames" }
+# The seam a store of saved verdicts is plugged in by: the registry index is kept through it, by
+# whichever keeper the caller implements.
+mockspace-verdicts = { path = "../../../verdicts" }
 serde = { version = "1", features = ["derive"] }
 toml_edit = { version = "0.22", features = ["serde"] }
 

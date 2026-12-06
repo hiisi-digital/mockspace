@@ -13,7 +13,9 @@ use super::refusal::Refusal;
 /// Where a row was read: the file, from the space's root, and the line. Carried with the row and
 /// never compared. A carrier outside the crate builds one, so it has a public constructor:
 /// forging one moves where a reader looks, never what a row is.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub struct Place {
     file: String,
     line: u32,
@@ -44,7 +46,7 @@ impl fmt::Display for Place {
 
 /// One row as a carrier read it: the kind and the key as the form spells them, never as a field,
 /// and every field written, a second of one name included.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct RawRow {
     pub kind:   String,
     /// The key as written, where the row wrote one.
