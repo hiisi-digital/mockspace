@@ -3,23 +3,62 @@
 // SPDX-License-Identifier: MPL-2.0     https://mozilla.org/MPL/2.0        contact@hiisi.digital
 //--------------------------------------------------------------------------------------------------
 
-use super::resolved::{Found, row_fields, table_cells};
+use super::resolved::{Found, table_cells};
 use super::*;
-use crate::resolver::Computed;
+use crate::resolver::{Resolver, Target};
 
-/// Resolve every `{{ ... }}` reference in a rendered document.
+/// What an expression is resolved against: the resolver, which answers what a reference to a row
+/// names, the rows as text, whose values a page shows, and where the project and its documents
+/// stand.
+pub(crate) struct Ctx<'a> {
+    pub(crate) resolver: &'a Resolver<'a>,
+    pub(crate) view:     &'a TextView,
+    roots:               &'a BTreeMap<String, String>,
+    folded:              BTreeSet<String>,
+    repo_root:           &'a Path,
+    docs_dir:            &'a Path,
+    cfg:                 &'a dyn RegistryEnv,
+}
+
+impl<'a> Ctx<'a> {
+    pub(crate) fn new(
+        resolver: &'a Resolver<'a>,
+        view: &'a TextView,
+        roots: &'a BTreeMap<String, String>,
+        repo_root: &'a Path,
+        docs_dir: &'a Path,
+        cfg: &'a dyn RegistryEnv,
+    ) -> Self {
+        Ctx {
+            resolver,
+            view,
+            roots,
+            folded: crate::unresolved::folded_roots(roots),
+            repo_root,
+            docs_dir,
+            cfg,
+        }
+    }
+
+    /// The id a placeholder's expression names, when it is a reference to a row.
+    fn row_path(&self, expr: &str) -> Option<String> {
+        crate::unresolved::row_path(expr, &self.folded)
+    }
+}
+
+/// Resolve every `{{ ... }}` reference in a rendered document, against `pages`.
 ///
-/// One pass over one syntax, replacing what were three: row references, field
-/// references, whole-table embeds, and file citations are all placeholder
-/// expressions distinguished by their shape rather than by their delimiters.
+/// One pass over one syntax: row references, field references, whole-table embeds, and file
+/// citations are all placeholder expressions distinguished by their shape. The placeholders are
+/// those [`crate::placeholders`] reads, the one reader the gates read through too, and a reference
+/// to a row is presented as the resolver answers it.
 ///
 /// An expression that resolves to nothing is left exactly as written, braces
 /// and all, so the validator reports it and the reader sees an obvious
 /// unresolved reference rather than a plausible-looking wrong one.
 pub fn resolve_all(
     text: &str,
-    kinds: &Kinds,
-    reg: &TextView,
+    pages: &Pages<'_>,
     roots: &BTreeMap<String, String>,
     repo_root: &Path,
     docs_dir: &Path,
@@ -30,39 +69,45 @@ pub fn resolve_all(
     // reference inside a row's field is already inlined by the time a table
     // carrying it expands, and re-running over the output would only find
     // references a document wrote about itself.
-    resolve_once(text, kinds, reg, roots, repo_root, docs_dir, cfg)
+    let ctx = Ctx::new(
+        pages.resolver(),
+        pages.view(),
+        roots,
+        repo_root,
+        docs_dir,
+        cfg,
+    );
+    resolve_once(text, &ctx)
 }
 
-fn resolve_once(
-    text: &str,
-    kinds: &Kinds,
-    reg: &TextView,
-    roots: &BTreeMap<String, String>,
-    repo_root: &Path,
-    docs_dir: &Path,
-    cfg: &dyn RegistryEnv,
-) -> String {
+/// `text` with each placeholder read rewritten at its own bytes, each line that dropped one tidied.
+fn resolve_once(text: &str, ctx: &Ctx<'_>) -> String {
+    let found = crate::placeholders(text);
+    let mut next = found.iter().peekable();
     let mut out = String::with_capacity(text.len());
-    let mut fences = mockspace_refnames::Fences::new();
-    for (i, line) in text.lines().enumerate() {
+    let mut at = 0;
+    for (i, line) in text.split_inclusive('\n').enumerate() {
+        let start = at;
+        at += line.len();
+        let body = line.strip_suffix('\n').unwrap_or(line);
+        let end = start + body.strip_suffix('\r').unwrap_or(body).len();
         if i > 0 {
             out.push('\n');
         }
-        if !fences.prose(line) {
-            out.push_str(line);
-            continue;
-        }
-        let mut rewritten = line.to_string();
-        let mut dropped_any = false;
-        for (token, expr) in placeholder_exprs(line) {
-            if let Some(rep) = resolve_expr(&expr, kinds, reg, roots, repo_root, docs_dir, cfg) {
-                if rep.is_empty() {
-                    dropped_any = true;
-                }
-                rewritten = rewritten.replace(&token, &rep);
+        let (mut rewritten, mut from, mut dropped) = (String::new(), start, false);
+        while let Some(p) = next.next_if(|p| p.span.end <= end) {
+            rewritten.push_str(&text[from .. p.span.start]);
+            match resolve_expr(p.expr, ctx) {
+                Some(rep) => {
+                    dropped |= rep.is_empty();
+                    rewritten.push_str(&rep);
+                },
+                None => rewritten.push_str(p.whole(text)),
             }
+            from = p.span.end;
         }
-        if dropped_any {
+        rewritten.push_str(&text[from .. end]);
+        if dropped {
             rewritten = tidy_after_drop(&rewritten);
         }
         out.push_str(&rewritten);
@@ -376,117 +421,78 @@ fn parse_predicate(arg: &str) -> Option<(String, String, bool)> {
     Some((f.trim().to_string(), v.trim().to_string(), true))
 }
 
-/// Where the named thing is declared: the file to open to change it.
-fn resolve_pathof(
-    expr: &str,
-    kinds: &Kinds,
-    reg: &TextView,
-    repo_root: &Path,
-    cfg: &dyn RegistryEnv,
-) -> Option<String> {
-    let parts = crate::names(expr).unwrap_or_default();
-
-    if parts.first() == Some(&CRATE_ROOT) && parts.len() == 2 {
-        return cfg
-            .crate_dir(parts[1])
-            .map(|dir| rel_to_repo(&dir, repo_root));
-    }
-
-    let mut segs = parts.clone();
-    if segs.first() == Some(&REGISTRY_ROOT) {
-        segs.remove(0);
-    }
-    if segs.len() == 2 && kinds.get(segs[0]).is_some() {
-        let row = reg.get(&format!(
-            "{}::{}",
-            crate::typed::fold_name(segs[0]),
-            segs[1]
-        ))?;
-        return Some(rel_to_repo(&row.source, repo_root));
-    }
-
-    // A citation names a file, and that file is where the thing is.
-    let r = FileRef::parse(expr)?;
-    if cfg.internal_roots().contains(&r.root) {
-        return Some(String::new());
-    }
-    let rel = cfg.roots().get(&r.root)?;
-    match r.locate(&repo_root.join(rel)) {
-        Location::Found(target) => Some(rel_to_repo(&target, repo_root)),
+/// The row the resolver answers for `expr`, when `expr` names one and it answers a row.
+fn row_named<'a>(expr: &str, ctx: &Ctx<'a>) -> Option<crate::RowRef<'a>> {
+    let path = ctx.row_path(expr)?;
+    match ctx.resolver.resolve(&Origin::Own, &path) {
+        Ok(Target::Row(row)) => Some(row),
         _ => None,
     }
 }
 
-/// What the named thing rests on: its provenance, resolved as citations.
+/// Where the named thing is declared: the file to open to change it.
+fn resolve_pathof(expr: &str, ctx: &Ctx<'_>) -> Option<String> {
+    let parts = crate::names(expr).unwrap_or_default();
+    if parts.first() == Some(&CRATE_ROOT) && parts.len() == 2 {
+        return ctx
+            .cfg
+            .crate_dir(parts[1])
+            .map(|dir| rel_to_repo(&dir, ctx.repo_root));
+    }
+    if ctx.row_path(expr).is_some() {
+        let row = row_named(expr, ctx)?;
+        return Some(rel_to_repo(Path::new(row.place().file()), ctx.repo_root));
+    }
+
+    // A citation names a file, and that file is where the thing is.
+    let r = FileRef::parse(expr)?;
+    if ctx.cfg.internal_roots().contains(&r.root) {
+        return Some(String::new());
+    }
+    let rel = ctx.cfg.roots().get(&r.root)?;
+    match r.locate(&ctx.repo_root.join(rel)) {
+        Location::Found(target) => Some(rel_to_repo(&target, ctx.repo_root)),
+        _ => None,
+    }
+}
+
+/// What the named row rests on: its provenance, resolved as citations.
 ///
 /// Each entry goes through ordinary citation resolution, so an internal root
 /// drops here too rather than leaking through a second door.
-fn resolve_sourcesof(
-    expr: &str,
-    kinds: &Kinds,
-    reg: &TextView,
-    roots: &BTreeMap<String, String>,
-    repo_root: &Path,
-    docs_dir: &Path,
-    cfg: &dyn RegistryEnv,
-) -> Option<String> {
-    let mut segs = crate::names(expr).ok()?;
-    if segs.first() == Some(&REGISTRY_ROOT) {
-        segs.remove(0);
-    }
-    if segs.len() != 2 || kinds.get(segs[0]).is_none() {
-        return None;
-    }
-    let row = reg.get(&format!(
-        "{}::{}",
-        crate::typed::fold_name(segs[0]),
-        segs[1]
-    ))?;
-    let raw = row.fields.get("provenance")?;
+fn resolve_sourcesof(expr: &str, ctx: &Ctx<'_>) -> Option<String> {
+    let row = row_named(expr, ctx)?;
+    let text = crate::pages::text_of(row, ctx.view);
+    let raw = text.fields.get("provenance")?;
     let rendered: Vec<String> = crate::refpath::list(raw)
-        .filter_map(|c| resolve_expr(c, kinds, reg, roots, repo_root, docs_dir, cfg))
+        .filter_map(|c| resolve_expr(c, ctx))
         .filter(|r| !r.is_empty())
         .collect();
     Some(rendered.join(", "))
 }
 
-/// What references the named row, resolved as links to the referring rows.
-///
-/// The inverse of a typed row-reference field, derived rather than stored. A
-/// row states what it points at; nothing states what points at it, so there is
-/// no second list to fall out of step with the first.
+/// What references the named row, resolved as links to the referring rows: the rows the resolver
+/// answers for `refsto`, each once, in the order of their ids.
 ///
 /// This is the direction most questions are asked in. A field typed `slot`
 /// lets a row say which slot it answers; `refsto(slot::display)` is how a
 /// reader finds out whether anything answers that slot at all, and an empty
-/// result is the finding rather than an absence of one.
-fn resolve_refsto(
-    expr: &str,
-    kinds: &Kinds,
-    reg: &TextView,
-    roots: &BTreeMap<String, String>,
-    repo_root: &Path,
-    docs_dir: &Path,
-    cfg: &dyn RegistryEnv,
-) -> Option<Vec<String>> {
-    let mut segs = crate::names(expr).ok()?;
-    if segs.first() == Some(&REGISTRY_ROOT) {
-        segs.remove(0);
-    }
-    if segs.len() != 2 || kinds.get(segs[0]).is_none() {
+/// result is the finding rather than an absence of one. A row that does not exist is no row with
+/// no referrers, and answers nothing.
+fn resolve_refsto(expr: &str, ctx: &Ctx<'_>) -> Option<Vec<String>> {
+    let path = ctx.row_path(expr)?;
+    let Ok(Target::Citing(rows)) = ctx
+        .resolver
+        .resolve(&Origin::Own, &format!("refsto({path})"))
+    else {
         return None;
-    }
-    let qualified = format!("{}::{}", crate::typed::fold_name(segs[0]), segs[1]);
-    // A row that does not exist is not a row with no referrers. Returning an
-    // empty list for it would answer a question about nothing, and the empty
-    // answer is the one a reader is most likely to act on.
-    reg.get(&qualified)?;
-    Some(
-        super::referrers(reg, kinds, &qualified)
-            .into_iter()
-            .filter_map(|q| resolve_expr(&q, kinds, reg, roots, repo_root, docs_dir, cfg))
-            .collect(),
-    )
+    };
+    let citing: BTreeSet<String> = rows
+        .iter()
+        .filter(|c| *c.row.id().origin() == Origin::Own)
+        .map(|c| format!("{}::{}", c.row.id().kind(), c.row.id().key()))
+        .collect();
+    Some(citing.iter().filter_map(|q| resolve_expr(q, ctx)).collect())
 }
 
 /// A path as the repository sees it, which is how a document should name one.
@@ -497,16 +503,8 @@ fn rel_to_repo(path: &Path, repo_root: &Path) -> String {
         .replace('\\', "/")
 }
 
-fn resolve_expr(
-    expr: &str,
-    kinds: &Kinds,
-    reg: &TextView,
-    roots: &BTreeMap<String, String>,
-    repo_root: &Path,
-    docs_dir: &Path,
-    cfg: &dyn RegistryEnv,
-) -> Option<String> {
-    resolve_typed(expr, kinds, reg, roots, repo_root, docs_dir, cfg).map(|r| r.to_markdown())
+pub(crate) fn resolve_expr(expr: &str, ctx: &Ctx<'_>) -> Option<String> {
+    found(expr, ctx).map(|r| r.to_markdown())
 }
 
 /// A namespace's whole table, as a value.
@@ -521,63 +519,40 @@ fn table_of(ns: &Kind, reg: &TextView) -> Found {
 
 /// What an expression resolves to, before anything decides how to show it.
 ///
-/// The markdown wrapper below is what documents use. `cargo mock query` uses
-/// this directly, so a table can be aligned for a terminal instead of piped for
-/// a parser, and both are answering the identical lookup.
-pub fn resolve_typed(
-    expr: &str,
-    kinds: &Kinds,
-    reg: &TextView,
-    roots: &BTreeMap<String, String>,
-    repo_root: &Path,
-    docs_dir: &Path,
-    cfg: &dyn RegistryEnv,
-) -> Option<Found> {
+/// A reference to a row is asked of the resolver and presented as it answers; this decides
+/// nothing about a row itself. The rest is a crate, a whole table or a citation by path.
+pub(crate) fn found(expr: &str, ctx: &Ctx<'_>) -> Option<Found> {
     // A postfix chain narrows whatever the expression resolved to:
     // `pathof(crates::store).dir()`. Split off first, so the base expression is
     // resolved by the ordinary path and the methods only ever see a string.
     if let Some((base, methods)) = split_methods(expr) {
-        let value = resolve_typed(&base, kinds, reg, roots, repo_root, docs_dir, cfg)?;
-        return apply_methods(value, &methods);
+        return apply_methods(found(&base, ctx)?, &methods);
     }
 
-    // Two questions that are not the same one.
-    //
-    // `pathof(x)` is where x is DECLARED: the file to open to change it. For a
-    // registry row that is the TOML it sits in, which is what a rule telling an
-    // agent where to edit actually needs.
-    //
-    // `sourcesof(x)` is what x RESTS ON: its provenance. Plural, because
-    // provenance is an array and a claim usually has several sources.
+    // `pathof(x)` is where x is DECLARED: the file to open to change it. `sourcesof(x)` is what x
+    // RESTS ON: its provenance, plural, because a claim usually has several sources.
     if let Some(inner) = crate::operation(expr, "pathof") {
-        return resolve_pathof(inner, kinds, reg, repo_root, cfg).map(Found::Path);
+        return resolve_pathof(inner, ctx).map(Found::Path);
     }
     if let Some(inner) = crate::operation(expr, "refsto") {
-        return resolve_refsto(inner, kinds, reg, roots, repo_root, docs_dir, cfg).map(Found::List);
+        return resolve_refsto(inner, ctx).map(Found::List);
     }
-
     if let Some(inner) = crate::operation(expr, "sourcesof") {
-        return resolve_sourcesof(inner, kinds, reg, roots, repo_root, docs_dir, cfg).map(
-            |joined| {
-                Found::List(
-                    joined
-                        .split(", ")
-                        .filter(|s| !s.is_empty())
-                        .map(str::to_string)
-                        .collect(),
-                )
-            },
-        );
+        let joined = resolve_sourcesof(inner, ctx)?;
+        return Some(Found::List(
+            joined
+                .split(", ")
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .collect(),
+        ));
     }
 
     let parts = crate::names(expr).unwrap_or_default();
-
     if parts.first() == Some(&CRATE_ROOT) && parts.len() == 2 {
         // A crate reference. Checked like any other: a crate that does not
-        // exist is reported rather than linked into nothing, which is what
-        // turns a crate mention in prose from a string into something the
-        // build verifies.
-        return resolve_crate_ref(parts[1], cfg, docs_dir).map(|link| {
+        // exist is reported rather than linked into nothing.
+        return resolve_crate_ref(parts[1], ctx.cfg, ctx.docs_dir).map(|link| {
             Found::Citation {
                 // The crate as the project spells it, which the reference does not: it names the
                 // crate in the standard's character set, so `my_crate` shows as `my-crate`.
@@ -593,124 +568,19 @@ pub fn resolve_typed(
         });
     }
 
-    // A namespace addressed directly: `law::keys` rather than `reg::law::keys`.
-    //
-    // The `reg::` prefix carried no information. Slot zero is either a declared
-    // root or a declared namespace, and the two cannot collide (a collision is
-    // reported as a configuration error), so the prefix only made every
-    // reference four characters longer and read as ceremony. It still resolves,
-    // because thousands of references were written with it.
-    //
-    // Rewritten into the prefixed form rather than handled separately, so there
-    // is one resolution path and the two spellings cannot diverge.
-    // A namespace alone renders its whole table: `{{ task }}`. Placeholders
-    // have already been substituted by the time this runs, so a single segment
-    // that names a namespace can only mean the namespace.
-    if parts.len() == 1 {
-        return kinds.get(parts[0]).map(|ns| table_of(ns, reg));
+    if let Some(path) = ctx.row_path(expr) {
+        return crate::pages::answer(&path, ctx);
     }
 
-    if parts.first().is_some_and(|p| kinds.get(p).is_some()) && parts.len() >= 2 {
-        // The kind goes behind the registry's root folded: only a root may be written in the
-        // host's naming, and past `reg` the kind is no root.
-        let kind = crate::typed::fold_name(parts[0]);
-        let rewritten = format!("{}::{kind}::{}", REGISTRY_ROOT, parts[1 ..].join("::"));
-        return resolve_typed(&rewritten, kinds, reg, roots, repo_root, docs_dir, cfg);
-    }
-
-    if parts.first() == Some(&REGISTRY_ROOT) {
-        return match parts.len() {
-            // A whole namespace: its table, inline.
-            2 => kinds.get(parts[1]).map(|ns| table_of(ns, reg)),
-            // A row, or a field on it.
-            3 | 4 if parts[1] == "reference" => {
-                let qualified = format!("{}::{}", parts[1], parts[2]);
-                let row = reg.get(&qualified)?;
-                kinds.get("reference")?;
-
-                // `Computed` names the fields no row declares: `::id` is the key, `::citation`
-                // the full form below. Everything else is a real field.
-                match parts.get(3).map(|f| (Computed::of("reference", f), f)) {
-                    Some((Some(Computed::Id), _)) => return Some(Found::Field(row.key.clone())),
-                    Some((None, f)) => return row.fields.get(*f).cloned().map(Found::Field),
-                    _ => {},
-                }
-
-                // A short form by default, the full one on request. They differ
-                // in width: a sources column carrying four hundred full citations
-                // is unreadable, while the same citation in prose wants its
-                // title. Default to the form that fits everywhere. There is no
-                // page for either to link to, so the citation is its text alone.
-                let text =
-                    if parts.len() == 4 { format_citation(row) } else { short_citation(row) };
-                Some(Found::Citation {
-                    text,
-                    link: None,
-                })
-            },
-            3 | 4 => {
-                let qualified = format!("{}::{}", parts[1], parts[2]);
-                let row = reg.get(&qualified)?;
-                let ns = kinds.get(row.kind.as_str())?;
-                if parts.len() == 4 {
-                    if Computed::of(&row.kind, parts[3]) == Some(Computed::Id) {
-                        return Some(Found::Field(row.key.clone()));
-                    }
-                    // An internal field reaches no document: the resolver answers it as withheld,
-                    // reported where it is written, and nothing stands in its place.
-                    if ns
-                        .fields
-                        .iter()
-                        .any(|f| f.name == parts[3] && f.visibility == FieldVisibility::Internal)
-                    {
-                        return Some(Found::Hidden);
-                    }
-                    // A field typed as a namespace holds slugs, and each is resolved
-                    // through the same path as the field's table cell, so a field
-                    // reference and the cell agree, and a slug that names no row is
-                    // reported rather than passed through.
-                    if let Some(target) =
-                        ns.fields.iter().find(|f| f.name == parts[3]).and_then(|f| {
-                            match &f.ty.scalar {
-                                Scalar::Row(t) => Some(t.as_str()),
-                                _ => None,
-                            }
-                        })
-                    {
-                        let raw = row.fields.get(parts[3])?;
-                        return Some(Found::List(
-                            crate::refpath::list(raw)
-                                .map(|slug| {
-                                    let expr = format!("{target}::{slug}");
-                                    // A slug that resolves to nothing keeps its
-                                    // reference form rather than vanishing. The
-                                    // table cell for the same datum emits the
-                                    // reference and is caught by the
-                                    // unresolved-token scan; dropping it here
-                                    // made one path loud and the other silent
-                                    // about the identical bad value, and a
-                                    // field of two slugs rendered as one.
-                                    resolve_expr(&expr, kinds, reg, roots, repo_root, docs_dir, cfg)
-                                        .unwrap_or_else(|| format!("{{{{ {expr} }}}}"))
-                                })
-                                .collect(),
-                        ));
-                    }
-                    return row.fields.get(parts[3]).cloned().map(Found::Field);
-                }
-                // A namespace declaring a value field renders that instead of a
-                // slug, so a constant states its number wherever it is named.
-                if let Some(v) = ns.value_field.as_ref().and_then(|f| row.fields.get(f)) {
-                    return Some(Found::Field(v.clone()));
-                }
-                Some(Found::Row {
-                    namespace: row.kind.clone(),
-                    slug:      row.key.clone(),
-                    fields:    row_fields(ns, row),
-                })
-            },
-            _ => None,
-        };
+    // A namespace alone renders its whole table, `task` or `reg::task`.
+    let kinds = ctx.resolver.registry().kinds();
+    match parts.as_slice() {
+        [ns] | [REGISTRY_ROOT, ns] => {
+            if let Some(kind) = kinds.get(ns) {
+                return Some(table_of(kind, ctx.view));
+            }
+        },
+        _ => {},
     }
 
     // Otherwise a file citation.
@@ -723,7 +593,7 @@ pub fn resolve_typed(
     // Empty rather than absent, so the parenthetical it may sit in is left for
     // `resolve_all` to tidy: a citation that was the only thing in its
     // parentheses would otherwise leave `()` behind.
-    if cfg.internal_roots().contains(&r.root) {
+    if ctx.cfg.internal_roots().contains(&r.root) {
         return Some(Found::Hidden);
     }
 
@@ -731,7 +601,7 @@ pub fn resolve_typed(
     // appears, because a generated document is also read internally and the
     // provenance is the point; what does not appear is the path, which is the
     // only part that leaks.
-    if let Some(label) = cfg.prose_roots().get(&r.root) {
+    if let Some(label) = ctx.cfg.prose_roots().get(&r.root) {
         let path = r.path_text();
         return Some(Found::Citation {
             text: match r.anchor() {
@@ -743,11 +613,11 @@ pub fn resolve_typed(
         });
     }
 
-    let rel = roots.get(&r.root)?;
-    let Location::Found(target) = r.locate(&repo_root.join(rel)) else {
+    let rel = ctx.roots.get(&r.root)?;
+    let Location::Found(target) = r.locate(&ctx.repo_root.join(rel)) else {
         return None;
     };
-    let link = relative_from(docs_dir, &target);
+    let link = relative_from(ctx.docs_dir, &target);
     let shown = format!("{}/{}", r.root, r.path_text());
     Some(match r.anchor() {
         // The link carries the slug a forge gives the heading it found, so the anchor a reader
@@ -775,142 +645,150 @@ pub fn resolve_typed(
     })
 }
 
-/// Resolve every reference held inside registry data, bottom-up.
+/// Resolve every reference held inside registry data, bottom-up, and give the pages every document
+/// is rendered against.
 ///
 /// Data stores templates and never resolved values, so a row's field may cite
 /// another row's field. Resolving depth-first from the leaves means a chain of
 /// any length settles in one traversal, where re-running a whole-document pass
-/// a fixed number of times silently caps how deep a chain may go.
+/// a fixed number of times silently caps how deep a chain may go. The rows a row is resolved after
+/// are those the resolver answers for its placeholders.
 ///
 /// The graph is acyclic in every sane registry, but nothing enforces that: two
 /// rows can reference each other, and such a graph has no leaves to start from.
 /// That case is detected and named rather than assumed away, because the
 /// alternative is a document that ships with unexplained placeholders and no
 /// clue which rows caused it.
-pub fn resolve_data(
-    registry: &Registry<Closed>,
+pub fn resolve_data<'r>(
+    registry: &'r Registry<Closed>,
     roots: &BTreeMap<String, String>,
     repo_root: &Path,
     docs_dir: &Path,
     cfg: &dyn RegistryEnv,
-) -> (TextView, Vec<RegistryFinding>) {
-    let kinds = registry.kinds();
+) -> (Pages<'r>, Vec<RegistryFinding>) {
+    let resolver = Resolver::for_env(registry, cfg);
     let text = TextView::of(registry);
-    let reg = &text;
-    let mut done: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
-    let mut findings = Vec::new();
-
-    // What every row's resolution reads and none changes, built once. The namespace index in
-    // particular lists every row of the registry, so a copy of it per row cost rows times
-    // registry. An ad-hoc spike on a real registry (outside the bench harness, no committed artifact) put it at seconds a run.
-    let ns_keys: BTreeSet<String> = kinds.iter().map(|k| k.name.clone()).collect();
-    // The view a row resolves against: the namespace index, and the rows it cites, put in and
-    // taken out for each row.
-    let mut view = reg.index_only();
-
-    for id in reg.ids() {
-        let mut path = Vec::new();
-        resolve_row(
-            id,
-            reg,
-            kinds,
-            &ns_keys,
-            &mut view,
-            roots,
-            repo_root,
-            docs_dir,
-            cfg,
-            &mut done,
-            &mut path,
-            &mut findings,
-        );
+    let mut walk = Walk {
+        reg:      &text,
+        done:     BTreeMap::new(),
+        findings: Vec::new(),
+        // The view a row resolves against: the namespace index, and the rows it cites, put in
+        // and taken out for each row, so no copy of the index is made per row.
+        view:     text.index_only(),
+    };
+    let base = Ctx::new(&resolver, &text, roots, repo_root, docs_dir, cfg);
+    for id in text.ids() {
+        walk.row(id, &base, &mut Vec::new());
     }
-
-    let mut out = reg.clone();
+    let Walk {
+        done,
+        findings,
+        ..
+    } = walk;
+    let mut out = text.clone();
     for (id, fields) in done {
         out.set_fields(&id, fields);
     }
-    (out, findings)
+    (Pages::new(resolver, out), findings)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn resolve_row(
-    id: &str,
-    reg: &TextView,
-    kinds: &Kinds,
-    ns_keys: &BTreeSet<String>,
-    view: &mut TextView,
-    roots: &BTreeMap<String, String>,
-    repo_root: &Path,
-    docs_dir: &Path,
-    cfg: &dyn RegistryEnv,
-    done: &mut BTreeMap<String, BTreeMap<String, String>>,
-    path: &mut Vec<String>,
-    findings: &mut Vec<RegistryFinding>,
-) {
-    if done.contains_key(id) {
-        return;
-    }
-    if path.iter().any(|p| p == id) {
-        // Name the whole cycle, not just the row we happened to re-enter: the
-        // fix is to break the loop somewhere, and that needs all of it visible.
-        let start = path.iter().position(|p| p == id).unwrap_or(0);
-        let mut cycle: Vec<String> = path[start ..].to_vec();
-        cycle.push(id.to_string());
-        findings.push(RegistryFinding {
-            kind: "reference-cycle",
-            message: format!(
-                "these rows reference each other in a loop and cannot be resolved: {}. Break the loop by inlining one side.",
-                cycle.join(" -> ")
-            ),
-            source: reg.get(id).map(|r| r.source.clone()),
-            line: reg.get(id).map(|r| r.line),
-        });
-        return;
-    }
-    let Some(row) = reg.get(id) else { return };
+/// The walk of `resolve_data`: what is settled, what it found, and the view a row resolves against.
+struct Walk<'a> {
+    reg:      &'a TextView,
+    done:     BTreeMap<String, BTreeMap<String, String>>,
+    findings: Vec<RegistryFinding>,
+    view:     TextView,
+}
 
-    // Resolve everything this row depends on first, so by the time its own
-    // fields are rewritten the values they cite are final.
-    path.push(id.to_string());
-    for value in row.fields.values() {
-        for (dep, _) in find_registry_refs(value, ns_keys) {
-            resolve_row(
-                &dep, reg, kinds, ns_keys, view, roots, repo_root, docs_dir, cfg, done, path,
-                findings,
-            );
+impl Walk<'_> {
+    /// The rows the placeholders of `row`'s fields answer, as `kind::key`, each once.
+    fn deps(row: &TextRow, ctx: &Ctx<'_>) -> BTreeSet<String> {
+        let own = |r: crate::RowRef<'_>| {
+            (*r.id().origin() == Origin::Own)
+                .then(|| format!("{}::{}", r.id().kind(), r.id().key()))
+        };
+        row.fields
+            .values()
+            .flat_map(|v| {
+                crate::placeholders(v)
+                    .into_iter()
+                    .map(|p| p.expr.to_string())
+            })
+            .filter_map(|expr| ctx.row_path(&expr))
+            .filter_map(|path| {
+                match ctx.resolver.resolve(&Origin::Own, &path) {
+                    Ok(Target::Row(r) | Target::Field(r, _)) => own(r),
+                    Err(crate::resolver::Miss::NoField {
+                        row: id,
+                        ..
+                    }) if *id.origin() == Origin::Own => {
+                        Some(format!("{}::{}", id.kind(), id.key()))
+                    },
+                    _ => None,
+                }
+            })
+            .collect()
+    }
+
+    fn row(&mut self, id: &str, base: &Ctx<'_>, path: &mut Vec<String>) {
+        if self.done.contains_key(id) {
+            return;
         }
-    }
-    path.pop();
+        let reg = self.reg;
+        if path.iter().any(|p| p == id) {
+            // Name the whole cycle, not just the row we happened to re-enter: the
+            // fix is to break the loop somewhere, and that needs all of it visible.
+            let start = path.iter().position(|p| p == id).unwrap_or(0);
+            let mut cycle: Vec<String> = path[start ..].to_vec();
+            cycle.push(id.to_string());
+            self.findings.push(RegistryFinding {
+                kind: "reference-cycle",
+                message: format!(
+                    "these rows reference each other in a loop and cannot be resolved: {}. Break the loop by inlining one side.",
+                    cycle.join(" -> ")
+                ),
+                source: reg.get(id).map(|r| r.source.clone()),
+                line: reg.get(id).map(|r| r.line),
+            });
+            return;
+        }
+        let Some(row) = reg.get(id) else { return };
+        let deps = Self::deps(row, base);
 
-    // Only the rows this one actually cites need to be settled, so the shared view holds
-    // those and nothing else. The recursion above is finished with the view before this
-    // row fills it, and nothing below recurses, so one view serves every row in turn.
-    view.clear_rows();
-    for value in row.fields.values() {
-        for (dep, _) in find_registry_refs(value, ns_keys) {
-            if view.get(&dep).is_some() {
-                continue;
-            }
+        // Resolve everything this row depends on first, so by the time its own
+        // fields are rewritten the values they cite are final.
+        path.push(id.to_string());
+        for dep in &deps {
+            self.row(dep, base, path);
+        }
+        path.pop();
+
+        // Only the rows this one actually cites need to be settled, so the shared view holds
+        // those and nothing else. The recursion above is finished with the view before this
+        // row fills it, and nothing below recurses, so one view serves every row in turn.
+        self.view.clear_rows();
+        for dep in deps {
             if let Some(v) = reg.get(&dep) {
                 let mut r = v.clone();
-                if let Some(f) = done.get(&dep) {
+                if let Some(f) = self.done.get(&dep) {
                     r.fields = f.clone();
                 }
-                view.lend_row(dep, r);
+                self.view.lend_row(dep, r);
             }
         }
+        let ctx = Ctx::new(
+            base.resolver,
+            &self.view,
+            base.roots,
+            base.repo_root,
+            base.docs_dir,
+            base.cfg,
+        );
+        let fields = row
+            .fields
+            .iter()
+            .map(|(k, v)| (k.clone(), resolve_once(v, &ctx)))
+            .collect();
+        self.done.insert(id.to_string(), fields);
     }
-
-    let fields = row
-        .fields
-        .iter()
-        .map(|(k, v)| {
-            (
-                k.clone(),
-                resolve_once(v, kinds, view, roots, repo_root, docs_dir, cfg),
-            )
-        })
-        .collect();
-    done.insert(id.to_string(), fields);
 }

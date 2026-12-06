@@ -20,6 +20,7 @@ use mockspace_registry::{
     Resolver,
     TextView,
     load_registry_for,
+    row_reference_shapes,
     validate,
     validate_row_references,
 };
@@ -70,7 +71,7 @@ fn findings(env: &Env) -> Vec<&'static str> {
     let resolver = Resolver::for_env(&reg, env);
     validate(&reg)
         .into_iter()
-        .chain(validate_row_references(&view, &kinds(env)))
+        .chain(row_reference_shapes(&view, &kinds(env)))
         .chain(
             References::new(&resolver, &view, env.roots())
                 .in_rows(&kinds(env), &|file: &std::path::Path| {
@@ -134,16 +135,55 @@ fn rows_are_loaded_and_checked_and_a_reference_to_no_row_is_found() {
     assert_eq!(findings(&env), ["unresolved-reference"]);
 }
 
+/// A reader outside the engine that holds the rows as text and asks `validate_row_references` gets
+/// the finding it got before the references of the rows were read through the resolver: on the
+/// row's first line, in the same words, for a key of a field typed as a kind naming no row. A
+/// reader that puts the finding on its row by the row's place keeps finding it.
+#[test]
+fn a_reader_outside_the_engine_keeps_the_finding_of_a_row_naming_no_row() {
+    let good = "[[ticket]]\nid = \"one\"\ntitle = \"first\"\n\n[[ticket]]\nid = \"two\"\ntitle = \"second\"\nneeds = [\"one\"]\n";
+    let tmp = project(CONFIG, good);
+    let env = Env::from_dir(&tmp.path().join("mock")).unwrap();
+    let rows = |env: &Env| {
+        let reg = load_registry_for(env).unwrap();
+        validate_row_references(&TextView::of(&reg), &kinds(env))
+    };
+    assert!(rows(&env).is_empty(), "the control: {:?}", rows(&env));
+    let dangling = good.replace("needs = [\"one\"]", "needs = [\"gone\"]");
+    std::fs::write(tmp.path().join("mock/registry/ticket/open.toml"), dangling).unwrap();
+    let found = rows(&env);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].kind, "unresolved-reference");
+    assert_eq!(
+        found[0].message,
+        "ticket::two: field `needs` references `ticket::gone`, which no row declares. Did you mean `one`?"
+    );
+    assert_eq!(
+        found[0].source.as_deref(),
+        Some(tmp.path().join("mock/registry/ticket/open.toml").as_path())
+    );
+    assert_eq!(found[0].line, Some(5), "the row's first line");
+    // The shape alone, which the engine asks, says nothing of a row that is not there.
+    let reg = load_registry_for(&env).unwrap();
+    assert!(row_reference_shapes(&TextView::of(&reg), &kinds(&env)).is_empty());
+}
+
 #[test]
 fn an_expression_is_answered_as_a_document_would_have_it() {
     let tmp = project(CONFIG, "[[ticket]]\nid = \"one\"\ntitle = \"first\"\n");
     let env = Env::from_dir(&tmp.path().join("mock")).unwrap();
     let reg = load_registry_for(&env).unwrap();
     let text = "see {{ticket::one::title}} and {{ticket::none::title}}";
+    let (pages, _) = mockspace_registry::resolve_data(
+        &reg,
+        env.roots(),
+        env.repo_root(),
+        Path::new("/nonexistent"),
+        &env,
+    );
     let out = mockspace_registry::resolve_all(
         text,
-        &kinds(&env),
-        &TextView::of(&reg),
+        &pages,
         env.roots(),
         env.repo_root(),
         Path::new("/nonexistent"),

@@ -14,14 +14,15 @@ use super::{DataRefDecl, WHOLE, landing, sparse};
 
 /// What one verb was given besides its namespace.
 struct Given<'a> {
-    verb:     &'a str,
-    wanted:   Option<&'a str>,
-    paths:    Vec<String>,
+    verb:   &'a str,
+    wanted: Option<&'a str>,
+    paths:  Vec<String>,
     /// `commit --accept-overwritten`: the bytes on disk are meant, where git wrote over a file.
-    accept:   bool,
+    accept: bool,
 }
 
-const VERBS: &str = "status, verify, instantiate, update, restore, commit, snapshot, trailers or paired";
+const VERBS: &str =
+    "status, verify, instantiate, update, restore, commit, snapshot, trailers or paired";
 
 fn given<'a>(verb: &'a str, rest: &[&'a str]) -> Result<Given<'a>, String> {
     let mut g = Given {
@@ -33,10 +34,16 @@ fn given<'a>(verb: &'a str, rest: &[&'a str]) -> Result<Given<'a>, String> {
     for arg in rest {
         match *arg {
             "--accept-overwritten" if verb == "commit" => g.accept = true,
-            flag if flag.starts_with("--") => return Err(format!("data-refs: `{verb}` takes no `{flag}`")),
+            flag if flag.starts_with("--") => {
+                return Err(format!("data-refs: `{verb}` takes no `{flag}`"));
+            },
             ns if g.wanted.is_none() => g.wanted = Some(ns),
             path if verb == "restore" => g.paths.push(path.to_owned()),
-            extra => return Err(format!("data-refs: `{verb}` takes one namespace, and `{extra}` is a second")),
+            extra => {
+                return Err(format!(
+                    "data-refs: `{verb}` takes one namespace, and `{extra}` is a second"
+                ));
+            },
         }
     }
     Ok(g)
@@ -48,7 +55,9 @@ fn given<'a>(verb: &'a str, rest: &[&'a str]) -> Result<Given<'a>, String> {
 /// ref it touched, and a refusal on stderr; exits non-zero when any ref could not be done.
 pub fn run(cfg: &crate::config::Config, args: &[&str]) -> ExitCode {
     let Some((verb, rest)) = args.split_first() else {
-        eprintln!("data-refs: status, verify, instantiate, update, restore, commit, snapshot or trailers [namespace], or paired <commit>");
+        eprintln!(
+            "data-refs: status, verify, instantiate, update, restore, commit, snapshot or trailers [namespace], or paired <commit>"
+        );
         return ExitCode::FAILURE;
     };
     match *verb {
@@ -95,18 +104,20 @@ pub fn run(cfg: &crate::config::Config, args: &[&str]) -> ExitCode {
     };
     // the two verbs that keep git off the instances refuse what would stop that before they write
     // anything, so a refusal leaves the instances, the config and the index as they were
-    if matches!(*verb, "instantiate" | "commit") {
-        if let Err(why) = sparse::preflight(cfg) {
-            eprintln!("{why}");
-            eprintln!("data-refs: nothing was changed");
-            return ExitCode::FAILURE;
-        }
+    if matches!(*verb, "instantiate" | "commit")
+        && let Err(why) = sparse::preflight(cfg)
+    {
+        eprintln!("{why}");
+        eprintln!("data-refs: nothing was changed");
+        return ExitCode::FAILURE;
     }
     // a branch cut before a migration declares none of the refs its worktree still holds, so the copy of
     // the files goes by the declarations this worktree last installed as well
     let remembered = sparse::remembered(cfg);
-    let undeclared: Vec<&DataRefDecl> =
-        remembered.iter().filter(|r| !cfg.data_refs.iter().any(|d| d.namespace() == r.namespace())).collect();
+    let undeclared: Vec<&DataRefDecl> = remembered
+        .iter()
+        .filter(|r| !cfg.data_refs.iter().any(|d| d.namespace() == r.namespace()))
+        .collect();
     if *verb == "snapshot" {
         mark_tracked(cfg, &undeclared);
     }
@@ -163,10 +174,15 @@ fn guard_undeclared(cfg: &crate::config::Config, undeclared: &[&DataRefDecl]) {
         let copied = (|| -> Result<(), String> {
             let store = d.open(&cfg.repo_root)?;
             let inst = d.instance(&store, &cfg.mock_dir)?;
-            inst.guard().map_err(|e| e.to_string())?.copied.map_err(|e| e.to_string())
+            inst.guard()
+                .map_err(|e| e.to_string())?
+                .copied
+                .map_err(|e| e.to_string())
         })();
         if let Err(e) = copied {
-            eprintln!("{ns}: this commit declares no such ref, and the copy of the files of its instance could not be made: {e}");
+            eprintln!(
+                "{ns}: this commit declares no such ref, and the copy of the files of its instance could not be made: {e}"
+            );
         }
     }
 }
@@ -180,9 +196,14 @@ fn mark_tracked(cfg: &crate::config::Config, undeclared: &[&DataRefDecl]) {
         .data_refs
         .iter()
         .chain(undeclared.iter().copied())
-        .any(|d| d.tracked(&cfg.repo_root, &cfg.mock_dir).map_or(true, |t| !t.is_empty()));
+        .any(|d| {
+            d.tracked(&cfg.repo_root, &cfg.mock_dir)
+                .map_or(true, |t| !t.is_empty())
+        });
     if let Err(e) = super::monitor::mark(cfg, tracked) {
-        eprintln!("data-refs: whether the index tracks a file of an instance could not be said for the monitor: {e}");
+        eprintln!(
+            "data-refs: whether the index tracks a file of an instance could not be said for the monitor: {e}"
+        );
     }
 }
 
@@ -198,9 +219,14 @@ fn look_first(g: &Given<'_>, ns: &str, inst: &Instance<'_>) -> Result<Option<Loo
         Ok(look) => {
             if let Err(e) = &look.copied {
                 if g.verb == "snapshot" {
-                    return Err(format!("the files of the instance could not be copied: {e}"));
+                    return Err(format!(
+                        "the files of the instance could not be copied: {e}"
+                    ));
                 }
-                eprintln!("{ns}: the copy of the files of the instance could not be made, and the {} goes on: {e}", g.verb);
+                eprintln!(
+                    "{ns}: the copy of the files of the instance could not be made, and the {} goes on: {e}",
+                    g.verb
+                );
             }
             Ok(Some(look))
         },
@@ -213,10 +239,15 @@ fn look_first(g: &Given<'_>, ns: &str, inst: &Instance<'_>) -> Result<Option<Loo
             } else {
                 ""
             };
-            Err(format!("the copy of the files of the instance could not be read, so what git wrote over is not known: {e}{lost}"))
+            Err(format!(
+                "the copy of the files of the instance could not be read, so what git wrote over is not known: {e}{lost}"
+            ))
         },
         Err(e) => {
-            eprintln!("{ns}: the copy of the files of the instance could not be made, and the {} goes on: {e}", g.verb);
+            eprintln!(
+                "{ns}: the copy of the files of the instance could not be made, and the {} goes on: {e}",
+                g.verb
+            );
             Ok(None)
         },
     }
@@ -238,7 +269,10 @@ fn one(
     inst: &Instance<'_>,
 ) -> Result<Vec<String>, String> {
     let look = look_first(g, ns, inst)?;
-    let over: Vec<String> = look.as_ref().map(|l| l.written_over.clone()).unwrap_or_default();
+    let over: Vec<String> = look
+        .as_ref()
+        .map(|l| l.written_over.clone())
+        .unwrap_or_default();
     let e = |e: mockspace_store::StoreError| e.to_string();
     match g.verb {
         "snapshot" => Ok(Vec::new()),
@@ -249,21 +283,30 @@ fn one(
             };
             // a clean of the work tree, or a worktree made again at the same path, takes the
             // files and leaves the record; said apart from an edit, since the two are mended apart
-            if let (0, held) = inst.present().map_err(e)? {
-                if held > 0 {
-                    // what git wrote over is said too, since a plain `restore` writes the base's bytes
-                    let then = match over.as_slice() {
-                        [] => String::new(),
-                        over => format!(
+            if let (0, held) = inst.present().map_err(e)?
+                && held > 0
+            {
+                // what git wrote over is said too, since a plain `restore` writes the base's bytes
+                let then = match over.as_slice() {
+                    [] => String::new(),
+                    over => {
+                        format!(
                             ", then `cargo mock data-refs restore {ns} <path>` for each file git wrote over, which the \
                              copy keeps as it was: {}",
                             over.join(", ")
-                        ),
-                    };
-                    return Err(format!("has none of its {held} file(s), so `restore` it{then}"));
-                }
+                        )
+                    },
+                };
+                return Err(format!(
+                    "has none of its {held} file(s), so `restore` it{then}"
+                ));
             }
-            let mut lines: Vec<String> = inst.ignored().map_err(e)?.iter().map(|p| format!("ignored, not held: {p}")).collect();
+            let mut lines: Vec<String> = inst
+                .ignored()
+                .map_err(e)?
+                .iter()
+                .map(|p| format!("ignored, not held: {p}"))
+                .collect();
             lines.extend(over.iter().map(|p| written_over(ns, p)));
             let dirty = inst.is_dirty().map_err(e)?;
             lines.push(format!(
@@ -288,18 +331,27 @@ fn one(
             match (tip, base.commit()) {
                 (None, None) => Ok(vec!["clean, the ref is not born yet".into()]),
                 (Some(tip), Some(at)) if tip == at.as_str() => Ok(vec![format!("clean at {at}")]),
-                (tip, _) => Err(format!("is at {base} and the ref is at {}", tip.as_deref().unwrap_or("none"))),
+                (tip, _) => {
+                    Err(format!(
+                        "is at {base} and the ref is at {}",
+                        tip.as_deref().unwrap_or("none")
+                    ))
+                },
             }
         },
         "instantiate" => {
             let fresh = store.refresh().map_err(e)?;
             // a declared ref the remote does not have yet is a ref not born yet: its instance
             // holds no commit, and the first `commit` makes the ref
-            if matches!(fresh, mockspace_store::Freshness::Empty) && store.local_tip().map_err(e)?.is_none() {
+            if matches!(fresh, mockspace_store::Freshness::Empty)
+                && store.local_tip().map_err(e)?.is_none()
+            {
                 if !inst.is_unborn().map_err(e)? {
                     inst.begin().map_err(e)?;
                 }
-                return Ok(vec!["not born yet, the first `commit` makes the ref".into()]);
+                return Ok(vec![
+                    "not born yet, the first `commit` makes the ref".into(),
+                ]);
             }
             let tip = inst.materialize().map_err(e)?;
             Ok(vec![format!("instantiated at {tip}")])
@@ -314,7 +366,10 @@ fn one(
         },
         "restore" if !g.paths.is_empty() => {
             inst.restore_written_over(&g.paths).map_err(e)?;
-            Ok(vec![format!("{} file(s) written back as they were before git wrote over them", g.paths.len())])
+            Ok(vec![format!(
+                "{} file(s) written back as they were before git wrote over them",
+                g.paths.len()
+            )])
         },
         "restore" => {
             let written = inst.restore().map_err(e)?;
@@ -351,10 +406,10 @@ fn commit(
             text
         }
     })?;
-    if !over.is_empty() {
-        if let Err(why) = inst.accept_written_over().and_then(|look| look.copied) {
-            eprintln!("{ns}: committed, and the copy still names the files git wrote over: {why}");
-        }
+    if !over.is_empty()
+        && let Err(why) = inst.accept_written_over().and_then(|look| look.copied)
+    {
+        eprintln!("{ns}: committed, and the copy still names the files git wrote over: {why}");
     }
     Ok(vec![match applied.commit {
         Some(c) if applied.changed => format!("committed {c}"),
@@ -366,23 +421,64 @@ fn commit(
 /// at, each as a path relative to the mock directory. The phase gates judge these files by it,
 /// since git tracks none of them and so says nothing of what changed. Each instance is looked at
 /// first, so its edits are copied; a copy that cannot be made is said and stops no gate.
-pub fn ref_files(cfg: &crate::config::Config) -> Result<mockspace_lint_rules::src_layout::RefFiles, String> {
+pub fn ref_files(
+    cfg: &crate::config::Config,
+) -> Result<mockspace_lint_rules::src_layout::RefFiles, String> {
+    listed::<true>(cfg)
+}
+
+/// The files the declared refs hold, as [`ref_files`] gives them, with no instance looked at and so
+/// no edit copied: what a gate that only reads the files asks, which stays as cheap as the listing.
+pub fn held_files(
+    cfg: &crate::config::Config,
+) -> Result<mockspace_lint_rules::src_layout::RefFiles, String> {
+    listed::<false>(cfg)
+}
+
+/// The files of every declared ref, each instance looked at first where `LOOK`.
+fn listed<const LOOK: bool>(
+    cfg: &crate::config::Config,
+) -> Result<mockspace_lint_rules::src_layout::RefFiles, String> {
     let mut out = mockspace_lint_rules::src_layout::RefFiles::default();
     for d in &cfg.data_refs {
         let ns = d.namespace();
-        let store = d.open(&cfg.repo_root).map_err(|e| format!("the data ref `{ns}`: {e}"))?;
-        let inst = d.instance(&store, &cfg.mock_dir).map_err(|e| format!("the data ref `{ns}`: {e}"))?;
-        match inst.look() {
-            Ok(Look { copied: Ok(()), .. }) => {},
-            Ok(Look { copied: Err(e), .. }) | Err(e) => {
-                eprintln!("the data ref `{ns}`: the copy of the files of the instance could not be made: {e}");
-            },
+        let store = d
+            .open(&cfg.repo_root)
+            .map_err(|e| format!("the data ref `{ns}`: {e}"))?;
+        let inst = d
+            .instance(&store, &cfg.mock_dir)
+            .map_err(|e| format!("the data ref `{ns}`: {e}"))?;
+        if LOOK {
+            match inst.look() {
+                Ok(Look {
+                    copied: Ok(()),
+                    ..
+                }) => {},
+                Ok(Look {
+                    copied: Err(e),
+                    ..
+                })
+                | Err(e) => {
+                    eprintln!(
+                        "the data ref `{ns}`: the copy of the files of the instance could not be made: {e}"
+                    );
+                },
+            }
         }
-        let (held, changed) = inst.files().map_err(|e| format!("the data ref `{ns}`: {e}"))?;
-        let rel = d.instance.as_deref().or(d.path.as_deref()).unwrap_or("").trim_matches('/');
+        let (held, changed) = inst
+            .files()
+            .map_err(|e| format!("the data ref `{ns}`: {e}"))?;
+        let rel = d
+            .instance
+            .as_deref()
+            .or(d.path.as_deref())
+            .unwrap_or("")
+            .trim_matches('/');
         let lead = if rel == WHOLE || rel.is_empty() { String::new() } else { format!("{rel}/") };
-        out.held.extend(held.into_iter().map(|p| format!("{lead}{p}")));
-        out.changed.extend(changed.into_iter().map(|p| format!("{lead}{p}")));
+        out.held
+            .extend(held.into_iter().map(|p| format!("{lead}{p}")));
+        out.changed
+            .extend(changed.into_iter().map(|p| format!("{lead}{p}")));
     }
     Ok(out)
 }

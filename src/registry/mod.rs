@@ -311,17 +311,95 @@ mod tests {
         reg
     }
 
-    fn r_all(text: &str, nss: &[RegistryNamespace], reg: &TextView) -> String {
-        let mut cfg = crate::config::Config::from_dir(Path::new("/nonexistent"));
-        with_kinds(&mut cfg, nss);
-        resolve_all(
-            text,
-            &kinds(nss),
-            reg,
-            &BTreeMap::new(),
+    /// The registry `reg`'s rows stand for, read against `nss` with each field a row writes and
+    /// `nss` does not declare declared as a string, and `cfg` with those declarations.
+    fn standing(
+        nss: &[RegistryNamespace],
+        reg: &TextView,
+        cfg: &mut crate::config::Config,
+    ) -> Registry<Closed> {
+        let mut nss = nss.to_vec();
+        for row in reg.rows() {
+            if !nss.iter().any(|n| n.key == row.kind) {
+                nss.push(ns(&row.kind, None));
+            }
+            let n = nss.iter_mut().find(|n| n.key == row.kind).unwrap();
+            let missing: Vec<&String> = row
+                .fields
+                .keys()
+                .filter(|f| !n.fields.iter().any(|d| d.name == **f))
+                .collect();
+            for name in missing {
+                n.fields.push(RegistryField {
+                    name:        name.clone(),
+                    r#type:      "string".into(),
+                    required:    false,
+                    description: None,
+                    visibility:  FieldVisibility::Public,
+                    values:      Vec::new(),
+                    min:         None,
+                    max:         None,
+                });
+            }
+        }
+        with_kinds(cfg, &nss);
+        // A field a shipped kind requires and the row leaves out is written as the row's key.
+        let mut filled = reg.clone();
+        for row in reg.rows() {
+            let mut row = row.clone();
+            for f in cfg
+                .registry_kinds
+                .get(&row.kind)
+                .into_iter()
+                .flat_map(|k| k.fields.iter())
+            {
+                if f.required && !row.fields.contains_key(&f.name) {
+                    row.fields.insert(f.name.clone(), row.key.clone());
+                }
+            }
+            filled.insert(row);
+        }
+        let closed = mockspace_registry::test_world::closed_of_view(&filled, &cfg.registry_kinds);
+        assert!(
+            closed.refusals().is_empty(),
+            "control: {:?}",
+            closed.refusals()
+        );
+        closed
+    }
+
+    /// `text` rendered against the pages of `reg`'s rows, read against `nss`, in `cfg`.
+    fn r_in(
+        text: &str,
+        nss: &[RegistryNamespace],
+        reg: &TextView,
+        cfg: &mut crate::config::Config,
+    ) -> String {
+        let closed = standing(nss, reg, cfg);
+        let roots = cfg.registry_roots.clone();
+        let (pages, _) = resolve_data(
+            &closed,
+            &roots,
             Path::new("/r"),
             Path::new("/r/docs"),
-            &cfg,
+            &*cfg,
+        );
+        resolve_all(
+            text,
+            &pages,
+            &roots,
+            Path::new("/r"),
+            Path::new("/r/docs"),
+            &*cfg,
+        )
+    }
+
+    fn r_all(text: &str, nss: &[RegistryNamespace], reg: &TextView) -> String {
+        r_in(
+            text,
+            nss,
+            reg,
+            &mut crate::config::Config::from_dir(Path::new("/nonexistent")),
         )
     }
 
@@ -393,18 +471,9 @@ mod tests {
     fn one_syntax_covers_rows_fields_tables_and_files() {
         let reg = reg_with("xpbd", "vocab", &[("what", "constraint projection")]);
         let nss = vec![ns("vocab", None)];
-        let roots = BTreeMap::new();
         let r = |s: &str| {
             let cfg = crate::config::Config::from_dir(Path::new("/nonexistent"));
-            resolve_all(
-                s,
-                &kinds(&nss),
-                &reg,
-                &roots,
-                Path::new("/r"),
-                Path::new("/r/docs"),
-                &cfg,
-            )
+            r_in(s, &nss, &reg, &mut cfg.clone())
         };
         assert_eq!(r("{{ reg::vocab::xpbd }}"), "xpbd");
         assert_eq!(r("{{ reg::vocab::xpbd::what }}"), "constraint projection");
@@ -675,7 +744,10 @@ mod tests {
         let reg = reg_with("keys", "law", &[("seed_id", "[24B]")]);
         let text = "{{ reg::law::keys::seed_id }}";
         let page = r_all(text, &[ns], &reg);
-        assert!(!page.contains("[24B]"), "the value reached the page: {page}");
+        assert!(
+            !page.contains("[24B]"),
+            "the value reached the page: {page}"
+        );
         assert!(!page.contains("{{"), "the braces reached the page: {page}");
     }
 
@@ -689,18 +761,8 @@ mod tests {
         cfg.registry_roots = [("seed".to_string(), "corpus".to_string())]
             .into_iter()
             .collect();
-        let reg = TextView::default();
-        let r = |s: &str| {
-            resolve_all(
-                s,
-                &kinds(&[]),
-                &reg,
-                &cfg.registry_roots.clone(),
-                Path::new("/r"),
-                Path::new("/r/docs"),
-                &cfg,
-            )
-        };
+        let reg = Pages::empty();
+        let r = |s: &str| r_in(s, &[], &reg, &mut cfg.clone());
         assert_eq!(
             r("The split becomes structural ({{ seed::design::189 }})."),
             "The split becomes structural."
@@ -810,9 +872,9 @@ mod tests {
         cfg.docs_dir = docs.clone();
         cfg.repo_root = tmp.path().to_path_buf();
         cfg.crate_prefix = "proj".into();
-        with_kinds(&mut cfg, &vec![ns("law", None)]);
-
         let reg = reg_with("keys", "law", &[("statement", "a key is closed")]);
+        let closed = standing(&[ns("law", None)], &reg, &mut cfg);
+        let (reg, _) = resolve_data(&closed, &BTreeMap::new(), &cfg.repo_root, &docs, &cfg);
         let crates = crate::parse::discover_crates_in(&cfg.src_dirs, &cfg.crate_prefix);
         let ph = crate::render_design::Placeholders::compute(&crates, &cfg);
         let plan = crate::document::plan(&cfg, &crates);
@@ -881,10 +943,9 @@ mod tests {
         )];
         cfg.doc_index = crate::document::DocIndex::build(&plan, &cfg);
 
-        let reg = TextView::default();
+        let reg = Pages::empty();
         let out = resolve_all(
             "see {{ crates::plan_validate }} now",
-            &kinds(&[]),
             &reg,
             &BTreeMap::new(),
             tmp.path(),
@@ -914,10 +975,9 @@ mod tests {
         cfg.repo_root = tmp.path().to_path_buf();
         cfg.crate_prefix = "proj".into();
 
-        let reg = TextView::default();
+        let reg = Pages::empty();
         let out = resolve_all(
             "see {{ crates::plan_validate }} now",
-            &kinds(&[]),
             &reg,
             &BTreeMap::new(),
             tmp.path(),
@@ -1058,15 +1118,7 @@ mod tests {
 
         let cfg = crate::config::Config::from_dir(Path::new("/nonexistent"));
         let nss = vec![ns("law", None)];
-        let out = resolve_all(
-            "{{ pathof(law::keys) }}",
-            &kinds(&nss),
-            &reg,
-            &BTreeMap::new(),
-            Path::new("/r"),
-            Path::new("/r/docs"),
-            &cfg,
-        );
+        let out = r_in("{{ pathof(law::keys) }}", &nss, &reg, &mut cfg.clone());
         assert_eq!(out, "mock/registry/law/seam.toml");
     }
 
@@ -1083,17 +1135,7 @@ mod tests {
         reg.insert(row);
         let cfg = crate::config::Config::from_dir(Path::new("/nonexistent"));
         let nss = vec![ns("law", None)];
-        let r = |e: &str| {
-            resolve_all(
-                e,
-                &kinds(&nss),
-                &reg,
-                &BTreeMap::new(),
-                Path::new("/r"),
-                Path::new("/r/docs"),
-                &cfg,
-            )
-        };
+        let r = |e: &str| r_in(e, &nss, &reg, &mut cfg.clone());
         assert_eq!(r("{{ pathof(law::keys).dir() }}"), "mock/registry/law");
         assert_eq!(r("{{ pathof(law::keys).filename() }}"), "seam.toml");
         assert_eq!(r("{{ pathof(law::keys).stem() }}"), "seam");
@@ -1144,14 +1186,11 @@ mod tests {
             .into_iter()
             .collect();
         let nss = vec![ns("law", None)];
-        let out = resolve_all(
+        let out = r_in(
             "rests on {{ sourcesof(law::keys) }}.",
-            &kinds(&nss),
+            &nss,
             &reg,
-            &cfg.registry_roots.clone(),
-            Path::new("/r"),
-            Path::new("/r/docs"),
-            &cfg,
+            &mut cfg.clone(),
         );
         // The source is an internal root, so it drops and the line tidies.
         assert_eq!(out, "rests on.");
@@ -1164,15 +1203,12 @@ mod tests {
         cfg.registry_roots = [("seed".to_string(), "corpus".to_string())]
             .into_iter()
             .collect();
-        let reg = TextView::default();
-        let out = resolve_all(
+        let reg = Pages::empty();
+        let out = r_in(
             "from {{ pathof(seed::design::844) }}.",
-            &kinds(&[]),
+            &[],
             &reg,
-            &cfg.registry_roots.clone(),
-            Path::new("/r"),
-            Path::new("/r/docs"),
-            &cfg,
+            &mut cfg.clone(),
         );
         assert_eq!(out, "from.", "internal path leaked: {out}");
     }
@@ -1341,19 +1377,29 @@ mod tests {
         (reg, vec![n])
     }
 
-    fn q(expr: &str) -> Found {
+    /// What `expr` finds against the pages of `three_laws`.
+    fn found_of(expr: &str) -> Option<Found> {
         let (reg, nss) = three_laws();
-        let cfg = crate::config::Config::from_dir(Path::new("/nonexistent"));
-        resolve_typed(
+        let mut cfg = crate::config::Config::from_dir(Path::new("/nonexistent"));
+        let closed = standing(&nss, &reg, &mut cfg);
+        let (pages, _) = resolve_data(
+            &closed,
+            &BTreeMap::new(),
+            Path::new("/r"),
+            Path::new("/r/docs"),
+            &cfg,
+        );
+        pages.found(
             expr,
-            &kinds(&nss),
-            &reg,
             &BTreeMap::new(),
             Path::new("/r"),
             Path::new("/r/docs"),
             &cfg,
         )
-        .expect("did not resolve")
+    }
+
+    fn q(expr: &str) -> Found {
+        found_of(expr).expect("did not resolve")
     }
 
     #[test]
@@ -1427,33 +1473,9 @@ mod tests {
 
     #[test]
     fn an_unknown_verb_does_not_resolve() {
-        let (reg, nss) = three_laws();
-        let cfg = crate::config::Config::from_dir(Path::new("/nonexistent"));
-        assert!(
-            resolve_typed(
-                "law.nope(x)",
-                &kinds(&nss),
-                &reg,
-                &BTreeMap::new(),
-                Path::new("/r"),
-                Path::new("/r/docs"),
-                &cfg
-            )
-            .is_none()
-        );
+        assert!(found_of("law.nope(x)").is_none());
         // A column that does not exist is the same kind of nothing.
-        assert!(
-            resolve_typed(
-                "law.where(nope~x)",
-                &kinds(&nss),
-                &reg,
-                &BTreeMap::new(),
-                Path::new("/r"),
-                Path::new("/r/docs"),
-                &cfg
-            )
-            .is_none()
-        );
+        assert!(found_of("law.where(nope~x)").is_none());
     }
 
     #[test]

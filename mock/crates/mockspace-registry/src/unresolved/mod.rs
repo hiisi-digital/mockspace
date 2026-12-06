@@ -6,18 +6,21 @@
 //! References to a row that answer nothing.
 //!
 //! Every answer is the resolver's, asked from the space the registry is of. This module reads what
-//! is written, decides which texts are references to a row and turns each miss into a finding with
-//! its file and line; it looks no row up itself. Every finding blocks every run.
+//! is written, through the one reader of placeholders, decides which texts are references to a row
+//! and turns each miss into a finding with its file and line; it looks no row up itself. Every
+//! finding blocks every run.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use crate::resolver::{Miss, Resolver};
 use crate::typed::{Origin, fold_name};
-use crate::{CRATE_ROOT, REGISTRY_ROOT, RegistryFinding, TextView};
+use crate::{CRATE_ROOT, MIGRATION, REGISTRY_ROOT, RegistryFinding, TextView};
 
 mod rows;
 mod text;
+
+pub(crate) use text::row_path;
 
 #[cfg(test)]
 mod placement_tests;
@@ -25,15 +28,6 @@ mod placement_tests;
 mod reading_tests;
 #[cfg(test)]
 mod tests;
-
-/// How a text is read: a template is rendered, so every placeholder in it is read; a document is
-/// prose, in which a placeholder inside an inline code span, or with a backslash before its
-/// opening braces, is an example.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Reading {
-    Template,
-    Document,
-}
 
 /// The reader of the references to rows, over one resolver.
 pub struct References<'r> {
@@ -59,26 +53,33 @@ impl<'r> References<'r> {
         }
     }
 
-    /// The finding for each reference to a row in `text`, the text of `file`, that answers nothing.
-    pub fn in_text(&self, file: &Path, text: &str, reading: Reading) -> Vec<RegistryFinding> {
-        text::placeholders(text, reading)
+    /// The finding for each placeholder of `text`, the text of `file`, a template or a document,
+    /// that answers nothing.
+    pub fn in_text(&self, file: &Path, text: &str) -> Vec<RegistryFinding> {
+        crate::placeholders(text)
             .into_iter()
-            .filter_map(|(line, whole, expr)| {
-                let miss = self.missed(&expr)?;
+            .filter_map(|p| {
+                let miss = self.missed(p.expr)?;
                 Some(finding(
                     file,
-                    Some(line),
-                    format!("{whole} does not resolve: {miss}.{}", self.near(&miss)),
+                    Some(p.line),
+                    format!(
+                        "{} does not resolve: {miss}.{}",
+                        p.whole(text),
+                        self.say(&miss)
+                    ),
                 ))
             })
             .collect()
     }
 
     /// Why `expr`, the inside of a placeholder, answers nothing, when it is a reference to a row
-    /// and answers nothing.
+    /// that answers nothing or a text the standard refuses.
     fn missed(&self, expr: &str) -> Option<Miss> {
-        let path = text::row_path(expr, &self.roots)?;
-        self.ask(&path)
+        match text::row_path(expr, &self.roots) {
+            Some(path) => self.ask(&path),
+            None => text::refused(expr).map(Miss::NotAnId),
+        }
     }
 
     /// Why the id `path` answers nothing, when it does not. A field the renderer computes is no
@@ -91,10 +92,22 @@ impl<'r> References<'r> {
         }
     }
 
-    /// The closest row to a row that is not there, as a sentence, when one is close enough, asked
-    /// once for each kind and key of the run.
-    fn near(&self, miss: &Miss) -> String {
-        let Miss::NoRow(id) = miss else { return String::new() };
+    /// What a finding adds to the miss: the closest row to a row that is not there, asked once for
+    /// each kind and key of the run, or the migration of a text the standard refuses.
+    fn say(&self, miss: &Miss) -> String {
+        match miss {
+            Miss::NotAnId(_) => {
+                format!(
+                    " A reference in the spelling before the letkajenkka standard is rewritten by \
+                     `cargo mock migrate {MIGRATION}`."
+                )
+            },
+            Miss::NoRow(id) => self.near(id),
+            _ => String::new(),
+        }
+    }
+
+    fn near(&self, id: &str) -> String {
         let Ok(names) = crate::names(id) else { return String::new() };
         let names = names.iter().skip_while(|n| **n == REGISTRY_ROOT);
         let names: Vec<&str> = names.copied().collect();
@@ -157,4 +170,11 @@ pub(crate) fn read_by_the_resolver(
 /// reference is said once.
 pub fn names_a_row(expr: &str, roots: &BTreeMap<String, String>) -> bool {
     text::row_path(expr, &folded_roots(roots)).is_some()
+}
+
+/// Whether [`References`] reports `expr`, the inside of a placeholder, from where it is written
+/// when it answers nothing: a reference to a row, or a text the standard refuses. A scan of
+/// rendered output asks this, so one fault is reported once.
+pub fn read_from_its_source(expr: &str, roots: &BTreeMap<String, String>) -> bool {
+    names_a_row(expr, roots) || text::refused(expr).is_some()
 }

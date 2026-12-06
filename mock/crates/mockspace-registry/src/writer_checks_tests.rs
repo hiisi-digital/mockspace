@@ -205,10 +205,10 @@ fn dangling_in(cfg: &Env, stores: &RegistryStores, document: &str) -> Vec<String
         None,
     )
     .unwrap();
+    let (pages, _) = crate::resolve_data(&reg, &cfg.roots, &cfg.repo_root, &cfg.docs_dir, cfg);
     let rendered = resolve_all(
         document,
-        &crate::Kinds::from_layers(&cfg.declarations()).0,
-        &TextView::of(&reg),
+        &pages,
         &cfg.roots,
         &cfg.repo_root,
         &cfg.docs_dir,

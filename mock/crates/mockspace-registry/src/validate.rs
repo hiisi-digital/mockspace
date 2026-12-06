@@ -225,20 +225,13 @@ pub fn validate(reg: &Registry<Closed>) -> Vec<RegistryFinding> {
 /// reintroduce the failure quietly: whatever writes the document, an
 /// unresolved token in it is reported.
 ///
-/// Fenced blocks are skipped, matching resolution: a document explaining the
-/// syntax shows it, and that is not a defect.
+/// What is left unread is skipped, through the one reader the renderer and the gates read
+/// through: a document explaining the syntax shows it, and that is not a defect.
 pub fn unresolved_in_generated(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut fences = mockspace_refnames::Fences::new();
-    for line in text.lines() {
-        if !fences.prose(line) {
-            continue;
-        }
-        for (raw, _) in crate::placeholder_exprs(line) {
-            out.push(raw);
-        }
-    }
-    out
+    crate::placeholders(text)
+        .iter()
+        .map(|p| p.whole(text).to_string())
+        .collect()
 }
 
 #[cfg(test)]

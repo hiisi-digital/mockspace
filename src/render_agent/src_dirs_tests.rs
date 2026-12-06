@@ -72,7 +72,7 @@ fn a_crate_under_a_second_source_directory_gets_a_rule_that_reaches_its_files() 
         &copilot,
         &[],
         "",
-        &crate::registry::TextView::default(),
+        &crate::registry::Pages::empty(),
     );
     assert_eq!(
         n, 4,

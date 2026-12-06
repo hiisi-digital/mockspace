@@ -30,15 +30,7 @@ fn a_row_reference_cell_is_its_slug() {
     let cfg = env_of(&nss);
     let kinds = kinds_of(&nss);
     let table = render_table(&kinds, kinds.get("answer").unwrap(), &r, &cfg);
-    let rendered = resolve_all(
-        &table,
-        &kinds,
-        &r,
-        &BTreeMap::new(),
-        Path::new("/repo"),
-        Path::new("/repo/docs"),
-        &cfg,
-    );
+    let rendered = resolved(&table, &nss, &r);
     assert!(
         rendered.contains("| display |") && !rendered.contains("SLOT.md"),
         "a row-reference cell linked to a page, or lost its slug: {rendered}"
@@ -68,10 +60,17 @@ fn an_untyped_cell_holding_the_same_value_stays_text() {
 
 fn resolved(text: &str, nss: &[String], r: &TextView) -> String {
     let cfg = env_of(nss);
+    let closed = closed_of(r, &kinds_of(nss));
+    let (pages, _) = resolve_data(
+        &closed,
+        &BTreeMap::new(),
+        Path::new("/repo"),
+        Path::new("/repo/docs"),
+        &cfg,
+    );
     resolve_all(
         text,
-        &kinds_of(nss),
-        r,
+        &pages,
         &BTreeMap::new(),
         Path::new("/repo"),
         Path::new("/repo/docs"),

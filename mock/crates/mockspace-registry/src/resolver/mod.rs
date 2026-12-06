@@ -187,45 +187,44 @@ impl<'r> Resolver<'r> {
             },
             None => (from.clone(), names),
         };
-        let kind = fold_name(&rest[0]);
-        let Some(declared) = self.registry.kinds().get(&kind) else {
-            return Err(Miss::NothingNamed(rest[0].clone()));
-        };
-        for take in 2 ..= rest.len() {
-            let key = rest[1 .. take].join("::");
-            let id = RowId::new(space.clone(), kind.clone(), key.clone());
-            if self.registry.withheld().any(|w| *w == id) {
-                return Err(Miss::Withheld(id));
-            }
-            let Some(row) = self.registry.row_of(&space, &kind, &key) else { continue };
-            return match &rest[take ..] {
-                [] => Ok(Target::Row(row)),
-                [field] => {
-                    match declared.field(field).map(|f| f.visibility) {
-                        Some(crate::FieldVisibility::Internal) => {
-                            Err(Miss::FieldWithheld {
-                                row:   row.id().clone(),
-                                field: field.clone(),
-                            })
-                        },
-                        Some(_) => Ok(Target::Field(row, field.clone())),
-                        None => {
-                            Err(Miss::NoField {
-                                row:   row.id().clone(),
-                                field: field.clone(),
-                            })
-                        },
-                    }
-                },
-                more => {
-                    Err(Miss::NoField {
-                        row:   row.id().clone(),
-                        field: more.join("::"),
-                    })
-                },
-            };
+        let kinds = self.registry.kinds();
+        let (row, after) = locate(
+            kinds,
+            &space,
+            rest,
+            &id.to_string(),
+            |kind, key| self.registry.row_of(&space, kind, key),
+            |id| self.registry.withheld().any(|w| w == id),
+        )?;
+        let declared = kinds
+            .get(row.id().kind())
+            .ok_or_else(|| Miss::NothingNamed(rest[0].clone()))?;
+        match after {
+            [] => Ok(Target::Row(row)),
+            [field] => {
+                match declared.field(field).map(|f| f.visibility) {
+                    Some(crate::FieldVisibility::Internal) => {
+                        Err(Miss::FieldWithheld {
+                            row:   row.id().clone(),
+                            field: field.clone(),
+                        })
+                    },
+                    Some(_) => Ok(Target::Field(row, field.clone())),
+                    None => {
+                        Err(Miss::NoField {
+                            row:   row.id().clone(),
+                            field: field.clone(),
+                        })
+                    },
+                }
+            },
+            more => {
+                Err(Miss::NoField {
+                    row:   row.id().clone(),
+                    field: more.join("::"),
+                })
+            },
         }
-        Err(Miss::NoRow(id.to_string()))
     }
 
     /// `row`'s fields, each expression answered and typed against its field.
@@ -265,6 +264,43 @@ impl<'r> Resolver<'r> {
             })
             .collect()
     }
+}
+
+/// The row that `names`, a kind and the names after it written in `space`, names, and the names
+/// left after its key: the one decision of which row a kind and a key name, over any store of rows.
+/// `row_of` looks a row up by its folded kind and its key, `withheld` says whether a rule over the
+/// whole set withheld an id, and `whole` is the id as written, which a miss names.
+///
+/// # Errors
+///
+/// `Miss::NothingNamed` where the first name is no kind, `Miss::Withheld` where a key the names
+/// make was withheld, and `Miss::NoRow` where no key they make is a row.
+pub(crate) fn locate<'n, R>(
+    kinds: &crate::Kinds,
+    space: &Origin,
+    names: &'n [String],
+    whole: &str,
+    row_of: impl Fn(&str, &str) -> Option<R>,
+    withheld: impl Fn(&RowId) -> bool,
+) -> Result<(R, &'n [String]), Miss> {
+    let first = names
+        .first()
+        .ok_or_else(|| Miss::NoRow(whole.to_string()))?;
+    let kind = fold_name(first);
+    if kinds.get(&kind).is_none() {
+        return Err(Miss::NothingNamed(first.clone()));
+    }
+    for take in 2 ..= names.len() {
+        let key = names[1 .. take].join("::");
+        let id = RowId::new(space.clone(), kind.clone(), key.clone());
+        if withheld(&id) {
+            return Err(Miss::Withheld(id));
+        }
+        if let Some(row) = row_of(&kind, &key) {
+            return Ok((row, &names[take ..]));
+        }
+    }
+    Err(Miss::NoRow(whole.to_string()))
 }
 
 impl<'r> Resolve<'r> for Resolver<'r> {

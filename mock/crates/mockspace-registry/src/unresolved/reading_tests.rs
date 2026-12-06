@@ -3,13 +3,13 @@
 // SPDX-License-Identifier: MPL-2.0     https://mozilla.org/MPL/2.0        contact@hiisi.digital
 //--------------------------------------------------------------------------------------------------
 
-//! What a document leaves unread and what it reads, the line a key and an item stand on, a field
-//! no document shows, and the one owner of the fields the renderer computes.
+//! What a text reads, the line a key and an item stand on, a field no document shows, and the one
+//! owner of the fields the renderer computes.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use super::tests::{DECLARED, in_rows, in_text, kinds, registry, roots};
+use super::tests::{DECLARED, in_rows, in_text, registry, roots};
 use super::*;
 use crate::resolver::Computed;
 use crate::typed::{Kinds, Layer, Registry, Table};
@@ -39,48 +39,50 @@ fn each_item_of_a_list_over_several_lines_is_at_its_own_line() {
     );
 }
 
+/// A fence inside a blockquote or a list is read, closed or not, and what follows it is read.
 #[test]
-fn a_fence_inside_a_blockquote_or_a_list_in_one_is_left_unread() {
-    for text in [
-        "> ```\n> {{ slot::nosuch }}\n> ```\n",
-        "> - item\n>\n>   ```\n>   {{ slot::nosuch }}\n>   ```\n",
-        "- item\n\n  ```\n  {{ slot::nosuch }}\n  ```\n",
+fn a_fence_inside_a_blockquote_or_a_list_is_read() {
+    for (text, line) in [
+        ("> ```\n> {{ slot::nosuch }}\n> ```\n", 2),
+        ("> - item\n>\n>   ```\n>   {{ slot::nosuch }}\n>   ```\n", 4),
+        ("- item\n\n  ```\n  {{ slot::nosuch }}\n  ```\n", 4),
+        ("> ```\n> x\n\nThen {{ slot::nosuch }} here.\n", 4),
     ] {
-        for reading in [Reading::Document, Reading::Template] {
-            let found = in_text(text, reading);
-            assert!(
-                found.is_empty(),
-                "{reading:?} read a fence in {text:?}: {found:?}"
-            );
-        }
+        assert_eq!(lines_of(&in_text(text)), [Some(line)], "{text:?}");
     }
-    // The control: past the closing fence the quote is read again.
-    let after = "> ```\n> {{ slot::nosuch }}\n> ```\n> and {{ slot::gone }}\n";
-    assert_eq!(lines_of(&in_text(after, Reading::Document)), [Some(4)]);
 }
 
+/// A code span ends on its line, so a backtick of one line never pairs with one of the next.
 #[test]
-fn a_code_span_over_two_lines_of_a_paragraph_is_an_example_in_a_document() {
-    let text = "Write `the form\n{{ slot::nosuch }}` to cite.\n";
-    assert!(in_text(text, Reading::Document).is_empty());
-    assert_eq!(in_text(text, Reading::Template).len(), 1);
-    // A blank line ends the paragraph, so a span does not run across it.
-    let apart = "Write `the form\n\n{{ slot::nosuch }}` to cite.\n";
-    assert_eq!(lines_of(&in_text(apart, Reading::Document)), [Some(3)]);
+fn a_code_span_over_two_lines_is_no_span() {
+    for text in [
+        "Write `the form\n{{ slot::nosuch }}` to cite.\n",
+        "# C `open\n{{ slot::nosuch }}` b\n",
+        "- a `x\n- {{ slot::nosuch }}` z\n",
+        "a `x\n> {{ slot::nosuch }}` y\n",
+    ] {
+        assert_eq!(lines_of(&in_text(text)), [Some(2)], "{text:?}");
+    }
 }
 
 #[test]
 fn a_run_of_backticks_that_never_closes_opens_no_span() {
     let text = "a `tick and {{ slot::nosuch }} here\nand more text\n";
-    assert_eq!(lines_of(&in_text(text, Reading::Document)), [Some(1)]);
+    assert_eq!(lines_of(&in_text(text)), [Some(1)]);
 }
 
 #[test]
 fn a_placeholder_after_an_escaped_backslash_is_read() {
     let escaped_backslash = "a path \\\\{{ slot::nosuch }} here\n";
-    assert_eq!(in_text(escaped_backslash, Reading::Document).len(), 1);
+    assert_eq!(in_text(escaped_backslash).len(), 1);
     let escaped_brace = "an example \\\\\\{{ slot::nosuch }} here\n";
-    assert!(in_text(escaped_brace, Reading::Document).is_empty());
+    assert!(in_text(escaped_brace).is_empty());
+}
+
+#[test]
+fn a_byte_order_mark_before_a_fence_leaves_the_fence_unread() {
+    let text = "\u{feff}```\n{{ slot::nosuch }}\n```\n\n{{ slot::gone }}\n";
+    assert_eq!(lines_of(&in_text(text)), [Some(5)]);
 }
 
 const WITH_A_SECRET: &str = r#"
@@ -113,48 +115,55 @@ fn a_field_declared_internal_is_a_miss_of_the_resolver() {
         .err();
     assert!(matches!(miss, Some(Miss::FieldWithheld { .. })), "{miss:?}");
     let view = TextView::of(&closed);
-    let found = References::new(&resolver, &view, &BTreeMap::new()).in_text(
-        Path::new("A.md.tmpl"),
-        "See {{ slot::display::secret }}.\n",
-        Reading::Template,
-    );
+    let found = References::new(&resolver, &view, &BTreeMap::new())
+        .in_text(Path::new("A.md.tmpl"), "See {{ slot::display::secret }}.\n");
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(found[0].message.contains("withheld"), "{found:?}");
     // The control: the row itself answers.
     assert!(resolver.resolve(&Origin::Own, "slot::display").is_ok());
 }
 
-/// Every field `Computed` names is no miss of the resolver and is computed by the renderer, so a
-/// field added there is computed for both.
+/// Every field `Computed` names is no miss of the resolver, and the renderer shows the value of
+/// each as the resolver's miss names it: the key for `id`, the full citation for `citation`.
 #[test]
-fn every_computed_field_is_answered_by_the_resolver_and_the_renderer() {
+fn every_computed_field_is_answered_by_the_resolver_and_shown_by_the_renderer() {
     let closed = registry("");
-    let view = TextView::of(&closed);
     let mut env = crate::Env::from_dir(Path::new("/nonexistent")).unwrap();
     env.config = ("t".into(), DECLARED.to_string());
+    let (pages, _) = crate::resolve_data(
+        &closed,
+        &roots(),
+        Path::new("/repo"),
+        Path::new("/repo/docs"),
+        &env,
+    );
+    let paper = crate::format_citation(pages.get("reference::paper").unwrap());
+    assert!(paper.contains("A paper"), "control: {paper}");
     let rows = [("slot", "display"), ("reference", "paper")];
     for computed in Computed::ALL {
         for (kind, key) in rows {
             let expr = format!("{kind}::{key}::{}", computed.name());
             let applies = computed.kind().is_none_or(|k| k == kind);
-            let read = in_text(&format!("{{{{ {expr} }}}}"), Reading::Template);
+            let read = in_text(&format!("{{{{ {expr} }}}}"));
             assert_eq!(read.is_empty(), applies, "{expr}: {read:?}");
             assert_eq!(
                 Computed::of(kind, computed.name()),
                 applies.then_some(computed)
             );
-            if applies {
-                let rendered = crate::resolve_typed(
+            let shown = pages
+                .found(
                     &expr,
-                    &kinds(),
-                    &view,
                     &roots(),
                     Path::new("/repo"),
                     Path::new("/repo/docs"),
                     &env,
-                );
-                assert!(rendered.is_some(), "the renderer does not compute {expr}");
-            }
+                )
+                .map(|f| f.to_markdown());
+            let want = match computed {
+                Computed::Id => key.to_string(),
+                Computed::Citation => paper.clone(),
+            };
+            assert_eq!(shown, applies.then_some(want), "{expr}");
         }
     }
 }

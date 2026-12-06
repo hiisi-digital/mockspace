@@ -8,15 +8,13 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use super::{Reading, References, finding, read_by_the_resolver};
+use super::{References, finding, read_by_the_resolver};
 use crate::{Kinds, RegistryFinding, TextRow};
 
-/// A file rows were read from: its text, its line starts, and where each field of each row stands
-/// in it.
+/// A file rows were read from: its text, and where each field of each row stands in it.
 struct Placed {
     text:   String,
-    lines:  crate::typed::Lines,
-    ranges: BTreeMap<(u32, String), core::ops::Range<usize>>,
+    ranges: BTreeMap<(u32, String), crate::typed::Placed>,
 }
 
 /// The files rows were read from, each asked for once and read once.
@@ -31,11 +29,9 @@ impl<F: Fn(&Path) -> Option<String>> Texts<'_, F> {
             .entry(file.to_path_buf())
             .or_insert_with(|| {
                 (self.read)(file).map(|text| {
-                    let lines = crate::typed::Lines::of(text.as_bytes());
-                    let ranges = crate::typed::value_ranges(text.as_bytes(), &lines);
+                    let ranges = crate::typed::value_ranges(text.as_bytes());
                     Placed {
                         text,
-                        lines,
                         ranges,
                     }
                 })
@@ -49,16 +45,17 @@ impl<F: Fn(&Path) -> Option<String>> Texts<'_, F> {
     /// text of the file is not to be had or does not hold it.
     fn line_of(&mut self, row: &TextRow, field: &str, what: &str, nth: usize) -> u32 {
         let Some(placed) = self.of(&row.source) else { return row.line };
-        let Some(value) = placed.ranges.get(&(row.line, field.to_string())) else {
+        let Some(at) = placed.ranges.get(&(row.line, field.to_string())) else {
             return row.line;
         };
-        let held = &placed.text[value.clone()];
+        let held = &placed.text[at.value.clone()];
         let quoted = [format!("\"{what}\""), format!("'{what}'"), what.to_string()];
-        let at = quoted
+        let inside = quoted
             .iter()
             .find_map(|q| held.match_indices(q.as_str()).nth(nth).map(|(at, _)| at))
             .unwrap_or(0);
-        placed.lines.line_of(value.start + at)
+        let bytes = placed.text.as_bytes();
+        row.line + crate::typed::breaks(&bytes[at.start .. at.value.start + inside])
     }
 }
 
@@ -111,11 +108,12 @@ impl References<'_> {
             }
             for (field, value) in &row.fields {
                 let mut seen = Seen::default();
-                for (_, whole, expr) in super::text::placeholders(value, Reading::Template) {
-                    let nth = seen.next(&whole);
-                    let Some(miss) = self.missed(&expr) else { continue };
-                    let line = files.line_of(row, field, &whole, nth);
-                    out.push(self.in_row(row, line, field, &whole, &miss));
+                for p in crate::placeholders(value) {
+                    let whole = p.whole(value);
+                    let nth = seen.next(whole);
+                    let Some(miss) = self.missed(p.expr) else { continue };
+                    let line = files.line_of(row, field, whole, nth);
+                    out.push(self.in_row(row, line, field, whole, &miss));
                 }
             }
         }
@@ -136,7 +134,7 @@ impl References<'_> {
             format!(
                 "{}: field `{field}` holds {what}, which does not resolve: {miss}.{}",
                 row.qualified(),
-                self.near(miss)
+                self.say(miss)
             ),
         )
     }

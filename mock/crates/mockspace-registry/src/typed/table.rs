@@ -56,40 +56,70 @@ impl Carrier for Table {
 }
 
 /// Where the value of each field stands in the bytes of a table file, by the line its row starts on
-/// and the name of the field: the byte range of the written value, quotes and a multi-line string
-/// included. Empty where the bytes are no table file.
-pub(crate) fn value_ranges(
-    bytes: &[u8],
-    lines: &Lines,
-) -> std::collections::BTreeMap<(u32, String), core::ops::Range<usize>> {
-    let mut out = std::collections::BTreeMap::new();
+/// and the name of the field: the byte its row starts at, and the byte range of the written value,
+/// quotes and a multi-line string included. Empty where the bytes are no table file.
+///
+/// The line of each row is counted in one pass over the rows in the order they stand, so a file is
+/// counted once and no index of its lines is made beside the one its read made: the line of a byte
+/// inside a row is its row's line and the line breaks between the two.
+pub(crate) fn value_ranges(bytes: &[u8]) -> std::collections::BTreeMap<(u32, String), Placed> {
+    let mut rows: Vec<(usize, Vec<(String, core::ops::Range<usize>)>)> = Vec::new();
     let _ = with_toml(bytes, |root| {
         for top in root
             .children()
             .filter(|t| t.holds() == Holds::ArrayOfTables)
         {
             for table in top.children() {
-                let row_line = line_at(lines, &table);
-                for c in table.children() {
-                    let name = c.key().map(|k| text_of(k.name())).unwrap_or_default();
-                    if let Some(span) = c.value_span() {
-                        out.entry((row_line, name)).or_insert(span);
-                    }
-                }
+                let spans = table
+                    .children()
+                    .filter_map(|c| {
+                        let name = c.key().map(|k| text_of(k.name())).unwrap_or_default();
+                        c.value_span().map(|span| (name, span))
+                    })
+                    .collect();
+                rows.push((start_of(&table), spans));
             }
         }
     });
+    rows.sort_by_key(|(start, _)| *start);
+    let mut out = std::collections::BTreeMap::new();
+    let (mut counted, mut line) = (0usize, 1u32);
+    for (start, spans) in rows {
+        line += breaks(&bytes[counted .. start]);
+        counted = start;
+        for (name, value) in spans {
+            out.entry((line, name)).or_insert(Placed {
+                start,
+                value,
+            });
+        }
+    }
     out
+}
+
+/// Where a value of a row stands: the byte its row starts at and the bytes of the value.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Placed {
+    pub(crate) start: usize,
+    pub(crate) value: core::ops::Range<usize>,
+}
+
+/// The line breaks in `bytes`, as lines.
+pub(crate) fn breaks(bytes: &[u8]) -> u32 {
+    u32::try_from(bytes.iter().filter(|b| **b == b'\n').count()).unwrap_or(u32::MAX)
+}
+
+/// The byte an entry starts at.
+fn start_of(e: &Entry<'_, '_>) -> usize {
+    e.key_span()
+        .or_else(|| e.value_span())
+        .or_else(|| e.children().next().and_then(|c| c.key_span()))
+        .map_or(0, |r| r.start)
 }
 
 /// The first line an entry is written on.
 fn line_at(lines: &Lines, e: &Entry<'_, '_>) -> u32 {
-    let at = e
-        .key_span()
-        .or_else(|| e.value_span())
-        .or_else(|| e.children().next().and_then(|c| c.key_span()))
-        .map_or(0, |r| r.start);
-    lines.line_of(at)
+    lines.line_of(start_of(e))
 }
 
 fn row_of(path: &str, lines: &Lines, kind: &str, table: Entry<'_, '_>) -> RawRow {

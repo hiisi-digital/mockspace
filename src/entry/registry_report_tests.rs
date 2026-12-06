@@ -56,9 +56,8 @@ fn a_duplicate_names_its_first_file_and_is_counted() {
     assert_eq!(report(dup), 1);
 }
 
-/// Whether the finding of an unresolved reference of a templated document says how the older
-/// spelling is migrated: `None` where it is reported nowhere.
-fn dangling_of(found: &str) -> Option<bool> {
+/// Whether the scan of a templated document reports `found`, and then at the template.
+fn dangling_of(found: &str) -> bool {
     let out = dangling(
         "DOC.md",
         &[found],
@@ -66,35 +65,29 @@ fn dangling_of(found: &str) -> Option<bool> {
         &std::collections::BTreeMap::new(),
     );
     if out.is_empty() {
-        return None;
+        return false;
     }
     assert_eq!(out.len(), 1, "{found}: {out:?}");
     assert_eq!(out[0].source.as_deref(), Some(Path::new("/r/DOC.md.tmpl")));
-    Some(
-        out[0]
-            .message
-            .contains("`cargo mock migrate references-to-letkajenkka` rewrites"),
-    )
+    true
 }
 
-// A reference to a row under the standard is read from its source and is not reported from the
-// output, so it is said once; any text the standard refuses, a spelling the reference migration
-// rewrites among it, is the document's own defect. Each refused arm says how the older spelling is
-// migrated, and a reference the standard reads does not.
+// A reference to a row and a text the standard refuses, the spelling before it among such texts,
+// are read from their source and are not reported from the output, so each is said once; a crate
+// that is not there is the document's own defect and is reported here.
 //
-// Mutation: dropping the hint leaves both refused arms silent on the way out; a hint decided by
-// the standard alone tells a hyphenated namespace's valid reference to migrate; reading a row
-// reference as unread reports one fault twice.
+// Mutation: reading a refused text as unread reports one fault twice, once from the source and
+// once here; leaving out what the sources do not take silences a crate that is not there.
 #[test]
 fn what_the_source_reading_does_not_take_is_reported_once_and_the_rest_is_not() {
-    let table: [(&str, Option<bool>); 7] = [
-        ("{{ spike::no_such_row }}", None),
-        ("{{ host-space::no_such_row }}", None),
-        ("{{ spike :: no_such_row }}", Some(true)),
-        ("{{spike ::no_such_row}}", Some(true)),
-        ("{{ spike::No-Such }}", Some(true)),
-        ("{{ Nope :: x }}", Some(true)),
-        ("{{ crates::nope }}", Some(false)),
+    let table: [(&str, bool); 7] = [
+        ("{{ spike::no_such_row }}", false),
+        ("{{ host-space::no_such_row }}", false),
+        ("{{ spike :: no_such_row }}", false),
+        ("{{spike ::no_such_row}}", false),
+        ("{{ spike::No-Such }}", false),
+        ("{{ Nope :: x }}", false),
+        ("{{ crates::nope }}", true),
     ];
     for (found, expected) in table {
         assert_eq!(dangling_of(found), expected, "{found}");
@@ -107,7 +100,7 @@ fn what_the_source_reading_does_not_take_is_reported_once_and_the_rest_is_not() 
 fn a_computed_document_has_one_finding_for_all_its_unread_references() {
     let out = dangling(
         "DOC.md",
-        &["{{ spike::x }}", "{{ spike :: y }}", "{{ Nope :: z }}"],
+        &["{{ spike::x }}", "{{ crates::nope }}", "{{ crates::gone }}"],
         None,
         &std::collections::BTreeMap::new(),
     );

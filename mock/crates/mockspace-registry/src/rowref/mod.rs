@@ -31,9 +31,15 @@ pub fn row_reference_fields(kinds: &Kinds) -> BTreeMap<String, Vec<(String, Stri
         .collect()
 }
 
-/// Check the shape of every row reference.
+/// Check every row reference of the rows `reg` holds: its shape, and whether the row a key names
+/// stands, for a reader outside the engine that holds a registry's rows as text.
 ///
-/// Whether the row a slug names exists is `References::in_rows`'s to say, from the resolver.
+/// A key in a field typed as a kind that names no row is `unresolved-reference` at the row's first
+/// line, saying the field references the row and that no row declares it, decided by the
+/// resolver's own decision of which row a kind and a key name, asked over `reg`. This stands for
+/// such readers until they read through `References::in_rows`, which reads every reference of the
+/// rows through the resolver and names the line each stands on; the engine reads through it and
+/// asks this function only for the shape, so it reports one fault once.
 ///
 /// A row reference is a bare slug. The field's type already names the
 /// namespace, so repeating it in the value would be a second place for the two
@@ -41,6 +47,18 @@ pub fn row_reference_fields(kinds: &Kinds) -> BTreeMap<String, Vec<(String, Stri
 /// second spelling: one thing written two ways needs normalising everywhere it
 /// is read, and the normalisations drift.
 pub fn validate_row_references(reg: &TextView, kinds: &Kinds) -> Vec<RegistryFinding> {
+    checked::<true>(reg, kinds)
+}
+
+/// The shape of every row reference alone, which the engine's check asks, and a reader that reads
+/// the references of the rows through `References::in_rows`: whether a row stands is
+/// `References::in_rows`'s to say there.
+pub fn row_reference_shapes(reg: &TextView, kinds: &Kinds) -> Vec<RegistryFinding> {
+    checked::<false>(reg, kinds)
+}
+
+/// The findings of every row reference, with whether each named row stands where `ROWS`.
+fn checked<const ROWS: bool>(reg: &TextView, kinds: &Kinds) -> Vec<RegistryFinding> {
     let bearing = row_reference_fields(kinds);
     let mut out = Vec::new();
 
@@ -72,6 +90,9 @@ pub fn validate_row_references(reg: &TextView, kinds: &Kinds) -> Vec<RegistryFin
             // which is an arbitrary difference for an author to run into.
             for item in raw.split(", ").map(str::trim) {
                 if is_valid_slug(item) {
+                    if ROWS && let Some(f) = no_row(reg, kinds, row, name, target, item) {
+                        out.push(f);
+                    }
                     continue;
                 }
                 let hint = match crate::names(item).ok().as_deref() {
@@ -90,6 +111,39 @@ pub fn validate_row_references(reg: &TextView, kinds: &Kinds) -> Vec<RegistryFin
         }
     }
     out
+}
+
+/// The finding for a key `slug` of `target` in field `field` of `row` where the resolver's decision
+/// of a row, asked over `reg`, finds no row, and nothing where it finds one.
+fn no_row(
+    reg: &TextView,
+    kinds: &Kinds,
+    row: &TextRow,
+    field: &str,
+    target: &str,
+    slug: &str,
+) -> Option<RegistryFinding> {
+    let qualified = format!("{target}::{slug}");
+    let names = [target.to_string(), slug.to_string()];
+    let asked = crate::resolver::locate(
+        kinds,
+        &Origin::Own,
+        &names,
+        &qualified,
+        |kind, key| reg.get(&format!("{kind}::{key}")),
+        |_| false,
+    );
+    let Err(crate::resolver::Miss::NoRow(_)) = asked else { return None };
+    Some(RegistryFinding {
+        kind:    "unresolved-reference",
+        message: format!(
+            "{}: field `{field}` references `{qualified}`, which no row declares.{}",
+            row.qualified(),
+            nearest(reg, target, slug)
+        ),
+        source:  Some(row.source.clone()),
+        line:    Some(row.line),
+    })
 }
 
 /// A row-reference item that is not a slug.

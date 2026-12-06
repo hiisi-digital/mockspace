@@ -148,15 +148,7 @@ fn rendered() -> String {
         ));
     }
     for e in EXPRS {
-        let answer = resolve_all(
-            e,
-            &kinds,
-            &view,
-            env.roots(),
-            env.repo_root(),
-            env.docs_dir(),
-            &env,
-        );
+        let answer = resolve_all(e, &view, env.roots(), env.repo_root(), env.docs_dir(), &env);
         out.push_str(&format!("{e} => {answer}\n"));
     }
     out

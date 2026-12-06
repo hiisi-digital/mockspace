@@ -64,37 +64,33 @@ fn a_finding_names_the_first_line_of_the_row_where_the_text_of_its_file_is_not_t
 #[test]
 fn front_matter_before_the_first_placeholder_counts_as_lines() {
     let text = "---\ntitle: a note\n---\n\nsee {{ slot::nosuch }}\n";
-    for reading in [Reading::Template, Reading::Document] {
-        let found = in_text(text, reading);
-        assert_eq!(lines_of(&found), [Some(5)], "{reading:?}: {found:?}");
-    }
+    let found = in_text(text);
+    assert_eq!(lines_of(&found), [Some(5)], "{found:?}");
 }
 
 #[test]
-fn an_escaped_brace_leaves_an_example_unread_in_a_document_only() {
+fn an_escaped_brace_leaves_an_example_unread_in_any_text() {
     let text = "write \\{{ slot::nosuch }} to cite\n";
-    assert!(in_text(text, Reading::Document).is_empty());
-    assert_eq!(in_text(text, Reading::Template).len(), 1);
+    assert!(in_text(text).is_empty());
     let beside = "\\{{ slot::nosuch }} and {{ slot::nosuch }}\n";
-    assert_eq!(in_text(beside, Reading::Document).len(), 1);
+    assert_eq!(in_text(beside).len(), 1);
 }
 
 #[test]
 fn a_placeholder_split_over_two_lines_is_no_placeholder() {
     let text = "see {{ slot::\nnosuch }} here\n";
-    for reading in [Reading::Template, Reading::Document] {
-        let found = in_text(text, reading);
-        assert!(found.is_empty(), "{reading:?}: {found:?}");
-    }
+    let found = in_text(text);
+    assert!(found.is_empty(), "{found:?}");
 }
 
 #[test]
-fn a_template_that_documents_the_syntax_holds_its_examples_in_a_fenced_block() {
+fn a_text_that_documents_the_syntax_holds_its_examples_where_the_reader_leaves_them() {
     let text = "How to cite:\n\n```\n{{ slot::nosuch }}\n```\n\nand {{ slot::display }}\n";
-    assert!(in_text(text, Reading::Template).is_empty());
+    assert!(in_text(text).is_empty());
     let span = "How to cite: `{{ slot::nosuch }}`\n";
-    assert_eq!(in_text(span, Reading::Template).len(), 1);
-    assert!(in_text(span, Reading::Document).is_empty());
+    assert!(in_text(span).is_empty());
+    let quoted = "> ```\n> {{ slot::nosuch }}\n> ```\n";
+    assert_eq!(in_text(quoted).len(), 1, "a fence in a blockquote is read");
 }
 
 #[test]
@@ -104,12 +100,9 @@ fn the_fields_the_renderer_computes_are_the_resolvers_to_say() {
         "{{ reference::paper::id }}",
         "{{ reference::paper::citation }}",
     ] {
-        assert!(
-            in_text(computed, Reading::Template).is_empty(),
-            "{computed}"
-        );
+        assert!(in_text(computed).is_empty(), "{computed}");
     }
-    let found = in_text("{{ slot::display::citation }}", Reading::Template);
+    let found = in_text("{{ slot::display::citation }}");
     assert_eq!(
         found.len(),
         1,

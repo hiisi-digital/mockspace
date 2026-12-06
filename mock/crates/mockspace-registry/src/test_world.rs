@@ -98,3 +98,40 @@ pub fn put(rel: &str, text: &str) -> Vec<(String, Option<Vec<u8>>)> {
 pub fn ids(reg: &Registry<Closed>) -> Vec<String> {
     TextView::of(reg).ids().map(String::from).collect()
 }
+
+/// The rows of `view` written as the table files they say they were read from, `t.toml` for a row
+/// that names none, and read back against `kinds`, closed: a test that holds its rows as text
+/// renders and checks them through the registry they stand for. A field `kinds` declares as a list
+/// is written as a list of the items its text joins.
+pub fn closed_of_view(view: &TextView, kinds: &Kinds) -> Registry<Closed> {
+    let quoted = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
+    let mut files: std::collections::BTreeMap<String, String> = Default::default();
+    for row in view.rows() {
+        let source = row.source.display().to_string();
+        let name = if source.is_empty() { "t.toml".to_string() } else { source };
+        let file = files.entry(name).or_default();
+        file.push_str(&format!("[[{}]]\nid = {}\n", row.kind, quoted(&row.key)));
+        for (name, value) in &row.fields {
+            let list = kinds
+                .get(&row.kind)
+                .and_then(|k| k.field(name))
+                .is_some_and(|f| f.ty.list);
+            if list {
+                let items: Vec<String> = value
+                    .split(", ")
+                    .filter(|i| !i.trim().is_empty())
+                    .map(|i| quoted(i.trim()))
+                    .collect();
+                file.push_str(&format!("{name} = [{}]\n", items.join(", ")));
+            } else {
+                file.push_str(&format!("{name} = {}\n", quoted(value)));
+            }
+        }
+        file.push('\n');
+    }
+    let mut reg = Registry::new(kinds.clone());
+    for (name, file) in &files {
+        reg.gather(&Origin::Own, &Table, name, file.as_bytes());
+    }
+    reg.close()
+}

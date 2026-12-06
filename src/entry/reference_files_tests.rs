@@ -16,14 +16,20 @@ fn a_path_that_is_not_utf8_is_named_and_not_dropped() {
     let d = repo();
     let root = d.path();
     std::fs::create_dir_all(root.join("mock")).unwrap();
-    let odd = root.join("mock").join(std::ffi::OsStr::from_bytes(b"odd-\xff.md"));
+    let odd = root
+        .join("mock")
+        .join(std::ffi::OsStr::from_bytes(b"odd-\xff.md"));
     std::fs::write(&odd, "x").unwrap();
     std::fs::write(root.join("mock/plain.md"), "x").unwrap();
     git(root, &["add", "mock"]);
     let listed = tracked(root, &[&root.join("mock")], None).unwrap();
     assert_eq!(names(root, listed.files), ["mock/plain.md"]);
     assert_eq!(listed.not_utf8.len(), 1, "{:?}", listed.not_utf8);
-    assert!(listed.not_utf8[0].starts_with("mock/odd-"), "{:?}", listed.not_utf8);
+    assert!(
+        listed.not_utf8[0].starts_with("mock/odd-"),
+        "{:?}",
+        listed.not_utf8
+    );
 }
 
 fn git(dir: &Path, args: &[&str]) {
@@ -50,8 +56,8 @@ fn names(root: &Path, files: Vec<std::path::PathBuf>) -> Vec<String> {
         .collect()
 }
 
-/// Staged files are listed, and untracked and ignored ones, and links, are not. The control is
-/// the staged file, which is listed.
+/// Staged files and links are listed, a link to be read as what it reaches, and untracked and
+/// ignored files are not. The control is the staged file, which is listed.
 #[test]
 fn what_git_tracks_is_listed_and_nothing_else() {
     let d = repo();
@@ -71,7 +77,11 @@ fn what_git_tracks_is_listed_and_nothing_else() {
         "mock/notes/copy.md",
     ]);
     let listed = tracked(root, &[&root.join("mock")], None).unwrap().files;
-    assert_eq!(names(root, listed), ["mock/notes/staged.md"]);
+    assert_eq!(names(root, listed), [
+        "mock/notes/copy.md",
+        "mock/notes/staged.md",
+        "mock/notes/up"
+    ]);
 }
 
 /// A listing git cannot make is an error and not an empty list, so a run says so.

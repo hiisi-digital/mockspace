@@ -72,36 +72,11 @@ pub(super) fn kinds(found: &[RegistryFinding]) -> Vec<&str> {
 
 /// The registry `view` stands for, written as the file its rows would be and read back, so a test
 /// that holds rows as text can ask the resolver about them.
-fn closed_of(view: &TextView, kinds: &Kinds) -> crate::typed::Registry<crate::typed::Closed> {
-    let mut file = String::new();
-    for row in view.rows() {
-        file.push_str(&format!("[[{}]]\nid = \"{}\"\n", row.kind, row.key));
-        for (name, value) in &row.fields {
-            let list = kinds
-                .get(&row.kind)
-                .and_then(|k| k.field(name))
-                .is_some_and(|f| f.ty.list);
-            if list {
-                let items: Vec<String> = value
-                    .split(", ")
-                    .filter(|i| !i.trim().is_empty())
-                    .map(|i| format!("\"{}\"", i.trim()))
-                    .collect();
-                file.push_str(&format!("{name} = [{}]\n", items.join(", ")));
-            } else {
-                file.push_str(&format!("{name} = \"{value}\"\n"));
-            }
-        }
-        file.push('\n');
-    }
-    let mut reg = crate::typed::Registry::new(kinds.clone());
-    reg.gather(
-        &crate::typed::Origin::Own,
-        &crate::typed::Table,
-        "t.toml",
-        file.as_bytes(),
-    );
-    reg.close()
+pub(super) fn closed_of(
+    view: &TextView,
+    kinds: &Kinds,
+) -> crate::typed::Registry<crate::typed::Closed> {
+    crate::test_world::closed_of_view(view, kinds)
 }
 
 /// What the reader of references to rows reports of the rows of `view`, asked of the resolver.

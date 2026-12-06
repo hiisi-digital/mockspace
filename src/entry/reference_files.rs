@@ -10,11 +10,12 @@
 //! document still cites it. The files are the ones git tracks, listed once from the index of the
 //! run, so a file staged and not yet committed is read and a file that is untracked or ignored is
 //! not, and the files the data refs hold, which git does not track. Their text is read from the
-//! working tree, as every gate of the engine reads it. A directory is never walked, so a link to one
-//! is not followed, and an entry git lists as a link is not read. A file is read whole, whatever its
-//! size.
+//! working tree, as every gate of the engine reads it. A directory is never walked. A file is read
+//! whole, whatever its size.
 //!
-//! A file the listing names that cannot be read where it says it is, missing from the working tree,
+//! A link is read as the file it reaches when that is a file git tracks in the same tree, under the
+//! file's own path, and says nothing of its own; a link to anything else is reported as not read. A
+//! file the listing names that cannot be read where it says it is, missing from the working tree,
 //! or with a path or a text that is not UTF-8, is reported as not read: a check that could not read
 //! a file has not passed it.
 //!
@@ -28,11 +29,11 @@ use std::process::Command;
 use mockspace_lint_rules::src_layout::RefFiles;
 
 use crate::config::Config;
-use crate::registry::{self, Reading, References, RegistryFinding, Resolver, TextView};
+use crate::registry::{self, References, RegistryFinding, Resolver, TextView};
 
 /// The findings for every reference to a row, in every file of the run, that answers nothing, and
 /// for every such file that could not be read. `held` is what the data refs hold where the run
-/// already asked them, and they are asked here where it did not.
+/// already asked them; where it did not, they are listed here, with no edit of an instance copied.
 pub(crate) fn findings(
     cfg: &Config,
     registry: &registry::Registry<registry::Closed>,
@@ -43,7 +44,7 @@ pub(crate) fn findings(
     let held = match held {
         Some(held) => Ok(held),
         None => {
-            asked = crate::data_refs::ref_files(cfg);
+            asked = crate::data_refs::held_files(cfg);
             asked.as_ref().map_err(String::as_str)
         },
     };
@@ -77,7 +78,10 @@ pub(crate) fn findings(
             }
         },
         Err(why) => {
-            out.push(not_read(None, &format!("the data refs could not say which files they hold: {why}")));
+            out.push(not_read(
+                None,
+                &format!("the data refs could not say which files they hold: {why}"),
+            ));
         },
     }
     if files.is_empty() {
@@ -85,44 +89,80 @@ pub(crate) fn findings(
     }
     let resolver = Resolver::for_env(registry, cfg);
     let references = References::new(&resolver, view, registry::RegistryEnv::roots(cfg));
-    for file in files {
-        match std::fs::symlink_metadata(&file) {
-            Ok(m) if m.file_type().is_symlink() => continue,
-            Ok(m) if m.is_file() => {},
-            Ok(_) => {
-                out.push(not_read(Some(&file), "it is no file in the working tree"));
-                continue;
-            },
-            Err(_) => {
-                out.push(not_read(
-                    Some(&file),
-                    "it is not in the working tree: deleted, or left out by a sparse checkout",
-                ));
-                continue;
-            },
-        }
-        let text = match std::fs::read(&file) {
-            Ok(bytes) => {
-                match String::from_utf8(bytes) {
-                    Ok(text) => text,
-                    Err(_) => {
-                        out.push(not_read(Some(&file), "its text is not UTF-8"));
-                        continue;
+    let mut reached = BTreeSet::new();
+    for file in &files {
+        match std::fs::symlink_metadata(file) {
+            Ok(m) if m.file_type().is_symlink() => {
+                match reaches(&cfg.repo_root, index.as_deref(), file) {
+                    Ok(target) if holds_references(&target.to_string_lossy()) => {
+                        reached.insert(target);
                     },
+                    Ok(_) => {},
+                    Err(why) => out.push(not_read(Some(file), &why)),
                 }
             },
-            Err(e) => {
-                out.push(not_read(Some(&file), &format!("it could not be read: {e}")));
-                continue;
+            Ok(_) => out.extend(read(&references, file)),
+            Err(_) => {
+                out.push(not_read(
+                    Some(file),
+                    "it is not in the working tree: deleted, or left out by a sparse checkout",
+                ));
             },
-        };
-        let reading = if is_template(&file) { Reading::Template } else { Reading::Document };
-        if reading == Reading::Document && crate::render_design::is_generated(&text) {
-            continue;
         }
-        out.extend(references.in_text(&file, &text, reading));
+    }
+    for target in reached.difference(&files) {
+        out.extend(read(&references, target));
     }
     out
+}
+
+/// What reading `file`, a file of the working tree, finds: its references that answer nothing, or
+/// why it could not be read.
+fn read(references: &References<'_>, file: &Path) -> Vec<RegistryFinding> {
+    if !std::fs::metadata(file).is_ok_and(|m| m.is_file()) {
+        return vec![not_read(Some(file), "it is no file in the working tree")];
+    }
+    let text = match std::fs::read(file) {
+        Ok(bytes) => {
+            match String::from_utf8(bytes) {
+                Ok(text) => text,
+                Err(_) => return vec![not_read(Some(file), "its text is not UTF-8")],
+            }
+        },
+        Err(e) => return vec![not_read(Some(file), &format!("it could not be read: {e}"))],
+    };
+    if !is_template(file) && crate::render_design::is_generated(&text) {
+        return Vec::new();
+    }
+    references.in_text(file, &text)
+}
+
+/// The file the link `link` reaches, when it is a file git tracks in the tree of `root`, in the
+/// index `index` where the run has one.
+///
+/// # Errors
+///
+/// Why the link is not read: what it reaches is outside the tree, nothing, a directory, or no file
+/// git tracks.
+fn reaches(root: &Path, index: Option<&Path>, link: &Path) -> Result<PathBuf, String> {
+    let shown = std::fs::read_link(link)
+        .map_or_else(|_| "nothing".to_string(), |t| t.display().to_string());
+    let no = |what: &str| format!("it is a link to `{shown}`, {what}");
+    let target = std::fs::canonicalize(link).map_err(|_| no("which reaches nothing"))?;
+    let tree = std::fs::canonicalize(root)
+        .map_err(|e| no(&format!("and the tree could not be read: {e}")))?;
+    let rel = target
+        .strip_prefix(&tree)
+        .map_err(|_| no("which is outside the tree"))?;
+    if !target.is_file() {
+        return Err(no("which is no file"));
+    }
+    let listed = tracked(root, &[root.join(rel).as_path()], index).map_err(|why| no(&why))?;
+    if listed.files.iter().any(|f| *f == root.join(rel)) {
+        Ok(root.join(rel))
+    } else {
+        Err(no("which is no file git tracks"))
+    }
 }
 
 /// The finding for a file, or for the listing where `file` is none, that was not read.
@@ -131,7 +171,9 @@ fn not_read(file: Option<&Path>, why: &str) -> RegistryFinding {
         kind:    "references-not-read",
         message: match file {
             Some(_) => format!("not read for references, because {why}"),
-            None => format!("the templates and documents were not read for references, because {why}"),
+            None => {
+                format!("the templates and documents were not read for references, because {why}")
+            },
         },
         source:  file.map(Path::to_path_buf),
         line:    None,
@@ -147,8 +189,8 @@ fn holds_references(name: &str) -> bool {
     name.ends_with(".md") || name.ends_with(".md.tmpl")
 }
 
-/// What git tracks under some directories: the files, as absolute paths in order, and the names it
-/// lists whose path is not UTF-8, as git spells them.
+/// What git tracks under some directories: the files, links among them, as absolute paths in
+/// order, and the names it lists whose path is not UTF-8, as git spells them.
 #[derive(Debug, Default)]
 pub(crate) struct Tracked {
     pub(crate) files:    Vec<PathBuf>,
@@ -156,8 +198,8 @@ pub(crate) struct Tracked {
 }
 
 /// The files git tracks under each of `under`, in the index `index` where the run was started by a
-/// hook that has one, else the repository's. An entry git lists as a link or as another repository
-/// is left out: only what is a file of this one is read.
+/// hook that has one, else the repository's. An entry git lists as another repository is left out:
+/// only what is a file or a link of this one is listed.
 ///
 /// # Errors
 ///
@@ -194,7 +236,7 @@ pub(crate) fn tracked(
         let Some(tab) = record.iter().position(|b| *b == b'\t') else { continue };
         let (meta, path) = (&record[.. tab], &record[tab + 1 ..]);
         let mode = meta.split(|b| *b == b' ').next().unwrap_or_default();
-        if mode == b"120000" || mode == b"160000" {
+        if mode == b"160000" {
             continue;
         }
         match std::str::from_utf8(path) {

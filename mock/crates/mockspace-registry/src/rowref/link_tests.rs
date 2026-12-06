@@ -8,7 +8,7 @@
 
 use std::collections::BTreeSet;
 
-use super::tests::{kinds, kinds_of, ns, reg, unresolved};
+use super::tests::{closed_of, kinds, kinds_of, ns, reg, unresolved};
 use super::*;
 
 fn keys<'a>(names: &[&'a str]) -> BTreeSet<&'a str> {
@@ -288,10 +288,17 @@ fn a_link_cell_renders_as_the_slug_of_the_row_it_names() {
     let mut cfg = crate::Env::from_dir(Path::new("/nonexistent")).unwrap();
     cfg.config = ("t".into(), decls.join("\n"));
     let table = render_table(&nss, nss.get("answer").unwrap(), &r, &cfg);
+    let closed = closed_of(&r, &nss);
+    let (pages, _) = resolve_data(
+        &closed,
+        &BTreeMap::new(),
+        Path::new("/repo"),
+        Path::new("/repo/docs"),
+        &cfg,
+    );
     let rendered = resolve_all(
         &table,
-        &nss,
-        &r,
+        &pages,
         &BTreeMap::new(),
         Path::new("/repo"),
         Path::new("/repo/docs"),
@@ -394,10 +401,17 @@ fn a_cell_with_a_link_and_two_citations_keeps_the_link_and_the_public_citation()
     cfg.config = ("t".into(), decls.join("\n"));
     cfg.internal_roots = ["seed".to_string()].into_iter().collect();
     let table = render_table(&nss, nss.get("answer").unwrap(), &r, &cfg);
+    let closed = closed_of(&r, &nss);
+    let (pages, _) = resolve_data(
+        &closed,
+        &BTreeMap::new(),
+        Path::new("/repo"),
+        Path::new("/repo/docs"),
+        &cfg,
+    );
     let rendered = resolve_all(
         &table,
-        &nss,
-        &r,
+        &pages,
         &BTreeMap::new(),
         Path::new("/repo"),
         Path::new("/repo/docs"),

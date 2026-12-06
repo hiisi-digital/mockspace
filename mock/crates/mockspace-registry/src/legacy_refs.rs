@@ -64,31 +64,24 @@ impl Found {
     }
 }
 
-/// Every placeholder of `text` outside a code fence that is not in the new spelling already.
+/// Every placeholder of `text` that is read, as the renderer and the gates read it, that is not in
+/// the new spelling already.
 #[must_use]
 pub fn in_text(text: &str, ctx: &Ctx<'_>) -> Vec<Found> {
-    let mut out = Vec::new();
-    let mut fences = mockspace_refnames::Fences::new();
-    let mut at = 0;
-    for line in text.split_inclusive('\n') {
-        let start = at;
-        at += line.len();
-        if !fences.prose(line) {
-            continue;
-        }
-        for (span, old) in crate::placeholder_spans(line) {
-            let outcome = expr(old, ctx);
-            if outcome != Outcome::Same {
-                out.push(Found {
-                    span: start + span.start .. start + span.end,
-                    token: line[span].to_string(),
-                    old: old.to_string(),
+    crate::placeholders(text)
+        .into_iter()
+        .filter_map(|p| {
+            let outcome = expr(p.expr, ctx);
+            (outcome != Outcome::Same).then(|| {
+                Found {
+                    token: p.whole(text).to_string(),
+                    old: p.expr.to_string(),
+                    span: p.span,
                     outcome,
-                });
-            }
-        }
-    }
-    out
+                }
+            })
+        })
+        .collect()
 }
 
 /// Every item of a list of references, a field declared to hold them, that is not in the new

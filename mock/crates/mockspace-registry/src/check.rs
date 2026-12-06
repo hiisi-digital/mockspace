@@ -67,9 +67,13 @@ pub fn check(
     findings.extend(crate::validate(registry));
     let resolver = crate::Resolver::for_env(registry, env);
     findings.extend(resolver.refusals().iter().map(finding_of));
-    findings.extend(crate::validate_row_references(view, &kinds));
+    findings.extend(crate::rowref::row_reference_shapes(view, &kinds));
+    // The rows as they were gathered, never `view`, which a generation run hands over with the
+    // placeholders of its fields already written: a reference read there would be read after the
+    // renderer put something, or nothing, in its place.
+    let gathered = TextView::of(registry);
     findings.extend(
-        crate::References::new(&resolver, view, env.roots())
+        crate::References::new(&resolver, &gathered, env.roots())
             .in_rows(&kinds, &crate::unresolved::from_disk),
     );
 

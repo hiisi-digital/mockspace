@@ -46,55 +46,6 @@ pub fn placeholder_spans(line: &str) -> Vec<(core::ops::Range<usize>, &str)> {
     out
 }
 
-/// Every `reg::` reference in `text`, as `(qualified, field)` pairs.
-///
-/// Explicit rather than scanned. An earlier form auto-linked any token that
-/// looked like an identifier, which meant guessing whether a token was a
-/// reference at all. Requiring `reg::` makes a reference something the author
-/// states.
-pub fn find_registry_refs(
-    text: &str,
-    namespaces: &BTreeSet<String>,
-) -> Vec<(String, Option<String>)> {
-    let mut found = Vec::new();
-    let mut fences = mockspace_refnames::Fences::new();
-    for line in text.lines() {
-        if !fences.prose(line) {
-            continue;
-        }
-        // Only inside a placeholder. A bare `law::keys` in prose is not a
-        // reference the renderer touches, so reporting it as dangling would
-        // flag documentation that merely describes the syntax. The document
-        // defining this syntax was the first thing to trip it.
-        for (_, expr) in placeholder_exprs(line) {
-            // A text the standard refuses, or one that is no plain path, is no row reference; the
-            // gate that reports an expression nothing resolved is the one that says why.
-            let Ok(mut parts) = crate::names(&expr) else { continue };
-            // The prefix is optional and carries nothing, so drop it and treat
-            // both spellings as the one reference they are.
-            if parts.first() == Some(&REGISTRY_ROOT) {
-                parts.remove(0);
-            }
-            // Slot zero decides what this is. A declared namespace makes it a
-            // row reference; anything else is a citation root or a crate, which
-            // are checked elsewhere and by different rules.
-            // A kind is named folded, and the root may be written in the host's naming.
-            let Some(ns) = parts.first().map(|n| crate::typed::fold_name(n)) else {
-                continue;
-            };
-            if !namespaces.contains(&ns) {
-                continue;
-            }
-            match parts.len() {
-                3 => found.push((format!("{ns}::{}", parts[1]), Some(parts[2].to_string()))),
-                2 => found.push((format!("{ns}::{}", parts[1]), None)),
-                _ => {},
-            }
-        }
-    }
-    found
-}
-
 /// A relative path from `from` (a directory) to `to`, in forge-link form.
 pub(crate) fn relative_from(from: &Path, to: &Path) -> String {
     let f: Vec<_> = from.components().collect();

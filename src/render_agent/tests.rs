@@ -1019,7 +1019,7 @@ fn a_renamed_builtin_rule_takes_its_old_file_with_it() {
     std::fs::write(&theirs, "not generated, not ours to delete").unwrap();
 
     let cfg = crate::config::Config::from_dir(&mock);
-    let registry = crate::registry::TextView::default();
+    let registry = crate::registry::Pages::empty();
     generate_agent_rules(
         &CrateMap::default(),
         &cfg,
@@ -1701,7 +1701,7 @@ fn a_consumer_gets_the_bench_sketch_and_test_rules_skills_and_hook() {
     generate_agent_rules(
         &CrateMap::default(),
         &cfg,
-        &crate::registry::TextView::default(),
+        &crate::registry::Pages::empty(),
         &pack_with_stub_tool(),
     );
 
@@ -1776,7 +1776,7 @@ fn the_bookends_live_in_the_mockspace_rule_and_nowhere_else() {
     generate_agent_rules(
         &CrateMap::default(),
         &cfg,
-        &crate::registry::TextView::default(),
+        &crate::registry::Pages::empty(),
         &pack_with_stub_tool(),
     );
 

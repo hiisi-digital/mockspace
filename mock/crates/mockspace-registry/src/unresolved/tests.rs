@@ -78,12 +78,12 @@ pub(super) fn in_rows(more: &str) -> Vec<RegistryFinding> {
     References::new(&resolver, &view, &roots()).in_rows(&kinds(), &read)
 }
 
-/// What `text` reports of itself, read as `reading`.
-pub(super) fn in_text(text: &str, reading: Reading) -> Vec<RegistryFinding> {
+/// What `text`, a template or a document, reports of itself.
+pub(super) fn in_text(text: &str) -> Vec<RegistryFinding> {
     let closed = registry("");
     let resolver = Resolver::new(&closed, Some("home"), &["mock", "live", "crates", "reg"]);
     let view = TextView::of(&closed);
-    References::new(&resolver, &view, &roots()).in_text(Path::new("t.md"), text, reading)
+    References::new(&resolver, &view, &roots()).in_text(Path::new("t.md"), text)
 }
 
 pub(super) fn kinds_of(found: &[RegistryFinding]) -> Vec<&str> {
@@ -94,7 +94,7 @@ pub(super) fn kinds_of(found: &[RegistryFinding]) -> Vec<&str> {
 fn the_control_rows_and_texts_report_nothing() {
     assert!(in_rows("").is_empty());
     let text = "{{ slot::display }} {{ answer::niri::slot }} {{ reg::slot::display }} {{ slot }}\n";
-    assert!(in_text(text, Reading::Template).is_empty());
+    assert!(in_text(text).is_empty());
 }
 
 #[test]
@@ -171,53 +171,80 @@ fn a_placeholder_in_a_string_field_is_read_at_its_row() {
 #[test]
 fn a_dangling_slug_and_an_undeclared_namespace_in_a_text_are_reported_at_their_lines() {
     let text = "one\n\nsee {{ slot::nosuch }}\nand {{ nosuch::display }} here\n";
-    for reading in [Reading::Template, Reading::Document] {
-        let found = in_text(text, reading);
-        assert_eq!(
-            kinds_of(&found),
-            ["unresolved-reference", "unresolved-reference"],
-            "{found:?}"
-        );
-        assert_eq!(found[0].line, Some(3));
-        assert_eq!(found[1].line, Some(4));
-        assert!(
-            found[0]
-                .message
-                .starts_with("{{ slot::nosuch }} does not resolve")
-        );
-        assert_eq!(found[0].source.as_deref(), Some(Path::new("t.md")));
-    }
+    let found = in_text(text);
+    assert_eq!(
+        kinds_of(&found),
+        ["unresolved-reference", "unresolved-reference"],
+        "{found:?}"
+    );
+    assert_eq!(found[0].line, Some(3));
+    assert_eq!(found[1].line, Some(4));
+    assert!(
+        found[0]
+            .message
+            .starts_with("{{ slot::nosuch }} does not resolve")
+    );
+    assert_eq!(found[0].source.as_deref(), Some(Path::new("t.md")));
 }
 
 #[test]
-fn a_fenced_block_is_left_alone_and_a_code_span_only_in_a_document() {
+fn a_fenced_block_and_a_one_line_code_span_are_left_alone_in_any_text() {
     let fenced = "```\n{{ slot::nosuch }}\n```\n~~~\n{{ slot::nosuch }}\n~~~\n";
-    assert!(in_text(fenced, Reading::Template).is_empty());
-    assert!(in_text(fenced, Reading::Document).is_empty());
+    assert!(in_text(fenced).is_empty());
     let span = "an example `{{ slot::nosuch }}` and ``{{ slot::nosuch }}`` here\n";
-    assert!(in_text(span, Reading::Document).is_empty());
-    assert_eq!(in_text(span, Reading::Template).len(), 2);
+    assert!(in_text(span).is_empty());
     let after = "`code` then {{ slot::nosuch }} and `a` b\n";
-    assert_eq!(in_text(after, Reading::Document).len(), 1);
+    assert_eq!(in_text(after).len(), 1);
     let unclosed = "a ` then {{ slot::nosuch }}\n";
-    assert_eq!(in_text(unclosed, Reading::Document).len(), 1);
+    assert_eq!(in_text(unclosed).len(), 1);
 }
 
 #[test]
-fn what_is_no_reference_to_a_row_is_not_read() {
+fn what_is_no_reference_to_a_row_and_no_refused_text_is_not_read() {
     for text in [
         "{{ abi_count }}",
         "{{ crates::mockspace_registry }}",
         "{{ mock::notes::page }}",
         "{{ live::src::lib }}",
         "{{ reg }}",
-        "{{ a::B }}",
-        "{{ a b }}",
         "{{ }}",
     ] {
-        let found = in_text(text, Reading::Template);
+        let found = in_text(text);
         assert!(found.is_empty(), "`{text}` was read: {found:?}");
     }
+}
+
+#[test]
+fn a_text_the_standard_refuses_is_a_finding_naming_the_migration() {
+    for text in [
+        "{{ a::B }}",
+        "{{ a b }}",
+        "{{ reg::Slot::NoSuch }}",
+        "{{ mock::notes::#page }}",
+        "{{ pathof(Slot::display) }}",
+    ] {
+        let found = in_text(text);
+        assert_eq!(
+            kinds_of(&found),
+            ["unresolved-reference"],
+            "`{text}`: {found:?}"
+        );
+        assert!(
+            found[0]
+                .message
+                .contains("`cargo mock migrate references-to-letkajenkka`"),
+            "`{text}`: {}",
+            found[0].message
+        );
+    }
+    // The control: the same rows in the standard's spelling.
+    assert!(in_text("{{ reg::slot::display }} {{ pathof(slot::display) }}").is_empty());
+    let found = in_rows("[[law]]\nid = \"a\"\ntext = \"see {{ reg::Slot::NoSuch }}\"\n");
+    assert_eq!(kinds_of(&found), ["unresolved-reference"], "{found:?}");
+    assert!(
+        found[0].message.contains("references-to-letkajenkka"),
+        "{found:?}"
+    );
 }
 
 #[test]
@@ -229,11 +256,7 @@ fn the_registry_root_an_operation_and_a_chain_are_taken_off_before_the_path_is_a
         "{{ refsto(slot::nosuch) }}",
         "{{ pathof(slot::nosuch).dir() }}",
     ] {
-        assert_eq!(
-            in_text(text, Reading::Template).len(),
-            1,
-            "`{text}` was not read"
-        );
+        assert_eq!(in_text(text).len(), 1, "`{text}` was not read");
     }
     for text in [
         "{{ pathof(slot::display) }}",
@@ -241,14 +264,14 @@ fn the_registry_root_an_operation_and_a_chain_are_taken_off_before_the_path_is_a
         "{{ pathof(slot::display).dir() }}",
         "{{ pathof(crates::mockspace_registry) }}",
     ] {
-        let found = in_text(text, Reading::Template);
+        let found = in_text(text);
         assert!(found.is_empty(), "`{text}` was read: {found:?}");
     }
 }
 
 #[test]
 fn a_field_a_kind_does_not_declare_is_a_miss_and_the_computed_ones_are_not() {
-    let found = in_text("{{ slot::display::nosuch }}", Reading::Template);
+    let found = in_text("{{ slot::display::nosuch }}");
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(
         found[0].message.contains("has no field `nosuch`"),
@@ -256,7 +279,7 @@ fn a_field_a_kind_does_not_declare_is_a_miss_and_the_computed_ones_are_not() {
         found[0].message
     );
     for computed in ["{{ slot::display::id }}", "{{ reg::reference::paper::citation }}"] {
-        let found = in_text(computed, Reading::Template);
+        let found = in_text(computed);
         assert!(found.is_empty(), "`{computed}` was read: {found:?}");
     }
 }

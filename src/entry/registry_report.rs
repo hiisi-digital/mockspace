@@ -53,12 +53,11 @@ pub(crate) fn printed(f: &RegistryFinding, level: Label) -> String {
 /// as the generation's scan gives them, braces included, and `template` the document's template
 /// where it has one.
 ///
-/// A reference to a row under the standard is not reported here: its source is read on every run
-/// through the resolver (`reference_files`), and the same fault would be said twice. What this
-/// reports is what that reading does not take: a crate, an undeclared root, a reference in the
-/// spelling before the standard, which the reference migration rewrites, and any other text the
-/// standard refuses. It is a defect of the document itself and blocks every run. A group holding a
-/// text the standard refuses says how a repository in the older spelling is migrated.
+/// What the reader of sources reports is not reported here: a reference to a row and a text the
+/// standard refuses are read where they are written, on every run (`reference_files` and the check
+/// of the rows), and the same fault would be said twice. What this reports is what that reading
+/// does not take: a crate and an undeclared root. It is a defect of the document itself and blocks
+/// every run.
 pub(crate) fn dangling(
     file: &str,
     found: &[&str],
@@ -73,7 +72,7 @@ pub(crate) fn dangling(
     let unread: Vec<&str> = found
         .iter()
         .copied()
-        .filter(|e| !crate::registry::names_a_row(&inner(e), roots))
+        .filter(|e| !crate::registry::read_from_its_source(&inner(e), roots))
         .collect();
     if unread.is_empty() {
         return Vec::new();
@@ -82,30 +81,11 @@ pub(crate) fn dangling(
     shown.sort_unstable();
     shown.dedup();
     shown.truncate(4);
-    let refused = unread.iter().any(|e| {
-        crate::registry::placeholder_exprs(e)
-            .iter()
-            .any(|(_, inner)| {
-                matches!(
-                    crate::registry::FileRef::read(inner),
-                    Err(crate::registry::NotAReference::Syntax(_))
-                ) && crate::registry::names(inner).is_err()
-            })
-    });
-    let hint = if refused {
-        format!(
-            " Some are not references under the letkajenkka standard; `cargo mock migrate {}` rewrites a \
-             repository written in the spelling before it.",
-            crate::registry::MIGRATION
-        )
-    } else {
-        String::new()
-    };
     vec![RegistryFinding {
         kind:    "dangling-reference",
         message: format!(
             "{file}: {} reference(s) resolved to nothing and were rendered literally ({}). A reference \
-             that resolves to nothing is worse than prose, because it looks checked.{hint}",
+             that resolves to nothing is worse than prose, because it looks checked.",
             unread.len(),
             shown.join(", ")
         ),

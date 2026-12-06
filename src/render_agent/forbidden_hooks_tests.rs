@@ -545,7 +545,7 @@ fn a_full_render_registers_the_forbidden_imports_hooks_under_write_and_edit() {
     generate_agent_rules(
         &CrateMap::default(),
         &cfg,
-        &crate::registry::TextView::default(),
+        &crate::registry::Pages::empty(),
         &super::tests::pack_with_stub_tool(),
     );
     let settings: serde_json::Value =

@@ -59,7 +59,7 @@ fn per_crate_doc_regeneration_is_timestamp_stable() {
     // First generation creates the file.
     {
         let plan = mockspace::document::plan(&cfg, &crates);
-        mockspace::document::render_all(&plan, &ph, &Default::default(), &cfg);
+        mockspace::document::render_all(&plan, &ph, &mockspace::registry::Pages::empty(), &cfg);
     }
     assert!(out.exists(), "first run must create the overview file");
     let after_first = fs::read_to_string(&out).unwrap();
@@ -86,7 +86,7 @@ fn per_crate_doc_regeneration_is_timestamp_stable() {
     // timestamp alone never triggers a rewrite.
     {
         let plan = mockspace::document::plan(&cfg, &crates);
-        mockspace::document::render_all(&plan, &ph, &Default::default(), &cfg);
+        mockspace::document::render_all(&plan, &ph, &mockspace::registry::Pages::empty(), &cfg);
     }
     let after_second = fs::read_to_string(&out).unwrap();
     assert_eq!(
@@ -101,7 +101,7 @@ fn per_crate_doc_regeneration_is_timestamp_stable() {
     );
     {
         let plan = mockspace::document::plan(&cfg, &crates);
-        mockspace::document::render_all(&plan, &ph, &Default::default(), &cfg);
+        mockspace::document::render_all(&plan, &ph, &mockspace::registry::Pages::empty(), &cfg);
     }
     let after_change = fs::read_to_string(&out).unwrap();
     assert!(
@@ -160,7 +160,14 @@ fn passthrough_templates_expand_placeholders() {
         mockspace::document::render_all(
             &plan,
             &ph,
-            &mockspace::registry::TextView::of(&registry),
+            &mockspace::registry::resolve_data(
+                &registry,
+                &cfg.registry_roots,
+                &cfg.repo_root,
+                &cfg.docs_dir,
+                &cfg,
+            )
+            .0,
             &cfg,
         )
     };
@@ -212,7 +219,7 @@ fn per_crate_docs_expand_placeholders() {
 
     {
         let plan = mockspace::document::plan(&cfg, &crates);
-        mockspace::document::render_all(&plan, &ph, &Default::default(), &cfg);
+        mockspace::document::render_all(&plan, &ph, &mockspace::registry::Pages::empty(), &cfg);
     }
 
     let out = fs::read_to_string(cfg.docs_dir.join("ONE.md")).unwrap();
@@ -259,7 +266,7 @@ fn summary_links_match_the_files_written() {
     render_design::ensure_docs_dir(&cfg);
     {
         let plan = mockspace::document::plan(&cfg, &crates);
-        mockspace::document::render_all(&plan, &ph, &Default::default(), &cfg);
+        mockspace::document::render_all(&plan, &ph, &mockspace::registry::Pages::empty(), &cfg);
     }
 
     let summaries = ph.apply("{{crate_summaries}}");

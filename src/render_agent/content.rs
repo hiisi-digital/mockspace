@@ -336,13 +336,12 @@ pub(crate) fn render_agent_body(
     raw: &str,
     vars: &[(String, String)],
     cfg: &Config,
-    registry: &crate::registry::TextView,
+    registry: &crate::registry::Pages<'_>,
 ) -> String {
     let mut link_cfg: Config = cfg.clone();
     link_cfg.doc_link_prefix = docs_link_prefix(cfg);
     crate::registry::resolve_all(
         &substitute_vars(raw, vars),
-        &cfg.registry_kinds,
         registry,
         &cfg.registry_roots,
         &cfg.repo_root,
@@ -357,7 +356,7 @@ pub(crate) fn generate_crate_readme_rules(
     copilot_instructions_dir: &Path,
     vars: &[(String, String)],
     header_md: &str,
-    registry: &crate::registry::TextView,
+    registry: &crate::registry::Pages<'_>,
 ) -> usize {
     use std::collections::BTreeSet as Set;
 

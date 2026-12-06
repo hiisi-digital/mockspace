@@ -65,6 +65,7 @@ pub mod legacy_refs;
 mod load;
 pub mod merge;
 mod model;
+mod pages;
 pub mod refpath;
 mod refs;
 mod render;
@@ -76,6 +77,7 @@ mod stores;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_world;
 pub mod typed;
+mod unread;
 mod unresolved;
 pub mod validate;
 mod writer;
@@ -88,6 +90,7 @@ pub use check::*;
 pub use env::*;
 pub use load::*;
 pub use model::*;
+pub use pages::Pages;
 pub use refpath::*;
 pub use refs::*;
 pub use render::*;
@@ -97,7 +100,8 @@ pub use resolver::Resolver;
 pub use rowref::*;
 pub use stores::*;
 pub use typed::*;
-pub use unresolved::{Reading, References, names_a_row};
+pub use unread::{Placeholder, placeholders};
+pub use unresolved::{References, names_a_row, read_from_its_source};
 pub use validate::*;
 pub use writer::*;
 
@@ -150,11 +154,10 @@ pub fn cmd_query(cfg: &dyn RegistryEnv, expr: &str) -> std::process::ExitCode {
     for r in registry.refusals() {
         eprintln!("warning [{}]: {r}", r.kind());
     }
-    let (registry, _) = resolve_data(&registry, cfg.roots(), cfg.repo_root(), cfg.docs_dir(), cfg);
-    match resolve_typed(
+    let loaded = registry;
+    let (registry, _) = resolve_data(&loaded, cfg.roots(), cfg.repo_root(), cfg.docs_dir(), cfg);
+    match registry.found(
         expr.trim(),
-        &kinds,
-        &registry,
         cfg.roots(),
         cfg.repo_root(),
         cfg.docs_dir(),

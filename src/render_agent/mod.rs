@@ -99,7 +99,7 @@ mod write_guard_untracked_tests;
 pub fn generate_agent_rules(
     crates: &CrateMap,
     cfg: &Config,
-    registry: &crate::registry::TextView,
+    registry: &crate::registry::Pages<'_>,
     pack: &LintPack,
 ) -> usize {
     let repo_root = &cfg.repo_root;

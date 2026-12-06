@@ -14,6 +14,7 @@ use mockspace_registry::{
     TextView,
     load_registry_for,
     resolve_all,
+    resolve_data,
     validate,
     validate_row_references,
 };
@@ -92,12 +93,11 @@ fn the_registry_gives_a_row_by_its_kind_as_declared() {
 fn a_reference_written_with_the_declared_root_resolves() {
     let tmp = project();
     let env = Env::from_dir(&tmp.path().join("mock")).unwrap();
-    let (kinds, _) = Kinds::from_layers(&env.declarations());
-    let view = TextView::of(&load_registry_for(&env).unwrap());
+    let loaded = load_registry_for(&env).unwrap();
+    let (view, _) = resolve_data(&loaded, env.roots(), env.repo_root(), env.docs_dir(), &env);
     let say = |text: &str| {
         resolve_all(
             text,
-            &kinds,
             &view,
             env.roots(),
             env.repo_root(),
@@ -121,12 +121,11 @@ fn a_reference_written_with_the_declared_root_resolves() {
 fn sourcesof_through_the_declared_root_names_what_the_row_cites() {
     let tmp = project();
     let env = Env::from_dir(&tmp.path().join("mock")).unwrap();
-    let (kinds, _) = Kinds::from_layers(&env.declarations());
-    let view = TextView::of(&load_registry_for(&env).unwrap());
+    let loaded = load_registry_for(&env).unwrap();
+    let (view, _) = resolve_data(&loaded, env.roots(), env.repo_root(), env.docs_dir(), &env);
     let say = |text: &str| {
         resolve_all(
             text,
-            &kinds,
             &view,
             env.roots(),
             env.repo_root(),

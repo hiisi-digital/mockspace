@@ -265,11 +265,17 @@ fn what_was_rewritten_resolves_to_what_it_did_and_the_old_spelling_is_refused_be
         "the old spelling is refused naming the migration: {before:?}"
     );
     let doc = |cfg: &Config| {
-        let reg =
-            mockspace_registry::TextView::of(&mockspace_registry::load_registry_for(cfg).unwrap());
+        let loaded = mockspace_registry::load_registry_for(cfg).unwrap();
+        let docs = cfg.repo_root.join("docs");
+        let (reg, _) = mockspace_registry::resolve_data(
+            &loaded,
+            &cfg.registry_roots,
+            &cfg.repo_root,
+            &docs,
+            cfg,
+        );
         mockspace_registry::resolve_all(
             &read(cfg, "docs/DOC.md.tmpl"),
-            &cfg.registry_kinds,
             &reg,
             &cfg.registry_roots,
             &cfg.repo_root,

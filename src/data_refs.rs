@@ -92,20 +92,41 @@ pub fn validate_against(decls: &[DataRefDecl], taken: &[String]) -> Result<(), V
                 if !crate::pairing::is_ref_name(ns) {
                     why.push(format!("{at}: the namespace `{ns}` is not one a ref and a `Mock-Ref` line can be named by"));
                 }
-                if decls.iter().take(i).any(|o| o.namespace.as_deref() == Some(ns)) {
+                if decls
+                    .iter()
+                    .take(i)
+                    .any(|o| o.namespace.as_deref() == Some(ns))
+                {
                     why.push(format!("{at}: the namespace `{ns}` is declared twice"));
                 }
                 if taken.iter().any(|t| t == ns) {
-                    why.push(format!("{at}: the namespace `{ns}` is a registry store's or the test history's"));
+                    why.push(format!(
+                        "{at}: the namespace `{ns}` is a registry store's or the test history's"
+                    ));
                 }
             },
         }
-        let place = |d: &DataRefDecl| d.instance.as_deref().or(d.path.as_deref()).map(|p| p.trim_matches('/').to_string());
-        if let (Some(mine), true) = (place(d), d.instance.as_deref().is_none_or(|p| path_problem(p).is_none())) {
+        let place = |d: &DataRefDecl| {
+            d.instance
+                .as_deref()
+                .or(d.path.as_deref())
+                .map(|p| p.trim_matches('/').to_string())
+        };
+        if let (Some(mine), true) = (
+            place(d),
+            d.instance
+                .as_deref()
+                .is_none_or(|p| path_problem(p).is_none()),
+        ) {
             for (j, o) in decls.iter().enumerate().take(i) {
                 // a ref over the whole mock directory lies around every other
-                if place(o).is_some_and(|theirs| mine == WHOLE || theirs == WHOLE || nested(&mine, &theirs)) {
-                    why.push(format!("{at}: its instance `{mine}` overlaps the instance of [[data_ref]] #{}", j + 1));
+                if place(o).is_some_and(|theirs| {
+                    mine == WHOLE || theirs == WHOLE || nested(&mine, &theirs)
+                }) {
+                    why.push(format!(
+                        "{at}: its instance `{mine}` overlaps the instance of [[data_ref]] #{}",
+                        j + 1
+                    ));
                 }
             }
         }
@@ -148,7 +169,9 @@ pub fn validate_against(decls: &[DataRefDecl], taken: &[String]) -> Result<(), V
                             }
                         },
                         Some(own) => {
-                            why.push(format!("{at}: path `{p}` is under `{own}`, which has a store of its own"));
+                            why.push(format!(
+                                "{at}: path `{p}` is under `{own}`, which has a store of its own"
+                            ));
                         },
                         None => {},
                     }
@@ -157,7 +180,10 @@ pub fn validate_against(decls: &[DataRefDecl], taken: &[String]) -> Result<(), V
                             continue;
                         };
                         if nested(p, other) {
-                            why.push(format!("{at}: path `{p}` overlaps `{other}` of [[data_ref]] #{}", j + 1));
+                            why.push(format!(
+                                "{at}: path `{p}` overlaps `{other}` of [[data_ref]] #{}",
+                                j + 1
+                            ));
                         }
                     }
                 }
@@ -177,14 +203,19 @@ pub fn validate_against(decls: &[DataRefDecl], taken: &[String]) -> Result<(), V
         if let Some(inst) = d.instance.as_deref() {
             if let Some(bad) = path_problem(inst) {
                 why.push(format!("{at}: instance `{inst}` {bad}"));
-            } else if let Some(own) = OWN_STORES.iter().find(|s| nested(inst.trim_matches('/'), s)) {
-                why.push(format!("{at}: instance `{inst}` is under `{own}`, which has a store of its own"));
+            } else if let Some(own) = OWN_STORES
+                .iter()
+                .find(|s| nested(inst.trim_matches('/'), s))
+            {
+                why.push(format!(
+                    "{at}: instance `{inst}` is under `{own}`, which has a store of its own"
+                ));
             }
         }
-        if d.namespace.as_deref().is_some_and(|n| !n.is_empty()) {
-            if let Err(e) = d.open(Path::new(".")) {
-                why.push(format!("{at}: {e}"));
-            }
+        if d.namespace.as_deref().is_some_and(|n| !n.is_empty())
+            && let Err(e) = d.open(Path::new("."))
+        {
+            why.push(format!("{at}: {e}"));
         }
     }
     if why.is_empty() { Ok(()) } else { Err(why) }
@@ -202,10 +233,15 @@ fn whole_pattern_problem(pat: &str) -> Option<String> {
     let rest: Vec<&str> = parts.collect();
     if rest.is_empty() {
         let config = mockspace_store::Held::new(&[pat]).is_ok_and(|h| h.holds("mockspace.toml"));
-        return config.then(|| "could hold `mockspace.toml`, which a clone reads before it has any ref".to_string());
+        return config.then(|| {
+            "could hold `mockspace.toml`, which a clone reads before it has any ref".to_string()
+        });
     }
     if first.contains('*') {
-        return Some("starts with a wildcard, and so could reach into any directory; name the directory".to_string());
+        return Some(
+            "starts with a wildcard, and so could reach into any directory; name the directory"
+                .to_string(),
+        );
     }
     if first == ROUNDS {
         let into_a_directory = rest.len() >= 2 && rest[0] != "**";
@@ -213,7 +249,9 @@ fn whole_pattern_problem(pat: &str) -> Option<String> {
             format!("could hold a flat file of `{ROUNDS}`, which is an open round's and stays on its branch")
         });
     }
-    OWN_STORES.contains(&first).then(|| format!("is under `{first}`, which has a store of its own"))
+    OWN_STORES
+        .contains(&first)
+        .then(|| format!("is under `{first}`, which has a store of its own"))
 }
 
 /// What is wrong with `p` as a path under the mock directory, if anything.
@@ -225,7 +263,10 @@ fn path_problem(p: &str) -> Option<&'static str> {
     if Path::new(p).is_absolute() {
         return Some("is absolute, and a path is relative to the mock directory");
     }
-    if Path::new(t).components().any(|c| !matches!(c, Component::Normal(_))) {
+    if Path::new(t)
+        .components()
+        .any(|c| !matches!(c, Component::Normal(_)))
+    {
         return Some("holds `.` or `..`");
     }
     None
@@ -234,11 +275,17 @@ fn path_problem(p: &str) -> Option<&'static str> {
 impl DataRefDecl {
     /// The directory the instance is placed in: `instance` if given, else `path`, under `mock_dir`.
     pub fn instance_dir(&self, mock_dir: &Path) -> std::path::PathBuf {
-        let rel = self.instance.as_deref().or(self.path.as_deref()).unwrap_or("").trim_matches('/');
+        let rel = self
+            .instance
+            .as_deref()
+            .or(self.path.as_deref())
+            .unwrap_or("")
+            .trim_matches('/');
         if rel == WHOLE {
             return mock_dir.to_path_buf();
         }
-        rel.split('/').fold(mock_dir.to_path_buf(), |p, part| p.join(part))
+        rel.split('/')
+            .fold(mock_dir.to_path_buf(), |p, part| p.join(part))
     }
 
     /// The instance of this ref over `store`, holding the files `include` names where it is given.
@@ -247,10 +294,13 @@ impl DataRefDecl {
         store: &'a RefStore,
         mock_dir: &Path,
     ) -> Result<mockspace_store::Instance<'a>, String> {
-        let inst = mockspace_store::Instance::new(store, self.instance_dir(mock_dir)).map_err(|e| e.to_string())?;
+        let inst = mockspace_store::Instance::new(store, self.instance_dir(mock_dir))
+            .map_err(|e| e.to_string())?;
         match self.include.as_deref() {
             None => Ok(inst),
-            Some(patterns) => Ok(inst.holding(mockspace_store::Held::new(patterns).map_err(|e| e.to_string())?)),
+            Some(patterns) => {
+                Ok(inst.holding(mockspace_store::Held::new(patterns).map_err(|e| e.to_string())?))
+            },
         }
     }
 }
@@ -268,15 +318,23 @@ impl DataRefDecl {
             .output()
             .map_err(|e| format!("running git ls-files: {e}"))?;
         if !out.status.success() {
-            return Err(format!("git ls-files failed: {}", String::from_utf8_lossy(&out.stderr).trim()));
+            return Err(format!(
+                "git ls-files failed: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            ));
         }
         let held = match self.include.as_deref() {
             None => None,
-            Some(patterns) => Some(mockspace_store::Held::new(patterns).map_err(|e| e.to_string())?),
+            Some(patterns) => {
+                Some(mockspace_store::Held::new(patterns).map_err(|e| e.to_string())?)
+            },
         };
         let lead = match dir.strip_prefix(repo_root) {
             Ok(rel) => {
-                rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/")
+                rel.components()
+                    .map(|c| c.as_os_str().to_string_lossy())
+                    .collect::<Vec<_>>()
+                    .join("/")
             },
             Err(_) => return Err(format!("{} is not under the repository", dir.display())),
         };
@@ -284,7 +342,9 @@ impl DataRefDecl {
             .split('\0')
             .filter(|p| !p.is_empty())
             .filter(|p| {
-                let inside = p.strip_prefix(lead.as_str()).map(|r| r.trim_start_matches('/'));
+                let inside = p
+                    .strip_prefix(lead.as_str())
+                    .map(|r| r.trim_start_matches('/'));
                 match (&held, inside) {
                     (None, _) => true,
                     (Some(h), Some(rel)) => h.holds(rel),
@@ -304,12 +364,16 @@ pub use monitor::mark_engine_process;
 mod sparse;
 mod standing;
 pub use gate::{repo_lints_pass, run_gated};
-pub use sparse::{check as git_is_kept_off_the_instances, install as keep_git_off_the_instances, preflight as keep_git_off_preflight};
-pub use standing::standing;
 pub use landing::trailer_lines;
+pub use sparse::{
+    check as git_is_kept_off_the_instances,
+    install as keep_git_off_the_instances,
+    preflight as keep_git_off_preflight,
+};
+pub use standing::standing;
 
 mod verbs;
-pub use verbs::{ref_files, run};
+pub use verbs::{held_files, ref_files, run};
 
 #[cfg(test)]
 #[path = "data_refs_tests.rs"]
