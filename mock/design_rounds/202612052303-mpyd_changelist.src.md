@@ -26,7 +26,7 @@ Each change is green before the next. Every test below says how it was seen to f
 ## CHANGE: `src/entry/reference_files.rs`, `src/entry/reference_files_tests.rs`, `src/entry/dispatch.rs`
 
 - `reference_files::tracked` lists from the index under the mock directory and the docs directory, and returns the names whose path is not UTF-8 beside the files. `findings` takes what the data refs hold (`RefFiles`), reads every template and document of both lists, the templates under `agent/` and the hand pages under `docs/` among them, and reports `references-not-read` for a file the listing names that is not in the working tree, is no file there, has a path or a text that is not UTF-8, or cannot be read; a held file its instance removed is not read. A listing that cannot be made, of git or of the data refs, is the same finding.
-- `registry_gate` is handed what the data refs hold: the lint run the answer it already has, the generation run and the rows gate one asked once. Its comment no longer says a run chooses which findings it blocks on. `reference_files_tests.rs` carries the licence header.
+- `registry_gate` hands `findings` what the data refs hold where the run already asked them, as the lint run does; on the generation run and the rows gate `findings` asks them once itself. Its comments no longer say a run chooses which findings it blocks on, and `dispatch.rs` keeps its length. `reference_files_tests.rs` carries the licence header.
 - Test: a path that is not UTF-8 is named by the listing and the file beside it listed.
 
 ## CHANGE: `src/render_agent/skills/reference-syntax/SKILL.md`

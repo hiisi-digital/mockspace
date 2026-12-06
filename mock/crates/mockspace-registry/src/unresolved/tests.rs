@@ -98,7 +98,7 @@ fn the_control_rows_and_texts_report_nothing() {
 }
 
 #[test]
-fn a_dangling_key_in_a_typed_field_is_reported_at_its_row() {
+fn a_dangling_key_in_a_typed_field_is_reported_at_the_line_of_its_value() {
     let found = in_rows("[[answer]]\nid = \"sway\"\nslot = \"nosuch\"\n");
     assert_eq!(kinds_of(&found), ["unresolved-reference"], "{found:?}");
     assert!(
@@ -107,7 +107,7 @@ fn a_dangling_key_in_a_typed_field_is_reported_at_its_row() {
         found[0].message
     );
     assert_eq!(found[0].source.as_deref(), Some(Path::new("a.toml")));
-    assert_eq!(found[0].line, Some(12));
+    assert_eq!(found[0].line, Some(14));
 }
 
 #[test]

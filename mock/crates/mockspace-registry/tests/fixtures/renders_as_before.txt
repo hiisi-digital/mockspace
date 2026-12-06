@@ -51,4 +51,4 @@
 {{ refsto(subject::sky) }} => keys, order
 {{ law.where(domain=files).count() }} => 1
 {{ vocab::xpbd::what }} => constraint projection
-{{ law::keys::note }} => {{ law::keys::note }}
+{{ law::keys::note }} => 

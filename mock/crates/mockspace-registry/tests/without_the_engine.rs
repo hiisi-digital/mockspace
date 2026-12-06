@@ -283,7 +283,7 @@ fn every_finding_about_a_file_points_at_its_line() {
     assert_eq!(at, [
         ("duplicate-id", "again.toml".to_string(), 2),
         ("unreadable-source", "bad.toml".to_string(), 3),
-        ("unresolved-reference", "open.toml".to_string(), 9),
+        ("unresolved-reference", "open.toml".to_string(), 12),
         ("wrong-type", "crlf.toml".to_string(), 5),
         ("wrong-type", "open.toml".to_string(), 14),
     ]);

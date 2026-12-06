@@ -109,20 +109,63 @@ fn malformed_slug(row: &TextRow, field: &str, item: &str, hint: String) -> Regis
 /// to be worth naming. A typo and a genuinely absent row are different
 /// problems, and the message should not make them read alike.
 pub(crate) fn nearest(reg: &TextView, namespace: &str, slug: &str) -> String {
-    let ids = reg.rows_of(namespace);
-    if ids.is_empty() {
-        return format!(" Namespace `{namespace}` has no rows at all.");
+    Nearest::default().of(reg, namespace, slug)
+}
+
+/// The closest rows of one run, asked once for each kind and key: the keys of a kind are gathered
+/// once, ordered by length, and a key is compared only with those whose length can be close enough,
+/// since two keys differ by at least the difference of their lengths.
+#[derive(Default)]
+pub(crate) struct Nearest {
+    keys: core::cell::RefCell<BTreeMap<String, Vec<(usize, usize, String)>>>,
+    said: core::cell::RefCell<BTreeMap<(String, String), String>>,
+}
+
+impl Nearest {
+    /// [`nearest`], kept for the run.
+    pub(crate) fn of(&self, reg: &TextView, namespace: &str, slug: &str) -> String {
+        let asked = (namespace.to_string(), slug.to_string());
+        if let Some(said) = self.said.borrow().get(&asked) {
+            return said.clone();
+        }
+        let said = self.find(reg, namespace, slug);
+        self.said.borrow_mut().insert(asked, said.clone());
+        said
     }
-    let best = ids
-        .iter()
-        .filter_map(|q| crate::names(q).ok().and_then(|n| n.get(1).copied()))
-        .map(|s| (edit_distance(slug, s), s))
-        .min_by_key(|(d, _)| *d);
-    match best {
-        // A third of the length, so a short slug is not matched to an
-        // unrelated short slug: `at` and `on` differ by two and share nothing.
-        Some((d, s)) if d * 3 <= slug.len().max(1) => format!(" Did you mean `{s}`?"),
-        _ => String::new(),
+
+    fn find(&self, reg: &TextView, namespace: &str, slug: &str) -> String {
+        let mut keys = self.keys.borrow_mut();
+        let keys = keys.entry(namespace.to_string()).or_insert_with(|| {
+            let mut keys: Vec<(usize, usize, String)> = reg
+                .rows_of(namespace)
+                .iter()
+                .filter_map(|q| {
+                    crate::names(q)
+                        .ok()
+                        .and_then(|n| n.get(1).map(|s| s.to_string()))
+                })
+                .enumerate()
+                .map(|(order, s)| (s.len(), order, s))
+                .collect();
+            keys.sort();
+            keys
+        });
+        if keys.is_empty() {
+            return format!(" Namespace `{namespace}` has no rows at all.");
+        }
+        // A third of the length, so a short slug is not matched to an unrelated short slug: `at`
+        // and `on` differ by two and share nothing.
+        let reach = slug.len().max(1) / 3;
+        let low = keys.partition_point(|(len, ..)| *len + reach < slug.len());
+        let high = keys.partition_point(|(len, ..)| *len <= slug.len() + reach);
+        let best = keys[low .. high.max(low)]
+            .iter()
+            .map(|(_, order, s)| (edit_distance(slug, s), *order, s))
+            .min();
+        match best {
+            Some((d, _, s)) if d * 3 <= slug.len().max(1) => format!(" Did you mean `{s}`?"),
+            _ => String::new(),
+        }
     }
 }
 

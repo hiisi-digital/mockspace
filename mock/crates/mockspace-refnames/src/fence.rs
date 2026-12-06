@@ -8,7 +8,9 @@
 /// Where the lines of a Markdown text stand against its code fences, read one line after another.
 ///
 /// A fence opens on a line of three or more backticks, or three or more tildes, after any
-/// indentation, so a fence inside a list item counts. It closes on a line of the same character, at
+/// indentation and the markers of the containers before it, the `>` of a blockquote and the marker
+/// of a list item, so a fence inside a list item, a blockquote or a list in one counts. It closes,
+/// inside as many blockquotes as it opened in, on a line of the same character, at
 /// least as long as the one that opened it, with nothing after it but whitespace; any other line
 /// inside it, a shorter fence or one of the other character among them, is part of it. A backtick
 /// fence whose info string holds a backtick opens nothing, as CommonMark reads it. A fence that is
@@ -21,8 +23,9 @@ pub struct Fences {
 /// The fence a text is inside: its character and how many of it opened it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Fence {
-    mark: u8,
-    len:  usize,
+    mark:   u8,
+    len:    usize,
+    quotes: usize,
 }
 
 impl Fences {
@@ -38,26 +41,68 @@ impl Fences {
     /// closes a fence, nor a line inside one. The line may carry its line break.
     pub const fn prose(&mut self, line: &str) -> bool {
         let b = line.as_bytes();
-        let start = skip_blank(b, 0);
-        let (mark, len) = run(b, start);
+        let (quotes, inner) = skip_quotes(b);
         match self.open {
             Some(open) => {
-                if mark == open.mark && len >= open.len && skip_blank(b, start + len) == b.len() {
+                let (mark, len) = run(b, inner);
+                if quotes == open.quotes
+                    && mark == open.mark
+                    && len >= open.len
+                    && skip_blank(b, inner + len) == b.len()
+                {
                     self.open = None;
                 }
                 false
             },
             None => {
+                let start = skip_list_markers(b, inner);
+                let (mark, len) = run(b, start);
                 let opens = len >= 3 && (mark == b'~' || !holds(b, start + len, b'`'));
                 if opens {
                     self.open = Some(Fence {
                         mark,
                         len,
+                        quotes,
                     });
                 }
                 !opens
             },
         }
+    }
+}
+
+/// How many `>` of a blockquote stand before the content of a line, and where the content starts,
+/// past them and the blanks beside them.
+const fn skip_quotes(b: &[u8]) -> (usize, usize) {
+    let mut quotes = 0;
+    let mut i = skip_blank(b, 0);
+    while i < b.len() && b[i] == b'>' {
+        quotes += 1;
+        i = skip_blank(b, i + 1);
+    }
+    (quotes, i)
+}
+
+/// Where the content of a line starts past the markers of the list items at `i`: a `-`, `*` or `+`,
+/// or up to nine digits and a `.` or `)`, each followed by a blank.
+const fn skip_list_markers(b: &[u8], mut i: usize) -> usize {
+    loop {
+        let mut end = i;
+        if end < b.len() && matches!(b[end], b'-' | b'*' | b'+') {
+            end += 1;
+        } else {
+            while end < b.len() && end - i < 9 && b[end].is_ascii_digit() {
+                end += 1;
+            }
+            if end == i || end >= b.len() || !matches!(b[end], b'.' | b')') {
+                return i;
+            }
+            end += 1;
+        }
+        if end >= b.len() || !matches!(b[end], b' ' | b'\t') {
+            return i;
+        }
+        i = skip_blank(b, end);
     }
 }
 

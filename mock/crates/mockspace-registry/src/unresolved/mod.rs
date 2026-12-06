@@ -22,6 +22,8 @@ mod text;
 #[cfg(test)]
 mod placement_tests;
 #[cfg(test)]
+mod reading_tests;
+#[cfg(test)]
 mod tests;
 
 /// How a text is read: a template is rendered, so every placeholder in it is read; a document is
@@ -38,6 +40,7 @@ pub struct References<'r> {
     resolver: &'r Resolver<'r>,
     view:     &'r TextView,
     roots:    BTreeSet<String>,
+    near:     crate::Nearest,
 }
 
 impl<'r> References<'r> {
@@ -52,6 +55,7 @@ impl<'r> References<'r> {
             resolver,
             view,
             roots: folded_roots(roots),
+            near: crate::Nearest::default(),
         }
     }
 
@@ -87,14 +91,15 @@ impl<'r> References<'r> {
         }
     }
 
-    /// The closest row to a row that is not there, as a sentence, when one is close enough.
+    /// The closest row to a row that is not there, as a sentence, when one is close enough, asked
+    /// once for each kind and key of the run.
     fn near(&self, miss: &Miss) -> String {
         let Miss::NoRow(id) = miss else { return String::new() };
         let Ok(names) = crate::names(id) else { return String::new() };
         let names = names.iter().skip_while(|n| **n == REGISTRY_ROOT);
         let names: Vec<&str> = names.copied().collect();
         match names.as_slice() {
-            &[kind, key] => crate::nearest(self.view, kind, key),
+            &[kind, key] => self.near.of(self.view, kind, key),
             _ => String::new(),
         }
     }

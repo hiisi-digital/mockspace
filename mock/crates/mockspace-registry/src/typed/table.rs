@@ -7,7 +7,7 @@
 
 use tomlfuse_parse::{Entry, Holds};
 
-use super::carrier::{Capacity, Carried, Carrier, Place, RawRow, line_of};
+use super::carrier::{Capacity, Carried, Carrier, Lines, Place, RawRow};
 use super::raw::{raw_of, text_of, with_toml};
 use super::refusal::Refusal;
 
@@ -25,6 +25,7 @@ impl Carrier for Table {
     }
 
     fn read(&self, path: &str, bytes: &[u8]) -> Carried {
+        let lines = Lines::of(bytes);
         let read = with_toml(bytes, |root| {
             let mut out = Carried::default();
             for top in root.children() {
@@ -32,12 +33,12 @@ impl Carrier for Table {
                 if top.holds() != Holds::ArrayOfTables {
                     out.refusals.push(Refusal::NotRows {
                         name,
-                        place: Place::new(path, line_at(bytes, &top)),
+                        place: Place::new(path, line_at(&lines, &top)),
                     });
                     continue;
                 }
                 for table in top.children() {
-                    out.rows.push(row_of(path, bytes, &name, table));
+                    out.rows.push(row_of(path, &lines, &name, table));
                 }
             }
             out
@@ -46,7 +47,7 @@ impl Carrier for Table {
             Carried {
                 rows:     Vec::new(),
                 refusals: vec![Refusal::Unreadable {
-                    place: Place::new(path, line_of(bytes, at)),
+                    place: Place::new(path, lines.line_of(at)),
                     why,
                 }],
             }
@@ -59,6 +60,7 @@ impl Carrier for Table {
 /// included. Empty where the bytes are no table file.
 pub(crate) fn value_ranges(
     bytes: &[u8],
+    lines: &Lines,
 ) -> std::collections::BTreeMap<(u32, String), core::ops::Range<usize>> {
     let mut out = std::collections::BTreeMap::new();
     let _ = with_toml(bytes, |root| {
@@ -67,7 +69,7 @@ pub(crate) fn value_ranges(
             .filter(|t| t.holds() == Holds::ArrayOfTables)
         {
             for table in top.children() {
-                let row_line = line_at(bytes, &table);
+                let row_line = line_at(lines, &table);
                 for c in table.children() {
                     let name = c.key().map(|k| text_of(k.name())).unwrap_or_default();
                     if let Some(span) = c.value_span() {
@@ -81,16 +83,16 @@ pub(crate) fn value_ranges(
 }
 
 /// The first line an entry is written on.
-fn line_at(bytes: &[u8], e: &Entry<'_, '_>) -> u32 {
+fn line_at(lines: &Lines, e: &Entry<'_, '_>) -> u32 {
     let at = e
         .key_span()
         .or_else(|| e.value_span())
         .or_else(|| e.children().next().and_then(|c| c.key_span()))
         .map_or(0, |r| r.start);
-    line_of(bytes, at)
+    lines.line_of(at)
 }
 
-fn row_of(path: &str, bytes: &[u8], kind: &str, table: Entry<'_, '_>) -> RawRow {
+fn row_of(path: &str, lines: &Lines, kind: &str, table: Entry<'_, '_>) -> RawRow {
     let mut id = None;
     let mut fields = Vec::new();
     for c in table.children() {
@@ -105,7 +107,7 @@ fn row_of(path: &str, bytes: &[u8], kind: &str, table: Entry<'_, '_>) -> RawRow 
         kind: kind.to_string(),
         id,
         fields,
-        place: Place::new(path, line_at(bytes, &table)),
+        place: Place::new(path, line_at(lines, &table)),
     }
 }
 

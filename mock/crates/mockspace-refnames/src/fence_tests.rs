@@ -52,6 +52,28 @@ const TABLE: &[(&str, &str, &[usize])] = &[
     ),
     ("a fence never closed", "a\n```\nb\nc", &[1]),
     ("no line break at the end", "```\nb\n```", &[]),
+    ("a fence in a blockquote", "> ```\n> b\n> ```\n> c\n", &[4]),
+    (
+        "a fence in a list inside a blockquote",
+        "> - x\n>\n>   ```\n>   b\n>   ```\nc\n",
+        &[1, 2, 6],
+    ),
+    (
+        "a fence on the line of a list marker",
+        "- ```\n  b\n  ```\nc\n",
+        &[4],
+    ),
+    (
+        "a fence after an ordered marker",
+        "1. ~~~\n   b\n   ~~~\nc\n",
+        &[4],
+    ),
+    (
+        "a quoted fence line inside a fence outside any quote",
+        "```\n> ```\nb\n```\nc\n",
+        &[5],
+    ),
+    ("a list marker with no blank after it", "-```\nb\n", &[1, 2]),
 ];
 
 // Mutation: toggling on any line opening with three backticks, as every copy before this did, gets

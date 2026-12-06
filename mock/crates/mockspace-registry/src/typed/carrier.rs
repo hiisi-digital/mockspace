@@ -77,11 +77,34 @@ pub trait Carrier {
     fn read(&self, path: &str, bytes: &[u8]) -> Carried;
 }
 
-/// The line `offset` falls on in `bytes`, counted from one.
-pub(crate) fn line_of(bytes: &[u8], offset: usize) -> u32 {
-    let lines = bytes[.. offset.min(bytes.len())]
-        .iter()
-        .filter(|b| **b == b'\n')
-        .count();
-    u32::try_from(lines).map_or(u32::MAX, |n| n.saturating_add(1))
+/// The line starts of a file's bytes, made once for the file, so the line an offset falls on is a
+/// search of them rather than a count from the first byte.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Lines {
+    starts: Vec<usize>,
+}
+
+impl Lines {
+    /// The line starts of `bytes`: the first byte, and each byte after a line break.
+    #[must_use]
+    pub fn of(bytes: &[u8]) -> Self {
+        let mut starts = vec![0];
+        starts.extend(
+            bytes
+                .iter()
+                .enumerate()
+                .filter(|(_, b)| **b == b'\n')
+                .map(|(at, _)| at + 1),
+        );
+        Lines {
+            starts,
+        }
+    }
+
+    /// The line `offset` falls on, counted from one; an offset past the end falls on the last.
+    #[must_use]
+    pub fn line_of(&self, offset: usize) -> u32 {
+        let line = self.starts.partition_point(|start| *start <= offset);
+        u32::try_from(line).unwrap_or(u32::MAX)
+    }
 }

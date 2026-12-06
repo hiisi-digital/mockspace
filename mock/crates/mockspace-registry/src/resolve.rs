@@ -5,6 +5,7 @@
 
 use super::resolved::{Found, row_fields, table_cells};
 use super::*;
+use crate::resolver::Computed;
 
 /// Resolve every `{{ ... }}` reference in a rendered document.
 ///
@@ -627,10 +628,12 @@ pub fn resolve_typed(
                 let row = reg.get(&qualified)?;
                 kinds.get("reference")?;
 
-                // `::citation` is a computed field, not one the row declares:
-                // the full form. Everything else is a real field.
-                if parts.len() == 4 && parts[3] != "citation" {
-                    return row.fields.get(parts[3]).cloned().map(Found::Field);
+                // `Computed` names the fields no row declares: `::id` is the key, `::citation`
+                // the full form below. Everything else is a real field.
+                match parts.get(3).map(|f| (Computed::of("reference", f), f)) {
+                    Some((Some(Computed::Id), _)) => return Some(Found::Field(row.key.clone())),
+                    Some((None, f)) => return row.fields.get(*f).cloned().map(Found::Field),
+                    _ => {},
                 }
 
                 // A short form by default, the full one on request. They differ
@@ -650,21 +653,17 @@ pub fn resolve_typed(
                 let row = reg.get(&qualified)?;
                 let ns = kinds.get(row.kind.as_str())?;
                 if parts.len() == 4 {
-                    if parts[3] == "id" {
+                    if Computed::of(&row.kind, parts[3]) == Some(Computed::Id) {
                         return Some(Found::Field(row.key.clone()));
                     }
-                    // An internal field does not resolve. Returning None leaves
-                    // the reference visibly unresolved and reports it, which is
-                    // the same treatment a field that does not exist gets. A
-                    // field declared as never reaching the documentation, with
-                    // a documented way to put it there anyway, would not be
-                    // one.
+                    // An internal field reaches no document: the resolver answers it as withheld,
+                    // reported where it is written, and nothing stands in its place.
                     if ns
                         .fields
                         .iter()
                         .any(|f| f.name == parts[3] && f.visibility == FieldVisibility::Internal)
                     {
-                        return None;
+                        return Some(Found::Hidden);
                     }
                     // A field typed as a namespace holds slugs, and each is resolved
                     // through the same path as the field's table cell, so a field

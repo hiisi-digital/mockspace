@@ -42,11 +42,13 @@ use crate::typed::{Closed, Origin, Refusal, Registry, Resolved, RowId, RowRef, V
 
 mod answer;
 mod citing;
+mod computed;
 #[cfg(any(test, feature = "test-support"))]
 pub mod contract;
 mod id;
 mod space;
 
+pub use computed::Computed;
 pub use id::IdPath;
 pub use space::{SpaceName, Spaces};
 
@@ -87,6 +89,11 @@ pub enum Miss {
     NotARow(String),
     /// A rule over the whole set withheld the id, a second row of it among them.
     Withheld(RowId),
+    /// A field the kind declares internal, which no document shows.
+    FieldWithheld {
+        row:   RowId,
+        field: String,
+    },
     /// A name after the key that is no field of the kind, or more than one.
     NoField {
         row:   RowId,
@@ -193,7 +200,23 @@ impl<'r> Resolver<'r> {
             let Some(row) = self.registry.row_of(&space, &kind, &key) else { continue };
             return match &rest[take ..] {
                 [] => Ok(Target::Row(row)),
-                [field] if declared.field(field).is_some() => Ok(Target::Field(row, field.clone())),
+                [field] => {
+                    match declared.field(field).map(|f| f.visibility) {
+                        Some(crate::FieldVisibility::Internal) => {
+                            Err(Miss::FieldWithheld {
+                                row:   row.id().clone(),
+                                field: field.clone(),
+                            })
+                        },
+                        Some(_) => Ok(Target::Field(row, field.clone())),
+                        None => {
+                            Err(Miss::NoField {
+                                row:   row.id().clone(),
+                                field: field.clone(),
+                            })
+                        },
+                    }
+                },
                 more => {
                     Err(Miss::NoField {
                         row:   row.id().clone(),
@@ -262,14 +285,12 @@ impl<'r> Resolve<'r> for Resolver<'r> {
 mod tests;
 
 impl Miss {
-    /// Whether this is the absence of a field the renderer computes and no row declares: `id` of
-    /// any row, and `citation` of a `reference` row. It answers nothing here and is no fault of
-    /// what asked.
+    /// Whether this is the absence of a field the renderer computes and no row declares, as
+    /// [`Computed::of`] names them. It answers nothing here and is no fault of what asked.
     pub fn is_computed_field(&self) -> bool {
         matches!(
             self,
-            Miss::NoField { row, field }
-                if field == "id" || (field == "citation" && row.kind() == "reference")
+            Miss::NoField { row, field } if Computed::of(row.kind(), field).is_some()
         )
     }
 }
@@ -303,6 +324,16 @@ impl std::fmt::Display for Miss {
                 row,
                 field,
             } => write!(f, "`{}` has no field `{field}`", row.path()),
+            Miss::FieldWithheld {
+                row,
+                field,
+            } => {
+                write!(
+                    f,
+                    "the field `{field}` of `{}` is declared internal, so it is withheld from every document",
+                    row.path()
+                )
+            },
         }
     }
 }

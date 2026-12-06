@@ -11,9 +11,11 @@ use std::path::{Path, PathBuf};
 use super::{Reading, References, finding, read_by_the_resolver};
 use crate::{Kinds, RegistryFinding, TextRow};
 
-/// A file rows were read from: its text, and where each field of each row stands in it.
+/// A file rows were read from: its text, its line starts, and where each field of each row stands
+/// in it.
 struct Placed {
     text:   String,
+    lines:  crate::typed::Lines,
     ranges: BTreeMap<(u32, String), core::ops::Range<usize>>,
 }
 
@@ -29,9 +31,11 @@ impl<F: Fn(&Path) -> Option<String>> Texts<'_, F> {
             .entry(file.to_path_buf())
             .or_insert_with(|| {
                 (self.read)(file).map(|text| {
-                    let ranges = crate::typed::value_ranges(text.as_bytes());
+                    let lines = crate::typed::Lines::of(text.as_bytes());
+                    let ranges = crate::typed::value_ranges(text.as_bytes(), &lines);
                     Placed {
                         text,
+                        lines,
                         ranges,
                     }
                 })
@@ -39,17 +43,22 @@ impl<F: Fn(&Path) -> Option<String>> Texts<'_, F> {
             .as_ref()
     }
 
-    /// The line of `file` the `nth` placeholder written as `whole` in the value of `field` of the
-    /// row that starts on `row_line` stands on, counted in a multi-line string. The row's own line
-    /// where the text of the file is not to be had or does not hold it.
-    fn line_of(&mut self, row: &TextRow, field: &str, whole: &str, nth: usize) -> u32 {
+    /// The line of `file` the `nth` text written as `what` in the value of `field` of `row` stands
+    /// on, counted in a multi-line string and in a list over several lines. An item of a list is
+    /// found quoted first, so a key is not found inside a longer one. The row's own line where the
+    /// text of the file is not to be had or does not hold it.
+    fn line_of(&mut self, row: &TextRow, field: &str, what: &str, nth: usize) -> u32 {
         let Some(placed) = self.of(&row.source) else { return row.line };
         let Some(value) = placed.ranges.get(&(row.line, field.to_string())) else {
             return row.line;
         };
         let held = &placed.text[value.clone()];
-        let at = held.match_indices(whole).nth(nth).map_or(0, |(at, _)| at);
-        crate::typed::line_of(placed.text.as_bytes(), value.start + at)
+        let quoted = [format!("\"{what}\""), format!("'{what}'"), what.to_string()];
+        let at = quoted
+            .iter()
+            .find_map(|q| held.match_indices(q.as_str()).nth(nth).map(|(at, _)| at))
+            .unwrap_or(0);
+        placed.lines.line_of(value.start + at)
     }
 }
 
@@ -76,45 +85,41 @@ impl References<'_> {
         let mut out = Vec::new();
         for row in self.view.rows() {
             for (field, target) in typed.get(&row.kind).unwrap_or(&none) {
+                let mut seen = Seen::default();
                 for key in items(row, field).filter(|k| crate::is_valid_slug(k)) {
-                    self.miss_in(&mut out, row, field, "", &format!("{target}::{key}"));
+                    let nth = seen.next(key);
+                    let path = format!("{target}::{key}");
+                    if let Some(miss) = self.ask(&path) {
+                        let line = files.line_of(row, field, key, nth);
+                        out.push(self.in_row(row, line, field, &format!("`{path}`"), &miss));
+                    }
                 }
             }
             for field in linking.get(&row.kind).unwrap_or(&Vec::new()) {
+                let mut seen = Seen::default();
                 for item in items(row, field) {
-                    if read_by_the_resolver(item, &self.roots, &declared) {
-                        self.miss_in(&mut out, row, field, "the item ", item);
+                    let nth = seen.next(item);
+                    if !read_by_the_resolver(item, &self.roots, &declared) {
+                        continue;
+                    }
+                    if let Some(miss) = self.ask(item) {
+                        let line = files.line_of(row, field, item, nth);
+                        let what = format!("the item `{item}`");
+                        out.push(self.in_row(row, line, field, &what, &miss));
                     }
                 }
             }
             for (field, value) in &row.fields {
-                let mut seen: BTreeMap<String, usize> = BTreeMap::new();
+                let mut seen = Seen::default();
                 for (_, whole, expr) in super::text::placeholders(value, Reading::Template) {
-                    let nth = seen.entry(whole.clone()).or_default();
-                    let at = *nth;
-                    *nth += 1;
+                    let nth = seen.next(&whole);
                     let Some(miss) = self.missed(&expr) else { continue };
-                    let line = files.line_of(row, field, &whole, at);
+                    let line = files.line_of(row, field, &whole, nth);
                     out.push(self.in_row(row, line, field, &whole, &miss));
                 }
             }
         }
         out
-    }
-
-    /// The finding for `path` read from `field` of `row`, when it answers nothing; `how` says what
-    /// the field holds it as, an item of a list or a key of the kind the field is typed as.
-    fn miss_in(
-        &self,
-        out: &mut Vec<RegistryFinding>,
-        row: &TextRow,
-        field: &str,
-        how: &str,
-        path: &str,
-    ) {
-        if let Some(miss) = self.ask(path) {
-            out.push(self.in_row(row, row.line, field, &format!("{how}`{path}`"), &miss));
-        }
     }
 
     fn in_row(
@@ -134,6 +139,20 @@ impl References<'_> {
                 self.near(miss)
             ),
         )
+    }
+}
+
+/// How many times each text was met before in one field, so the nth of equal texts is found at its
+/// nth place.
+#[derive(Default)]
+struct Seen(BTreeMap<String, usize>);
+
+impl Seen {
+    fn next(&mut self, what: &str) -> usize {
+        let count = self.0.entry(what.to_string()).or_default();
+        let nth = *count;
+        *count += 1;
+        nth
     }
 }
 
