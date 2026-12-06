@@ -38,6 +38,10 @@ Verification: `cargo test --lib -- custom_lints` green.
 
 `mock/research/sketches/202612060408_a-locked-branch-pin-outlives-a-moved-rev/out/50_moved_revision_test_with_no_revision_in_the_key.out` added: the last lines of `a_moved_revision_builds_against_no_lock_from_the_revision_before` run against `lint_crate_key` hashing no revision, as before round `202612060407-k0sk`, made in a copy of the tree outside the worktree. It shows the run at the next revision resolving the branch at the commit the earlier revision's lock pinned, not at the tip, and the test failing on it; temporary paths are folded to `<tmp>`.
 
+`out/51_consumers_lock_test_with_no_seeding.out` added: the last lines of the two cases of `key_dir_tests.rs` run with the call of `seed::follow_consumer_lock` taken out of `KeyDir::write`, in the same copy, with the backtrace left out and temporary paths folded to `<tmp>`. It shows `a_moved_revision_still_starts_from_the_branch_pin_of_the_consumers_lock` failing because the directory of the moved revision resolves the branch at the tip, so the case holds the seeding and not a resolution that happens to agree with it.
+
+What the tests' cargo home changes was measured on the machine the round ran on: the count of entries under cargo's git database (`git/db` of the machine's cargo home) and of its checkouts was the same before and after a run of `key_dir_tests.rs` and `seed_tests.rs`, where the earlier `resolved_source`, inheriting the machine's cargo home, wrote a database and a checkout for each test repository it resolved.
+
 ## Not changed
 
 - `src/custom_lints/patch.rs`: the `[patch]` holds `mockspace-lint-rules` alone. Which commit a pack builds the registry, manifest, refnames and store crates against is left open (see the topic).
