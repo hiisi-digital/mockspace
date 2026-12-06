@@ -6,8 +6,9 @@
 //! A run loads its registry once, from its files.
 //!
 //! What is counted is every load the run made, through whichever function: the registry crate
-//! counts each, and the engine says the count when the run ends. Every run's exit status is
-//! asserted. A row file written and never staged is read by a run and by a query.
+//! counts each, and the engine says the count when the run ends, where the run asks for timings.
+//! Every run's exit status is asserted. A row file written and never staged is read by a run and by
+//! a query, and a run that only generates opens no verdict store.
 
 mod common;
 
@@ -50,17 +51,26 @@ fn fixture(root: &Path) {
     common::git_in_dir(root, &["add", "-A"]);
 }
 
-fn run(root: &Path, args: &[&str]) -> Output {
-    common::mockspace()
-        .current_dir(root.join("mock"))
-        .env(
-            "MOCKSPACE_VERDICTS_DIR",
-            root.parent().unwrap().join("verdicts"),
-        )
+/// Where the runs of `root` keep their verdicts.
+fn store(root: &Path) -> std::path::PathBuf {
+    root.parent().unwrap().join("verdicts")
+}
+
+/// A run, asking for timings or not, so the count of its loads is said or not.
+fn run_timed(root: &Path, args: &[&str], timings: bool) -> Output {
+    let mut cmd = common::mockspace();
+    cmd.current_dir(root.join("mock"))
+        .env("MOCKSPACE_VERDICTS_DIR", store(root))
         .env_remove("MOCKSPACE_NO_VERDICTS")
-        .args(args)
-        .output()
-        .expect("the binary runs")
+        .env_remove("MOCKSPACE_TIMINGS");
+    if timings {
+        cmd.env("MOCKSPACE_TIMINGS", "1");
+    }
+    cmd.args(args).output().expect("the binary runs")
+}
+
+fn run(root: &Path, args: &[&str]) -> Output {
+    run_timed(root, args, true)
 }
 
 fn stderr(out: &Output) -> String {
@@ -85,6 +95,50 @@ fn loads(out: &Output) -> usize {
 }
 
 const GATE: &[&str] = &["--lint-only", "--commit", "--scope", "infra"];
+
+#[test]
+fn a_commit_gate_run_loads_the_registry_once() {
+    let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+    let root = tmp.path().join("repo");
+    fixture(&root);
+    let out = ran(&root, GATE);
+    assert_eq!(loads(&out), 1, "{}", stderr(&out));
+}
+
+#[test]
+fn a_run_says_its_loads_only_when_timings_are_asked() {
+    let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+    let root = tmp.path().join("repo");
+    fixture(&root);
+    let quiet = run_timed(&root, GATE, false);
+    assert!(quiet.status.success(), "{}", stderr(&quiet));
+    assert!(
+        !stderr(&quiet).contains("--- registry loads this run:"),
+        "{}",
+        stderr(&quiet)
+    );
+    let asked = ran(&root, GATE);
+    assert!(
+        stderr(&asked).contains("--- registry loads this run: 1 ---"),
+        "{}",
+        stderr(&asked)
+    );
+}
+
+#[test]
+fn a_run_that_only_generates_opens_no_verdict_store() {
+    let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+    let root = tmp.path().join("repo");
+    fixture(&root);
+    ran(&root, &["--generate-only"]);
+    assert!(
+        !store(&root).exists(),
+        "a run that only generates made the verdict store"
+    );
+    // the control: a run of the lints opens it
+    ran(&root, GATE);
+    assert!(store(&root).exists(), "a run of the lints made no store");
+}
 
 #[test]
 fn a_run_that_generates_loads_the_registry_once() {

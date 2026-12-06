@@ -143,8 +143,9 @@ pub fn build_view(reg: &TextView, namespaces: &Kinds) -> mockspace_lint_rules::R
     mockspace_lint_rules::RegistryView::new(rows, reverse_edges(reg, namespaces))
 }
 
-/// Says, when a run ends, how many loads of the registry the run made, where it made any: the
-/// count every load moves, whichever function made it, so a second load anywhere in a run shows.
+/// Says, when a run ends, how many loads of the registry the run made, where it made any and the
+/// run asks for timings (`MOCKSPACE_TIMINGS`): the count every load moves, whichever function made
+/// it, so a second load anywhere in a run shows.
 pub struct LoadsOfARun(usize);
 
 impl LoadsOfARun {
@@ -158,7 +159,7 @@ impl LoadsOfARun {
 impl Drop for LoadsOfARun {
     fn drop(&mut self) {
         let made = loads().saturating_sub(self.0);
-        if made > 0 {
+        if made > 0 && mockspace_lint_rules::timing::enabled() {
             eprintln!("--- registry loads this run: {made} ---");
         }
     }
