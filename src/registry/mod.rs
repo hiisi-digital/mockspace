@@ -157,6 +157,7 @@ mod parity_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::Config;
 
     /// A kind as these tests declare it, written out as the text of a declaration layer.
     #[derive(Clone)]
@@ -311,87 +312,38 @@ mod tests {
         reg
     }
 
-    /// The registry `reg`'s rows stand for, read against `nss` with each field a row writes and
-    /// `nss` does not declare declared as a string, and `cfg` with those declarations.
-    fn standing(
-        nss: &[RegistryNamespace],
-        reg: &TextView,
-        cfg: &mut crate::config::Config,
-    ) -> Registry<Closed> {
-        let mut nss = nss.to_vec();
-        for row in reg.rows() {
-            if !nss.iter().any(|n| n.key == row.kind) {
-                nss.push(ns(&row.kind, None));
+    /// The registry `reg`'s rows stand for, read against `nss` and what they write that `nss` does
+    /// not declare, and `cfg` with those declarations.
+    fn standing(nss: &[RegistryNamespace], reg: &TextView, cfg: &mut Config) -> Registry<Closed> {
+        use mockspace_registry::test_world::{closed_of_view, declarations_for, filled};
+        let (text, more) = (decl_of(nss), declarations_for(reg, &kinds(nss)));
+        let layer = |label, text| {
+            Layer {
+                label,
+                text,
             }
-            let n = nss.iter_mut().find(|n| n.key == row.kind).unwrap();
-            let missing: Vec<&String> = row
-                .fields
-                .keys()
-                .filter(|f| !n.fields.iter().any(|d| d.name == **f))
-                .collect();
-            for name in missing {
-                n.fields.push(RegistryField {
-                    name:        name.clone(),
-                    r#type:      "string".into(),
-                    required:    false,
-                    description: None,
-                    visibility:  FieldVisibility::Public,
-                    values:      Vec::new(),
-                    min:         None,
-                    max:         None,
-                });
-            }
-        }
-        with_kinds(cfg, &nss);
-        // A field a shipped kind requires and the row leaves out is written as the row's key.
-        let mut filled = reg.clone();
-        for row in reg.rows() {
-            let mut row = row.clone();
-            for f in cfg
-                .registry_kinds
-                .get(&row.kind)
-                .into_iter()
-                .flat_map(|k| k.fields.iter())
-            {
-                if f.required && !row.fields.contains_key(&f.name) {
-                    row.fields.insert(f.name.clone(), row.key.clone());
-                }
-            }
-            filled.insert(row);
-        }
-        let closed = mockspace_registry::test_world::closed_of_view(&filled, &cfg.registry_kinds);
+        };
+        let (kinds, _) = Kinds::from_layers(&[layer("t", &text), layer("rows", &more)]);
+        let closed = closed_of_view(&filled(reg, &kinds), &kinds);
         assert!(
             closed.refusals().is_empty(),
             "control: {:?}",
             closed.refusals()
         );
+        (cfg.registry_declarations, cfg.registry_kinds) = (("t".into(), text), kinds);
         closed
     }
 
     /// `text` rendered against the pages of `reg`'s rows, read against `nss`, in `cfg`.
-    fn r_in(
-        text: &str,
-        nss: &[RegistryNamespace],
-        reg: &TextView,
-        cfg: &mut crate::config::Config,
-    ) -> String {
+    fn r_in(text: &str, nss: &[RegistryNamespace], reg: &TextView, cfg: &mut Config) -> String {
         let closed = standing(nss, reg, cfg);
-        let roots = cfg.registry_roots.clone();
-        let (pages, _) = resolve_data(
-            &closed,
-            &roots,
+        let (r, docs, roots) = (
             Path::new("/r"),
             Path::new("/r/docs"),
-            &*cfg,
+            cfg.registry_roots.clone(),
         );
-        resolve_all(
-            text,
-            &pages,
-            &roots,
-            Path::new("/r"),
-            Path::new("/r/docs"),
-            &*cfg,
-        )
+        let (pages, _) = resolve_data(&closed, &roots, r, docs, &*cfg);
+        resolve_all(text, &pages, &roots, r, docs, &*cfg)
     }
 
     fn r_all(text: &str, nss: &[RegistryNamespace], reg: &TextView) -> String {
@@ -399,7 +351,7 @@ mod tests {
             text,
             nss,
             reg,
-            &mut crate::config::Config::from_dir(Path::new("/nonexistent")),
+            &mut Config::from_dir(Path::new("/nonexistent")),
         )
     }
 

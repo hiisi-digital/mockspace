@@ -99,6 +99,54 @@ pub fn ids(reg: &Registry<Closed>) -> Vec<String> {
     TextView::of(reg).ids().map(String::from).collect()
 }
 
+/// A layer of declarations, as its text, declaring as a string each field a row of `view` writes
+/// that `kinds` does not declare on the row's kind, and the kind where `kinds` has none: what a test
+/// that holds rows as text adds to its declarations so the rows read as written.
+pub fn declarations_for(view: &TextView, kinds: &Kinds) -> String {
+    let mut wanted: std::collections::BTreeMap<&str, std::collections::BTreeSet<&str>> =
+        Default::default();
+    for row in view.rows() {
+        let declared = kinds.get(&row.kind);
+        let missing = row
+            .fields
+            .keys()
+            .filter(|f| declared.and_then(|k| k.field(f)).is_none());
+        wanted
+            .entry(&row.kind)
+            .or_default()
+            .extend(missing.map(String::as_str));
+    }
+    let mut out = String::new();
+    for (kind, fields) in wanted {
+        out.push_str(&format!("[[registry.namespace]]\nkey = \"{kind}\"\n"));
+        for field in fields {
+            out.push_str(&format!(
+                "[[registry.namespace.field]]\nname = \"{field}\"\ntype = \"string\"\n"
+            ));
+        }
+    }
+    out
+}
+
+/// `view` with each field `kinds` requires and a row leaves out written, as the row's key.
+pub fn filled(view: &TextView, kinds: &Kinds) -> TextView {
+    let mut out = view.clone();
+    for row in view.rows() {
+        let mut row = row.clone();
+        for f in kinds
+            .get(&row.kind)
+            .into_iter()
+            .flat_map(|k| k.fields.iter())
+        {
+            if f.required && !row.fields.contains_key(&f.name) {
+                row.fields.insert(f.name.clone(), row.key.clone());
+            }
+        }
+        out.insert(row);
+    }
+    out
+}
+
 /// The rows of `view` written as the table files they say they were read from, `t.toml` for a row
 /// that names none, and read back against `kinds`, closed: a test that holds its rows as text
 /// renders and checks them through the registry they stand for. A field `kinds` declares as a list
