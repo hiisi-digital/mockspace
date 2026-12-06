@@ -61,7 +61,8 @@ use std::process::ExitCode;
 use crate::build_dir::{build_target_dir, may_pass_target_dir as may_share};
 use crate::config::Config;
 use crate::custom_lints::store::{self, Generated};
-use crate::entry::{test_benches, workspace_manifest};
+use crate::entry::cargo_gate::workspace::{self, Located};
+use crate::entry::test_benches;
 
 /// One tree, its label, and where its manifest lives.
 struct Tree {
@@ -83,6 +84,10 @@ struct Tree {
     /// Whether this is the workspace's own members, which run under
     /// `crate::suite` when nextest is there.
     members:  bool,
+    /// The members this run names with `-p`, for a workspace whose manifest is above the
+    /// mock directory: a bare `cargo test` there runs the root package where the manifest is
+    /// also one, and every member outside `mock/` where it lists any. Empty names none.
+    packages: Vec<String>,
 }
 
 /// The command line as every cargo this builds is given it: what `crate::suite`
@@ -129,37 +134,19 @@ pub fn run(cfg: &Config, args: &[&str]) -> ExitCode {
     // reports the result honestly reports a failure caused by nothing being
     // there. Skipped with a note instead.
     //
-    // The manifest is the one cargo reaches from the mock directory, which is the root's where
-    // the repository keeps its workspace there and lists its crates under `mock/`.
-    let ws = workspace_manifest::find(&cfg.mock_dir, &cfg.repo_root);
-    if let Some(ws) = &ws {
-        // Asked of `cargo_gate`, which parses the manifest with `toml_edit`
-        // rather than scanning it for substrings, and which the readiness
-        // report already consumes. A second implementation of this question was
-        // wrong on two real manifests: a `[package]` beside an empty `members`
-        // reported as memberless when `cargo test` there passes, and a
-        // commented-out `members` line read as live.
-        //
-        // The first version of this file justified the hand-rolled scan as
-        // needing no dependency. `toml_edit` is a direct dependency of this
-        // crate, so that was not true either.
-        if ws == &cfg.mock_dir.join("Cargo.toml")
-            && crate::entry::cargo_gate::is_memberless_virtual_workspace(&cfg.mock_dir)
-        {
-            println!(
-                "note: {} declares no workspace member, so there is nothing for a plain\n      \
-                 cargo test to reach. The trees below are the ones that matter here.",
-                ws.display()
-            );
-        } else {
-            trees.push(Tree {
-                what:     "workspace members",
-                dir:      cfg.mock_dir.clone(),
-                because:  "reached by a plain cargo test",
-                own_root: false,
-                members:  true,
-            });
-        }
+    // The workspace is the one cargo names from the mock directory, within the repository:
+    // the mock directory's own manifest, or the root's where the repository keeps its
+    // workspace there. Cargo is asked, since what its members and excludes say is cargo's to
+    // decide; reading the manifest for it was wrong on real ones.
+    if let Some(packages) = members_tree(cfg) {
+        trees.push(Tree {
+            what: "workspace members",
+            dir: cfg.mock_dir.clone(),
+            because: "reached by a plain cargo test",
+            own_root: false,
+            members: true,
+            packages,
+        });
     }
 
     // Tool and bench crates sit INSIDE the workspace directory without being
@@ -174,13 +161,13 @@ pub fn run(cfg: &Config, args: &[&str]) -> ExitCode {
     // dependency graph.
     let mut orphaned: Vec<PathBuf> = Vec::new();
     for dir in crate_dirs(&cfg.mock_dir.join("tools")) {
-        if is_orphaned(&dir, &cfg.mock_dir, ws.as_deref()) {
+        if is_orphaned(&dir, &cfg.mock_dir) {
             orphaned.push(dir);
             continue;
         }
         // Two ways past `is_orphaned` and only one of them is a root. A
         // manifest declaring `[workspace]` is its own; a crate the workspace
-        // lists in `members` is not, and already builds into `mock/target/`.
+        // lists in `members`, or leaves out with `exclude`, is not, and builds where it sits.
         let own_root = declares_its_own_workspace(&dir);
         trees.push(Tree {
             what: "tool",
@@ -188,10 +175,11 @@ pub fn run(cfg: &Config, args: &[&str]) -> ExitCode {
             because: if own_root {
                 "compiled as a path dependency of the lint cdylib, never a member"
             } else {
-                "listed in the workspace members, so a plain cargo test reaches it too"
+                "a member of the workspace or excluded from it, so it builds where it sits"
             },
             own_root,
             members: false,
+            packages: Vec::new(),
         });
     }
 
@@ -244,6 +232,7 @@ pub fn run(cfg: &Config, args: &[&str]) -> ExitCode {
                 because:  "generated outside the worktree, its own workspace, never a member",
                 own_root: true,
                 members:  false,
+                packages: Vec::new(),
             });
             Some(dir)
         },
@@ -328,11 +317,13 @@ pub fn run(cfg: &Config, args: &[&str]) -> ExitCode {
         } else {
             None
         };
+        let named = with_members_named(&t.packages, &inv.packages, &inv.exclude, args);
+        let named: Vec<&str> = named.iter().map(String::as_str).collect();
         let ok = plain_command(
             &t.dir,
             redirect_for(t, shared.as_ref()),
             cargo_config.as_deref(),
-            args,
+            &named,
         )
         .status()
         .map(|s| s.success())
@@ -389,6 +380,53 @@ pub fn run(cfg: &Config, args: &[&str]) -> ExitCode {
         );
         ExitCode::FAILURE
     }
+}
+
+/// The cargo arguments of a members tree whose workspace manifest is above the mock
+/// directory: `-p` for each of `members`, less the `exclude`d, in place of the workspace
+/// selection the caller gave.
+///
+/// A bare `cargo test` from `mock/` runs the root package where the manifest is also one, and
+/// `--workspace` runs every member, those outside `mock/` too. So a run that names no package
+/// of its own gets the members under `mock/` by name, and its `--workspace`, `--all` and
+/// `--exclude <name>` are left out, since the list is what they would have chosen. A run that
+/// names a package, and a tree with no members to name, keep their arguments as they are.
+fn with_members_named(
+    members: &[String],
+    asked: &[String],
+    exclude: &[String],
+    args: &[&str],
+) -> Vec<String> {
+    if members.is_empty() || !asked.is_empty() {
+        return args.iter().map(|a| a.to_string()).collect();
+    }
+    let mut out: Vec<String> = members
+        .iter()
+        .filter(|m| !exclude.contains(m))
+        .flat_map(|m| ["-p".to_string(), m.clone()])
+        .collect();
+    let mut after_separator = false;
+    let mut skip_value = false;
+    for a in args {
+        if skip_value {
+            skip_value = false;
+            continue;
+        }
+        if !after_separator {
+            match *a {
+                "--workspace" | "--all" => continue,
+                "--exclude" => {
+                    skip_value = true;
+                    continue;
+                },
+                "--" => after_separator = true,
+                _ if a.starts_with("--exclude=") => continue,
+                _ => {},
+            }
+        }
+        out.push(a.to_string());
+    }
+    out
 }
 
 /// `cargo test` for one tree. The `--target-dir` and the generated `--config`
@@ -488,7 +526,7 @@ fn crate_dirs(root: &Path) -> Vec<PathBuf> {
 /// where it sits, and whether it needs a shared target directory. Reading it
 /// once means the two cannot disagree, which is how a workspace member under
 /// `tools/` came to be redirected into a second build tree.
-pub(super) fn declares_its_own_workspace(crate_dir: &Path) -> bool {
+fn declares_its_own_workspace(crate_dir: &Path) -> bool {
     let Ok(text) = std::fs::read_to_string(crate_dir.join("Cargo.toml")) else {
         return false;
     };
@@ -513,27 +551,70 @@ pub(super) fn declares_its_own_workspace(crate_dir: &Path) -> bool {
 /// Whether a crate sits inside a workspace directory without being a member and
 /// without declaring itself a root.
 ///
-/// Judged against `manifest`, the workspace manifest [`workspace_manifest::find`] gave, and the
-/// crate's path below that manifest's directory, which is below the mock directory only where
-/// the manifest is the mock directory's own. With none found nothing lists the crate.
-fn is_orphaned(crate_dir: &Path, mock_dir: &Path, manifest: Option<&Path>) -> bool {
-    if !crate_dir.starts_with(mock_dir) {
-        return false;
+/// Asked of cargo from the crate's directory, which refuses a crate that is neither a member
+/// of the workspace it sits in nor excluded from it. The manifest is not read: a path in
+/// `exclude` or in a comment is no membership, and a glob is.
+fn is_orphaned(crate_dir: &Path, mock_dir: &Path) -> bool {
+    crate_dir.starts_with(mock_dir)
+        && !declares_its_own_workspace(crate_dir)
+        && workspace::refuses_where_it_sits(crate_dir)
+}
+
+/// The members tree of the mock directory's workspace, as the members to name: `None` where
+/// there is none to run, `Some` of the members under `mock/` where the manifest is above it
+/// and `Some` of none where the manifest is the mock directory's own, which cargo runs whole.
+///
+/// The workspace is what cargo names ([`workspace::locate`]). A manifest above the mock
+/// directory is the mock's only where the member list says one of its members is at or under
+/// it, so a root workspace that holds a launcher beside `mock/` is not. Where that list cannot
+/// be read the tree is still run and cargo says why it fails.
+fn members_tree(cfg: &Config) -> Option<Vec<String>> {
+    let own = cfg.mock_dir.join("Cargo.toml");
+    match workspace::locate(&cfg.mock_dir, &cfg.repo_root) {
+        Located::Within(ws) if same_file(&ws, &own) => {
+            if crate::entry::cargo_gate::is_memberless_virtual_workspace(&cfg.mock_dir) {
+                println!(
+                    "note: {} declares no workspace member, so there is nothing for a plain\n      \
+                     cargo test to reach. The trees below are the ones that matter here.",
+                    ws.display()
+                );
+                None
+            } else {
+                Some(Vec::new())
+            }
+        },
+        Located::Within(ws) => match crate::suite::graph::Graph::read(&cfg.mock_dir) {
+            Ok(graph) if graph.members.is_empty() => None,
+            Ok(graph) => Some(graph.members),
+            Err(e) if crate::entry::cargo_gate::diagnostic_is_no_members(&e) => None,
+            Err(e) => {
+                eprintln!(
+                    "note: {e}; the members of {} are run as cargo reads them",
+                    ws.display()
+                );
+                Some(Vec::new())
+            },
+        },
+        Located::Outside(ws) => {
+            eprintln!(
+                "note: cargo names {} as the workspace of {}, which is outside {}, so it is \
+                 not taken for the members.",
+                ws.display(),
+                cfg.mock_dir.display(),
+                cfg.repo_root.display()
+            );
+            None
+        },
+        Located::Nothing => None,
     }
-    if declares_its_own_workspace(crate_dir) {
-        return false;
+}
+
+/// Whether two paths are one file, with their links resolved.
+fn same_file(a: &Path, b: &Path) -> bool {
+    match (a.canonicalize(), b.canonicalize()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
     }
-    let (text, base) = match manifest {
-        Some(m) => (
-            std::fs::read_to_string(m).unwrap_or_default(),
-            m.parent().unwrap_or(mock_dir),
-        ),
-        None => (String::new(), mock_dir),
-    };
-    let Ok(rel) = crate_dir.strip_prefix(base) else {
-        return false;
-    };
-    !text.contains(&format!("\"{}\"", rel.display()))
 }
 
 #[cfg(test)]

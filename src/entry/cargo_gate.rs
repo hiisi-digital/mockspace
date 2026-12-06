@@ -23,6 +23,8 @@
 use std::path::Path;
 use std::process::Command;
 
+pub(crate) mod workspace;
+
 /// Whether cargo's stderr is the virtual-manifest-with-no-members diagnostic.
 ///
 /// Matched on two substrings rather than the whole line: the message embeds an
@@ -92,7 +94,7 @@ fn is_a_member_entry_matching_nothing(mock_dir: &Path, member: &str, exclude: &[
 
 /// A manifest path with a leading `./` and trailing `/` removed, so `./crates/foo/` and
 /// `crates/foo` compare equal.
-pub(crate) fn normalise_path(path: &str) -> String {
+fn normalise_path(path: &str) -> String {
     path.trim_start_matches("./").trim_end_matches('/').to_string()
 }
 
@@ -107,6 +109,12 @@ fn has_glob_char_other_than_wildcards(s: &str) -> bool {
 /// it is never forgiven. An empty `members` list and an absent one are both
 /// zero members; cargo can infer members only from a package or from listed
 /// members, and has neither here.
+///
+/// It reads `<mock>/Cargo.toml` and no other manifest, and answers `false` where that
+/// file is absent. The test verb calls it only for a workspace that is the mock
+/// directory's own manifest, which `workspace::locate` says, so a workspace kept above
+/// `mock/` is never asked here. `mock check` and the gate's `cargo check` ask it of
+/// `<mock>/Cargo.toml` alone, as they always have.
 pub(crate) fn is_memberless_virtual_workspace(mock_dir: &Path) -> bool {
     let Ok(text) = std::fs::read_to_string(mock_dir.join("Cargo.toml")) else {
         return false;

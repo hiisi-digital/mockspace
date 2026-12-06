@@ -52,7 +52,6 @@ mod panel;
 mod subcmd;
 mod test;
 pub(crate) mod test_benches;
-pub(crate) mod workspace_manifest;
 pub(crate) use subcmd::*;
 mod resolve;
 pub(crate) mod rows_gate;
