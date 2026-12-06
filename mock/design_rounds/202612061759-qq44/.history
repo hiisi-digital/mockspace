@@ -1,0 +1,50 @@
+44bbed8 chore: lock src changelist 202612061759-qq44
+7a0c317 fix: find the workspace manifest above the mock directory
+0ac7147 test: read the member graph under a root workspace manifest
+602a30c docs: say which source arms are red and why in the changelist
+2b949f0 test: hold mock test to finding a workspace at the root
+8a3a0e7 docs: add the source changelist of round 202612061759-qq44
+cf946e8 chore: lock doc changelist 202612061759-qq44
+4f53c8e docs: say where mock test finds the workspace manifest
+d58a7e1 docs: add the doc changelist of round 202612061759-qq44
+7025c78 docs: add the topic of round 202612061759-qq44
+667a196 fix: report what cargo wrote when the lint build fails
+41400bd chore: close design round 202612061431-gmw4
+6bd3f89 chore: lock src changelist 202612061431-gmw4
+435fb17 fix: end a failed lint build message with what cargo wrote
+3a28119 test: hold a failed lint build to saying what failed
+0277063 docs: add the source changelist of round 202612061431-gmw4
+ec4aef5 chore: lock doc changelist 202612061431-gmw4
+4948d0c docs: describe what a failed lint build ends its message with
+96b4062 docs: add the doc changelist of round 202612061431-gmw4
+a2fb0be docs: add the topic of round 202612061431-gmw4
+12e1bfb feat: read the registry once a run and add an index no run uses yet
+da83ac7 chore: close design round 202612061040-oayg
+94d1fdf chore: lock src changelist 202612061040-oayg
+4540e5f docs: say in the source changelist what the tree now holds
+ddc6da4 docs: regenerate the registry and structure pages
+4e6380b docs: say what the verdict store and the bench's world reach
+9d680ef feat: say a run's registry loads only when timings are asked
+c9eea00 fix: read a header past a byte order mark as the carrier does
+ae51b81 test: hold a header after a byte order mark in a partial load
+ef711dc refactor: take down the engine's keeper of the registry index
+aa896f5 docs: write the source changelist of round `202612061040-oayg`
+5bf0ffc chore: lock doc changelist 202612061040-oayg
+563999f docs: say the engine hands the registry index no keeper and why
+2a1cbf9 docs: write the doc changelist of round `202612061040-oayg`
+68d5a86 docs: open round `202612061040-oayg` on the engine handing no keeper
+4bba447 research: keep each registry index test red without the code it holds
+20c0ec8 chore: close design round 202612060839-t2i7
+bbbae64 chore: lock src changelist 202612060839-t2i7
+6b18542 docs: regenerate the registry page
+47df937 research: say what the bench measured once its second arm was withdrawn
+cb2e83c bench: keep the runs of the registry check through a warm index
+a13030d style: format the verdict store of a run and its test
+4d878b8 bench: build the engine's verdict store into the world, not the engine
+dc40b2c bench: withdraw the arm no reader can build, add the warm index arm
+4b57c5c research: keep the red run of a second registry load in a run
+08b6b56 feat: open the verdict store once a run and say the loads it made
+5ff91c8 feat: keep an index entry only under the id of the bytes read
+676fe65 feat: say which files a store vouches for and confirm bytes by id
+21c7bb4 refactor: take down the tracked listing and the index under changed text
+afb7b63 docs: write the source changelist of round `202612060839-t2i7`
