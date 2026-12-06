@@ -333,7 +333,7 @@ fn a_partial_load_reads_each_source_at_most_once_a_call() {
     git(&top, &["add", "-A"]);
     let (store, reads) = Watched::new(top.join("mock/registry/m"));
     let stores = mounted(&top, store);
-    let reg = crate::load_registry_for_expr_from(&stores, &k, "k2", None).unwrap();
+    let reg = crate::load_registry_for_expr_from(&stores, &k, "k2").unwrap();
     let ids: Vec<String> = TextView::of(&reg).ids().map(String::from).collect();
     assert!(ids.contains(&"k1::o".to_string()), "{ids:?}");
     let reads = reads.lock().unwrap().clone();

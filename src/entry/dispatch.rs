@@ -864,12 +864,7 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
                     .nth(1)
                     .map(String::as_str)
                     .unwrap_or("");
-                let kept = registry::keeper(&cfg, &pack.identity);
-                return registry::cmd_query(
-                    &cfg,
-                    expr,
-                    kept.map(|k| k as &dyn mockspace_lint_rules::verdict::VerdictCache),
-                );
+                return registry::cmd_query(&cfg, expr);
             },
             "links" => {
                 let id = args
@@ -1242,14 +1237,10 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
     }
 
     // --- The registry, once a run ---
-    // Loaded once through its index, kept with the lints' verdicts, and read by every step of the
-    // run after this: the lints, the gate and the documents. Nothing between here and the
-    // documents writes a registry file.
-    let registry = match registry::load_for_run(&cfg, &pack.identity) {
-        Ok((r, reads)) => {
-            eprintln!("--- registry index: {reads} ---");
-            r
-        },
+    // Loaded once, from its files, and read by every step of the run after this: the lints, the
+    // gate and the documents. Nothing between here and the documents writes a registry file.
+    let registry = match registry::load_registry_for(&cfg) {
+        Ok(r) => r,
         Err(e) => {
             eprintln!("error: {e}");
             return ExitCode::FAILURE;

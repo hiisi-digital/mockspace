@@ -73,10 +73,9 @@ pub fn load_registry_for_expr_from(
     stores: &RegistryStores,
     kinds: &Kinds,
     expr: &str,
-    kept: Option<&dyn mockspace_verdicts::VerdictCache>,
 ) -> Result<Registry<Closed>, RegistryStoreError> {
     // one pass for every round of the fixed point: the sources listed once, each read at most once
-    let mut pass = crate::index::Pass::open(stores, kept)?;
+    let mut pass = crate::index::Pass::open(stores, None)?;
     if expr.contains("refsto") || expr.contains("sourcesof") {
         return Ok(pass.load(kinds, None)?.0);
     }

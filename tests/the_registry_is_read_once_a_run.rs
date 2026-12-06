@@ -3,14 +3,11 @@
 // SPDX-License-Identifier: MPL-2.0     https://mozilla.org/MPL/2.0        contact@hiisi.digital
 //--------------------------------------------------------------------------------------------------
 
-//! A run loads its registry once, through the registry index, and a second run over an unchanged
-//! tree reads no source git vouches for.
+//! A run loads its registry once, from its files.
 //!
 //! What is counted is every load the run made, through whichever function: the registry crate
 //! counts each, and the engine says the count when the run ends. Every run's exit status is
-//! asserted. Over a fixture of two staged row files, the commit gate's first run reads both, its
-//! second reads none, a file changed and staged is read once, and a file changed and not staged is
-//! read on every run. A row file written and never staged is read by a run and by a query.
+//! asserted. A row file written and never staged is read by a run and by a query.
 
 mod common;
 
@@ -87,52 +84,7 @@ fn loads(out: &Output) -> usize {
         .sum()
 }
 
-/// What the run's one load read, as it says it.
-fn read(out: &Output) -> Vec<String> {
-    stderr(out)
-        .lines()
-        .filter(|l| l.starts_with("--- registry index:"))
-        .map(str::to_string)
-        .collect()
-}
-
 const GATE: &[&str] = &["--lint-only", "--commit", "--scope", "infra"];
-
-#[test]
-fn a_second_run_over_an_unchanged_tree_reads_no_source_and_a_changed_file_is_read() {
-    let tmp = mockspace_manifest::scratch::tempdir().unwrap();
-    let root = tmp.path().join("repo");
-    fixture(&root);
-    let first = ran(&root, GATE);
-    assert_eq!(loads(&first), 1, "{}", stderr(&first));
-    assert_eq!(read(&first), [
-        "--- registry index: read 2 of 2 sources, 0 from the index ---"
-    ]);
-    let second = ran(&root, GATE);
-    assert_eq!(loads(&second), 1, "{}", stderr(&second));
-    assert_eq!(read(&second), [
-        "--- registry index: read 0 of 2 sources, 2 from the index ---"
-    ]);
-    write(
-        &root.join("mock/registry/sub/b.toml"),
-        "[[spike]]\nid = \"second\"\nquestion = \"b, asked again\"\n",
-    );
-    common::git_in_dir(&root, &["add", "-A"]);
-    let staged = ran(&root, GATE);
-    assert_eq!(read(&staged), [
-        "--- registry index: read 1 of 2 sources, 1 from the index ---"
-    ]);
-    write(
-        &root.join("mock/registry/a.toml"),
-        "[[spike]]\nid = \"first\"\nquestion = \"a, not staged\"\n",
-    );
-    for _ in 0 .. 2 {
-        let unstaged = ran(&root, GATE);
-        assert_eq!(read(&unstaged), [
-            "--- registry index: read 1 of 2 sources, 1 from the index ---"
-        ]);
-    }
-}
 
 #[test]
 fn a_run_that_generates_loads_the_registry_once() {
@@ -163,7 +115,10 @@ fn a_run_reads_a_row_file_written_and_not_staged() {
         "[[spike]]\nid = \"loose\"\n",
     );
     let out = run(&root, GATE);
-    assert!(!out.status.success(), "the row missing its question was not read");
+    assert!(
+        !out.status.success(),
+        "the row missing its question was not read"
+    );
     assert!(stderr(&out).contains("loose.toml"), "{}", stderr(&out));
 }
 
