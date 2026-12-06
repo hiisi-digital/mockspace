@@ -72,4 +72,18 @@ impl Reader for CommitReader {
         paths.sort();
         Ok(paths)
     }
+
+    fn vouched(
+        &self,
+        prefix: &str,
+    ) -> Result<Option<std::collections::BTreeMap<String, crate::ids::Oid>>, StoreError> {
+        match &self.commit {
+            Some(commit) => Ok(Some(crate::vouched::of_commit(&self.git, commit, prefix)?)),
+            None => Ok(Some(std::collections::BTreeMap::new())),
+        }
+    }
+
+    fn confirm(&self, claims: &[(&crate::ids::Oid, &[u8])]) -> Result<Vec<bool>, StoreError> {
+        crate::vouched::confirm(&self.git, claims)
+    }
 }

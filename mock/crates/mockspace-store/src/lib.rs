@@ -18,7 +18,8 @@
 //! before a reset (spec section 24, step 12c); a [`Refuse`] drops it. Both are owed by
 //! whoever ports rounds, and neither is decided here.
 //!
-//! What a store offers: read, list, snapshot, refresh, apply. What it leaves
+//! What a store offers: read, list, the files it vouches for by the id of their content, the
+//! check of bytes against an id, snapshot, refresh, apply. What it leaves
 //! out: merging file contents (the hook's, per namespace), validating what the
 //! files hold (the writer's), deleting or rewriting history, signing, and any
 //! knowledge of what a registry, a round or a test history is.
@@ -44,6 +45,7 @@ mod retry;
 mod store;
 #[cfg(feature = "test-support")]
 pub mod test_support;
+mod vouched;
 
 pub use dir::DirStore;
 pub use edit::Edit;

@@ -125,6 +125,24 @@ impl Reader for DirStore {
         all.sort();
         Ok(all)
     }
+
+    fn vouched(
+        &self,
+        prefix: &str,
+    ) -> Result<Option<std::collections::BTreeMap<String, crate::ids::Oid>>, StoreError> {
+        crate::vouched::of_dir(&self.root, prefix)
+    }
+
+    fn confirm(&self, claims: &[(&crate::ids::Oid, &[u8])]) -> Result<Vec<bool>, StoreError> {
+        if claims.is_empty() || !self.root.is_dir() {
+            return Ok(vec![false; claims.len()]);
+        }
+        let git = crate::git::Git::new(self.root.clone());
+        if git.work_tree_top()?.is_none() {
+            return Ok(vec![false; claims.len()]);
+        }
+        crate::vouched::confirm(&git, claims)
+    }
 }
 
 impl Store for DirStore {
