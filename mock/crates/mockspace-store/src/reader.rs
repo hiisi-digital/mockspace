@@ -3,7 +3,6 @@
 use std::collections::BTreeMap;
 
 use crate::error::StoreError;
-use crate::ids::Oid;
 
 /// Read access to one state of a store.
 pub trait Reader {
@@ -15,14 +14,6 @@ pub trait Reader {
     /// also lists an entry that is not a directory but cannot be read, a symlink to nothing, and
     /// `read` gives `None` for it; `snapshot` leaves it out.
     fn list(&self, prefix: &str) -> Result<Vec<String>, StoreError>;
-
-    /// Every tracked file at or under `prefix`, with the blob id of its content, given without the
-    /// caller reading any of them; `None` where the store tracks nothing, which is the default.
-    /// A store that tracks lists no untracked file here, and the id of a file changes whenever its
-    /// content does.
-    fn tracked(&self, _prefix: &str) -> Result<Option<BTreeMap<String, Oid>>, StoreError> {
-        Ok(None)
-    }
 
     /// Every file and its bytes, in path order.
     fn snapshot(&self) -> Result<BTreeMap<String, Vec<u8>>, StoreError> {

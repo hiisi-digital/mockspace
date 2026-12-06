@@ -53,7 +53,7 @@ fn io_err(context: String) -> impl FnOnce(io::Error) -> StoreError {
 /// has always done, and one that leads back to a directory already being walked is passed over,
 /// so a link to an ancestor ends the listing rather than looping it. A link that leads nowhere is
 /// listed like any entry that is not a directory, and reads as absent.
-pub(crate) fn walk(
+fn walk(
     root: &Path,
     dir: &Path,
     on_path: &mut Vec<PathBuf>,
@@ -124,13 +124,6 @@ impl Reader for DirStore {
         all.retain(|p| under(p, prefix));
         all.sort();
         Ok(all)
-    }
-
-    fn tracked(
-        &self,
-        prefix: &str,
-    ) -> Result<Option<std::collections::BTreeMap<String, crate::ids::Oid>>, StoreError> {
-        crate::tracked::of_dir(&self.root, prefix)
     }
 }
 

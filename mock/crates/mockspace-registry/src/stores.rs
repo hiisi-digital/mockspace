@@ -19,7 +19,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use mockspace_store::{DirStore, Edit, Oid, RefPair, RefStore, RemoteForm, Store, StoreError};
+use mockspace_store::{DirStore, Edit, RefPair, RefStore, RemoteForm, Store, StoreError};
 use serde::Deserialize;
 
 /// Why a registry could not be read or written.
@@ -65,14 +65,6 @@ impl std::fmt::Display for RegistryStoreError {
 }
 
 impl std::error::Error for RegistryStoreError {}
-
-/// One source of a registry: its path under the registry's root, and the id of its content as its
-/// store gives it without reading it, or none where the store tracks nothing.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RegistrySource {
-    pub path: String,
-    pub id:   Option<Oid>,
-}
 
 struct Mount {
     dir:   String,
@@ -197,62 +189,33 @@ impl RegistryStores {
         }
     }
 
-    /// Every source of the registry, each `*.toml` not under a directory whose name begins with a
-    /// dot, with the content id its store gives without reading it, or none where the store tracks
-    /// nothing. Where a store tracks, only its tracked files are sources. In the order the
-    /// directory walk has always met them: by name at every level, a directory in place among its
-    /// siblings.
-    pub fn sources(&self) -> Result<Vec<RegistrySource>, RegistryStoreError> {
+    /// Every `*.toml` of the registry as a path under the root, in the order the directory walk
+    /// has always met them: by name at every level, a directory in place among its siblings, and
+    /// no directory whose name begins with a dot.
+    pub fn files(&self) -> Result<Vec<String>, RegistryStoreError> {
         self.refresh()?;
-        let mut out: Vec<RegistrySource> = Vec::new();
-        let held_by = |store: &dyn Store, held: &str| {
-            let fail = |source| {
+        let mut out: Vec<String> = Vec::new();
+        let listed = |store: &dyn Store, held: &str| {
+            store.list("").map_err(|source| {
                 RegistryStoreError::Store {
                     held: held.to_string(),
                     source,
                 }
-            };
-            match store.tracked("").map_err(fail)? {
-                Some(ids) => {
-                    Ok(ids
-                        .into_iter()
-                        .map(|(p, id)| (p, Some(id)))
-                        .collect::<Vec<_>>())
-                },
-                None => {
-                    Ok(store
-                        .list("")
-                        .map_err(fail)?
-                        .into_iter()
-                        .map(|p| (p, None))
-                        .collect())
-                },
-            }
+            })
         };
-        for (path, id) in held_by(self.default.as_ref(), ".")? {
-            if self.mount_of(&path).is_none() {
-                out.push(RegistrySource {
-                    path,
-                    id,
-                });
+        for p in listed(self.default.as_ref(), ".")? {
+            if self.mount_of(&p).is_none() {
+                out.push(p);
             }
         }
         for m in &self.mounts {
-            for (p, id) in held_by(m.store.as_ref(), &m.dir)? {
-                out.push(RegistrySource {
-                    path: format!("{}/{p}", m.dir),
-                    id,
-                });
+            for p in listed(m.store.as_ref(), &m.dir)? {
+                out.push(format!("{}/{p}", m.dir));
             }
         }
-        out.retain(|s| is_registry_file(&s.path));
-        out.sort_by(|a, b| a.path.split('/').cmp(b.path.split('/')));
+        out.retain(|p| is_registry_file(p));
+        out.sort_by(|a, b| a.split('/').cmp(b.split('/')));
         Ok(out)
-    }
-
-    /// The paths of the sources, under the root, in the order of [`Self::sources`].
-    pub fn files(&self) -> Result<Vec<String>, RegistryStoreError> {
-        Ok(self.sources()?.into_iter().map(|s| s.path).collect())
     }
 
     /// The bytes of the file at `rel`, or `None` where there is none.

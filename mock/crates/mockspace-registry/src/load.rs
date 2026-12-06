@@ -75,9 +75,6 @@ pub fn load_registry_for_expr_from(
     expr: &str,
     kept: Option<&dyn mockspace_verdicts::VerdictCache>,
 ) -> Result<Registry<Closed>, RegistryStoreError> {
-    // every round of the fixed point reads through one keeper, so no source is read twice
-    let memo = crate::index::Memo::default();
-    let keeper = kept.unwrap_or(&memo);
     if expr.contains("refsto") || expr.contains("sourcesof") {
         return Ok(crate::index::load_through(stores, kinds, None, keeper)?.0);
     }

@@ -1,11 +1,9 @@
 //! Reading one commit's tree with `git ls-tree` and `git cat-file`; nothing is checked out.
 
-use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use crate::error::StoreError;
 use crate::git::Git;
-use crate::ids::Oid;
 use crate::path::{under, validate_path};
 use crate::reader::Reader;
 
@@ -73,12 +71,5 @@ impl Reader for CommitReader {
         }
         paths.sort();
         Ok(paths)
-    }
-
-    fn tracked(&self, prefix: &str) -> Result<Option<BTreeMap<String, Oid>>, StoreError> {
-        match &self.commit {
-            Some(commit) => Ok(Some(crate::tracked::of_commit(&self.git, commit, prefix)?)),
-            None => Ok(Some(BTreeMap::new())),
-        }
     }
 }
