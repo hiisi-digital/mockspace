@@ -1,0 +1,50 @@
+94d1fdf chore: lock src changelist 202612061040-oayg
+4540e5f docs: say in the source changelist what the tree now holds
+ddc6da4 docs: regenerate the registry and structure pages
+4e6380b docs: say what the verdict store and the bench's world reach
+9d680ef feat: say a run's registry loads only when timings are asked
+c9eea00 fix: read a header past a byte order mark as the carrier does
+ae51b81 test: hold a header after a byte order mark in a partial load
+ef711dc refactor: take down the engine's keeper of the registry index
+aa896f5 docs: write the source changelist of round `202612061040-oayg`
+5bf0ffc chore: lock doc changelist 202612061040-oayg
+563999f docs: say the engine hands the registry index no keeper and why
+2a1cbf9 docs: write the doc changelist of round `202612061040-oayg`
+68d5a86 docs: open round `202612061040-oayg` on the engine handing no keeper
+4bba447 research: keep each registry index test red without the code it holds
+20c0ec8 chore: close design round 202612060839-t2i7
+bbbae64 chore: lock src changelist 202612060839-t2i7
+6b18542 docs: regenerate the registry page
+47df937 research: say what the bench measured once its second arm was withdrawn
+cb2e83c bench: keep the runs of the registry check through a warm index
+a13030d style: format the verdict store of a run and its test
+4d878b8 bench: build the engine's verdict store into the world, not the engine
+dc40b2c bench: withdraw the arm no reader can build, add the warm index arm
+4b57c5c research: keep the red run of a second registry load in a run
+08b6b56 feat: open the verdict store once a run and say the loads it made
+5ff91c8 feat: keep an index entry only under the id of the bytes read
+676fe65 feat: say which files a store vouches for and confirm bytes by id
+21c7bb4 refactor: take down the tracked listing and the index under changed text
+afb7b63 docs: write the source changelist of round `202612060839-t2i7`
+ed437d2 chore: lock doc changelist 202612060839-t2i7
+431b431 docs: say the registry reads what the walk meets and git vouches by id
+a98b191 docs: write the doc changelist of round `202612060839-t2i7`
+674c9c4 docs: open round `202612060839-t2i7` on the sources the registry reads
+3602a33 chore: close design round 202612060718-juj9
+70d2a00 chore: lock src changelist 202612060718-juj9
+1d961d9 chore: lock the bench worlds over the registry index
+81e46fb docs: regenerate the registry and structure pages
+f899034 bench: build the registry check and muisti's index cold
+2e92d7f test: hold one registry load a run and track the rows fixtures write
+88f8972 feat: derive the registry index and keep it by content
+b06134e feat: say the tracked files of a store with their blob ids
+488265d docs: say in the source changelist what the engine keeps
+3313406 docs: write the source changelist of round `202612060718-juj9`
+4510d8f chore: lock doc changelist 202612060718-juj9
+f1b51d7 docs: design the registry index kept by content
+91a2510 docs: write the doc changelist of round `202612060718-juj9`
+ba283f9 docs: open round `202612060718-juj9` on the registry index
+7a9ba64 docs: say what the trunk holds of the registry index
+5176d50 fix: key a lint build directory by the revisions it builds
+9835595 docs: keep the diffs that made the two red runs of the sketch
+eaf5fe8 docs: say when the lint store writes no patch for `lint-rules`
