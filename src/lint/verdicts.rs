@@ -147,9 +147,9 @@ impl DiskVerdicts {
             .get_or_init(Mutex::default)
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        *opened.entry(key).or_insert_with(|| {
-            Self::open(repo, pack_identity).map(|s| &*Box::leak(Box::new(s)))
-        })
+        *opened
+            .entry(key)
+            .or_insert_with(|| Self::open(repo, pack_identity).map(|s| &*Box::leak(Box::new(s))))
     }
 
     /// [`Self::open`] against a store at `base`, for a caller that owns where it goes. The tests use
