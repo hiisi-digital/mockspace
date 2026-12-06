@@ -1,0 +1,17 @@
+[package]
+name = "registry-cold-world"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MPL-2.0"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+mockspace-registry = { path = "../../../../crates/mockspace-registry" }
+# The second arm: the repository index of muisti, built with its word-only ranking, so no model is
+# fetched or run. Pinned by revision; its document handlers are left out, since it reads TOML here.
+muisti = { git = "https://github.com/orgrinrt/muisti", rev = "7a1b1cc753c48d0975ed5ac83b5a7b9eef106bc8", default-features = false }
+
+[workspace]

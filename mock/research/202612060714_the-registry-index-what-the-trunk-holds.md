@@ -67,3 +67,16 @@ A tracked file left off the disk (skip-worktree, a sparse or blob-limited clone)
 - The loads of one engine run share one registry and one index.
 - The laws as tests, counted: rebuilt from nothing the index is equal to the one kept, over generated source sets and edits, with a planted fault red; a second run reads no source; each thing that invalidates is changed and seen.
 - The bench of a cold build, with the two arms the work names.
+
+## What the bench measured
+
+`mock/benches/registry-cold/`, run `20261206T075414Z-3313406-dirty` under `results/registry-cold/registry-cold_n<point>/linux-x86_64-c4-container-intel/`, profile `opt-level=3, lto="fat", codegen-units=1`, three passes of five runs a point. The commit is marked dirty because the arms were built from the round's source before it was committed. Both arms build cold over one generated project in no repository, so the registry's store tracks nothing and the check reads every file, as it does today on every run; the second arm builds muisti's repository index (`muisti` at `7a1b1cc`, its document handlers off, the word-only ranking) into a new file over the same row files and removes it inside the timed run.
+
+| rows | files | `registry_check` | `muisti_repo_index` | difference |
+|---|---|---|---|---|
+| 100 | 3 | 2.92 ms | 40.55 ms | 37.6 ms |
+| 1000 | 21 | 17.11 ms | 86.69 ms | 69.6 ms |
+| 3000 | 60 | 34.04 ms | 149.98 ms | 115.9 ms |
+| 10000 | 201 | 120.95 ms | 372.15 ms | 251.2 ms |
+
+Medians. The check carries, types, closes and checks every row, and the repository index reads, tokenises and writes every file into SQLite; both are built from nothing, so this says what a first build costs and nothing of a second run, which on the registry index reads no source and on the repository index reads none whose token stands. It decides nothing about whether the registry index should be the repository index: they hold different things, rows and edges against documents and words, and the registry crate does not take muisti as a dependency for the reasons above. The registry check is the noisier arm at 10000 rows (coefficient of variation 17.8 %, alternating between runs).

@@ -1,0 +1,22 @@
+# A cold build over one generated registry, two ways: today's check of the registry, every file read,
+# gathered, closed and checked with no index kept; and muisti's repository index, a new index file
+# with the registry's directory walked into it under the word-only ranking. Points are rows: 100,
+# 1000 and 10000 over three kinds, and 3000 over fifteen. The arms output 1 where each built what it
+# should, so they agree by construction and a wrong build fails validation. The world is generated
+# on disk in the untimed setup; the muisti arm removes its index file inside the timed run.
+title = "registry-cold: today's registry check and muisti's repository index, built cold"
+workload = "default"
+arms = ["registry_check", "muisti_repo_index"]
+points = [100, 1000, 3000, 10000]
+baseline = "registry_check"
+may_differ = false
+required = true
+
+[timing]
+passes = 3
+runs_per_pass = 5
+batch_size = 1
+harness_runs = 1
+cooldowns_ms = [0]
+validation_seeds = 2
+determinism_check_seeds = 1

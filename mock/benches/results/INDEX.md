@@ -2,6 +2,58 @@
 
 Generated from the runs under `results/`, one directory per run at `<bench>/<cell>/<machine class>/<run>/`, and regenerated from them on every run. Each run holds its samples, meta, report and summary.
 
+## registry-cold/registry-cold_n100
+
+### linux-x86_64-c4-container-intel, 1 run(s)
+
+Latest: `20261206T075414Z-3313406-dirty`
+
+| variant | median | vs best |
+|---|---|---|
+| muisti_repo_index | 40.55 ms | 13.87x |
+| registry_check | 2.92 ms | 1.00x |
+
+- [20261206T075414Z-3313406-dirty](registry-cold/registry-cold_n100/linux-x86_64-c4-container-intel/20261206T075414Z-3313406-dirty/report.md)
+
+## registry-cold/registry-cold_n1000
+
+### linux-x86_64-c4-container-intel, 1 run(s)
+
+Latest: `20261206T075414Z-3313406-dirty`
+
+| variant | median | vs best |
+|---|---|---|
+| muisti_repo_index | 86.69 ms | 5.07x |
+| registry_check | 17.11 ms | 1.00x |
+
+- [20261206T075414Z-3313406-dirty](registry-cold/registry-cold_n1000/linux-x86_64-c4-container-intel/20261206T075414Z-3313406-dirty/report.md)
+
+## registry-cold/registry-cold_n10000
+
+### linux-x86_64-c4-container-intel, 1 run(s)
+
+Latest: `20261206T075414Z-3313406-dirty`
+
+| variant | median | vs best |
+|---|---|---|
+| muisti_repo_index | 372.15 ms | 3.08x |
+| registry_check | 120.95 ms | 1.00x |
+
+- [20261206T075414Z-3313406-dirty](registry-cold/registry-cold_n10000/linux-x86_64-c4-container-intel/20261206T075414Z-3313406-dirty/report.md)
+
+## registry-cold/registry-cold_n3000
+
+### linux-x86_64-c4-container-intel, 1 run(s)
+
+Latest: `20261206T075414Z-3313406-dirty`
+
+| variant | median | vs best |
+|---|---|---|
+| muisti_repo_index | 149.98 ms | 4.41x |
+| registry_check | 34.04 ms | 1.00x |
+
+- [20261206T075414Z-3313406-dirty](registry-cold/registry-cold_n3000/linux-x86_64-c4-container-intel/20261206T075414Z-3313406-dirty/report.md)
+
 ## registry-load/registry-load_n100
 
 ### linux-x86_64-c4-container-intel, 1 run(s)
