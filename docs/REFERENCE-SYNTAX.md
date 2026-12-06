@@ -292,18 +292,26 @@ wherever it is written: in a field of a row, in a template, in a markdown docume
 under the mock directory, or in a page under `docs/` that the engine did not write,
 this one among them. Every run reads every template and every document, from the
 files git tracks and the files the data refs hold; an untracked or an ignored file
-is not read. The text is read from the working tree, so a commit or a push is judged
-by the files as they stand there. A file the run should read and cannot, one missing
-from the working tree or not UTF-8 in its path or its text, is reported as
-`references-not-read` and blocks every run as well. An example is left unread by
-writing it in a fenced block, in a blockquote or a list item too, and in a document
-also in a code span, which may run over the lines of a paragraph, or with a
-backslash before the opening braces that no other backslash escapes. A reference in
-the spelling before the letkajenkka standard is no reference under it: in an item of
-a `ref` field it is `malformed-provenance`, which names `cargo mock migrate
-references-to-letkajenkka`; in a template the generation run reports it as
-`dangling-reference`; in a string field or a document it is not read. The migration
-rewrites each into the standard's spelling. A root cannot carry the name of a
+is not read. A tracked link to a file git tracks in the tree is read as that file;
+a tracked link to anything else is reported as not read. The text is read from the
+working tree, so a commit or a push is judged by the files as they stand there. A
+file the run should read and cannot, one missing from the working tree or not UTF-8
+in its path or its text, is reported as `references-not-read` and blocks every run
+as well.
+
+Three things are left unread, in a template and a document alike, and the renderer
+leaves them as written on the page: a fenced block whose fence stands at the left
+margin, a code span that opens and closes on one line, and a placeholder whose
+opening braces follow a backslash that no other backslash escapes. Nothing else is:
+a fence in a blockquote or a list item, an indented code block and a code span over
+two lines are read, so an example there is escaped or moved to the margin. A fence
+that never closes leaves nothing unread. A placeholder that is no reference under
+the letkajenkka standard, one in the spelling before it among them, is
+`unresolved-reference` in a template, a string field and a document, and in an item
+of a `ref` field it is `malformed-provenance`; each names `cargo mock migrate
+references-to-letkajenkka`, which rewrites them into the standard's spelling.
+
+A root cannot carry the name of a
 namespace (`namespace-root-collision`), so a two-segment item is a link exactly when
 it names one. In a table cell a link gives the row's slug as plain text, as any
 reference to a row does.
@@ -369,10 +377,11 @@ of the file, and that is the case that matters least.
 
 A heading fails loudly instead. Rename it and the citation stops resolving,
 which is a report rather than a lie. A heading is named by the slug a forge gives
-it, folded into the one character set (`-` becomes `_`), so `The four lanes` is `the_four_lanes`, and the link
-rendered for it carries the forge's own slug, `the-four-lanes`, so the anchor a reader
-clicks is the one the link produces. A heading that opens on a digit is led by `t`, as
-any such name is: `2026 plan` is `t2026_plan`.
+it, folded into the one character set (`-` becomes `_`), so `The four lanes` is
+`the_four_lanes`, and the link rendered for it carries the forge's own slug,
+`the-four-lanes`, so the anchor a reader clicks is the one the link produces. A
+heading that opens on a digit is led by `t`, as any such name is: `2026 plan` is
+`t2026_plan`.
 
 Line citations are honest in exactly one situation: a root whose contents do not
 move. Declare that:
@@ -444,7 +453,8 @@ the tree.
 ## What the syntax leaves to mockspace
 
 An operation is a name and one query in parentheses. `refsto` is reserved by the
-syntax, and `pathof` and `sourcesof` are mockspace's own, each taking one query: `{{ pathof(mock::design::12) }}`. The postfix
+syntax, and `pathof` and `sourcesof` are mockspace's own, each taking one query:
+`{{ pathof(mock::design::12) }}`. The postfix
 chain after a finished operation, `{{ pathof(crates::store).dir() }}`, is mockspace's too
 and is no part of the syntax, which has no step after an operation. `refsto(<id>)`
 answers the rows citing a row, through every field a namespace declares as a
