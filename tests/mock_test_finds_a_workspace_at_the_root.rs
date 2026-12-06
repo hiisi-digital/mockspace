@@ -319,12 +319,18 @@ fn a_tool_a_comment_names_is_still_unreachable() {
 fn a_root_that_is_a_package_runs_the_members_under_mock() {
     // A bare `cargo test` from `mock/` reaches only the root package of such a manifest, whose
     // test passes, so a failing member goes unrun and the run is green.
-    let tmp = mockspace_manifest::scratch::tempdir().unwrap();
-    root_package(tmp.path(), "");
-    package(tmp.path(), "mock/crates/pkg-failing", "pkg-failing", false);
-    let o = run(tmp.path(), &[]);
-    let t = text(&o);
-    assert!(!o.status.success(), "the failing member under `mock/` was passed over:\n{t}");
+    // Under the runner with selection, where it is installed, and under plain `cargo test`.
+    for extra in [&[][..], &["--plain"][..]] {
+        let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+        root_package(tmp.path(), "");
+        package(tmp.path(), "mock/crates/pkg-failing", "pkg-failing", false);
+        let o = run(tmp.path(), extra);
+        let t = text(&o);
+        assert!(
+            !o.status.success(),
+            "the failing member under `mock/` was passed over (extra {extra:?}):\n{t}"
+        );
+    }
 }
 
 #[test]
