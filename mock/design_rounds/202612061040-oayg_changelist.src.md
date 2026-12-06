@@ -9,12 +9,12 @@ First what exists in the engine only to hand the registry index to a load is tak
 
 - `src/registry/mod.rs`: `keeper` and `load_for_run` removed.
 - `src/entry/dispatch.rs`: the keeper handed to the query removed, and the run's one load through the index with the line `--- registry index: ... ---` it printed; the run's one load, before the lints, calls `registry::load_registry_for`, which the trunk's run already called, and the lints, the gate and the documents read it as before.
-- `crates/mockspace-registry/src/lib.rs`, `cmd_query`, and `src/load.rs`, `load_registry_for_expr_from`: the keeper argument removed, both back to the trunk's signatures; the partial load opens its one pass with no keeper.
+- `crates/mockspace-registry/src/lib.rs`, `cmd_query`, and `src/load.rs`, `load_registry_for_expr_from`: the keeper argument removed, both back to the trunk's signatures; the partial load opens its one pass with no keeper. Their callers in `src/writer_race_tests.rs`, `src/index/cases_tests.rs` and `tests/every_load_is_counted.rs` call them as on the trunk.
 - `tests/the_registry_is_read_once_a_run.rs`: `a_second_run_over_an_unchanged_tree_reads_no_source_and_a_changed_file_is_read` and the helper reading the removed line, whose only subject was the engine's use of the index; the module doc says what the file now holds.
 
 ## CHANGE: `crates/mockspace-registry/src/index/cases_tests.rs`, `tests/the_index_rebuilds_equal.rs`
 
-The spelling test gains a file whose first header follows a byte order mark; the law's generator writes the mark at the head of some files, and its module doc says so. Committed before the fix, and run red there.
+The spelling test gains a file whose first header follows a byte order mark; the law's generator writes the mark at the head of a quarter of its readable files, and its module doc says so. Committed before the fix, and run red there: the spelling test at `cases_tests.rs:410` lacks `k_zero::marked` through the index, and the law fails at seed 0, step 0, on a partial load through the kept index. `tests/the_index_rebuilds_equal.rs` then counts 426 lines by the `file-size` lint's rule, against its limit of 500, and stays one file.
 
 ## CHANGE: `crates/mockspace-registry/src/index/headers.rs`
 
@@ -26,7 +26,7 @@ The spelling test gains a file whose first header follows a byte order mark; the
 
 ## CHANGE: `tests/the_registry_is_read_once_a_run.rs`
 
-Every run it makes asks for timings, so the count is said. Added: a run that only generates opens no verdict store, by the store's directory left unmade.
+Every run it makes asks for timings, so the count is said, but one. Added: `a_commit_gate_run_loads_the_registry_once`, the gate's load count the removed test held; `a_run_says_its_loads_only_when_timings_are_asked`, a run not asking says no count and one asking says one load; `a_run_that_only_generates_opens_no_verdict_store`, by the store's directory left unmade, with a run of the lints making it as its control.
 
 ## CHANGE: `src/lint/verdicts.rs`
 
