@@ -13,6 +13,7 @@
 //! profile is pinned on the command line, where it outranks every config file. What cargo reads
 //! from config files is the one input left, and `identity` folds those files in.
 
+use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, IsTerminal};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -80,6 +81,57 @@ const PINNED_PROFILE: &[&str] = &[
 /// Whether the build is given the variable `name`.
 pub(crate) fn keeps_env(name: &str) -> bool {
     KEPT_ENV.contains(&name) || KEPT_ENV_PREFIXES.iter().any(|p| name.starts_with(p))
+}
+
+/// How many of cargo's last lines a failed build carries in its report.
+const TAIL_LINES: usize = 8;
+
+/// The last line of a failed build's report where cargo printed `E0308` between two `LintPack`
+/// types, which is two copies of `mockspace-lint-rules` in one graph. The blocking message reads it
+/// back, so it lists that cause only where cargo showed it.
+pub(crate) const TWO_COPIES_FOUND: &str = "cargo printed `E0308` between two `LintPack` types";
+
+/// What cargo wrote to stderr that a failed build reports: its last lines, and whether it printed
+/// the type mismatch that two copies of the lint rules make.
+#[derive(Default)]
+pub(crate) struct StderrDigest {
+    tail:     VecDeque<String>,
+    mismatch: bool,
+    lint_pack: bool,
+}
+
+impl StderrDigest {
+    /// Take one line cargo wrote, with its terminal escapes taken out. A blank line is not kept.
+    pub(crate) fn feed(&mut self, line: &str) {
+        let line = without_escapes(line);
+        let line = line.trim_end();
+        if line.trim().is_empty() {
+            return;
+        }
+        self.mismatch |= line.contains("error[E0308]");
+        self.lint_pack |= line.contains("LintPack");
+        if self.tail.len() == TAIL_LINES {
+            self.tail.pop_front();
+        }
+        self.tail.push_back(line.to_string());
+    }
+
+    /// The report of a failed build: the last lines cargo wrote, then [`TWO_COPIES_FOUND`] where
+    /// cargo printed it.
+    pub(crate) fn report(&self) -> String {
+        let mut out = String::from(
+            "building the custom-lint cdylib failed; the last lines cargo wrote:",
+        );
+        for line in &self.tail {
+            out.push_str("\n  ");
+            out.push_str(line);
+        }
+        if self.mismatch && self.lint_pack {
+            out.push('\n');
+            out.push_str(TWO_COPIES_FOUND);
+        }
+        out
+    }
 }
 
 /// What a unit is to the build: a library, a procedural macro or a build script. The last two run
@@ -195,7 +247,9 @@ pub(crate) fn build_cdylib(
         .ok_or_else(|| "cargo build gave no stderr to pass on".to_string())?;
     let own = crate_name.to_string();
     let relay = std::thread::spawn(move || {
-        let _ = relay_stderr(stderr, &mut std::io::stderr().lock(), &own);
+        let mut digest = StderrDigest::default();
+        let _ = relay_stderr(stderr, &mut std::io::stderr().lock(), &own, &mut digest);
+        digest
     });
     let mut found = None;
     let mut fresh = false;
@@ -212,9 +266,9 @@ pub(crate) fn build_cdylib(
     let status = child
         .wait()
         .map_err(|e| format!("could not wait on cargo build for the lint cdylib: {e}"))?;
-    let _ = relay.join();
+    let digest = relay.join().unwrap_or_default();
     if !status.success() {
-        return Err("building the custom-lint cdylib failed; see cargo output above".to_string());
+        return Err(digest.report());
     }
 
     let dylib = found.ok_or_else(|| {
@@ -316,8 +370,14 @@ pub(crate) fn cdylib_artifact(line: &str, crate_name: &str) -> Option<PathBuf> {
 /// Pass cargo's stderr on line by line, byte for byte, holding back only a
 /// dependency's build script warning. A line that is not UTF-8 cannot be one
 /// and passes unchanged; reading by text stopped at the first such line, and
-/// the pipe closing under cargo then failed its writes.
-fn relay_stderr(from: impl std::io::Read, to: &mut impl std::io::Write, own: &str) -> std::io::Result<()> {
+/// the pipe closing under cargo then failed its writes. What it passes on is also fed to
+/// `digest`, which is what a failed build reports; the lines it holds back are not.
+fn relay_stderr(
+    from: impl std::io::Read,
+    to: &mut impl std::io::Write,
+    own: &str,
+    digest: &mut StderrDigest,
+) -> std::io::Result<()> {
     let mut reader = BufReader::new(from);
     let mut line = Vec::new();
     loop {
@@ -330,6 +390,9 @@ fn relay_stderr(from: impl std::io::Read, to: &mut impl std::io::Write, own: &st
             continue;
         }
         to.write_all(&line)?;
+        if let Some(text) = text {
+            digest.feed(text);
+        }
     }
 }
 
