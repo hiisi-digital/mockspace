@@ -188,6 +188,230 @@ fn a_tool_nothing_lists_is_reported_as_unreachable() {
     );
 }
 
+/// A root manifest that is a package and a workspace listing `mock/crates/*` and whatever else.
+fn root_package(root: &Path, more_members: &str) {
+    repo(
+        root,
+        &format!(
+            "[package]\nname = \"root-pkg\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n\
+             [workspace]\nresolver = \"2\"\nmembers = [\"mock/crates/*\"{more_members}]\n"
+        ),
+    );
+    write(&root.join("src/lib.rs"), "#[test]\nfn root_passes() {}\n");
+}
+
+#[test]
+fn a_glob_that_reaches_the_mock_directory_is_a_workspace_with_members() {
+    // `mock/*` reaches a crate directly under `mock/`, `*/crates/*` one under `mock/crates/`.
+    // Neither is a prefix of the other's text, and both are members to cargo.
+    for (glob, dir, name) in [
+        ("mock/*", "mock/glob-a-member", "glob-a-member"),
+        ("*/crates/*", "mock/crates/glob-b-member", "glob-b-member"),
+    ] {
+        let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+        repo(tmp.path(), &format!("[workspace]\nresolver = \"2\"\nmembers = [\"{glob}\"]\n"));
+        package(tmp.path(), dir, name, false);
+        let o = run(tmp.path(), &[]);
+        let t = text(&o);
+        assert!(!t.contains("no tree to test"), "members reached by `{glob}` were not found:\n{t}");
+        assert!(!o.status.success(), "the member reached by `{glob}` was not run:\n{t}");
+    }
+}
+
+#[test]
+fn a_glob_that_reaches_nothing_under_mock_has_no_tree() {
+    // The control: the same shape of glob, the crate beside `mock/` and not under it.
+    let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+    repo(tmp.path(), "[workspace]\nresolver = \"2\"\nmembers = [\"*/crates/*\"]\n");
+    package(tmp.path(), "other/crates/glob-c-control", "glob-c-control", false);
+    let o = run(tmp.path(), &[]);
+    let t = text(&o);
+    assert!(t.contains("no tree to test"), "a crate outside `mock/` made a tree:\n{t}");
+    assert!(!t.contains("glob-c-control"), "the crate outside `mock/` was run:\n{t}");
+}
+
+#[test]
+fn a_crate_a_members_glob_reaches_is_a_member() {
+    // The control for the arm below: with no `exclude`, the one crate under `mock/crates/` is a
+    // member, and its failing test fails the run.
+    let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+    repo(tmp.path(), "[workspace]\nresolver = \"2\"\nmembers = [\"launcher\", \"mock/crates/*\"]\n");
+    package(tmp.path(), "launcher", "launcher-excl", true);
+    package(tmp.path(), "mock/crates/skipped-crate", "skipped-crate", false);
+    let o = run(tmp.path(), &[]);
+    assert!(!o.status.success(), "the member under `mock/crates/` was not run:\n{}", text(&o));
+}
+
+#[test]
+fn an_excluded_crate_under_a_members_glob_is_no_member() {
+    // Every crate `mock/crates/*` reaches is excluded, so the workspace holds nothing under
+    // `mock/` and the launcher beside it is not the mock's members. A manifest read as text
+    // sees `mock/crates/*` and calls it the mock's workspace.
+    let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+    repo(
+        tmp.path(),
+        "[workspace]\nresolver = \"2\"\nmembers = [\"launcher\", \"mock/crates/*\"]\n\
+         exclude = [\"mock/crates/skipped-crate\"]\n",
+    );
+    package(tmp.path(), "launcher", "launcher-excl", true);
+    package(tmp.path(), "mock/crates/skipped-crate", "skipped-crate", false);
+    let o = run(tmp.path(), &[]);
+    let t = text(&o);
+    assert!(t.contains("no tree to test"), "an excluded crate made a tree:\n{t}");
+    assert!(!t.contains("launcher-excl"), "the launcher beside `mock/` was run as the mock's:\n{t}");
+}
+
+#[test]
+fn a_tool_a_glob_reaches_is_a_tree() {
+    let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+    repo(tmp.path(), "[workspace]\nresolver = \"2\"\nmembers = [\"mock/tools/*\"]\n");
+    package(tmp.path(), "mock/tools/glob-tool", "glob-tool", true);
+    let t = text(&run(tmp.path(), &[]));
+    assert!(
+        !t.contains("cannot be tested where they sit"),
+        "a tool a glob reaches was reported as unreachable:\n{t}"
+    );
+    assert!(t.contains("=== tool :"), "the tool was not run as a tree:\n{t}");
+}
+
+#[test]
+fn a_tool_named_only_in_exclude_is_run_where_it_sits() {
+    // Cargo builds an excluded crate as a workspace of its own, so it is no orphan, and the
+    // text of the manifest naming it is no reason to say it is a member.
+    let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+    repo(
+        tmp.path(),
+        "[workspace]\nresolver = \"2\"\nmembers = [\"mock/crates/*\"]\n\
+         exclude = [\"mock/tools/excluded-tool\"]\n",
+    );
+    package(tmp.path(), "mock/crates/excl-beside", "excl-beside", true);
+    package(tmp.path(), "mock/tools/excluded-tool", "excluded-tool", true);
+    let o = run(tmp.path(), &[]);
+    let t = text(&o);
+    assert!(
+        !t.contains("cannot be tested where they sit"),
+        "an excluded tool was reported as unreachable:\n{t}"
+    );
+    assert!(t.contains("=== tool :"), "the excluded tool was not run as a tree:\n{t}");
+    assert!(o.status.success(), "the run with an excluded tool was not green:\n{t}");
+}
+
+#[test]
+fn a_tool_a_comment_names_is_still_unreachable() {
+    // The control: the tool's path is in the manifest as a comment, and cargo refuses the tool
+    // where it sits all the same.
+    let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+    repo(
+        tmp.path(),
+        "# \"mock/tools/commented-tool\" is not a member\n\
+         [workspace]\nresolver = \"2\"\nmembers = [\"mock/crates/*\"]\n",
+    );
+    package(tmp.path(), "mock/crates/comm-beside", "comm-beside", true);
+    package(tmp.path(), "mock/tools/commented-tool", "commented-tool", true);
+    let t = text(&run(tmp.path(), &[]));
+    assert!(
+        t.contains("cannot be tested where they sit") && t.contains("commented-tool"),
+        "a tool only a comment names was not reported as unreachable:\n{t}"
+    );
+}
+
+#[test]
+fn a_root_that_is_a_package_runs_the_members_under_mock() {
+    // A bare `cargo test` from `mock/` reaches only the root package of such a manifest, whose
+    // test passes, so a failing member goes unrun and the run is green.
+    let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+    root_package(tmp.path(), "");
+    package(tmp.path(), "mock/crates/pkg-failing", "pkg-failing", false);
+    let o = run(tmp.path(), &[]);
+    let t = text(&o);
+    assert!(!o.status.success(), "the failing member under `mock/` was passed over:\n{t}");
+}
+
+#[test]
+fn a_root_that_is_a_package_runs_the_named_member() {
+    let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+    root_package(tmp.path(), "");
+    package(tmp.path(), "mock/crates/pkg-named", "pkg-named", false);
+    let o = run(tmp.path(), &["-p", "pkg-named"]);
+    assert!(!o.status.success(), "the named member was not run:\n{}", text(&o));
+}
+
+#[test]
+fn a_root_that_is_a_package_runs_no_launcher_beside_mock() {
+    // The control: the members under `mock/` pass and a member outside it fails. Only the first
+    // are the tree, so the run is green, and `--workspace` does not widen it.
+    for extra in [&[][..], &["--workspace"][..]] {
+        let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+        root_package(tmp.path(), ", \"launcher\"");
+        package(tmp.path(), "mock/crates/pkg-passing", "pkg-passing", true);
+        package(tmp.path(), "launcher", "launcher-failing", false);
+        let o = run(tmp.path(), extra);
+        let t = text(&o);
+        assert!(
+            o.status.success() && !t.contains("launcher-failing"),
+            "a member outside `mock/` was run as the mock's (extra {extra:?}):\n{t}"
+        );
+    }
+}
+
+#[test]
+fn a_green_plain_run_leaves_no_history_at_the_repository_root() {
+    // The plain run keeps no history, which the guide says, and what it keeps of its own is
+    // under `mock/target/`. A history at the repository's root is where a reader of the
+    // workspace's manifest would put it.
+    let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+    repo(tmp.path(), ROOT_LISTS_MOCK_CRATES);
+    package(tmp.path(), "mock/crates/hist-plain", "hist-plain", true);
+    let o = run(tmp.path(), &["--plain"]);
+    let t = text(&o);
+    assert!(o.status.success(), "a green member did not give a zero exit:\n{t}");
+    assert!(
+        !tmp.path().join("test-history").exists(),
+        "a history was written at the repository's root:\n{t}"
+    );
+    assert!(
+        tmp.path().join("mock/target/mockspace-test-state").is_dir(),
+        "the run kept nothing under `mock/target/`:\n{t}"
+    );
+}
+
+fn nextest_here() -> bool {
+    std::process::Command::new("cargo")
+        .args(["nextest", "--version"])
+        .output()
+        .is_ok_and(|o| o.status.success())
+}
+
+#[test]
+fn the_runner_with_selection_records_its_history_under_mock() {
+    if !nextest_here() {
+        eprintln!("cargo-nextest is not installed; the nextest path is not exercised here");
+        return;
+    }
+    let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+    repo(tmp.path(), ROOT_LISTS_MOCK_CRATES);
+    package(tmp.path(), "mock/crates/hist-nextest", "hist-nextest", true);
+    // Selection reads what git tracks, so this one is a repository in fact.
+    fs::remove_dir_all(tmp.path().join(".git")).unwrap();
+    let init = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(tmp.path())
+        .status()
+        .unwrap();
+    assert!(init.success(), "git init");
+    let o = run(tmp.path(), &[]);
+    let t = text(&o);
+    assert!(o.status.success(), "a green member did not give a zero exit:\n{t}");
+    assert!(
+        tmp.path().join("mock/test-history").is_dir(),
+        "a green run recorded no history under `mock/`:\n{t}"
+    );
+    assert!(
+        !tmp.path().join("test-history").exists(),
+        "a history was written at the repository's root:\n{t}"
+    );
+}
+
 /// Takes the machine's git environment out of this process before `main`.
 #[path = "common/ambient.rs"]
 mod ambient;
