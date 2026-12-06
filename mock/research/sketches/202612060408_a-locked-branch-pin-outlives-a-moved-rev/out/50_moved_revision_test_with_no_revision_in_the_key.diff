@@ -1,0 +1,12 @@
+--- a/src/custom_lints/store/key.rs
++++ b/src/custom_lints/store/key.rs
+@@ -133,7 +133,8 @@
+ /// FNV-1a rather than std's hasher, whose output may change between releases:
+ /// the key names a directory that outlives the binary that made it.
+ fn lint_crate_key(identity: &str, mock_rel: &Path, scope: Option<&str>, revision: &str) -> u64 {
+-    let mut text = format!("{identity}\n{}\nrev={revision}\n", mock_rel.display());
++    let _ = revision;
++    let mut text = format!("{identity}\n{}\n", mock_rel.display());
+     if let Some(tool) = scope {
+         text.push_str(&format!("scope={tool}\n"));
+     }
