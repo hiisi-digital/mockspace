@@ -1,0 +1,19 @@
+running 1 test
+test custom_lints::key_dir::tests::a_moved_revision_builds_against_no_lock_from_the_revision_before ... FAILED
+
+failures:
+
+---- custom_lints::key_dir::tests::a_moved_revision_builds_against_no_lock_from_the_revision_before stdout ----
+
+thread 'custom_lints::key_dir::tests::a_moved_revision_builds_against_no_lock_from_the_revision_before' (3308) panicked at src/custom_lints/key_dir_tests.rs:114:5:
+a run at the next revision resolved the branch at git+file://<tmp>/dep?branch=dev#531f62faa242ca920527381171fa2d6e08a81836, where the lock of the revision before pinned it (531f62faa242ca920527381171fa2d6e08a81836), not at its tip (a0bd4885c0be9eb0e30ea05d38a9d5765778ea04)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    custom_lints::key_dir::tests::a_moved_revision_builds_against_no_lock_from_the_revision_before
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1897 filtered out; finished in 0.14s
+
+error: test failed, to rerun pass `--lib`
+exit: 101
