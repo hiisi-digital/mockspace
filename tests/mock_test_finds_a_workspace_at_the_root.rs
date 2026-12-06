@@ -361,6 +361,55 @@ fn a_root_that_is_a_package_runs_no_launcher_beside_mock() {
 }
 
 #[test]
+fn a_run_that_excludes_every_member_runs_no_root_package() {
+    // The one member under `mock/crates/` is excluded, so the members tree is empty. A bare
+    // `cargo test` from `mock/` would run the root package in its place and end green. Under the
+    // runner with selection, where it is installed, and under plain `cargo test`.
+    for extra in [&["--exclude", "all-excluded"][..], &["--plain", "--exclude", "all-excluded"][..]] {
+        let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+        root_package(tmp.path(), "");
+        package(tmp.path(), "mock/crates/all-excluded", "all-excluded", true);
+        let o = run(tmp.path(), extra);
+        let t = text(&o);
+        let stderr = String::from_utf8_lossy(&o.stderr);
+        assert!(
+            !t.contains("root_passes") && !t.contains("root_pkg"),
+            "the root package was run in place of the excluded members (extra {extra:?}):\n{t}"
+        );
+        assert!(
+            stderr.contains("every member was excluded and nothing of the members was run"),
+            "the run did not say on standard error that every member was excluded (extra {extra:?}):\n{t}"
+        );
+        assert!(
+            t.contains("no tree to test") && !o.status.success(),
+            "a run with no tree left did not end `no tree to test` (extra {extra:?}):\n{t}"
+        );
+    }
+}
+
+#[test]
+fn a_run_that_excludes_one_of_two_members_runs_the_other() {
+    // The control: the member left is the failing one, so the run fails on it and says nothing
+    // of every member excluded.
+    for extra in [&["--exclude", "ctl-excluded"][..], &["--plain", "--exclude", "ctl-excluded"][..]] {
+        let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+        root_package(tmp.path(), "");
+        package(tmp.path(), "mock/crates/ctl-excluded", "ctl-excluded", true);
+        package(tmp.path(), "mock/crates/ctl-failing", "ctl-failing", false);
+        let o = run(tmp.path(), extra);
+        let t = text(&o);
+        assert!(
+            !o.status.success(),
+            "the member left after `--exclude` was not run (extra {extra:?}):\n{t}"
+        );
+        assert!(
+            !t.contains("every member was excluded"),
+            "a run with a member left said every member was excluded (extra {extra:?}):\n{t}"
+        );
+    }
+}
+
+#[test]
 fn a_green_plain_run_leaves_no_history_at_the_repository_root() {
     // The plain run keeps no history, which the guide says, and what it keeps of its own is
     // under `mock/target/`. A history at the repository's root is where a reader of the
