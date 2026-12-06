@@ -3,7 +3,7 @@
 **Date:** 2026-12-05
 **Doc changelist:** `202612052303-mpyd_changelist.doc.lock.md`
 
-Each change is green before the next. Every test below says how it was seen to fail without its piece, or that it guards behaviour that already held.
+Each change is green before the next. Every test below says how it was seen to fail without its piece, or that it guards behaviour that already held. The faults were seen with the engine as it stood before the round, a build of the branch before it, over repositories made for each: a tracked file deleted from the working tree, one with a path that is not UTF-8 and one whose text is not UTF-8 each passed the commit gate with nothing said; a reference to a field declared internal passed the commit gate and a generation run, and the page held the braces; the key of a `reference` row through a template stayed literal and nothing said it; a typed key on line 4 and a list item on line 10 were named at lines 1 and 6; a fence in a blockquote and a code span over two lines were read, and a placeholder after an escaped backslash was not; a placeholder naming an undeclared namespace, planted in a research note a data ref holds, passed the commit gate with nothing said. The same repositories give the findings the design says with the engine after the round.
 
 ## CHANGE: `crates/mockspace-refnames/src/fence.rs`, `src/fence_tests.rs`
 
@@ -20,7 +20,8 @@ Each change is green before the next. Every test below says how it was seen to f
 - `text.rs`: a document is read paragraph by paragraph, so a code span over the lines of one is blanked with its line breaks kept; a run of backticks that never closes opens none; an escape is an odd run of backslashes.
 - `rows.rs`: a key of a field typed as a kind and an item of a `ref` field are placed at the line their value stands on, found quoted first, the nth of equal texts at its nth place, as a placeholder in a field is. The text of a file is asked for only on a miss and kept, with its `Lines` and the ranges of its values.
 - `carrier.rs`: `Lines`, the line starts of a file's bytes, in place of `line_of`, which counted from the first byte each call; `table.rs` makes one for each read and for `value_ranges`, which takes it.
-- `rowref`: `Nearest` keeps the keys of each kind, ordered by length, and each answer, so a run asks a kind's keys once and compares a key only with those of a length close enough; `nearest` is it asked once. `References` holds one.
+- `rowref`: `Nearest` keeps the keys of each kind, ordered by length, and each answer, so a run asks a kind's keys once and compares a key only with those of a length close enough; `nearest` asks a fresh one. `References` holds one.
+- The tests that held the old place or the old rendering say the new: a dangling key of a typed field at the line of its value in `unresolved/tests.rs` and in `tests/without_the_engine.rs`, and a field declared internal rendered as nothing in `tests/fixtures/renders_as_before.txt` and in the engine's `registry` tests.
 - Tests, in `unresolved/reading_tests.rs`: a key and each item of a list over several lines at their own lines; a fence in a blockquote, in a list in one and in a list, read as neither a document nor a template, and the quote after the fence read; a code span over two lines, and the paragraph break that ends one; a run that never closes; an escaped backslash and an escaped brace; a field declared internal a miss of the resolver and a finding saying it is withheld; every `Computed` answered by the resolver and the renderer.
 
 ## CHANGE: `src/entry/reference_files.rs`, `src/entry/reference_files_tests.rs`, `src/entry/dispatch.rs`
