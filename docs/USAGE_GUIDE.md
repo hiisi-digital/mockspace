@@ -57,6 +57,8 @@ Everything outside `mock/` is yours. Mockspace owns:
     └── target/                               [build artefact, gitignored]
 ```
 
+The mock workspace's manifest is `mock/Cargo.toml` where that file exists. A repository may keep its workspace manifest at its root instead, listing its crates under `mock/crates/` in `members`, and then `mock/` has no `Cargo.toml` of its own. The engine runs cargo with `mock/` as its working directory, and cargo finds the workspace in the directories above it, so such a repository builds, checks and tests as the other shape does. The manifest the engine reads for itself is the same one: `mock/Cargo.toml` where it exists and declares `[workspace]`, otherwise the nearest `Cargo.toml` above `mock/`, up to the repository root, that declares `[workspace]` and lists a member under `mock/`. A root workspace that lists nothing under `mock/` is not the mock's workspace.
+
 ## Doc layers per crate
 
 A crate under `mock/crates/<name>/` carries up to four documentation layers. Only `DESIGN.md.tmpl` is required; the others are optional and serve specific purposes.
@@ -317,6 +319,8 @@ changes with no push at all, and a push that stands the gate down does not see i
 ### Tests: `[test]`
 
 `cargo mock test` runs the workspace members under cargo-nextest where it is installed, and selects which to run rather than running them all.
+
+The members tree is the workspace found as described under the directory layout, wherever its manifest lies. Its tests run with `mock/` as cargo's working directory and record their history under `mock/test-history/`. A crate under `mock/tools/` is reported as unreachable when the workspace manifest does not list it and its own manifest does not declare `[workspace]`, judged against that same manifest. A repository with no members tree, no tool or lint crate and no bench tree to run still ends `mock test` with `no tree to test`.
 
 Selection:
 
