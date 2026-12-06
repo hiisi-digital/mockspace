@@ -1898,6 +1898,23 @@ mod tests {
         assert!(stale < key, "the stale-branch cause should lead: {msg}");
     }
 
+    /// A pack repository cargo cannot read fails the build with nothing to do with two copies of
+    /// the lint rules. The message must not list that cause as if it had been seen, and must end
+    /// with what cargo wrote, so a reader keeping the last lines of the output reads the 401.
+    #[test]
+    fn a_report_that_prints_no_two_copies_lists_none() {
+        let cfg = Config::from_dir(Path::new("/nowhere"));
+        let report = "building the custom-lint cdylib failed; the last lines cargo wrote:\n  \
+                      Caused by:\n    failed to receive HTTP 200 response: got 401";
+        let msg = explain_lint_load_failure(&cfg, &report);
+
+        assert!(!msg.contains("E0308"), "a cause nobody printed is listed: {msg}");
+        assert!(
+            msg.trim_end().ends_with("failed to receive HTTP 200 response: got 401"),
+            "the message does not end with what the build reported: {msg}"
+        );
+    }
+
     /// Everything after the subcommand reaches it, flags included.
     ///
     /// The regression: `bench_args` was built from `positional_args`, which

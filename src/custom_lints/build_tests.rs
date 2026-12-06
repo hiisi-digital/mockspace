@@ -131,6 +131,39 @@ fn the_relay_passes_bytes_through_and_survives_a_line_that_is_not_text() {
     assert_eq!(out, b"first\n\xff\xfe not text\nlast\n".to_vec());
 }
 
+/// A build that fails reports what cargo wrote, not that cargo wrote something above. The manifest
+/// has one dependency, a path that does not exist, so cargo stops at resolving and nothing is
+/// fetched or compiled.
+#[test]
+fn a_failed_build_reports_what_cargo_wrote() {
+    let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+    let gen_dir = tmp.path().join("gen");
+    std::fs::create_dir_all(gen_dir.join("src")).unwrap();
+    std::fs::write(gen_dir.join("src").join("lib.rs"), "").unwrap();
+    let missing = tmp.path().join("no-such-dependency-dir");
+    std::fs::write(
+        gen_dir.join("Cargo.toml"),
+        format!(
+            "[workspace]\n\n[package]\nname = \"probe-fails\"\nversion = \"0.0.0\"\n\
+             edition = \"2024\"\n\n[lib]\ncrate-type = [\"cdylib\"]\n\n[dependencies]\n\
+             absent = {{ path = {} }}\n",
+            mockspace_manifest::toml_text::basic_string(&missing.display().to_string())
+        ),
+    )
+    .unwrap();
+
+    let err = build_cdylib(&gen_dir, "probe-fails", &[])
+        .err()
+        .expect("a dependency that does not exist cannot build");
+
+    assert!(
+        err.contains("no-such-dependency-dir"),
+        "the error names nothing cargo said: {err}"
+    );
+    // the control: nothing here is two copies of anything, and the report must not say so
+    assert!(!err.contains("E0308"), "the report claims a cause cargo did not print: {err}");
+}
+
 /// `--color always` reaches cargo only where the output it relays goes to a
 /// terminal, so a log or a pipe gets no escape codes.
 #[test]
