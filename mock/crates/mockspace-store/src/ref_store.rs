@@ -152,6 +152,13 @@ impl Reader for RefStore {
     fn list(&self, prefix: &str) -> Result<Vec<String>, StoreError> {
         self.committed()?.list(prefix)
     }
+
+    fn tracked(
+        &self,
+        prefix: &str,
+    ) -> Result<Option<std::collections::BTreeMap<String, crate::ids::Oid>>, StoreError> {
+        self.committed()?.tracked(prefix)
+    }
 }
 
 impl Store for RefStore {

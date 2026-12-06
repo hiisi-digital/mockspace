@@ -53,7 +53,7 @@ fn io_err(context: String) -> impl FnOnce(io::Error) -> StoreError {
 /// has always done, and one that leads back to a directory already being walked is passed over,
 /// so a link to an ancestor ends the listing rather than looping it. A link that leads nowhere is
 /// listed like any entry that is not a directory, and reads as absent.
-fn walk(
+pub(crate) fn walk(
     root: &Path,
     dir: &Path,
     on_path: &mut Vec<PathBuf>,
@@ -125,6 +125,13 @@ impl Reader for DirStore {
         all.sort();
         Ok(all)
     }
+
+    fn tracked(
+        &self,
+        prefix: &str,
+    ) -> Result<Option<std::collections::BTreeMap<String, crate::ids::Oid>>, StoreError> {
+        crate::tracked::of_dir(&self.root, prefix)
+    }
 }
 
 impl Store for DirStore {
@@ -161,7 +168,10 @@ impl Store for DirStore {
                         fs::create_dir_all(parent)
                             .map_err(io_err(format!("creating `{}`", parent.display())))?;
                     }
-                    crate::kept::keep(&file).map_err(io_err(format!("keeping a copy of `{}` before writing over it", file.display())))?;
+                    crate::kept::keep(&file).map_err(io_err(format!(
+                        "keeping a copy of `{}` before writing over it",
+                        file.display()
+                    )))?;
                     // written beside the target and renamed over it, so a reader never sees half a file
                     let tmp = file.with_file_name(format!(
                         "{TMP_PREFIX}{}-{}",
@@ -175,7 +185,10 @@ impl Store for DirStore {
                     changed = true;
                 },
                 None => {
-                    crate::kept::keep(&file).map_err(io_err(format!("keeping a copy of `{}` before removing it", file.display())))?;
+                    crate::kept::keep(&file).map_err(io_err(format!(
+                        "keeping a copy of `{}` before removing it",
+                        file.display()
+                    )))?;
                     match fs::remove_file(&file) {
                         Ok(()) => {
                             changed = true;
