@@ -3,21 +3,32 @@
 // SPDX-License-Identifier: MPL-2.0     https://mozilla.org/MPL/2.0        contact@hiisi.digital
 //--------------------------------------------------------------------------------------------------
 
-//! The law of the registry index: it is derived from its sources, so the registry loaded through a
-//! kept index equals the registry loaded from nothing, after any run of edits of the sources.
+//! The law of the registry index: it is a function of its sources, so the registry loaded through
+//! a kept index equals the registry loaded from nothing, after any run of edits of the sources.
 //!
-//! Held over generated source sets, not chosen cases: each seed makes a work tree of row files of
-//! three kinds, some rows sharing an id, some citing others, some files unreadable, and then edits
-//! it step by step, changing, adding, staging, deleting and leaving untracked. After each step the
-//! registry loaded through the keeper that saw every earlier step is compared with the registry
-//! loaded through a keeper that saw nothing, and with the one loaded with no keeper at all: every
-//! row by its id, fields and place, every withheld id, every refusal, and the rows citing each
-//! row. A keeper that keys an entry by its path alone, so a changed file finds its old entry, is
-//! held to the same law and must break it.
+//! Held over generated worlds, not chosen cases. Each seed makes a work tree of row files of three
+//! kinds, their headers written in every spelling the design reads as one kind, some rows sharing
+//! an id, some citing others, some files unreadable, and then edits it step by step: a file
+//! rewritten and staged or left unstaged, added, left untracked, deleted, renamed by git with the
+//! same bytes, flagged skip-worktree or assume-unchanged and then edited or taken off the disk,
+//! and row files reached through a link; between steps the schema of a kind and the kinds declared
+//! change. After each step:
+//!
+//! - the registry loaded through the keeper that saw every earlier step, through a fresh keeper
+//!   and with none equals the registry loaded from nothing by this test's own walk of the
+//!   registry's directory and its own gather, which shares no listing with the load: every row by
+//!   its id, fields and place, every withheld id, every refusal, and the rows citing each row;
+//! - a partial load of a drawn set of kinds, through each of the three, holds the same rows of
+//!   those kinds as that full load from nothing;
+//! - a load again through the kept index reads only the sources with no id and the vouched ones
+//!   whose read was refused.
+//!
+//! A keeper that keys an entry by its path alone, so a changed file finds its old entry, is held
+//! to the same law and must break it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Output};
 use std::sync::Mutex;
 
 use mockspace_registry::resolver::Target;
@@ -29,6 +40,7 @@ use mockspace_registry::{
     Registry,
     RegistryStores,
     Resolver,
+    Table,
     TextView,
     load_registry_kept,
 };
@@ -37,9 +49,10 @@ use mockspace_verdicts::VerdictCache;
 #[path = "../../../../tests/common/ambient.rs"]
 mod ambient;
 
+/// The kinds, as declared at first.
 const KINDS: &str = r#"
 [[registry.namespace]]
-key = "k0"
+key = "k_zero"
 title = "Kind zero"
 
 [[registry.namespace.field]]
@@ -52,25 +65,44 @@ name = "cites"
 type = "ref[]"
 
 [[registry.namespace]]
-key = "k1"
+key = "k_one"
 title = "Kind one"
 
 [[registry.namespace.field]]
 name = "follows"
-type = "k0"
+type = "k_zero"
 
 [[registry.namespace.field]]
 name = "n"
 type = "integer"
 
 [[registry.namespace]]
-key = "k2"
+key = "k_two"
 title = "Kind two"
 
 [[registry.namespace.field]]
 name = "when"
 type = "date"
 "#;
+
+/// The declarations a step may load under: as at first, with a schema changed (a field's type and
+/// whether one is required), and with a kind no longer declared.
+fn declarations(d: &mut Draw) -> String {
+    match d.below(3) {
+        0 => KINDS.to_string(),
+        1 => {
+            KINDS
+                .replace("type = \"integer\"", "type = \"string\"")
+                .replace("required = true\n", "")
+        },
+        _ => {
+            KINDS[.. KINDS
+                .find("[[registry.namespace]]\nkey = \"k_two\"")
+                .unwrap()]
+                .to_string()
+        },
+    }
+}
 
 /// A keeper in memory. Its digest is the parts as written, or, planted, every part but the one
 /// that is a content id, so an entry is found by its path whatever its file now holds.
@@ -128,16 +160,24 @@ impl Draw {
     fn below(&mut self, n: u64) -> u64 {
         self.next() % n
     }
+
+    fn pick<'a>(&mut self, from: &[&'a str]) -> &'a str {
+        from[self.below(from.len() as u64) as usize]
+    }
 }
 
-fn git(dir: &Path, args: &[&str]) {
-    let out = Command::new("git")
+fn git_out(dir: &Path, args: &[&str]) -> Output {
+    Command::new("git")
         .arg("-C")
         .arg(dir)
         .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"])
         .args(args)
         .output()
-        .expect("git runs");
+        .expect("git runs")
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    let out = git_out(dir, args);
     assert!(
         out.status.success(),
         "git {args:?}: {}",
@@ -145,37 +185,55 @@ fn git(dir: &Path, args: &[&str]) {
     );
 }
 
+/// A header of `kind` in one of the spellings the design reads as that kind.
+fn header(kind: &str, d: &mut Draw) -> String {
+    match d.below(6) {
+        0 => kind.to_string(),
+        1 => kind.to_uppercase(),
+        2 => kind.replace('_', "-"),
+        3 => format!(" {kind} "),
+        4 => format!("\"{kind}\""),
+        _ => format!("'{}'", kind.replace('_', "-").to_uppercase()),
+    }
+}
+
 /// One row of a drawn kind, its id drawn from a small pool so ids repeat and nest.
 fn row(d: &mut Draw) -> String {
     const KEYS: [&str; 6] = ["a", "b", "c", "a::x", "d", "b::y"];
-    let key = KEYS[d.below(KEYS.len() as u64) as usize];
+    let key = d.pick(&KEYS);
     match d.below(3) {
         0 => {
-            let cites = KEYS[d.below(KEYS.len() as u64) as usize];
+            let h = header("k_zero", d);
+            let cites = d.pick(&KEYS);
             if d.below(4) == 0 {
-                format!("[[k0]]\nid = \"{key}\"\n")
+                format!("[[{h}]]\nid = \"{key}\"\n")
             } else {
-                format!("[[k0]]\nid = \"{key}\"\ntitle = \"T {key}\"\ncites = [\"k0::{cites}\"]\n")
+                format!(
+                    "[[{h}]]\nid = \"{key}\"\ntitle = \"T {key}\"\ncites = [\"k_zero::{cites}\"]\n"
+                )
             }
         },
         1 => {
+            let h = header("k_one", d);
             format!(
-                "[[k1]]\nid = \"{key}\"\nfollows = \"{}\"\nn = {}\n",
-                KEYS[d.below(3) as usize],
+                "[[{h}]]\nid = \"{key}\"\nfollows = \"{}\"\nn = {}\n",
+                d.pick(&KEYS[.. 3]),
                 d.below(9)
             )
         },
         // every value the raw form holds, each refused as undeclared and still read and kept
         _ if d.below(2) == 0 => {
+            let h = header("k_two", d);
             format!(
-                "[[k2]]\nid = \"{key}\"\nwhen = 1979-05-27T07:32:00-08:00\nat = 07:32:0{}\nx = {}.5\nnan = nan\nt = {{ a = [1, \"b\"], c = {{ d = true }} }}\n",
+                "[[{h}]]\nid = \"{key}\"\nwhen = 1979-05-27T07:32:00-08:00\nat = 07:32:0{}\nx = {}.5\nnan = nan\nt = {{ a = [1, \"b\"], c = {{ d = true }} }}\n",
                 d.below(9),
                 d.below(9)
             )
         },
         _ => {
+            let h = header("k_two", d);
             format!(
-                "[[k2]]\nid = \"{key}\"\nwhen = \"2026-12-0{}\"\n",
+                "[[{h}]]\nid = \"{key}\"\nwhen = \"2026-12-0{}\"\n",
                 1 + d.below(9)
             )
         },
@@ -185,7 +243,7 @@ fn row(d: &mut Draw) -> String {
 /// The text of one file: rows, or now and then bytes no carrier reads.
 fn file(d: &mut Draw) -> String {
     if d.below(9) == 0 {
-        return "[[k0]\nid = ".to_string();
+        return "[[k_zero]\nid = ".to_string();
     }
     (0 .. 1 + d.below(3))
         .map(|_| row(d))
@@ -201,30 +259,93 @@ fn write(top: &Path, rel: &str, text: &str) {
     std::fs::write(path, text).unwrap();
 }
 
-/// One edit of the tree, drawn: a file rewritten and staged or left unstaged, a file added and
-/// staged, a file deleted from the work tree, or a file left untracked.
+/// One edit of the tree, drawn.
 fn edit(top: &Path, d: &mut Draw) {
-    let rel = NAMES[d.below(NAMES.len() as u64) as usize];
+    let rel = d.pick(&NAMES);
     let path = top.join("mock/registry").join(rel);
-    match d.below(5) {
-        0 | 1 => {
+    let in_index = format!("mock/registry/{rel}");
+    match d.below(10) {
+        0 => {
             write(top, rel, &file(d));
+            git(top, &["add", "-A"]);
+        },
+        1 => write(top, rel, &file(d)),
+        2 => {
+            let _ = std::fs::remove_file(&path);
+        },
+        3 => write(top, &format!("loose_{}.toml", d.below(3)), &file(d)),
+        4 => {
+            git(top, &["add", "-A"]);
+            let to = format!("mock/registry/{}", d.pick(&NAMES));
+            // the same bytes under another path; refused where either end does not fit
+            let _ = git_out(top, &["mv", "-k", &in_index, &to]);
+        },
+        5 | 6 => {
+            git(top, &["add", "-A"]);
+            let flag = if d.below(2) == 0 { "--skip-worktree" } else { "--assume-unchanged" };
+            let _ = git_out(top, &["update-index", flag, &in_index]);
+            if d.below(3) == 0 {
+                let _ = std::fs::remove_file(&path);
+            } else {
+                write(top, rel, &file(d));
+            }
+        },
+        7 => {
+            let _ = git_out(top, &[
+                "update-index",
+                "--no-skip-worktree",
+                "--no-assume-unchanged",
+                &in_index,
+            ]);
+        },
+        _ => {
+            let ext = top.join("ext");
+            std::fs::create_dir_all(&ext).unwrap();
+            std::fs::write(ext.join(format!("e{}.toml", d.below(2))), file(d)).unwrap();
+            let link = top.join("mock/registry/lnk");
+            if !link.exists() {
+                std::os::unix::fs::symlink("../../ext", &link).unwrap();
+            }
             if d.below(2) == 0 {
                 git(top, &["add", "-A"]);
             }
         },
-        2 => {
-            write(top, rel, &file(d));
-            git(top, &["add", "-A"]);
-        },
-        3 => {
-            let _ = std::fs::remove_file(&path);
-        },
-        _ => write(top, &format!("loose_{}.toml", d.below(3)), &file(d)),
     }
 }
 
-/// Everything a reader can see of a closed registry, as text that compares.
+/// The registry from nothing, by this test's own walk: every `*.toml` under the registry's
+/// directory, links walked into, none under a directory whose name begins with a dot, gathered
+/// one file at a time in the walk's order.
+fn from_nothing(top: &Path, kinds: &Kinds) -> Registry<Closed> {
+    fn walk(dir: &Path, rel: &str, out: &mut Vec<String>) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        for e in entries.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let path = e.path();
+            let at = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
+            if std::fs::metadata(&path).is_ok_and(|m| m.is_dir()) {
+                if !name.starts_with('.') {
+                    walk(&path, &at, out);
+                }
+            } else if name.ends_with(".toml") {
+                out.push(at);
+            }
+        }
+    }
+    let root = top.join("mock/registry");
+    let mut files = Vec::new();
+    walk(&root, "", &mut files);
+    files.sort_by(|a, b| a.split('/').cmp(b.split('/')));
+    let mut reg = Registry::new(kinds.clone());
+    for rel in files {
+        let place = rel.split('/').fold(root.clone(), |p, part| p.join(part));
+        let Ok(bytes) = std::fs::read(&place) else { continue };
+        reg.gather(&Origin::Own, &Table, &place.to_string_lossy(), &bytes);
+    }
+    reg.close()
+}
+
+/// Everything a reader can see of a closed registry, as text that compares, in one order.
 fn seen(reg: &Registry<Closed>) -> Vec<String> {
     let view = TextView::of(reg);
     let mut out: Vec<String> = view
@@ -256,28 +377,31 @@ fn seen(reg: &Registry<Closed>) -> Vec<String> {
             out.push(format!("cited {id} by {by:?}"));
         }
     }
+    out.sort();
     out
 }
 
-fn loaded(top: &Path, kinds: &Kinds, keeper: Option<&dyn VerdictCache>) -> Vec<String> {
-    let stores = RegistryStores::directory(&top.join("mock"));
-    let (reg, _) = load_registry_kept(&stores, kinds, None, keeper).expect("the registry loads");
-    seen(&reg)
+/// The rows of the kinds in `wanted`, with their fields and places.
+fn rows_of(reg: &Registry<Closed>, wanted: &BTreeSet<String>) -> Vec<String> {
+    let mut out: Vec<String> = TextView::of(reg)
+        .rows()
+        .filter(|r| wanted.contains(&r.kind))
+        .map(|r| {
+            format!(
+                "{} {}:{} {:?}",
+                r.qualified(),
+                r.source.display(),
+                r.line,
+                r.fields
+            )
+        })
+        .collect();
+    out.sort();
+    out
 }
 
-/// What a load through `keeper` read, and how many files of the registry no carrier could read,
-/// which are the only sources a keeper holds no entry of.
-fn read_again(top: &Path, kinds: &Kinds, keeper: &dyn VerdictCache) -> (usize, usize) {
-    let stores = RegistryStores::directory(&top.join("mock"));
-    let (reg, reads) =
-        load_registry_kept(&stores, kinds, None, Some(keeper)).expect("the registry loads");
-    let unread: std::collections::BTreeSet<String> = reg
-        .refusals()
-        .iter()
-        .filter(|r| matches!(r.kind(), "unreadable-source" | "not-rows"))
-        .filter_map(|r| r.place().map(|p| p.file().to_string()))
-        .collect();
-    (reads.read(), unread.len())
+fn kept(keeper: Option<&Keeper>) -> Option<&dyn VerdictCache> {
+    keeper.map(|k| k as &dyn VerdictCache)
 }
 
 /// The law over one seed: `Err` names the step and the difference where it does not hold.
@@ -291,26 +415,72 @@ fn law(seed: u64, by_path_alone: bool) -> Result<(), String> {
         write(&top, rel, &file(&mut d));
     }
     git(&top, &["add", "-A"]);
-    let kinds = Kinds::from_layers(&[Layer {
-        label: "config",
-        text:  KINDS,
-    }])
-    .0;
-    let kept = Keeper::new(by_path_alone);
-    for step in 0 .. 8 {
-        let through_index = loaded(&top, &kinds, Some(&kept));
-        let from_nothing = loaded(&top, &kinds, Some(&Keeper::new(false)));
-        let unkept = loaded(&top, &kinds, None);
-        if through_index != from_nothing || from_nothing != unkept {
-            return Err(format!(
-                "seed {seed}, step {step}:\n through the index: {through_index:#?}\n from nothing: {from_nothing:#?}"
-            ));
+    let keeper = Keeper::new(by_path_alone);
+    let stores = RegistryStores::directory(&top.join("mock"));
+    for step in 0 .. 10 {
+        let text = declarations(&mut d);
+        let kinds = Kinds::from_layers(&[Layer {
+            label: "config",
+            text:  &text,
+        }])
+        .0;
+        let truth = from_nothing(&top, &kinds);
+        let want = seen(&truth);
+        let fresh = Keeper::new(false);
+        for (name, through) in [
+            ("the kept index", Some(&keeper)),
+            ("a fresh keeper", Some(&fresh)),
+            ("no keeper", None),
+        ] {
+            let (reg, _) = load_registry_kept(&stores, &kinds, None, kept(through))
+                .expect("the registry loads");
+            let got = seen(&reg);
+            if got != want {
+                return Err(format!(
+                    "seed {seed}, step {step}, through {name}:\n got: {got:#?}\n from nothing: {want:#?}"
+                ));
+            }
         }
-        // every source that reads is kept, so loading again reads only those that do not
-        let (read, unread) = read_again(&top, &kinds, &kept);
-        if read != unread {
+        let names: Vec<String> = kinds.iter().map(|k| k.name.to_string()).collect();
+        let wanted: BTreeSet<String> = names.iter().filter(|_| d.below(2) == 0).cloned().collect();
+        let truth_rows = rows_of(&truth, &wanted);
+        let fresh = Keeper::new(false);
+        for (name, through) in [
+            ("the kept index", Some(&keeper)),
+            ("a fresh keeper", Some(&fresh)),
+            ("no keeper", None),
+        ] {
+            let (reg, _) = load_registry_kept(&stores, &kinds, Some(&wanted), kept(through))
+                .expect("the registry loads");
+            let got = rows_of(&reg, &wanted);
+            if got != truth_rows {
+                return Err(format!(
+                    "seed {seed}, step {step}, partial {wanted:?} through {name}:\n got: {got:#?}\n from nothing: {truth_rows:#?}"
+                ));
+            }
+        }
+        // a vouched source that reads is kept, so loading again reads the rest only
+        let (reg, reads) =
+            load_registry_kept(&stores, &kinds, None, Some(&keeper)).expect("the registry loads");
+        let sources = stores.sources().expect("the sources list");
+        let vouched: BTreeSet<String> = sources
+            .iter()
+            .filter(|s| s.id.is_some())
+            .map(|s| stores.source_of(&s.path).to_string_lossy().into_owned())
+            .collect();
+        let refused: BTreeSet<String> = reg
+            .refusals()
+            .iter()
+            .filter(|r| matches!(r.kind(), "unreadable-source" | "not-rows"))
+            .filter_map(|r| r.place().map(|p| p.file().to_string()))
+            .filter(|f| vouched.contains(f))
+            .collect();
+        let unvouched = sources.len() - vouched.len();
+        if reads.read() != unvouched + refused.len() {
             return Err(format!(
-                "seed {seed}, step {step}: read {read} again, {unread} unreadable"
+                "seed {seed}, step {step}: read {} again, {unvouched} with no id, {} refused",
+                reads.read(),
+                refused.len()
             ));
         }
         edit(&top, &mut d);

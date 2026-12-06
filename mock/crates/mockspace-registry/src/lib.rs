@@ -61,6 +61,7 @@
 pub mod append;
 mod check;
 mod env;
+mod index;
 pub mod legacy_refs;
 mod load;
 pub mod merge;
@@ -85,6 +86,7 @@ use std::path::{Path, PathBuf};
 
 pub use check::*;
 pub use env::*;
+pub use index::{Reads, load_registry_kept, loads};
 pub use load::*;
 pub use model::*;
 pub use refpath::*;

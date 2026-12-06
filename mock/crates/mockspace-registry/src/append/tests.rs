@@ -215,8 +215,6 @@ fn an_append_in_the_tree_asks_the_delegate_and_without_one_writes_the_file() {
     let file = cfg.mock_dir.join("registry/ticket/t.toml");
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(&file, ROW).unwrap();
-    // a file of the tree is a source once tracked
-    mockspace_store::test_support::git(&cfg.repo_root, &["add", "-A"]);
     super::step(&cfg, &["ticket::one", "answers", "plain"]).unwrap();
     assert!(
         std::fs::read_to_string(&file)
@@ -264,5 +262,20 @@ fn an_appended_value_reads_back_as_given() {
     assert_eq!(
         answers.get(1).and_then(|v| v.as_str()),
         Some("say \"hi\" \\ there")
+    );
+}
+
+#[test]
+fn an_append_reads_a_row_file_written_and_not_staged() {
+    let remote = mockspace_store::test_support::Remote::new();
+    let cfg = project(&remote, false);
+    let file = cfg.mock_dir.join("registry/ticket/new.toml");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, ROW).unwrap();
+    super::step(&cfg, &["ticket::one", "answers", "unstaged"]).unwrap();
+    assert!(
+        std::fs::read_to_string(&file)
+            .unwrap()
+            .contains("answers = [\"unstaged\"]")
     );
 }

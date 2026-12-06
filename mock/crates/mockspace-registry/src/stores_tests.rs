@@ -27,8 +27,6 @@ fn the_directory_stays_the_default_and_reads_as_it_always_did() {
         std::fs::create_dir_all(reg_dir.join(rel).parent().unwrap()).unwrap();
         std::fs::write(reg_dir.join(rel), text).unwrap();
     }
-    // a file of the tree is a source once tracked; the dot directory and the note are staged too
-    mockspace_store::test_support::git(&cfg.repo_root, &["add", "-A"]);
     let reg = load_registry_from(
         &cfg.registry_stores().unwrap(),
         &crate::Kinds::from_layers(&cfg.declarations()).0,
@@ -85,7 +83,6 @@ fn a_mounted_directory_hides_what_the_tree_still_holds_under_its_name() {
     std::fs::create_dir_all(old.parent().unwrap()).unwrap();
     std::fs::write(&old, row("stale", "S")).unwrap();
     std::fs::write(cfg.mock_dir.join("registry/other.toml"), row("kept", "K")).unwrap();
-    mockspace_store::test_support::git(&cfg.repo_root, &["add", "-A"]);
     let s = stores(&cfg);
     RegistryWriter::new(&cfg, &s)
         .write(&put("ticket/new.toml", &row("fresh", "F")), "m")
@@ -194,4 +191,14 @@ fn a_registry_directory_that_cannot_be_read_is_an_error_and_never_an_empty_regis
     )
     .unwrap_err();
     assert!(matches!(err, RegistryStoreError::Store { .. }), "{err}");
+}
+
+#[test]
+fn a_row_file_written_and_not_staged_is_read_by_load_registry_for() {
+    let w = World::new();
+    let cfg = w.env_of("a", false);
+    std::fs::create_dir_all(cfg.mock_dir.join("registry")).unwrap();
+    std::fs::write(cfg.mock_dir.join("registry/new.toml"), row("written", "W")).unwrap();
+    let reg = crate::load_registry_for(&cfg).unwrap();
+    assert_eq!(ids(&reg), ["ticket::written"]);
 }

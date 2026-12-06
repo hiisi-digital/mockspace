@@ -75,14 +75,16 @@ pub fn load_registry_for_expr_from(
     expr: &str,
     kept: Option<&dyn mockspace_verdicts::VerdictCache>,
 ) -> Result<Registry<Closed>, RegistryStoreError> {
+    // one pass for every round of the fixed point: the sources listed once, each read at most once
+    let mut pass = crate::index::Pass::open(stores, kept)?;
     if expr.contains("refsto") || expr.contains("sourcesof") {
-        return Ok(crate::index::load_through(stores, kinds, None, keeper)?.0);
+        return Ok(pass.load(kinds, None)?.0);
     }
     let keys: BTreeSet<&str> = kinds.iter().map(|k| k.name.as_str()).collect();
     let ref_fields = super::model::reference_fields(kinds);
     let mut wanted: BTreeSet<String> = namespace_names_in(expr, &keys);
     loop {
-        let (reg, _) = crate::index::load_through(stores, kinds, Some(&wanted), keeper)?;
+        let (reg, _) = pass.load(kinds, Some(&wanted))?;
         let mut reach: BTreeSet<String> = BTreeSet::new();
         for k in kinds.iter().filter(|k| wanted.contains(&k.name)) {
             for f in &k.fields {
