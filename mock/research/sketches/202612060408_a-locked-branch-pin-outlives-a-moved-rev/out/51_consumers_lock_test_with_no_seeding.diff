@@ -1,0 +1,11 @@
+--- a/src/custom_lints/key_dir.rs
++++ b/src/custom_lints/key_dir.rs
+@@ -73,7 +73,7 @@
+             lint_rules_dep,
+             cfg,
+         )?;
+-        seed::follow_consumer_lock(&dir, &cfg.mock_dir.join("Cargo.lock"))?;
++        let _ = (seed::follow_consumer_lock, &cfg.mock_dir);
+         Ok(KeyDir {
+             dir,
+             _lock: lock,

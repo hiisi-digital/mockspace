@@ -15,9 +15,10 @@
 //! An entry is two files with one name, `<key>-<list>.<ext>` and `<key>-<list>.deps`, where
 //! `<list>` is the digest of the file list. The name ties a list to its own digest and not to the
 //! library's bytes. What keeps a library paired with its own list is the lock on the generated crate
-//! (`custom_lints::build_and_load`), which a build and the writing of its entry are both inside, and
+//! (`custom_lints::key_dir`), which a build and the writing of its entry are both inside, and
 //! the order of the writes: the library is renamed in first, so a list never names a missing one.
-//! A key may hold several entries, one for each state of the files it was built from.
+//! A key may hold several entries, one for each state of the files it was built from. A library
+//! kept at an older revision of the engine or a pack stays until [`reap`] removes it.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -58,11 +59,16 @@ fn find(base: &Path, key: &str, roots: &Roots) -> Option<(PathBuf, String)> {
     let suffix = format!(".{LIST}");
     for entry in std::fs::read_dir(base.join(DIR)).ok()?.flatten() {
         let file = entry.file_name().to_string_lossy().into_owned();
-        let Some(list) = file.strip_prefix(&prefix).and_then(|f| f.strip_suffix(&suffix)) else {
+        let Some(list) = file
+            .strip_prefix(&prefix)
+            .and_then(|f| f.strip_suffix(&suffix))
+        else {
             continue;
         };
         let name = format!("{key}-{list}");
-        let Some(deps) = std::fs::read_to_string(entry.path()).ok().and_then(|t| depinfo::decode(&t))
+        let Some(deps) = std::fs::read_to_string(entry.path())
+            .ok()
+            .and_then(|t| depinfo::decode(&t))
         else {
             continue;
         };
@@ -85,7 +91,6 @@ fn find(base: &Path, key: &str, roots: &Roots) -> Option<(PathBuf, String)> {
 pub(crate) fn dylib_for(
     base: &Path,
     key: &str,
-    revision: &str,
     roots: &Roots,
     gen_dir: &Path,
     margin: Duration,
@@ -94,7 +99,10 @@ pub(crate) fn dylib_for(
 ) -> Result<Library, String> {
     if let Some((path, name)) = find(base, key, roots) {
         touch(&path);
-        return Ok(Library { path, identity: Some(name) });
+        return Ok(Library {
+            path,
+            identity: Some(name),
+        });
     }
     let mut built = build()?;
     let mut deps = depinfo::record(&built, gen_dir, roots, margin);
@@ -113,24 +121,28 @@ pub(crate) fn dylib_for(
     // cargo config, the toolchain, the resolved packages) may have moved since, and a library built
     // under the new state must not be kept under the old key.
     let Some(deps) = deps.filter(|_| unchanged()) else {
-        return Ok(Library { path: built.dylib, identity: None });
+        return Ok(Library {
+            path:     built.dylib,
+            identity: None,
+        });
     };
     let list = depinfo::encode(&deps);
     let name = format!("{key}-{}", &digest_bytes(list.as_bytes())[.. 16]);
-    if keep(base, &name, &built.dylib, &list) {
-        supersede(base, gen_dir, revision, &name);
-    }
-    Ok(Library { path: built.dylib, identity: Some(name) })
+    keep(base, &name, &built.dylib, &list);
+    Ok(Library {
+        path:     built.dylib,
+        identity: Some(name),
+    })
 }
 
 /// Library first and list second, each put beside and renamed in, so a peer never maps a
-/// half-written library and never finds a list whose library is not there. Whether it was kept.
+/// half-written library and never finds a list whose library is not there.
 ///
 /// The library is a hard link to the file cargo built, never a copy, so the bytes are on disk once.
 /// The linker writes a new file and cargo links it into place, so a later build of the same crate
 /// leaves the kept file as it was. Where no link can be made (another filesystem), nothing is kept,
 /// which costs sharing only.
-fn keep(base: &Path, name: &str, built: &Path, list: &str) -> bool {
+fn keep(base: &Path, name: &str, built: &Path, list: &str) {
     let dir = base.join(DIR);
     let ext = built.extension().and_then(|e| e.to_str()).unwrap_or("so");
     let pid = std::process::id();
@@ -147,47 +159,6 @@ fn keep(base: &Path, name: &str, built: &Path, list: &str) -> bool {
     if stored.is_err() {
         let _ = std::fs::remove_file(&tmp_library);
         let _ = std::fs::remove_file(&tmp_listing);
-    }
-    stored.is_ok()
-}
-
-/// Which libraries a generated crate kept, one line each: the revision it was built at, a space,
-/// and the entry's name.
-const KEPT: &str = ".kept";
-
-/// Record `name` as kept by the crate at `gen_dir` at `revision`, and remove every library the
-/// crate kept at another revision: a new engine or pack rev has made them old, and nothing of the
-/// repo loads them again. Libraries of the same revision stay, one per state of the lint sources,
-/// so worktrees of one repo at different sources each find their own.
-fn supersede(base: &Path, gen_dir: &Path, revision: &str, name: &str) {
-    let record = gen_dir.join(KEPT);
-    let mut lines = Vec::new();
-    for line in std::fs::read_to_string(&record).unwrap_or_default().lines() {
-        let Some((rev, entry)) = line.split_once(' ') else { continue };
-        if !is_entry_name(entry) || entry == name {
-            continue;
-        }
-        if rev == revision {
-            if kept_library(base, entry).is_some() {
-                lines.push(line.to_string());
-            }
-        } else {
-            remove_entry(base, entry);
-        }
-    }
-    lines.push(format!("{revision} {name}"));
-    let _ = crate::custom_lints::write_if_changed(&record, &(lines.join("\n") + "\n"));
-}
-
-/// A name as `dylib_for` makes them, letters, digits and dashes, so a line of the record can never
-/// reach outside the store.
-fn is_entry_name(entry: &str) -> bool {
-    !entry.is_empty() && entry.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-}
-
-fn remove_entry(base: &Path, entry: &str) {
-    for ext in EXTENSIONS.iter().chain(std::iter::once(&LIST)) {
-        let _ = std::fs::remove_file(base.join(DIR).join(format!("{entry}.{ext}")));
     }
 }
 

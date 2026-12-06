@@ -1,0 +1,19 @@
+running 2 tests
+test custom_lints::key_dir::tests::a_moved_revision_builds_against_no_lock_from_the_revision_before ... ok
+test custom_lints::key_dir::tests::a_moved_revision_still_starts_from_the_branch_pin_of_the_consumers_lock ... FAILED
+
+failures:
+
+---- custom_lints::key_dir::tests::a_moved_revision_still_starts_from_the_branch_pin_of_the_consumers_lock stdout ----
+
+thread 'custom_lints::key_dir::tests::a_moved_revision_still_starts_from_the_branch_pin_of_the_consumers_lock' (16394) panicked at src/custom_lints/key_dir_tests.rs:164:5:
+the directory of the moved revision resolved the branch at git+file://<tmp>/dep?branch=dev#f3e326e63d9741c66431685dcc3daf61226cddf4, not at the pin of the consumer's lock (7c7fc84ea5c504116f0ec92273c7286eebaaf330); the tip is f3e326e63d9741c66431685dcc3daf61226cddf4
+
+
+failures:
+    custom_lints::key_dir::tests::a_moved_revision_still_starts_from_the_branch_pin_of_the_consumers_lock
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 1896 filtered out; finished in 0.30s
+
+error: test failed, to rerun pass `--lib`
+exit: 101

@@ -1,0 +1,2 @@
+$ cargo +nightly-2026-05-28 update --quiet --manifest-path <sketch>/work/key/Cargo.toml
+exit: 0

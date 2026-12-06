@@ -46,6 +46,7 @@ use std::path::{Path, PathBuf};
 
 use mockspace_lint_rules::LintPack;
 use mockspace_lint_rules::tool::duplicate_tool_names;
+use store::ScopedPlan;
 
 use crate::bootstrap::{
     ToolCrate,
@@ -54,20 +55,27 @@ use crate::bootstrap::{
     parse_lint_crates,
 };
 use crate::config::Config;
-use store::ScopedPlan;
 
-pub(crate) mod store;
 mod build;
 mod built;
-mod depinfo;
-mod macro_purity;
-mod identity;
 mod collector;
+mod depinfo;
+mod identity;
+mod key_dir;
+mod macro_purity;
 mod patch;
 mod registry;
 mod seed;
+pub(crate) mod store;
 use collector::gen_collect_lib;
-use patch::{cargo_home, ensure_lint_rules_checkout, extract_between, is_git_rev_dep, patch_section};
+use key_dir::KeyDir;
+use patch::{
+    cargo_home,
+    ensure_lint_rules_checkout,
+    extract_between,
+    is_git_rev_dep,
+    patch_section,
+};
 
 /// The `extern "C"` symbol the generated cdylib exports.
 const COLLECT_SYMBOL: &[u8] = b"__mockspace_collect_lints";
@@ -153,7 +161,10 @@ pub fn load_tool(
     lint_rules_dep: &str,
     tool: &str,
 ) -> Result<ToolLoad, String> {
-    let packs = match store::plan_scoped(store::duplicates_for_run(&cfg.repo_root, &cfg.mock_dir), tool) {
+    let packs = match store::plan_scoped(
+        store::duplicates_for_run(&cfg.repo_root, &cfg.mock_dir),
+        tool,
+    ) {
         ScopedPlan::Refuse(names) => return Ok(ToolLoad::Refused(names)),
         ScopedPlan::OneTool => false,
         ScopedPlan::OneToolAndPacks => true,
@@ -166,7 +177,8 @@ pub fn load_tool(
     // With no record, the packs were built so that their tools say whether the name is taken.
     if packs
         && let Some(l) = &loaded
-        && let ScopedPlan::Refuse(names) = store::plan_scoped(Some(duplicate_tool_names(&l.pack.tools)), tool)
+        && let ScopedPlan::Refuse(names) =
+            store::plan_scoped(Some(duplicate_tool_names(&l.pack.tools)), tool)
     {
         return Ok(ToolLoad::Refused(names));
     }
@@ -215,39 +227,18 @@ fn build_and_load(
     scope: Option<&str>,
 ) -> Result<Option<LoadedLints>, String> {
     // The generated crate lives outside the worktree, at a path keyed by the
-    // repo's identity, so every worktree of one repo at any revs resolves to the
-    // same cargo package, and a moved rev builds over the library rather than
-    // beside it. See `store::lints_manifest_path`. A branch pack is resolved to
-    // its tip once, here, and both the revision and the manifest are made from
-    // that.
-    std::fs::create_dir_all(base)
-        .map_err(|e| format!("could not create {}: {e}", base.display()))?;
-    let packs = store::resolve_packs(
-        &content.packs,
-        &base.join(".pack-pins"),
-        &crate::pack_pin::ls_remote_head,
-    );
-    let manifest = store::lints_manifest_path(base, cfg, scope);
-    let revision = store::revision(lint_rules_dep, &packs);
-    let gen_dir = manifest
-        .parent()
-        .map(Path::to_path_buf)
-        .ok_or_else(|| format!("no directory for {}", manifest.display()))?;
-    crate::build_dir::mark(base);
-    // One crate, several worktrees: each run rewrites it to point at its own
-    // lint sources, so the write, the build and the load are one critical
-    // section.
-    let lock = store::lock_dir(&gen_dir)?;
-    write_cdylib_crate(
-        &gen_dir,
-        &content.lints_dir,
-        &content.lint_files,
-        &packs,
-        &content.tools,
-        lint_rules_dep,
+    // repo's identity and the revisions it builds against, so every worktree of
+    // one repo at the same revs is the same cargo package, and a moved rev is
+    // another directory with a lock of its own (`key_dir`).
+    let key_dir = KeyDir::write(
+        base,
         cfg,
+        content,
+        lint_rules_dep,
+        scope,
+        &crate::pack_pin::ls_remote_head,
     )?;
-    seed::follow_consumer_lock(&gen_dir, &cfg.mock_dir.join("Cargo.lock"))?;
+    let gen_dir = key_dir.dir.clone();
     store::record_owner(&gen_dir, &cfg.mock_dir, scope)?;
     store::touch_used(&gen_dir)?;
     #[cfg(test)]
@@ -262,22 +253,29 @@ fn build_and_load(
     store::knobs::run_after_identity(&gen_dir);
     let crate_name = gen_crate_name(&gen_dir);
     let library = match &identity {
-        Some(id) => built::dylib_for(
-            base,
-            &id.key,
-            &revision,
-            &id.roots,
-            &gen_dir,
-            depinfo::TRUST_MARGIN,
-            || pack_identity(&gen_dir, content, cfg).is_some_and(|now| now.key == id.key),
-            || {
-                #[cfg(test)]
-                store::knobs::note_build(&gen_dir);
-                build::build_cdylib(&gen_dir, &crate_name, &id.roots.remaps())
-            },
-        ),
-        None => build::build_cdylib(&gen_dir, &crate_name, &[])
-            .map(|b| built::Library { path: b.dylib, identity: None }),
+        Some(id) => {
+            built::dylib_for(
+                base,
+                &id.key,
+                &id.roots,
+                &gen_dir,
+                depinfo::TRUST_MARGIN,
+                || pack_identity(&gen_dir, content, cfg).is_some_and(|now| now.key == id.key),
+                || {
+                    #[cfg(test)]
+                    store::knobs::note_build(&gen_dir);
+                    build::build_cdylib(&gen_dir, &crate_name, &id.roots.remaps())
+                },
+            )
+        },
+        None => {
+            build::build_cdylib(&gen_dir, &crate_name, &[]).map(|b| {
+                built::Library {
+                    path:     b.dylib,
+                    identity: None,
+                }
+            })
+        },
     };
     let (built, identity) = match library {
         Ok(l) => (Ok(l.path), l.identity),
@@ -292,15 +290,15 @@ fn build_and_load(
     let loaded = built.and_then(|dylib| unsafe { collect(&dylib, identity) }.map(Some));
     // Every whole build leaves the names its packs and local tools register twice, which a run of one tool
     // cannot ask for without building the packs.
-    if scope.is_none() {
-        if let Ok(Some(l)) = &loaded {
-            store::record_duplicates(&cfg.mock_dir, &duplicate_tool_names(&l.pack.tools))?;
-        }
+    if scope.is_none()
+        && let Ok(Some(l)) = &loaded
+    {
+        store::record_duplicates(&cfg.mock_dir, &duplicate_tool_names(&l.pack.tools))?;
     }
     // Released only once the library is mapped. The mapping outlives a later
     // rebuild by another worktree, and holding the lock for the whole lint run
     // would serialise every worktree on it.
-    drop(lock);
+    drop(key_dir);
     // After the lock, so removing a dead build does not hold up this run's
     // peers, and for every outcome, so a failed build still clears the dead.
     let removed = store::reap(
@@ -416,26 +414,34 @@ fn pack_identity(gen_dir: &Path, content: &Content, cfg: &Config) -> Option<iden
         .collect();
     // Generated from the real lint directory, which is what the scan for lint functions reads,
     // and with that directory taken out afterwards so the text names no tree.
-    let collector = gen_collect_lib(&content.lints_dir, &content.lint_files, &content.packs, &content.tools)
-        .replace(&content.lints_dir.display().to_string().replace('\\', "/"), "<lints>");
+    let collector = gen_collect_lib(
+        &content.lints_dir,
+        &content.lint_files,
+        &content.packs,
+        &content.tools,
+    )
+    .replace(
+        &content.lints_dir.display().to_string().replace('\\', "/"),
+        "<lints>",
+    );
     let manifest = gen_dir.join("Cargo.toml");
     let home = cargo_home();
     identity::of_generated_crate(&identity::Tree {
         generated_manifest: &manifest,
-        lints_dir:          &content.lints_dir,
-        lints:              &lints,
+        lints_dir: &content.lints_dir,
+        lints: &lints,
         collector,
-        repo_root:          &cfg.repo_root,
-        working_dir:        &std::env::current_dir().ok()?,
-        cargo_home:         &home,
+        repo_root: &cfg.repo_root,
+        working_dir: &std::env::current_dir().ok()?,
+        cargo_home: &home,
     })
 }
 
 /// Name of the generated crate: the name of the directory it sits in, which is
-/// the key `lints_manifest_path` derived from the repo's identity and the scope.
-/// Distinct keys are distinct packages, so several of them share one target dir
-/// without colliding; the same key from any worktree and at any revs is the same
-/// package, whose one library cargo replaces in place.
+/// the key `lints_manifest_path` derived from the repo's identity, the scope and
+/// the revisions. Distinct keys are distinct packages, so several of them share
+/// one target dir without colliding; the same key from any worktree is the same
+/// package, whose one library cargo replaces in place when the lints change.
 fn gen_crate_name(gen_dir: &Path) -> String {
     let key: String = gen_dir
         .file_name()
@@ -491,12 +497,14 @@ unsafe fn collect(dylib: &Path, identity: Option<String>) -> Result<LoadedLints,
     // Which code these lints are, for the verdicts saved under them. A library that cannot be
     // read back gets an identity no other run shares, so what it saves is never found again
     // rather than found by a different pack with the same empty name.
-    pack.identity = identity.or_else(|| crate::lint::verdicts::file_digest(dylib)).unwrap_or_else(|| {
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos());
-        format!("unreadable-{}-{nanos}", std::process::id())
-    });
+    pack.identity = identity
+        .or_else(|| crate::lint::verdicts::file_digest(dylib))
+        .unwrap_or_else(|| {
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos());
+            format!("unreadable-{}-{nanos}", std::process::id())
+        });
     Ok(LoadedLints {
         pack,
         _lib: lib,
