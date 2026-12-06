@@ -67,6 +67,7 @@ dependencies = [
  "letkajenkka",
  "mockspace-refnames",
  "mockspace-store",
+ "mockspace-verdicts",
  "notko",
  "regex",
  "renki-config",
@@ -81,6 +82,10 @@ version = "0.1.0"
 dependencies = [
  "mockspace-manifest",
 ]
+
+[[package]]
+name = "mockspace-verdicts"
+version = "0.0.0"
 
 [[package]]
 name = "notko"
