@@ -61,7 +61,7 @@ use std::process::ExitCode;
 use crate::build_dir::{build_target_dir, may_pass_target_dir as may_share};
 use crate::config::Config;
 use crate::custom_lints::store::{self, Generated};
-use crate::entry::test_benches;
+use crate::entry::{test_benches, workspace_manifest};
 
 /// One tree, its label, and where its manifest lives.
 struct Tree {
@@ -128,8 +128,11 @@ pub fn run(cfg: &Config, args: &[&str]) -> ExitCode {
     // one tree a plain `cargo test` was supposed to cover, and any caller that
     // reports the result honestly reports a failure caused by nothing being
     // there. Skipped with a note instead.
-    let ws = cfg.mock_dir.join("Cargo.toml");
-    if ws.exists() {
+    //
+    // The manifest is the one cargo reaches from the mock directory, which is the root's where
+    // the repository keeps its workspace there and lists its crates under `mock/`.
+    let ws = workspace_manifest::find(&cfg.mock_dir, &cfg.repo_root);
+    if let Some(ws) = &ws {
         // Asked of `cargo_gate`, which parses the manifest with `toml_edit`
         // rather than scanning it for substrings, and which the readiness
         // report already consumes. A second implementation of this question was
@@ -140,7 +143,9 @@ pub fn run(cfg: &Config, args: &[&str]) -> ExitCode {
         // The first version of this file justified the hand-rolled scan as
         // needing no dependency. `toml_edit` is a direct dependency of this
         // crate, so that was not true either.
-        if crate::entry::cargo_gate::is_memberless_virtual_workspace(&cfg.mock_dir) {
+        if ws == &cfg.mock_dir.join("Cargo.toml")
+            && crate::entry::cargo_gate::is_memberless_virtual_workspace(&cfg.mock_dir)
+        {
             println!(
                 "note: {} declares no workspace member, so there is nothing for a plain\n      \
                  cargo test to reach. The trees below are the ones that matter here.",
@@ -169,7 +174,7 @@ pub fn run(cfg: &Config, args: &[&str]) -> ExitCode {
     // dependency graph.
     let mut orphaned: Vec<PathBuf> = Vec::new();
     for dir in crate_dirs(&cfg.mock_dir.join("tools")) {
-        if is_orphaned(&dir, &cfg.mock_dir) {
+        if is_orphaned(&dir, &cfg.mock_dir, ws.as_deref()) {
             orphaned.push(dir);
             continue;
         }
@@ -483,7 +488,7 @@ fn crate_dirs(root: &Path) -> Vec<PathBuf> {
 /// where it sits, and whether it needs a shared target directory. Reading it
 /// once means the two cannot disagree, which is how a workspace member under
 /// `tools/` came to be redirected into a second build tree.
-fn declares_its_own_workspace(crate_dir: &Path) -> bool {
+pub(super) fn declares_its_own_workspace(crate_dir: &Path) -> bool {
     let Ok(text) = std::fs::read_to_string(crate_dir.join("Cargo.toml")) else {
         return false;
     };
@@ -507,18 +512,28 @@ fn declares_its_own_workspace(crate_dir: &Path) -> bool {
 
 /// Whether a crate sits inside a workspace directory without being a member and
 /// without declaring itself a root.
-fn is_orphaned(crate_dir: &Path, mock_dir: &Path) -> bool {
+///
+/// Judged against `manifest`, the workspace manifest [`workspace_manifest::find`] gave, and the
+/// crate's path below that manifest's directory, which is below the mock directory only where
+/// the manifest is the mock directory's own. With none found nothing lists the crate.
+fn is_orphaned(crate_dir: &Path, mock_dir: &Path, manifest: Option<&Path>) -> bool {
     if !crate_dir.starts_with(mock_dir) {
         return false;
     }
     if declares_its_own_workspace(crate_dir) {
         return false;
     }
-    let ws = std::fs::read_to_string(mock_dir.join("Cargo.toml")).unwrap_or_default();
-    let Ok(rel) = crate_dir.strip_prefix(mock_dir) else {
+    let (text, base) = match manifest {
+        Some(m) => (
+            std::fs::read_to_string(m).unwrap_or_default(),
+            m.parent().unwrap_or(mock_dir),
+        ),
+        None => (String::new(), mock_dir),
+    };
+    let Ok(rel) = crate_dir.strip_prefix(base) else {
         return false;
     };
-    !ws.contains(&format!("\"{}\"", rel.display()))
+    !text.contains(&format!("\"{}\"", rel.display()))
 }
 
 #[cfg(test)]

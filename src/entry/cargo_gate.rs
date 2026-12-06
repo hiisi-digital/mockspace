@@ -92,7 +92,7 @@ fn is_a_member_entry_matching_nothing(mock_dir: &Path, member: &str, exclude: &[
 
 /// A manifest path with a leading `./` and trailing `/` removed, so `./crates/foo/` and
 /// `crates/foo` compare equal.
-fn normalise_path(path: &str) -> String {
+pub(crate) fn normalise_path(path: &str) -> String {
     path.trim_start_matches("./").trim_end_matches('/').to_string()
 }
 
