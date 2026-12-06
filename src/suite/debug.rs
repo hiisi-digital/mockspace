@@ -450,9 +450,13 @@ fn grouped(found: &[Found], say: impl Fn(&str, &str) -> String) -> Vec<String> {
 /// clone that is not lean has handed the profile back, so neither says a
 /// thing is overridden. Rustflags are reported under every profile, since
 /// they hold under every profile.
+///
+/// `manifest` is the workspace's manifest, the one cargo took the profiles from, which is
+/// `<mock>/Cargo.toml` only where the workspace's root is the mock directory.
 pub fn inspect(
     s: &TestSettings,
     mock_dir: &Path,
+    manifest: &Path,
     profile: &str,
     passed: &[String],
     members: Option<&[String]>,
@@ -476,7 +480,7 @@ pub fn inspect(
         )));
         symbols.pinned = pinned_packages(
             &dirs,
-            &mock_dir.join("Cargo.toml"),
+            manifest,
             &["dev", "test"],
             members,
         );

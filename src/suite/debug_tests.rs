@@ -364,6 +364,45 @@ fn packages_outside_the_workspace_that_something_names_are_found() {
     assert!(pinned_packages(&[], &tmp.path().join("none.toml"), &["dev"], None).is_empty());
 }
 
+/// A package a root manifest pins is found where the workspace's manifest is the root's, which is
+/// the one cargo takes profiles from, and not where the mock directory's own is asked for.
+#[test]
+fn inspect_reads_the_profile_pins_of_the_manifest_it_is_given() {
+    let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+    let mock = tmp.path().join("mock");
+    std::fs::create_dir_all(&mock).unwrap();
+    let root = tmp.path().join("Cargo.toml");
+    write(
+        &root,
+        "[workspace]\nmembers = [\"mock/crates/*\"]\n[profile.dev.package.pinned-by-root]\ndebug = 2\n",
+    );
+    let pins = |manifest: &Path| {
+        let members = names(&["member"]);
+        let mut symbols = decide(&TestSettings::default(), &Basis {
+            ask:      &parse(&[]).debug,
+            packages: &[],
+            members:  Some(&members),
+            running:  None,
+            failed:   &set(&[]),
+        });
+        inspect(
+            &TestSettings::default(),
+            &mock,
+            manifest,
+            "dev",
+            &[],
+            Some(&names(&["member"])),
+            &mut symbols,
+        );
+        symbols.pinned
+    };
+    assert!(pins(&root).contains("pinned-by-root"));
+    assert!(
+        !pins(&mock.join("Cargo.toml")).contains("pinned-by-root"),
+        "a manifest nobody named was read"
+    );
+}
+
 fn env_of<'a>(vars: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
     move |name: &str| {
         vars.iter()

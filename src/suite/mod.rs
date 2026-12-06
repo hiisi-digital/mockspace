@@ -143,6 +143,7 @@ pub fn run(cfg: &Config, inv: &Invocation) -> Option<ExitCode> {
     let debug_notes = debug::inspect(
         &cfg.test,
         &cfg.mock_dir,
+        &graph.manifest(&cfg.mock_dir),
         &profile,
         &inv.passed,
         Some(&graph.members),
@@ -344,9 +345,14 @@ pub fn plain_cargo_config(cfg: &Config, inv: &Invocation) -> Result<Option<PathB
         running: None,
         failed: &failed::Failed::load(&state).of(&inv.flavour()),
     });
+    let manifest = graph
+        .as_ref()
+        .map(|g| g.manifest(&cfg.mock_dir))
+        .unwrap_or_else(|| cfg.mock_dir.join("Cargo.toml"));
     let notes = debug::inspect(
         &cfg.test,
         &cfg.mock_dir,
+        &manifest,
         &profile,
         &inv.passed,
         members,
