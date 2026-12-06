@@ -1,0 +1,50 @@
+44d8811 fix: leave out a members tree whose members are all excluded
+cd23b09 test: add the arm of a run that excludes every member
+d3cdb11 chore: lock doc changelist 202612061915-udpv again
+542e590 chore: unlock design round, deprecate src and unlock doc
+ca72003 chore: lock src changelist 202612061915-udpv
+0ee4b43 docs: add the source changelist of round 202612061915-udpv
+5f8121d chore: lock doc changelist 202612061915-udpv
+c43ff09 docs: say a run excluding every member runs no members tree
+a707da5 docs: add the doc changelist of round 202612061915-udpv
+be74717 chore: close design round 202612061840-u06e
+6b83dd5 chore: lock src changelist 202612061840-u06e
+9ae6168 docs: match the source changelist of round 202612061840-u06e to code
+ca9df99 fix: ask cargo for the workspace and the crates it refuses
+b79fbdf fix: read package profile pins from the manifest cargo names
+84007da fix: narrow the member graph to the members under the mock dir
+f882bd2 test: run the root package arm under the plain runner too
+3060342 test: hold mock test to the workspace and members cargo names
+9ec9472 docs: add the source changelist of round 202612061840-u06e
+f0610bb chore: lock doc changelist 202612061840-u06e
+dfb711b docs: say that mock test asks cargo for the workspace and members
+03afd4a docs: add the doc changelist of round 202612061840-u06e
+95ebe0a docs: add the topic of round 202612061840-u06e
+6a96e5f chore: close design round 202612061759-qq44
+44bbed8 chore: lock src changelist 202612061759-qq44
+7a0c317 fix: find the workspace manifest above the mock directory
+0ac7147 test: read the member graph under a root workspace manifest
+602a30c docs: say which source arms are red and why in the changelist
+2b949f0 test: hold mock test to finding a workspace at the root
+8a3a0e7 docs: add the source changelist of round 202612061759-qq44
+cf946e8 chore: lock doc changelist 202612061759-qq44
+4f53c8e docs: say where mock test finds the workspace manifest
+d58a7e1 docs: add the doc changelist of round 202612061759-qq44
+7025c78 docs: add the topic of round 202612061759-qq44
+667a196 fix: report what cargo wrote when the lint build fails
+41400bd chore: close design round 202612061431-gmw4
+6bd3f89 chore: lock src changelist 202612061431-gmw4
+435fb17 fix: end a failed lint build message with what cargo wrote
+3a28119 test: hold a failed lint build to saying what failed
+0277063 docs: add the source changelist of round 202612061431-gmw4
+ec4aef5 chore: lock doc changelist 202612061431-gmw4
+4948d0c docs: describe what a failed lint build ends its message with
+96b4062 docs: add the doc changelist of round 202612061431-gmw4
+a2fb0be docs: add the topic of round 202612061431-gmw4
+12e1bfb feat: read the registry once a run and add an index no run uses yet
+da83ac7 chore: close design round 202612061040-oayg
+94d1fdf chore: lock src changelist 202612061040-oayg
+4540e5f docs: say in the source changelist what the tree now holds
+ddc6da4 docs: regenerate the registry and structure pages
+4e6380b docs: say what the verdict store and the bench's world reach
+9d680ef feat: say a run's registry loads only when timings are asked
