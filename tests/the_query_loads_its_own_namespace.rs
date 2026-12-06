@@ -55,8 +55,6 @@ fn repo(spike_note: &str) -> Repo {
         &format!("[[spike]]\nid = \"first_one\"\nnote = \"{spike_note}\"\n"),
     );
     write(&r.root.join("mock/registry/bulk.toml"), BROKEN);
-    // a row file is a source of the registry once it is tracked
-    r.git(&["add", "-A"]);
     r
 }
 

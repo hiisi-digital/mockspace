@@ -470,3 +470,19 @@ fn a_record_with_any_byte_not_as_written_is_no_value() {
         );
     }
 }
+
+#[test]
+fn a_run_opens_the_store_once_and_every_ask_after_gets_that_store() {
+    let dir = mockspace_manifest::scratch::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    test_base::with(dir.path().join("store"), || {
+        let first = DiskVerdicts::for_run(&repo, "pack").expect("a store opens");
+        let again = DiskVerdicts::for_run(&repo, "pack").expect("a store opens");
+        assert!(std::ptr::eq(first, again), "a second ask opened a second store");
+        let other = DiskVerdicts::for_run(&repo, "another pack").expect("a store opens");
+        assert!(!std::ptr::eq(first, other), "another identity is another store");
+        let key = first.digest(&[b"k"]);
+        first.remember(&key, "v");
+        assert_eq!(again.replay(&key).as_deref(), Some("v"));
+    });
+}

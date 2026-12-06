@@ -273,6 +273,7 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
     //
     // SAFETY: as above.
     unsafe { crate::data_refs::mark_engine_process() };
+    let _loads = registry::LoadsOfARun::start();
 
     let args: Vec<String> = std::env::args().collect();
 
@@ -867,8 +868,7 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
                 return registry::cmd_query(
                     &cfg,
                     expr,
-                    kept.as_ref()
-                        .map(|k| k as &dyn mockspace_lint_rules::verdict::VerdictCache),
+                    kept.map(|k| k as &dyn mockspace_lint_rules::verdict::VerdictCache),
                 );
             },
             "links" => {
