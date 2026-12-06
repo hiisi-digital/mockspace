@@ -8,8 +8,9 @@ repository = "https://github.com/hiisi-digital/mockspace"
 publish = false
 workspace = "../../.."
 
-# Usable without the mockspace engine: a tool that keeps a registry depends on this crate and on
-# nothing else of mockspace but the store it writes through.
+# Usable without the mockspace engine: a tool that keeps a registry depends on this crate, and
+# through it on nothing else of mockspace but the store it writes through, the names of a reference
+# and the seam of saved verdicts its index is kept through.
 [dependencies]
 mockspace-store = { path = "../mockspace-store" }
 regex = { version = "1", default-features = false, features = ["std", "unicode-gencat"] }

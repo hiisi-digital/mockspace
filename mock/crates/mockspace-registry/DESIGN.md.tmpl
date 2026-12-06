@@ -1,6 +1,6 @@
 # mockspace-registry
 
-The registry of one space: rows read from its sources by carriers, typed against the kinds its declarations give, checked over the whole set, resolved to text and written back. It stands without the engine, so any tool that keeps a registry depends on this crate and on the store it writes through.
+The registry of one space: rows read from its sources by carriers, typed against the kinds its declarations give, checked over the whole set, resolved to text and written back. It stands without the engine, so any tool that keeps a registry depends on this crate, and through it on nothing else of the engine's repository but the store it writes through, the names of a reference, and the seam of saved verdicts its index is kept through.
 
 ## The declarations
 
@@ -80,36 +80,44 @@ What each guarantee holds over: the fields of `RowRef` are private and only a cl
 
 ## Sources
 
-The registry's sources are the files its stores hold. A store says which files it tracks and the content id of each without its caller reading them, through `tracked` of the store's reader:
+The registry's sources are the `*.toml` files the directory walk of its stores meets, not under a directory whose name begins with a dot: a file untracked, ignored or changed since it was staged is a source as any other. `RegistryStores::files` gives their paths under the registry's root, in the order the walk has always met them: by name at every level, a directory in place among its siblings.
 
-- a directory in a git work tree answers from git's index: every tracked path and its blob id; a file the work tree changed is hashed by git, a file deleted from the work tree is no source, and a file a sparse or skip-worktree checkout keeps off the disk keeps the id its index holds;
-- a ref answers from its fetched tip's tree;
-- a directory in no repository tracks nothing and answers none.
+Beside the listing, a store vouches for a file by the id of its content where it can name that id without its caller reading the file, through `vouched` of the store's reader:
 
-`RegistryStores::sources` gives every source of the registry as a `RegistrySource`: its path under the registry's root and its content id, or none where its store tracks nothing. Where a store tracks, only its tracked files are sources, and an untracked file under it is not read. `RegistryStores::files` gives the paths of the sources, in the order the directory walk has always met them.
+- a directory in a git work tree answers from git's index, and vouches for a path only where its entry is staged whole, it is a regular file, it carries neither the skip-worktree nor the assume-unchanged flag, and git reports it neither changed nor deleted in the work tree;
+- a ref vouches for every file of its fetched tip's tree;
+- a directory in no repository vouches for none.
+
+A file reached through a link, a file of a submodule and a path in conflict are therefore never vouched for, and a file off the disk is no source, since the walk does not meet it. `confirm` of the store's reader says, for bytes and an id, whether the bytes are that id's content, which a work tree and a ref answer from git's object store and any other store answers no.
+
+`RegistryStores::sources` gives every source of the registry as a `RegistrySource`: its path under the registry's root, and the id its store vouches for, or none.
 
 ## The registry index
 
-The registry index is what is derived from the sources. It is an entry per source, holding the raw rows its carrier read and the kinds they name, and the registry gathered from those entries and closed. Typing, the rules over the whole set, the resolver and its edges run over the entries on every load, exactly as over a fresh read, since they are the same function of the same raw rows.
+The registry index is what is derived from the sources. It is an entry per vouched source, holding the raw rows its carrier read and the headers its text writes, and the registry gathered from those entries and from the sources read, and closed. Typing, the rules over the whole set, the resolver and its edges run over the entries on every load, exactly as over a fresh read, since they are the same function of the same raw rows.
 
-`load_registry_kept` loads a registry through the index. It takes the stores, the kinds, the kinds wanted or all of them, and a keeper, a `VerdictCache` its caller implements, or none. For each source with a content id it asks the keeper for the source's entry. A kept entry is gathered through `Registry::gather_carried` and the source is not opened. A source with no kept entry, or with no id, is read, carried, gathered, and kept where it has an id. A source whose read was refused, one its form cannot read or that holds a top-level key that is no array of tables, has no entry and is read on every load until it reads. With no keeper, entries are kept for the one call, so a load that runs to a fixed point reads each source at most once.
+`load_registry_kept` loads a registry through the index. It takes the stores, the kinds, the kinds wanted or all of them, and a keeper, a `VerdictCache` its caller implements, or none. With a keeper it lists the sources with their ids; for each vouched source it asks the keeper for the source's entry, and a kept entry is gathered through `Registry::gather_carried` without the source being opened. A vouched source with no kept entry is read, carried and gathered, and its entry is kept once its store confirms that the bytes read are the content of the id the listing gave, every such source of one load confirmed together. A source whose read gives nothing, or whose read the carrier refused, one its form cannot read or that holds a top-level key that is no array of tables, has no entry and is read on every load. A source with no id is read on every load and kept nowhere: it has no id this process can learn without reading it, so an entry of it would spare a later load only the carrier's parse, at the cost of a hash and a replay. With no keeper a load asks for no id, reads every source, and keeps nothing.
 
-What a load did is `Reads`: the sources it listed, those it read from their store, those it took from the index, and those it passed over unopened. A `Reads` is made only by a load.
+What a load did is `Reads`: the sources it listed, those it read from their store, those it took from the index, and those it passed over unopened. A `Reads` is made only by a load. `loads` says how many loads the process has made, through any function: each counts once when it lists the registry's sources.
 
 A kept entry is found again only under the same four things, and a change of any one reads the source again. This is the one list of what stales the index:
 
-- the source's content, by the id its store gives;
+- the source's content, by the id its store vouches for;
 - the path the carrier is handed, which is where a row's place points;
 - the carrier's form;
-- the code that made the entry, by the keeper's own salt; the engine salts with its binary.
+- the code that made the entry, by the keeper's own salt; the engine salts with its binary and the identity of the pack it loaded.
 
 The schema of a kind is not among them: a carrier spells a row by its form and never by what a kind declares, so a schema cannot change what a source reads to, only what the kept rows type to, and the typing runs on every load. Nor is the configuration: it says which stores are listed, and a source listed under the same path and id is still its entry, and which kinds are declared, which is the schema's case.
 
-Deleted and rebuilt from nothing, the index gives the same registry as the one kept: the same rows, fields, places, refusals and rows citing a row.
+The index is a function of its sources, held as a law over generated worlds and runs of edits: files staged, unstaged and untracked, deleted, renamed with the same bytes, flagged and edited or taken off the disk, reached through a link, and a schema and a declaration changed between steps. After each edit the registry loaded through a kept index, through a fresh keeper and with none equals the registry loaded from nothing by a walk and a gather of the law's own: the same rows, fields, places, withheld ids, refusals and rows citing a row; a partial load of any set of kinds holds the same rows of those kinds as the full load, whichever spelling the design reads as one kind its headers are written in; and a second load reads only the sources with no id or whose read was refused.
 
 ## Reading part of a registry
 
-A caller that wants the rows one expression reads asks for the kinds it names and those they reach, to a fixed point over row-typed fields and the kind names in the text of the rows read. A source the index holds is passed over by the kinds its entry names, without being opened and without its rows being decoded. A source it does not hold is read and passed over when its text names no wanted kind's header, before it is handed to a carrier.
+A caller that wants the rows one expression reads asks for the kinds it names and those they reach, to a fixed point over row-typed fields and the kind names in the text of the rows read, and passes over a file whose text names no wanted kind's header before handing it to a carrier.
+
+A header is a line whose first characters past its indent are `[[`, and it names a kind as the carrier reads it: its name runs to the first `]]`, trimmed of spaces and tabs, unquoted, and folded as every kind is folded, so `[[K0]]`, `[[ k0 ]]` and `[["k0"]]` each name `k0`. A name the scan cannot read on its own, dotted or escaped, and a header with no closing `]]`, name every kind. One reading of a text's headers and one test of whether they name a wanted kind serve both a source read and a source the index holds, whose entry keeps the headers of the bytes it was made from, so a source the index holds is passed over unopened and undecoded exactly where the same source read would be.
+
+The fixed point lists the sources once for the whole call and reads each at most once, whichever of its rounds asks for it.
 
 ## The registry as text
 
@@ -251,4 +259,3 @@ The JSON Schema generated from `Kinds` is for an editor: its patterns are a path
 - Give a place per field.
 - Resolve an expression when a registry is loaded, hold every row of a check to its answers, or render from the answers: the check and the renderers read the registry as text.
 - Keep an entry of the index itself: where entries live is the keeper's its caller hands in.
-- Read an untracked file of a store that tracks.
