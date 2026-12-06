@@ -334,6 +334,19 @@ fn a_bare_run_names_the_members_and_drops_the_workspace_selection() {
     assert_eq!(got, names(&["-p", "a", "--lib"]));
 }
 
+/// The members tree is left out only where it names members, the run names no package, and every
+/// member is excluded.
+#[test]
+fn every_member_excluded_is_true_only_where_the_list_is_all_excluded() {
+    let members = names(&["a", "b"]);
+    assert!(every_member_excluded(&members, &[], &names(&["a", "b"])));
+    assert!(every_member_excluded(&members, &[], &names(&["b", "c", "a"])));
+    assert!(!every_member_excluded(&members, &[], &names(&["a"])));
+    assert!(!every_member_excluded(&members, &[], &[]));
+    assert!(!every_member_excluded(&[], &[], &names(&["a"])));
+    assert!(!every_member_excluded(&members, &names(&["a"]), &names(&["a", "b"])));
+}
+
 /// A run that names a package chose, and a tree with nothing to name has no list to give.
 #[test]
 fn a_run_that_names_a_package_or_a_tree_with_no_members_is_left_alone() {

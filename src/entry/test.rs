@@ -267,6 +267,15 @@ pub fn run(cfg: &Config, args: &[&str]) -> ExitCode {
         trees.retain(|t| t.members);
     }
 
+    // A members tree whose `--exclude` leaves no member has no `-p` to give. A bare `cargo test`
+    // in its place would run the root package of a manifest that is also one, and end green with
+    // the members unrun, so the tree is left out and the run says so.
+    let before = trees.len();
+    trees.retain(|t| !(t.members && every_member_excluded(&t.packages, &inv.packages, &inv.exclude)));
+    if trees.len() != before {
+        eprintln!("mock test: every member was excluded and nothing of the members was run");
+    }
+
     // A benches tree left out because it passed at these inputs is not an empty
     // run: there was something to test and it stands.
     let benches_stand = matches!(
@@ -380,6 +389,12 @@ pub fn run(cfg: &Config, args: &[&str]) -> ExitCode {
         );
         ExitCode::FAILURE
     }
+}
+
+/// Whether a members tree names members, the run names no package of its own, and every member
+/// is among the `exclude`d: the tree would be given an empty list of `-p`.
+fn every_member_excluded(members: &[String], asked: &[String], exclude: &[String]) -> bool {
+    !members.is_empty() && asked.is_empty() && members.iter().all(|m| exclude.contains(m))
 }
 
 /// The cargo arguments of a members tree whose workspace manifest is above the mock
