@@ -42,6 +42,8 @@ fn fixture(root: &Path, config: &str, rows: &str) {
     );
     write(&mock.join("mockspace.toml"), config);
     write(&mock.join("registry/data.toml"), rows);
+    // a row file is a source of the registry once it is tracked
+    common::git_in_dir(root, &["add", "-A"]);
 }
 
 fn run(root: &Path) -> Output {

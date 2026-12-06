@@ -42,6 +42,8 @@ fn with_registry() -> Repo {
     let r = Repo::new();
     write(&r.root.join("mock/mockspace.toml"), CONFIG);
     write(&r.root.join("mock/registry/spike.toml"), &row("a"));
+    // a row file is a source of the registry once it is tracked
+    r.git(&["add", "-A"]);
     r
 }
 
