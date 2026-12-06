@@ -89,6 +89,22 @@ fn it_reaches_the_members_of_a_workspace_at_the_repository_root() {
 }
 
 #[test]
+fn the_member_graph_is_read_from_a_workspace_at_the_repository_root() {
+    // What selection and the history are built on, which runs where cargo-nextest is installed
+    // and so is not reached by the arms above on a machine without it. Cargo finds the workspace
+    // from `mock/`, so the graph holds the member under it.
+    let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+    repo(tmp.path(), ROOT_LISTS_MOCK_CRATES);
+    package(tmp.path(), "mock/crates/graph-member", "graph-member", true);
+    let graph = mockspace::suite::graph::Graph::read(&tmp.path().join("mock")).unwrap();
+    assert!(
+        graph.members.iter().any(|m| m == "graph-member"),
+        "the graph did not hold the member: {:?}",
+        graph.members
+    );
+}
+
+#[test]
 fn it_runs_a_named_member_of_a_workspace_at_the_repository_root() {
     // The failing test is what shows the member ran. A tree that was named and never entered
     // exits zero, and reads exactly like one that passed.
