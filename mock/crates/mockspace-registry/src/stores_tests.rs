@@ -192,3 +192,13 @@ fn a_registry_directory_that_cannot_be_read_is_an_error_and_never_an_empty_regis
     .unwrap_err();
     assert!(matches!(err, RegistryStoreError::Store { .. }), "{err}");
 }
+
+#[test]
+fn a_row_file_written_and_not_staged_is_read_by_load_registry_for() {
+    let w = World::new();
+    let cfg = w.env_of("a", false);
+    std::fs::create_dir_all(cfg.mock_dir.join("registry")).unwrap();
+    std::fs::write(cfg.mock_dir.join("registry/new.toml"), row("written", "W")).unwrap();
+    let reg = crate::load_registry_for(&cfg).unwrap();
+    assert_eq!(ids(&reg), ["ticket::written"]);
+}

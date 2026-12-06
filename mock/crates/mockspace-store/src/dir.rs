@@ -125,6 +125,24 @@ impl Reader for DirStore {
         all.sort();
         Ok(all)
     }
+
+    fn vouched(
+        &self,
+        prefix: &str,
+    ) -> Result<Option<std::collections::BTreeMap<String, crate::ids::Oid>>, StoreError> {
+        crate::vouched::of_dir(&self.root, prefix)
+    }
+
+    fn confirm(&self, claims: &[(&crate::ids::Oid, &[u8])]) -> Result<Vec<bool>, StoreError> {
+        if claims.is_empty() || !self.root.is_dir() {
+            return Ok(vec![false; claims.len()]);
+        }
+        let git = crate::git::Git::new(self.root.clone());
+        if git.work_tree_top()?.is_none() {
+            return Ok(vec![false; claims.len()]);
+        }
+        crate::vouched::confirm(&git, claims)
+    }
 }
 
 impl Store for DirStore {
@@ -161,7 +179,10 @@ impl Store for DirStore {
                         fs::create_dir_all(parent)
                             .map_err(io_err(format!("creating `{}`", parent.display())))?;
                     }
-                    crate::kept::keep(&file).map_err(io_err(format!("keeping a copy of `{}` before writing over it", file.display())))?;
+                    crate::kept::keep(&file).map_err(io_err(format!(
+                        "keeping a copy of `{}` before writing over it",
+                        file.display()
+                    )))?;
                     // written beside the target and renamed over it, so a reader never sees half a file
                     let tmp = file.with_file_name(format!(
                         "{TMP_PREFIX}{}-{}",
@@ -175,7 +196,10 @@ impl Store for DirStore {
                     changed = true;
                 },
                 None => {
-                    crate::kept::keep(&file).map_err(io_err(format!("keeping a copy of `{}` before removing it", file.display())))?;
+                    crate::kept::keep(&file).map_err(io_err(format!(
+                        "keeping a copy of `{}` before removing it",
+                        file.display()
+                    )))?;
                     match fs::remove_file(&file) {
                         Ok(()) => {
                             changed = true;

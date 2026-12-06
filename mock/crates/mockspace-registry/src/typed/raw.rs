@@ -9,7 +9,7 @@
 use tomlfuse_parse::{Entry, Holds, Node, Options, Version, nodes_for, parse};
 
 /// A moment as a form wrote it, before anyone says which of the three time types it is.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Moment {
     pub date:   Option<(u16, u8, u8)>,
     pub time:   Option<(u8, u8, u8, u32)>,
@@ -17,7 +17,7 @@ pub struct Moment {
 }
 
 /// A value as the form wrote it.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Raw {
     Str(String),
     Int(i64),

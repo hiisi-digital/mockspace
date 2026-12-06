@@ -264,3 +264,18 @@ fn an_appended_value_reads_back_as_given() {
         Some("say \"hi\" \\ there")
     );
 }
+
+#[test]
+fn an_append_reads_a_row_file_written_and_not_staged() {
+    let remote = mockspace_store::test_support::Remote::new();
+    let cfg = project(&remote, false);
+    let file = cfg.mock_dir.join("registry/ticket/new.toml");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, ROW).unwrap();
+    super::step(&cfg, &["ticket::one", "answers", "unstaged"]).unwrap();
+    assert!(
+        std::fs::read_to_string(&file)
+            .unwrap()
+            .contains("answers = [\"unstaged\"]")
+    );
+}

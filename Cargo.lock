@@ -360,6 +360,7 @@ dependencies = [
  "mockspace-manifest",
  "mockspace-refnames",
  "mockspace-store",
+ "mockspace-verdicts",
  "notko",
  "regex",
  "renki-config",

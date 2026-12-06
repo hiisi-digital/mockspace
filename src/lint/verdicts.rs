@@ -129,6 +129,29 @@ impl DiskVerdicts {
         Self::open_in(&base_dir()?, repo, pack_identity)
     }
 
+    /// The store of `repo` under `pack_identity` for this run: opened by the first ask in the
+    /// process and handed to every ask after it, so a run opens it once, and sweeps once, however
+    /// many of its steps keep a verdict. Kept to the end of the process, its salt's mark held all
+    /// the while.
+    #[must_use]
+    pub fn for_run(repo: &Path, pack_identity: &str) -> Option<&'static Self> {
+        type Key = (Option<PathBuf>, PathBuf, String);
+        static OPENED: OnceLock<Mutex<HashMap<Key, Option<&'static DiskVerdicts>>>> =
+            OnceLock::new();
+        #[cfg(test)]
+        let base = test_base::get();
+        #[cfg(not(test))]
+        let base: Option<PathBuf> = None;
+        let key = (base, repo.to_path_buf(), pack_identity.to_string());
+        let mut opened = OPENED
+            .get_or_init(Mutex::default)
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        *opened
+            .entry(key)
+            .or_insert_with(|| Self::open(repo, pack_identity).map(|s| &*Box::leak(Box::new(s))))
+    }
+
     /// [`Self::open`] against a store at `base`, for a caller that owns where it goes. The tests use
     /// it to keep their entries inside a directory they delete.
     ///

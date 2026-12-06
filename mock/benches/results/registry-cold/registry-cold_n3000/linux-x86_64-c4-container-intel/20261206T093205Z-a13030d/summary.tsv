@@ -1,0 +1,3 @@
+# schema_v1	timestamp	git_commit	benchmark	variant	n	mode	median_ns	ci_lo_ns	ci_hi_ns
+1796549686	a13030d	registry-cold_n3000	registry_check	3000	warm	45399422.1	45399422.1	48295969.7
+1796549686	a13030d	registry-cold_n3000	registry_index_warm	3000	warm	78329544.3	78329544.3	92946460.1

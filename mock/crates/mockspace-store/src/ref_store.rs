@@ -152,6 +152,17 @@ impl Reader for RefStore {
     fn list(&self, prefix: &str) -> Result<Vec<String>, StoreError> {
         self.committed()?.list(prefix)
     }
+
+    fn vouched(
+        &self,
+        prefix: &str,
+    ) -> Result<Option<std::collections::BTreeMap<String, crate::ids::Oid>>, StoreError> {
+        self.committed()?.vouched(prefix)
+    }
+
+    fn confirm(&self, claims: &[(&crate::ids::Oid, &[u8])]) -> Result<Vec<bool>, StoreError> {
+        self.committed()?.confirm(claims)
+    }
 }
 
 impl Store for RefStore {

@@ -27,40 +27,22 @@ pub fn load_registry_from(
     kinds: &Kinds,
     wanted: Option<&BTreeSet<String>>,
 ) -> Result<Registry<Closed>, RegistryStoreError> {
-    let mut files = Vec::new();
-    for rel in stores.files()? {
-        let bytes = stores.read(&rel)?;
-        files.push((rel, bytes));
-    }
-    Ok(gathered(stores.root(), files, kinds, wanted))
+    Ok(crate::index::load_registry_kept(stores, kinds, wanted, None)?.0)
 }
 
 /// The registry of `files`, each a path under the registry `root` and its bytes (`None` for a file
-/// that could not be read), gathered under the space's own origin and closed. The one place a
-/// registry's files become rows, so what the writer reads back is what the loader would load.
+/// that could not be read), gathered under the space's own origin and closed: what the writer reads
+/// back, each file carried and typed as the loader does a source it holds no entry of.
 ///
 /// A row's place names its file joined to `root`, as a finding points at it.
 pub(crate) fn gathered(
     root: &Path,
     files: Vec<(String, Option<Vec<u8>>)>,
     kinds: &Kinds,
-    wanted: Option<&BTreeSet<String>>,
 ) -> Registry<Closed> {
-    let needles: Vec<String> = wanted
-        .map(|w| w.iter().map(|k| format!("[[{k}]]")).collect())
-        .unwrap_or_default();
     let mut reg = Registry::new(kinds.clone());
     for (rel, bytes) in files {
         let Some(bytes) = bytes else { continue };
-        if wanted.is_some() {
-            // A header written with inner spaces (`[[ key ]]`) is valid TOML and the needle does
-            // not find it, so such a file is read rather than passed over. A kind is named folded,
-            // and its header may be written in the host's naming, so the text is folded as well.
-            let folded = String::from_utf8_lossy(&bytes).replace('-', "_");
-            if !needles.iter().any(|n| folded.contains(n.as_str())) && !folded.contains("[[ ") {
-                continue;
-            }
-        }
         let place = rel
             .split('/')
             .fold(root.to_path_buf(), |p, part| p.join(part));
@@ -92,14 +74,16 @@ pub fn load_registry_for_expr_from(
     kinds: &Kinds,
     expr: &str,
 ) -> Result<Registry<Closed>, RegistryStoreError> {
+    // one pass for every round of the fixed point: the sources listed once, each read at most once
+    let mut pass = crate::index::Pass::open(stores, None)?;
     if expr.contains("refsto") || expr.contains("sourcesof") {
-        return load_registry_from(stores, kinds, None);
+        return Ok(pass.load(kinds, None)?.0);
     }
     let keys: BTreeSet<&str> = kinds.iter().map(|k| k.name.as_str()).collect();
     let ref_fields = super::model::reference_fields(kinds);
     let mut wanted: BTreeSet<String> = namespace_names_in(expr, &keys);
     loop {
-        let reg = load_registry_from(stores, kinds, Some(&wanted))?;
+        let (reg, _) = pass.load(kinds, Some(&wanted))?;
         let mut reach: BTreeSet<String> = BTreeSet::new();
         for k in kinds.iter().filter(|k| wanted.contains(&k.name)) {
             for f in &k.fields {

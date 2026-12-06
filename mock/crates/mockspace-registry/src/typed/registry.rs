@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::marker::PhantomData;
 
-use super::carrier::{Carrier, Place};
+use super::carrier::{Carried, Carrier, Place};
 use super::kinds::Kinds;
 use super::refusal::Refusal;
 use super::row::{Origin, RowId, RowRef};
@@ -58,7 +58,12 @@ impl Registry<Gathering> {
     /// Read one source of `origin` through `carrier` and type every row it hands back. A row
     /// refused for a field keeps its id, which the rules over the whole set still count.
     pub fn gather(&mut self, origin: &Origin, carrier: &dyn Carrier, path: &str, bytes: &[u8]) {
-        let carried = carrier.read(path, bytes);
+        self.gather_carried(origin, carrier.read(path, bytes));
+    }
+
+    /// Type and take what a carrier already read of one source of `origin`, as [`Self::gather`]
+    /// does with a read of its own, so rows kept from an earlier read type as a fresh read would.
+    pub fn gather_carried(&mut self, origin: &Origin, carried: Carried) {
         self.refusals.extend(carried.refusals);
         for raw in carried.rows {
             let place = raw.place.clone();

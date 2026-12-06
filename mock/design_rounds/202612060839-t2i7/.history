@@ -1,0 +1,50 @@
+bbbae64 chore: lock src changelist 202612060839-t2i7
+6b18542 docs: regenerate the registry page
+47df937 research: say what the bench measured once its second arm was withdrawn
+cb2e83c bench: keep the runs of the registry check through a warm index
+a13030d style: format the verdict store of a run and its test
+4d878b8 bench: build the engine's verdict store into the world, not the engine
+dc40b2c bench: withdraw the arm no reader can build, add the warm index arm
+4b57c5c research: keep the red run of a second registry load in a run
+08b6b56 feat: open the verdict store once a run and say the loads it made
+5ff91c8 feat: keep an index entry only under the id of the bytes read
+676fe65 feat: say which files a store vouches for and confirm bytes by id
+21c7bb4 refactor: take down the tracked listing and the index under changed text
+afb7b63 docs: write the source changelist of round `202612060839-t2i7`
+ed437d2 chore: lock doc changelist 202612060839-t2i7
+431b431 docs: say the registry reads what the walk meets and git vouches by id
+a98b191 docs: write the doc changelist of round `202612060839-t2i7`
+674c9c4 docs: open round `202612060839-t2i7` on the sources the registry reads
+3602a33 chore: close design round 202612060718-juj9
+70d2a00 chore: lock src changelist 202612060718-juj9
+1d961d9 chore: lock the bench worlds over the registry index
+81e46fb docs: regenerate the registry and structure pages
+f899034 bench: build the registry check and muisti's index cold
+2e92d7f test: hold one registry load a run and track the rows fixtures write
+88f8972 feat: derive the registry index and keep it by content
+b06134e feat: say the tracked files of a store with their blob ids
+488265d docs: say in the source changelist what the engine keeps
+3313406 docs: write the source changelist of round `202612060718-juj9`
+4510d8f chore: lock doc changelist 202612060718-juj9
+f1b51d7 docs: design the registry index kept by content
+91a2510 docs: write the doc changelist of round `202612060718-juj9`
+ba283f9 docs: open round `202612060718-juj9` on the registry index
+7a9ba64 docs: say what the trunk holds of the registry index
+5176d50 fix: key a lint build directory by the revisions it builds
+9835595 docs: keep the diffs that made the two red runs of the sketch
+eaf5fe8 docs: say when the lint store writes no patch for `lint-rules`
+6269a1c chore: close design round 202612060523-uuor
+d99da44 chore: lock src changelist 202612060523-uuor
+aa6c45f docs: keep the red run of the consumer lock test with no seeding
+d99c99d docs: keep the red run of the moved revision test with no revision
+000e4f6 test: hold the limits of a lint key directory and its lock
+38f1fd5 docs: open the source changelist of the key directory limits
+53ab26c chore: lock doc changelist 202612060523-uuor
+9b769cc docs: say what a lint key directory holds and what holds the rest
+692fcf0 docs: write the doc changelist of what a lint key directory holds
+593343c docs: open a round on what a lint key directory holds and does not
+51a251c docs: write the findings of the sketch on a locked branch pin
+c286e7a chore: close design round 202612060407-k0sk
+0521690 chore: lock src changelist 202612060407-k0sk
+12945a3 docs: say what the commit formatter did to the source of the round
+814ba77 fix: key a lint store directory by the revisions it builds against
