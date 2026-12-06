@@ -1,0 +1,50 @@
+0ba6261 chore: lock src changelist 202612060126-ym1v
+a0299d1 docs: count the head's unread references right in the changelist
+da96840 docs: say in the source changelist what the source holds
+f29ccdb docs: regenerate the registry and names pages
+9c1b6c0 docs: note what six projects see when one reader leaves the least
+9c39af0 fix: take no code span after a line that leaves a backtick run open
+f5cd52a test: render the engine tests against the pages of their rows
+6caa236 test: hold every probe of the readers as a root test
+65dbd48 fix: read placeholders through one reader, render the resolver's answer
+2528ee3 docs: write the source changelist of round `202612060126-ym1v`
+aa3d15f chore: lock doc changelist 202612060126-ym1v
+625c806 docs: say one reader leaves the least unread and the resolver answers
+5746237 docs: write the doc changelist of round `202612060126-ym1v`
+bd1a195 docs: open round `202612060126-ym1v` on one reader and one resolution
+284fd36 chore: close design round 202612052303-mpyd
+7ef5052 chore: lock src changelist 202612052303-mpyd
+70168bf docs: say in the src changelist how each fault was seen
+adcfe8d docs: note what six projects see when held files are read
+a9efa01 fix: read held files and hand pages, and name each file not read
+4f628f0 fix: read fences in containers, spans over lines and place each value
+e361e6f docs: write src changelist 202612052303-mpyd
+63c4811 chore: lock doc changelist 202612052303-mpyd
+d8ab0d8 docs: say what the gates read and where a reference stands
+6cc9b1b docs: open design round 202612052303-mpyd
+1d50837 test: name a neutral space in the example of a hyphenated namespace
+240262d chore: close design round 202612052003-njo6
+8ffeee2 chore: lock src changelist 202612052003-njo6
+8a7b87f docs: note what six projects see of a reference that answers nothing
+c6d50d3 fix: read each table file once to name the lines of its placeholders
+d20f8a3 test: hold the gates to a reference that answers nothing in every run
+3a64a65 fix: block every run on a reference that answers nothing
+4486a9c docs: open the source changelist of the reference gates round
+99094d3 chore: lock doc changelist 202612052003-njo6
+8814245 docs: say every reference that answers nothing blocks every run
+27d6caf docs: take the last words of a person and a ticket out of the round
+023fe25 chore: close design round 202612051721-t17n
+d0a6d2c chore: lock src changelist 202612051721-t17n
+70b2607 docs: compare the source changelist section by section
+d72f9e7 feat: fail the commit and push gates on a reference that answers nothing
+c92437d feat: ask the resolver for every reference to a row
+3f4acf5 docs: add the source changelist with its comparison again
+0194a89 chore: lock doc changelist 202612051721-t17n
+b663cde docs: hold a placeholder in a field as a document is
+0c8dae4 chore: unlock design round, deprecate src and unlock doc
+aaa77bc docs: add the source changelist with its comparison
+ab1b2d0 chore: lock doc changelist 202612051721-t17n
+d4e8951 docs: scope a miss by what it is and add the comparison
+71aef3a chore: unlock design round, deprecate src and unlock doc
+7f0113c docs: add the source changelist of round 202612051721-t17n
+f13af90 chore: lock doc changelist 202612051721-t17n
