@@ -373,3 +373,27 @@ pub fn git_init(root: &Path) {
     fs::create_dir_all(root).unwrap();
     git_in_dir(root, &["init", "-q", "-b", "dev"]);
 }
+
+/// A bare repository as `origin`, beside the work tree at `root`, with everything committed so far
+/// pushed to it.
+pub fn push_base(root: &Path) {
+    let remote = root.parent().unwrap().join("remote.git");
+    let remote = remote.to_str().unwrap();
+    git_in_dir(root, &["init", "-q", "--bare", remote]);
+    git_in_dir(root, &["remote", "add", "origin", remote]);
+    git_in_dir(root, &["push", "-q", "origin", "HEAD:refs/heads/dev"]);
+    git_in_dir(root, &["fetch", "-q", "origin"]);
+}
+
+/// What a run printed on its error stream.
+pub fn stderr(out: &Output) -> String {
+    String::from_utf8_lossy(&out.stderr).to_string()
+}
+
+/// Whether `taplo` runs here: the schema check of a registry needs it.
+pub fn taplo_present() -> bool {
+    Command::new("taplo")
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success())
+}

@@ -18,6 +18,8 @@ use std::fs;
 use std::path::Path;
 use std::process::Output;
 
+use common::{push_base, stderr, taplo_present, write};
+
 const CONFIG: &str = r#"project_name = "fixture"
 crate_prefix = "fixture"
 
@@ -55,14 +57,6 @@ required = false
 description = "The statement."
 "#;
 
-fn write(path: &Path, content: &str) {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).unwrap();
-    }
-    fs::write(path, content).unwrap();
-}
-
-/// A repository with `cites.toml` citing `slot::nosuch`, committed.
 /// The scratch directory and the repository inside it, so a bare remote and a home can sit
 /// beside the working tree rather than in it.
 struct Fixture {
@@ -80,6 +74,7 @@ impl Fixture {
     }
 }
 
+/// A repository with `cites.toml` citing `slot::nosuch`, committed.
 fn repo() -> Fixture {
     let dir = mockspace_manifest::scratch::tempdir().unwrap();
     let root = dir.path().join("repo");
@@ -127,17 +122,6 @@ fn gate(root: &Path, flag: &str) -> Output {
         .unwrap()
 }
 
-fn stderr(out: &Output) -> String {
-    String::from_utf8_lossy(&out.stderr).to_string()
-}
-
-fn taplo_present() -> bool {
-    std::process::Command::new("taplo")
-        .arg("--version")
-        .output()
-        .is_ok_and(|o| o.status.success())
-}
-
 #[test]
 fn a_commit_staging_the_citing_file_fails() {
     assert!(
@@ -174,25 +158,6 @@ fn a_commit_staging_another_file_fails_as_well() {
     );
 }
 
-/// A bare repository as `origin`, with everything committed so far pushed to it.
-fn push_base(tmp: &Fixture) {
-    let remote = tmp.beside("remote.git");
-    common::git_in_dir(tmp.path(), &[
-        "init",
-        "-q",
-        "--bare",
-        remote.to_str().unwrap(),
-    ]);
-    common::git_in_dir(tmp.path(), &[
-        "remote",
-        "add",
-        "origin",
-        remote.to_str().unwrap(),
-    ]);
-    common::git_in_dir(tmp.path(), &["push", "-q", "origin", "HEAD:refs/heads/dev"]);
-    common::git_in_dir(tmp.path(), &["fetch", "-q", "origin"]);
-}
-
 fn commit_touching(tmp: &Fixture, file: &str) {
     touch(tmp.path(), file);
     common::git_in_dir(tmp.path(), &["add", "-A"]);
@@ -206,7 +171,7 @@ fn a_push_of_a_commit_changing_the_citing_file_fails() {
         "taplo absent: the schema check fails every arm without it"
     );
     let tmp = repo();
-    push_base(&tmp);
+    push_base(tmp.path());
     commit_touching(&tmp, "cites.toml");
     let out = gate(tmp.path(), "--strict");
     assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
@@ -224,7 +189,7 @@ fn a_push_whose_commits_leave_the_citing_file_alone_fails_as_well() {
         "taplo absent: the schema check fails every arm without it"
     );
     let tmp = repo();
-    push_base(&tmp);
+    push_base(tmp.path());
     commit_touching(&tmp, "other.toml");
     let out = gate(tmp.path(), "--strict");
     assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
@@ -245,7 +210,7 @@ fn a_push_after_the_citing_commit_is_on_a_remote_fails_as_well() {
     );
     let tmp = repo();
     commit_touching(&tmp, "cites.toml");
-    push_base(&tmp);
+    push_base(tmp.path());
     commit_touching(&tmp, "other.toml");
     let out = gate(tmp.path(), "--strict");
     assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
@@ -265,7 +230,7 @@ fn a_duplicate_still_blocks_a_run_that_does_not_change_its_file() {
     );
     common::git_in_dir(tmp.path(), &["add", "-A"]);
     common::git_in_dir(tmp.path(), &["commit", "-q", "-m", "chore: duplicate"]);
-    push_base(&tmp);
+    push_base(tmp.path());
     commit_touching(&tmp, "other.toml");
     let out = gate(tmp.path(), "--strict");
     assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
@@ -379,7 +344,7 @@ fn a_push_of_a_merge_changing_the_citing_file_fails() {
         "taplo absent: the schema check fails every arm without it"
     );
     let tmp = repo();
-    push_base(&tmp);
+    push_base(tmp.path());
     common::git_in_dir(tmp.path(), &["checkout", "-q", "-b", "feature"]);
     touch(tmp.path(), "cites.toml");
     common::git_in_dir(tmp.path(), &["commit", "-qam", "chore: edit"]);

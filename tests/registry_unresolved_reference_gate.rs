@@ -19,9 +19,8 @@ mod reference_gate;
 use std::fs;
 use std::process::Output;
 
-use reference_gate::{
-    Fixture, commit, gate, plain, push_base, repo, stage, stderr, taplo_present, write,
-};
+use common::{push_base, stderr, taplo_present, write};
+use reference_gate::{Fixture, commit, gate, plain, repo, stage};
 
 
 /// One fault in one place: the file under the mock directory, its text, and the line of the
@@ -38,19 +37,19 @@ const PLANTS: [Plant; 11] = [
         label:  "a slug no row has, in a field typed as a kind",
         file:   "registry/bad.toml",
         text:   "[[answer]]\nid = \"bad\"\nslot = \"nosuch\"\n",
-        line:   1,
+        line:   3,
     },
     Plant {
         label:  "a slug no row has, in a `ref[]` item",
         file:   "registry/bad.toml",
         text:   "[[law]]\nid = \"bad\"\nrests_on = [\"slot::nosuch\"]\n",
-        line:   1,
+        line:   3,
     },
     Plant {
         label:  "a namespace nothing declares, in a `ref[]` item",
         file:   "registry/bad.toml",
         text:   "[[law]]\nid = \"bad\"\nrests_on = [\"nosuch::display\"]\n",
-        line:   1,
+        line:   3,
     },
     Plant {
         label:  "a slug no row has, in a string field",
@@ -159,7 +158,7 @@ fn each_fault_in_a_commit_no_remote_has_turns_the_push_gate_red() {
     );
     for plant in &PLANTS {
         let tmp = repo(&[]);
-        push_base(&tmp);
+        push_base(&tmp.root);
         stage(&tmp, plant.file, plant.text);
         commit(&tmp);
         assert_red(plant, "the push gate", &gate(&tmp, "--strict"));
@@ -174,7 +173,7 @@ fn a_fault_in_a_file_the_run_does_not_change_turns_both_gates_red() {
     );
     for plant in &PLANTS {
         let tmp = repo(&[(plant.file, plant.text)]);
-        push_base(&tmp);
+        push_base(&tmp.root);
         touch_other(&tmp);
         let commit_gate = gate(&tmp, "--commit");
         commit(&tmp);
@@ -207,7 +206,7 @@ fn a_reference_that_resolves_is_green_in_every_place_on_both_gates() {
     );
     for plant in &PLANTS {
         let tmp = repo(&[]);
-        push_base(&tmp);
+        push_base(&tmp.root);
         stage(&tmp, plant.file, &plant.resolving());
         let out = gate(&tmp, "--commit");
         assert_eq!(
@@ -235,18 +234,47 @@ fn a_reference_that_resolves_is_green_in_every_place_on_both_gates() {
     }
 }
 
+/// A page under `docs/` that the engine did not write is read as a document, and a template under
+/// the mock directory's `agent/` as a template, on both gates and a plain run; an example in a code
+/// span of either page is not read.
 #[test]
-fn a_page_under_docs_the_engine_did_not_write_and_a_code_span_in_a_note_are_not_read() {
+fn a_hand_page_under_docs_and_an_agent_template_are_read_and_their_code_spans_are_not() {
     assert!(
         taplo_present(),
         "taplo absent: the schema check fails every arm without it"
     );
     let tmp = repo(&[]);
-    let docs = tmp.root.join("docs/SYNTAX.md");
+    push_base(&tmp.root);
     write(
-        &docs,
-        "# Syntax\n\nSee {{ slot::nosuch }} and {{ nosuch::display }}.\n",
+        &tmp.root.join("docs/SYNTAX.md"),
+        "# Syntax\n\nWrite `{{ slot::gone }}` to cite.\nSee {{ slot::nosuch }}.\n",
     );
+    stage(&tmp, "agent/rules/a.md.tmpl", "A rule.\nSee {{ slot::nosuch }}.\n");
+    let commit_gate = gate(&tmp, "--commit");
+    commit(&tmp);
+    let push_gate = gate(&tmp, "--strict");
+    let plain_run = plain(&tmp);
+    for (name, out) in [("commit", commit_gate), ("push", push_gate), ("plain", plain_run)] {
+        let err = stderr(&out);
+        assert_eq!(out.status.code(), Some(1), "{name}: {err}");
+        for at in ["docs/SYNTAX.md:4:", "mock/agent/rules/a.md.tmpl:2:"] {
+            assert!(
+                err.lines()
+                    .any(|l| l.contains("ERROR [unresolved-reference]") && l.contains(at)),
+                "{name}: nothing at {at}: {err}"
+            );
+        }
+        assert!(!err.contains("slot::gone"), "{name}: a code span was read: {err}");
+    }
+}
+
+#[test]
+fn a_code_span_in_a_note_is_not_read() {
+    assert!(
+        taplo_present(),
+        "taplo absent: the schema check fails every arm without it"
+    );
+    let tmp = repo(&[]);
     stage(
         &tmp,
         "research/note.md",
@@ -280,4 +308,53 @@ fn a_dangling_reference_in_a_template_is_said_once_by_a_generation_run() {
     assert_eq!(said, 1, "{err}");
     assert!(err.contains("[unresolved-reference]"), "{err}");
     assert!(!err.contains("[dangling-reference]"), "{err}");
+}
+
+/// A field declared internal reaches no document: a reference to it is a miss of the resolver,
+/// said where it is written at both gates and by a generation run, and the page is written without
+/// the braces. The control is the same template naming the row, which resolves.
+#[test]
+fn a_reference_to_a_field_declared_internal_fails_every_run_and_reaches_no_page() {
+    assert!(
+        taplo_present(),
+        "taplo absent: the schema check fails every arm without it"
+    );
+    let config = format!(
+        "{}\n[[registry.namespace.field]]\nname = \"secret\"\ntype = \"string\"\nrequired = false\n\
+         visibility = \"internal\"\ndescription = \"Kept from the documents.\"\n",
+        reference_gate::CONFIG
+    );
+    let tmp = repo(&[
+        ("mockspace.toml", config.as_str()),
+        ("registry/laws.toml", "[[law]]\nid = \"kept\"\nsecret = \"hidden\"\n"),
+    ]);
+    push_base(&tmp.root);
+    stage(&tmp, "ALPHA.md.tmpl", "A line.\nSee {{ law::kept::secret }} here.\n");
+    let commit_gate = gate(&tmp, "--commit");
+    commit(&tmp);
+    let push_gate = gate(&tmp, "--strict");
+    let generation = common::mockspace()
+        .current_dir(tmp.root.join("mock"))
+        .arg("--generate-only")
+        .output()
+        .unwrap();
+    for (name, out) in [("commit", commit_gate), ("push", push_gate), ("generation", generation)] {
+        let err = stderr(&out);
+        assert_eq!(out.status.code(), Some(1), "{name}: {err}");
+        assert!(
+            err.lines().any(|l| {
+                l.contains("ERROR [unresolved-reference]")
+                    && l.contains("ALPHA.md.tmpl:2:")
+                    && l.contains("withheld")
+            }),
+            "{name}: {err}"
+        );
+    }
+    let page = fs::read_to_string(tmp.root.join("docs/ALPHA.md")).unwrap_or_default();
+    assert!(page.contains("A line."), "control: the page was written: {page}");
+    assert!(!page.contains("{{"), "the page carries the braces: {page}");
+    // The control: the row itself resolves, and nothing is said.
+    stage(&tmp, "ALPHA.md.tmpl", "A line.\nSee {{ law::kept }} here.\n");
+    let out = gate(&tmp, "--commit");
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
 }

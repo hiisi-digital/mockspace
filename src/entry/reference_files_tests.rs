@@ -1,7 +1,30 @@
+//--------------------------------------------------------------------------------------------------
+// Copyright (c) 2026                   orgrinrt                 ort@hiisi.digital
+// SPDX-License-Identifier: MPL-2.0     https://mozilla.org/MPL/2.0        contact@hiisi.digital
+//--------------------------------------------------------------------------------------------------
+
 use std::path::Path;
 use std::process::Command;
 
 use super::reference_files::tracked;
+
+/// A tracked file whose path is not UTF-8 is named, never passed over, and the files beside it
+/// are listed as before. The control is the file beside it.
+#[test]
+fn a_path_that_is_not_utf8_is_named_and_not_dropped() {
+    use std::os::unix::ffi::OsStrExt;
+    let d = repo();
+    let root = d.path();
+    std::fs::create_dir_all(root.join("mock")).unwrap();
+    let odd = root.join("mock").join(std::ffi::OsStr::from_bytes(b"odd-\xff.md"));
+    std::fs::write(&odd, "x").unwrap();
+    std::fs::write(root.join("mock/plain.md"), "x").unwrap();
+    git(root, &["add", "mock"]);
+    let listed = tracked(root, &[&root.join("mock")], None).unwrap();
+    assert_eq!(names(root, listed.files), ["mock/plain.md"]);
+    assert_eq!(listed.not_utf8.len(), 1, "{:?}", listed.not_utf8);
+    assert!(listed.not_utf8[0].starts_with("mock/odd-"), "{:?}", listed.not_utf8);
+}
 
 fn git(dir: &Path, args: &[&str]) {
     let s = Command::new("git")
@@ -47,7 +70,7 @@ fn what_git_tracks_is_listed_and_nothing_else() {
         "mock/notes/up",
         "mock/notes/copy.md",
     ]);
-    let listed = tracked(root, &root.join("mock"), None).unwrap();
+    let listed = tracked(root, &[&root.join("mock")], None).unwrap().files;
     assert_eq!(names(root, listed), ["mock/notes/staged.md"]);
 }
 
@@ -55,7 +78,7 @@ fn what_git_tracks_is_listed_and_nothing_else() {
 #[test]
 fn a_directory_in_no_repository_cannot_be_listed() {
     let d = mockspace_manifest::scratch::tempdir().unwrap();
-    let why = tracked(d.path(), d.path(), None).unwrap_err();
+    let why = tracked(d.path(), &[d.path()], None).unwrap_err();
     assert!(why.contains("git does not list"), "{why}");
 }
 
@@ -81,11 +104,12 @@ fn the_index_the_hook_was_given_is_the_one_listed() {
     assert!(s.success());
     let with = tracked(
         root,
-        &root.join("mock"),
+        &[&root.join("mock")],
         Some(&root.join(".git/next-index")),
     )
-    .unwrap();
+    .unwrap()
+    .files;
     assert_eq!(names(root, with), ["mock/added.md", "mock/base.md"]);
-    let without = tracked(root, &root.join("mock"), None).unwrap();
+    let without = tracked(root, &[&root.join("mock")], None).unwrap().files;
     assert_eq!(names(root, without), ["mock/base.md"]);
 }

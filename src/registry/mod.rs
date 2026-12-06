@@ -668,12 +668,15 @@ mod tests {
     #[test]
     fn an_internal_field_does_not_resolve_by_reference() {
         // Otherwise the guarantee has a documented way around it, which is
-        // the same as not having it.
+        // the same as not having it. The reference is reported where it is
+        // written, so the page carries neither the value nor the braces.
         let mut ns = ns("law", None);
         ns.fields = vec![field("seed_id", FieldVisibility::Internal)];
         let reg = reg_with("keys", "law", &[("seed_id", "[24B]")]);
         let text = "{{ reg::law::keys::seed_id }}";
-        assert_eq!(r_all(text, &[ns], &reg), text);
+        let page = r_all(text, &[ns], &reg);
+        assert!(!page.contains("[24B]"), "the value reached the page: {page}");
+        assert!(!page.contains("{{"), "the braces reached the page: {page}");
     }
 
     #[test]

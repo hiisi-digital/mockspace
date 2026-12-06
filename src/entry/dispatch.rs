@@ -384,6 +384,7 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
                 &registry::TextView::of(reg),
                 &[],
                 LintMode::Commit,
+                None,
             )
         });
     }
@@ -1303,6 +1304,7 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
                     &registry::TextView::of(&lint_registry),
                     &[],
                     mode,
+                    Some(&ref_files),
                 )
             });
             if registry_errors > 0 {
@@ -1658,7 +1660,7 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
     let mut registry_errors = 0usize;
 
     // Printed and counted by one function, shared with the commit gate.
-    registry_errors += registry_gate(&cfg, &loaded, &registry, &cycle_findings, mode);
+    registry_errors += registry_gate(&cfg, &loaded, &registry, &cycle_findings, mode, None);
 
     // --- Every markdown document, through one pipeline ---
     //
@@ -2289,13 +2291,13 @@ fn registry_gate(
     view: &registry::TextView,
     cycles: &[registry::RegistryFinding],
     mode: LintMode,
+    held: Option<&mockspace_lint_rules::src_layout::RefFiles>,
 ) -> usize {
     if cfg.registry_kinds.iter().next().is_none() {
         return 0;
     }
     let mut errors = 0usize;
-    // Every finding blocks every run: `registry_report::report` is the one place that prints and
-    // counts them.
+    // Every finding blocks every run, printed and counted by `registry_report::report` alone.
     eprintln!("--- registry ---");
     let schemas = registry::generate_schemas(&cfg.repo_root, &cfg.mock_dir, &cfg.registry_kinds);
     if schemas > 0 {
@@ -2306,15 +2308,13 @@ fn registry_gate(
         view.len(),
         view.kinds().count()
     );
-    // What a registry is held to is the registry crate's to say (`registry::check`), so a tool that
-    // keeps one without this engine holds it to the same. What is the engine's here: the keys of the
-    // config's root, the level an inert key is reported at,
-    // and which findings this run blocks on.
+    // What a registry is held to is `registry::check`'s to say, as for a tool without this engine;
+    // the engine adds the keys of the config's root and the level an inert key is reported at.
     let config_text = std::fs::read_to_string(&cfg.config_path);
     let checked = registry::check(cfg, registry, view, cycles, config_text.as_deref().ok());
-    // The references the templates and documents hold, asked of the resolver as the rows' own are.
+    // The references of the templates and documents, held ones too, asked of the resolver.
     let mut findings = checked.findings;
-    findings.extend(reference_files::findings(cfg, registry, view));
+    findings.extend(reference_files::findings(cfg, registry, view, held));
     errors += registry_report::report(findings);
     // A warning by default, and the choice is deliberate under the rule
     // stated above: what prints ERROR blocks, and an inert key does not stop

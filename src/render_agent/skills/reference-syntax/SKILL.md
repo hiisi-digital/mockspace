@@ -11,12 +11,12 @@ A reference is `{{ root::step::step }}`, a path in the letkajenkka standard. The
 ## One relation field, typed `ref[]`
 
 ```toml
-related = ["tenet::engine_time", "bevy::time_step", "research::bevy_reference::notes::time"]
+related = ["slot::display", "ruling::one_owner", "research::notes::survey::summary"]
 ```
 
-- Two segments (`<ns>::<slug>`) is a link; three or more a citation. A link naming no row, and a placeholder naming none in a field, a template or a document under the mock directory, is `unresolved-reference`; it blocks every run, so a row cannot be deleted or renamed while anything still cites it. A bad slug is `malformed-row-reference`, and it, a link in the spelling before the standard until `references-to-letkajenkka` rewrites it, any other text the standard refuses and every other finding block every run too. An example of the syntax is written in a fenced block, or in a document as a code span or with a backslash before the braces.
+- Two segments (`<ns>::<slug>`) is a link; three or more a citation. A link naming no row, and a placeholder naming none in a field, a template, a document under the mock directory or a page under `docs/` the engine did not write, is `unresolved-reference`; it blocks every run, so a row cannot be deleted or renamed while anything still cites it. A bad slug is `malformed-row-reference`, and it, a link in the spelling before the standard until `references-to-letkajenkka` rewrites it, any other text the standard refuses and every other finding block every run too. An example of the syntax is written in a fenced block, or in a document as a code span or with an unescaped backslash before the braces. A file that should be read and cannot be is `references-not-read`.
 - Never a field per target namespace. A namespace-typed field is for a value that is by nature one namespace's.
-- Write a link once; `{{ refsto(tenet::engine_time) }}` and `cargo mock links tenet::engine_time` derive the other end. Never add the inverse.
+- Write a link once; `{{ refsto(slot::display) }}` and `cargo mock links slot::display` derive the other end. Never add the inverse.
 
 ## Field values
 

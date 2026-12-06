@@ -7,8 +7,7 @@
 //! committed, in a directory of its own with a bare remote beside it, and the runs of the binary
 //! over it. Shared by the test binaries of those gates, each of which uses all of it.
 
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Output;
 
 use crate::common;
@@ -50,13 +49,6 @@ required = false
 description = "The statement."
 "#;
 
-pub fn write(path: &Path, content: &str) {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).unwrap();
-    }
-    fs::write(path, content).unwrap();
-}
-
 /// The scratch directory and the repository inside it, so a bare remote can sit beside the work
 /// tree rather than in it.
 pub struct Fixture {
@@ -78,21 +70,21 @@ pub fn repo(committed: &[(&str, &str)]) -> Fixture {
     let root = dir.path().join("repo");
     common::git_init(&root);
     let mock = root.join("mock");
-    write(
+    common::write(
         &mock.join("Cargo.toml"),
         "[workspace]\nmembers = []\nresolver = \"2\"\n",
     );
-    write(&mock.join("mockspace.toml"), CONFIG);
-    write(
+    common::write(&mock.join("mockspace.toml"), CONFIG);
+    common::write(
         &mock.join("registry/slots.toml"),
         "[[slot]]\nid = \"display\"\n",
     );
-    write(
+    common::write(
         &mock.join("registry/other.toml"),
         "[[answer]]\nid = \"sway\"\nslot = \"display\"\n",
     );
     for (file, text) in committed {
-        write(&mock.join(file), text);
+        common::write(&mock.join(file), text);
     }
     common::git_in_dir(&root, &["add", "-A"]);
     common::git_in_dir(&root, &["commit", "-q", "-m", "chore: base"]);
@@ -102,19 +94,9 @@ pub fn repo(committed: &[(&str, &str)]) -> Fixture {
     }
 }
 
-/// A bare repository as `origin`, with everything committed so far pushed to it.
-pub fn push_base(tmp: &Fixture) {
-    let remote = tmp.root.parent().unwrap().join("remote.git");
-    let remote = remote.to_str().unwrap();
-    common::git_in_dir(&tmp.root, &["init", "-q", "--bare", remote]);
-    common::git_in_dir(&tmp.root, &["remote", "add", "origin", remote]);
-    common::git_in_dir(&tmp.root, &["push", "-q", "origin", "HEAD:refs/heads/dev"]);
-    common::git_in_dir(&tmp.root, &["fetch", "-q", "origin"]);
-}
-
 /// Writes `file` under the mock directory and stages it, as the commit gate will see it.
 pub fn stage(tmp: &Fixture, file: &str, text: &str) {
-    write(&tmp.mock(file), text);
+    common::write(&tmp.mock(file), text);
     common::git_in_dir(&tmp.root, &["add", "-A"]);
 }
 
@@ -129,17 +111,6 @@ pub fn gate(tmp: &Fixture, flag: &str) -> Output {
         .args(["--lint-only", flag, "--scope", "infra"])
         .output()
         .unwrap()
-}
-
-pub fn stderr(out: &Output) -> String {
-    String::from_utf8_lossy(&out.stderr).to_string()
-}
-
-pub fn taplo_present() -> bool {
-    std::process::Command::new("taplo")
-        .arg("--version")
-        .output()
-        .is_ok_and(|o| o.status.success())
 }
 
 /// A plain run, which changes and judges no file in particular.

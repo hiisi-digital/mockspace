@@ -15,7 +15,8 @@ mod reference_gate;
 
 use std::process::Output;
 
-use reference_gate::{Fixture, commit, gate, plain, push_base, repo, stage, stderr, taplo_present, write};
+use common::{push_base, stderr, taplo_present, write};
+use reference_gate::{Fixture, commit, gate, plain, repo, stage};
 
 const TEMPLATE: (&str, &str) = ("ALPHA.md.tmpl", "See {{ slot::display }} here.\n");
 const NOTE: (&str, &str) = ("research/note.md", "# Note\n\nSee {{ slot::display }} here.\n");
@@ -28,7 +29,7 @@ const RENAMED: &str = "[[slot]]\nid = \"screen\"\n";
 /// each refer to `slot::display`, with the base pushed.
 fn referred_to() -> Fixture {
     let tmp = repo(&[TEMPLATE, NOTE]);
-    push_base(&tmp);
+    push_base(&tmp.root);
     tmp
 }
 
@@ -36,7 +37,7 @@ fn referred_to() -> Fixture {
 fn assert_each_reference_named(what: &str, out: &Output) {
     let err = stderr(out);
     assert_eq!(out.status.code(), Some(1), "{what}: {err}");
-    for at in ["registry/other.toml:1:", "ALPHA.md.tmpl:1:", "research/note.md:3:"] {
+    for at in ["registry/other.toml:3:", "ALPHA.md.tmpl:1:", "research/note.md:3:"] {
         assert!(
             err.lines()
                 .any(|l| l.contains("ERROR [unresolved-reference]") && l.contains(at)),
