@@ -6,11 +6,11 @@
 //! Where the generated crate lives, the key that names the directory, and the revision it is
 //! built at.
 //!
-//! The key hashes the repo and the one tool a build is cut to, and nothing about where a worktree
-//! sits or which revisions it builds against, so every worktree and every revision of one repo is
-//! one cargo package. Cargo then replaces the library in place when a revision moves, and the
-//! target holds one library per package. The revision (the engine's lint-rules and the packs) is
-//! carried beside the crate, where the store reads which kept libraries it has made old.
+//! The key hashes the repo, the one tool a build is cut to and the revision it builds against (the
+//! engine's lint-rules and the packs), and nothing about where a worktree sits, so the worktrees of
+//! one repo at the same revision are one cargo package. A key directory is written for one revision
+//! only, so the lock cargo keeps in it is its resolution of that revision's pins, and a moved
+//! revision is another directory, resolved with no lock from before.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -75,26 +75,31 @@ fn base_from(
 /// Where the generated lint crate's manifest goes: `<base>/<key>/Cargo.toml`,
 /// outside every worktree. Pure apart from reading the repo's git config.
 ///
-/// The revisions it builds against are not in the key: a changed rev rewrites
-/// this one crate, and cargo builds its library over the old one rather than
-/// beside it (see [`revision`]).
+/// `revision` is part of the key (see [`revision`]): a changed rev is another
+/// directory, so a manifest is never rewritten for other pins beside the lock
+/// cargo resolved for the old ones.
 ///
 /// `scope` is the one tool a build is cut to (`None` for the whole content),
 /// and it is part of the key: a build of one tool is not the build of every
 /// lint and tool, and the two must not overwrite each other's generated crate.
-pub(crate) fn lints_manifest_path(base: &Path, cfg: &Config, scope: Option<&str>) -> PathBuf {
+pub(crate) fn lints_manifest_path(
+    base: &Path,
+    cfg: &Config,
+    scope: Option<&str>,
+    revision: &str,
+) -> PathBuf {
     let mock_rel = cfg
         .mock_dir
         .strip_prefix(&cfg.repo_root)
         .unwrap_or(&cfg.mock_dir);
-    let key = lint_crate_key(&repo_identity(&cfg.repo_root), mock_rel, scope);
+    let key = lint_crate_key(&repo_identity(&cfg.repo_root), mock_rel, scope, revision);
     base.join(format!("{key:016x}")).join("Cargo.toml")
 }
 
 /// The revision a build is made at: the engine's lint-rules dependency and the
 /// packs, as cargo will be handed them, a branch already replaced by the rev of
-/// its tip (see [`resolve_packs`]). A kept library of another revision of the
-/// same crate is one the build has made old.
+/// its tip (see [`resolve_packs`]). It is part of the key, so every pin the
+/// generated manifest carries names its directory.
 pub(crate) fn revision(lint_rules_dep: &str, packs: &[(String, String)]) -> String {
     let mut text = format!("{lint_rules_dep}\n");
     for (name, spec) in packs {
@@ -127,8 +132,8 @@ pub(crate) fn resolve_packs(
 
 /// FNV-1a rather than std's hasher, whose output may change between releases:
 /// the key names a directory that outlives the binary that made it.
-fn lint_crate_key(identity: &str, mock_rel: &Path, scope: Option<&str>) -> u64 {
-    let mut text = format!("{identity}\n{}\n", mock_rel.display());
+fn lint_crate_key(identity: &str, mock_rel: &Path, scope: Option<&str>, revision: &str) -> u64 {
+    let mut text = format!("{identity}\n{}\nrev={revision}\n", mock_rel.display());
     if let Some(tool) = scope {
         text.push_str(&format!("scope={tool}\n"));
     }

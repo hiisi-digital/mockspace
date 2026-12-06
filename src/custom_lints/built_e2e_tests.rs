@@ -1,6 +1,7 @@
-//! A repo's generated crate leaves one built library on disk, run for real: a changed lint source
-//! replaces the library in place, a changed revision (the engine's or a pack's) replaces the crate
-//! and its library, and the store keeps the built file by a link, never by a copy.
+//! A repo's generated crate leaves one built library on disk per revision, run for real: a changed
+//! lint source replaces the library in place, a changed revision (the engine's or a pack's) is
+//! another crate in a key directory of its own, the libraries kept at the revision before stay until
+//! they are reaped, and the store keeps a built file by a link, never by a copy.
 //!
 //! `#[ignore]` because each step runs `cargo build` of a release cdylib.
 
@@ -9,9 +10,9 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::custom_lints::store::is_key_name;
 use crate::config::Config;
 use crate::custom_lints::load_in;
+use crate::custom_lints::store::is_key_name;
 
 fn lint_source(name: &str) -> String {
     format!(
@@ -29,7 +30,12 @@ impl CrateLint for Probe {{
 }
 
 fn git(dir: &Path, args: &[&str]) {
-    let ok = Command::new("git").args(args).current_dir(dir).status().unwrap().success();
+    let ok = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .status()
+        .unwrap()
+        .success();
     assert!(ok, "git {args:?}");
 }
 
@@ -39,8 +45,17 @@ fn tree(parent: &Path) -> PathBuf {
     let root = parent.join("clone");
     std::fs::create_dir_all(root.join("mock").join("lints")).unwrap();
     git(&root, &["init", "-q"]);
-    git(&root, &["remote", "add", "origin", "ssh://git@example.invalid/o/built-once.git"]);
-    std::fs::write(root.join("mock").join("mockspace.toml"), "project_name = \"probe\"\n").unwrap();
+    git(&root, &[
+        "remote",
+        "add",
+        "origin",
+        "ssh://git@example.invalid/o/built-once.git",
+    ]);
+    std::fs::write(
+        root.join("mock").join("mockspace.toml"),
+        "project_name = \"probe\"\n",
+    )
+    .unwrap();
     std::fs::write(lint_path(&root.join("mock")), lint_source("first")).unwrap();
     root.join("mock")
 }
@@ -63,9 +78,13 @@ fn dep(spelling: &str) -> String {
 
 /// Load after the trust margin, so the library is kept, read the lint's name, unload.
 fn name_in(cache: &Path, mock: &Path, dep: &str) -> String {
-    std::thread::sleep(crate::custom_lints::depinfo::TRUST_MARGIN + std::time::Duration::from_millis(200));
+    std::thread::sleep(
+        crate::custom_lints::depinfo::TRUST_MARGIN + std::time::Duration::from_millis(200),
+    );
     let cfg = Config::from_dir(mock);
-    let loaded = load_in(cache, &cfg, &mock.join("mockspace.toml"), dep).unwrap().expect("something to load");
+    let loaded = load_in(cache, &cfg, &mock.join("mockspace.toml"), dep)
+        .unwrap()
+        .expect("something to load");
     assert_eq!(loaded.pack.crate_lints.len(), 1);
     loaded.pack.crate_lints[0].name().to_string()
 }
@@ -104,7 +123,11 @@ fn target_of(gen_dir: &Path) -> PathBuf {
         .arg(gen_dir.join("Cargo.toml"))
         .output()
         .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let meta: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     PathBuf::from(meta["target_directory"].as_str().unwrap())
 }
@@ -140,9 +163,11 @@ fn kept(cache: &Path) -> Vec<(PathBuf, Vec<u8>)> {
 
 #[test]
 #[ignore = "the_mockspace_real_cargo_end_to_end_tests_are_ignored_for_th: runs a cargo build"]
-fn a_repo_leaves_one_crate_one_library_and_no_copy_of_it() {
+fn a_repo_leaves_one_crate_per_revision_and_no_copy_of_a_library() {
     // A case beside it that plants a cargo config changes the identity mid-build, and nothing is kept.
-    let _env = crate::custom_lints::store::knobs::PROCESS_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let _env = crate::custom_lints::store::knobs::PROCESS_ENV
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     let cache = tmp.path().join("cache");
     let mock = tree(tmp.path());
@@ -160,22 +185,60 @@ fn a_repo_leaves_one_crate_one_library_and_no_copy_of_it() {
     names.extend(lib_names(&cache));
     for (path, bytes) in &first {
         let now = std::fs::read(path).expect("a library kept at this revision stays");
-        assert!(now == *bytes, "a kept library changed under its name: {}", path.display());
+        assert!(
+            now == *bytes,
+            "a kept library changed under its name: {}",
+            path.display()
+        );
     }
 
-    // A changed revision.
+    // A changed revision: another key directory, so another crate with a lock of its own.
     std::fs::write(lint_path(&mock), lint_source("third")).unwrap();
-    assert_eq!(name_in(&cache, &mock, &dep("/lint-rules/../lint-rules")), "third");
+    assert_eq!(
+        name_in(&cache, &mock, &dep("/lint-rules/../lint-rules")),
+        "third"
+    );
     names.extend(lib_names(&cache));
 
     let dirs = key_dirs(&cache);
-    assert_eq!(dirs.len(), 1, "one generated crate for the repo: {dirs:?}");
-    let target = target_of(&dirs[0]);
-    let in_target = libraries_in_target(&target, &names);
-    assert_eq!(in_target.len(), 1, "one library in the target for {names:?} under {}", target.display());
+    assert_eq!(
+        dirs.len(),
+        2,
+        "one generated crate for each revision: {dirs:?}"
+    );
+    let in_target: BTreeSet<u64> = dirs
+        .iter()
+        .flat_map(|d| libraries_in_target(&target_of(d), &names))
+        .collect();
+    assert_eq!(
+        in_target.len(),
+        2,
+        "one library in the target for each crate, of {names:?}"
+    );
 
+    // Each state of the lint sources at each revision is kept until it is reaped, and the latest
+    // state of each crate is the target's file, not a copy of it.
     let now = kept(&cache);
-    assert_eq!(now.len(), 1, "an older revision is not kept: {:?}", now.iter().map(|k| &k.0).collect::<Vec<_>>());
-    let ino = std::fs::metadata(&now[0].0).unwrap().ino();
-    assert!(in_target.contains(&ino), "the kept library is the target's file, not a copy of it");
+    assert_eq!(
+        now.len(),
+        3,
+        "kept: {:?}",
+        now.iter().map(|k| &k.0).collect::<Vec<_>>()
+    );
+    for (path, bytes) in &first {
+        assert!(
+            now.iter().any(|(p, b)| p == path && b == bytes),
+            "a library kept at the revision before stays: {}",
+            path.display()
+        );
+    }
+    let ino = |p: &Path| std::fs::metadata(p).unwrap().ino();
+    let linked = now
+        .iter()
+        .filter(|(p, _)| in_target.contains(&ino(p)))
+        .count();
+    assert_eq!(
+        linked, 2,
+        "the kept library of each crate's latest build is the target's file"
+    );
 }

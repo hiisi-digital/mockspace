@@ -9,9 +9,12 @@ const PACK: &str = r#"{ git = "https://example.invalid/pack.git", rev = "1111111
 const TIP_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const TIP_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
-/// The manifest path as a run reaches it.
+/// One revision, for the cases about everything in the key but the revision.
+const REVISION: &str = "0123456789abcdef";
+
+/// The manifest path as a run reaches it, at one revision.
 fn path_of(base: &Path, mock: &Path) -> PathBuf {
-    lints_manifest_path(base, &Config::from_dir(mock), None)
+    lints_manifest_path(base, &Config::from_dir(mock), None, REVISION)
 }
 
 /// The revision as a run reaches it: the packs resolved first, once, and the
@@ -22,7 +25,10 @@ fn revision_of(
     packs: &[(String, String)],
     resolve: &dyn Fn(&str, &str) -> Result<String, String>,
 ) -> String {
-    revision(dep, &resolve_packs(packs, &base.join(".pack-pins"), resolve))
+    revision(
+        dep,
+        &resolve_packs(packs, &base.join(".pack-pins"), resolve),
+    )
 }
 
 fn no_remote(_: &str, _: &str) -> Result<String, String> {
@@ -49,18 +55,29 @@ fn a_clone_at_another_path_with_the_same_remote_shares_it_too() {
     let a = consumer("https://example.invalid/o/consumer.git");
     let b = consumer("ssh://git@example.invalid/o/consumer");
     let base = Path::new("/shared");
-    assert_eq!(path_of(base, &a.main.join("mock")), path_of(base, &b.main.join("mock")));
+    assert_eq!(
+        path_of(base, &a.main.join("mock")),
+        path_of(base, &b.main.join("mock"))
+    );
 }
 
 #[test]
-fn a_changed_rev_is_another_revision_of_the_same_crate() {
+fn a_changed_rev_is_another_revision() {
     let base = Path::new("/shared");
     let packs = vec![("pack".to_string(), PACK.to_string())];
     let here = revision_of(base, DEP, &packs, &no_remote);
-    assert_eq!(here, revision_of(base, DEP, &packs, &no_remote), "the control: the same revs are one revision");
+    assert_eq!(
+        here,
+        revision_of(base, DEP, &packs, &no_remote),
+        "the control: the same revs are one revision"
+    );
 
     let engine = DEP.replace("aaaaaaa", "bbbbbbb");
-    assert_ne!(here, revision_of(base, &engine, &packs, &no_remote), "engine rev");
+    assert_ne!(
+        here,
+        revision_of(base, &engine, &packs, &no_remote),
+        "engine rev"
+    );
 
     let moved = vec![("pack".to_string(), PACK.replace("1111111", "2222222"))];
     assert_ne!(here, revision_of(base, DEP, &moved, &no_remote), "pack rev");
@@ -79,10 +96,67 @@ fn a_branch_pack_whose_tip_moved_is_another_revision() {
     // two resolvers are the remote at two moments
     let rev = |tip: &'static str| {
         let base = mockspace_manifest::scratch::tempdir().unwrap();
-        revision_of(base.path(), DEP, &packs, &move |_: &str, _: &str| Ok(tip.to_string()))
+        revision_of(base.path(), DEP, &packs, &move |_: &str, _: &str| {
+            Ok(tip.to_string())
+        })
     };
     assert_ne!(rev(TIP_A), rev(TIP_B));
-    assert_eq!(rev(TIP_A), rev(TIP_A), "the control: the same tip is the same revision");
+    assert_eq!(
+        rev(TIP_A),
+        rev(TIP_A),
+        "the control: the same tip is the same revision"
+    );
+}
+
+/// A key directory is written for one set of pins, so a moved pin names another directory, and the
+/// lock cargo keeps in one is never read for the pins of another.
+#[test]
+fn a_moved_revision_is_another_key_directory() {
+    let c = consumer("ssh://git@example.invalid/o/consumer.git");
+    let cfg = Config::from_dir(&c.main.join("mock"));
+    let base = Path::new("/shared");
+    let packs = vec![("pack".to_string(), PACK.to_string())];
+    let at = |dep: &str, packs: &[(String, String)]| {
+        lints_manifest_path(base, &cfg, None, &revision_of(base, dep, packs, &no_remote))
+    };
+    let here = at(DEP, &packs);
+    assert_eq!(
+        here,
+        at(DEP, &packs),
+        "the control: the same revisions are the same directory"
+    );
+    assert_ne!(
+        here,
+        at(&DEP.replace("aaaaaaa", "bbbbbbb"), &packs),
+        "engine rev"
+    );
+    let moved = vec![("pack".to_string(), PACK.replace("1111111", "2222222"))];
+    assert_ne!(here, at(DEP, &moved), "pack rev");
+
+    let branch = vec![(
+        "pack".to_string(),
+        r#"{ git = "https://example.invalid/pack.git", branch = "dev" }"#.to_string(),
+    )];
+    let at_tip = |tip: &'static str| {
+        let pins = mockspace_manifest::scratch::tempdir().unwrap();
+        let resolve = move |_: &str, _: &str| Ok(tip.to_string());
+        lints_manifest_path(
+            base,
+            &cfg,
+            None,
+            &revision_of(pins.path(), DEP, &branch, &resolve),
+        )
+    };
+    assert_ne!(
+        at_tip(TIP_A),
+        at_tip(TIP_B),
+        "a branch pack whose tip moved"
+    );
+    assert_eq!(
+        at_tip(TIP_A),
+        at_tip(TIP_A),
+        "the control: the same tip is the same directory"
+    );
 }
 
 #[test]
@@ -90,7 +164,10 @@ fn another_consumer_does_not_share_the_manifest_path() {
     let a = consumer("https://example.invalid/o/one.git");
     let b = consumer("https://example.invalid/o/two.git");
     let base = Path::new("/shared");
-    assert_ne!(path_of(base, &a.main.join("mock")), path_of(base, &b.main.join("mock")));
+    assert_ne!(
+        path_of(base, &a.main.join("mock")),
+        path_of(base, &b.main.join("mock"))
+    );
 }
 
 #[test]
@@ -229,20 +306,25 @@ fn a_tool_scoped_build_has_a_manifest_path_of_its_own() {
     let c = consumer("ssh://git@example.invalid/o/consumer.git");
     let cfg = Config::from_dir(&c.main.join("mock"));
     let base = Path::new("/shared");
-    let whole = lints_manifest_path(base, &cfg, None);
-    let add = lints_manifest_path(base, &cfg, Some("ticket-add"));
-    let mv = lints_manifest_path(base, &cfg, Some("ticket-move"));
-    assert_ne!(whole, add, "a scoped build must not overwrite the whole one");
+    let whole = lints_manifest_path(base, &cfg, None, REVISION);
+    let add = lints_manifest_path(base, &cfg, Some("ticket-add"), REVISION);
+    let mv = lints_manifest_path(base, &cfg, Some("ticket-move"), REVISION);
+    assert_ne!(
+        whole, add,
+        "a scoped build must not overwrite the whole one"
+    );
     assert_ne!(add, mv, "two scopes are two builds");
 }
 
 #[test]
-fn a_whole_build_has_the_key_of_its_repo_alone() {
+fn a_whole_build_has_the_key_of_its_repo_and_its_revision() {
     // The key names a directory that outlives the binary. A golden value, so a change to the text it hashes
     // is a failure here and not a quietly orphaned build per repository.
-    let key = lint_crate_key("remote:example.invalid/o/consumer", Path::new("mock"), None);
+    let identity = "remote:example.invalid/o/consumer";
+    let key = lint_crate_key(identity, Path::new("mock"), None, REVISION);
     assert_eq!(format!("{key:016x}"), GOLDEN_WHOLE_KEY);
-    let scoped = lint_crate_key("remote:example.invalid/o/consumer", Path::new("mock"), Some("t"));
+    let scoped = lint_crate_key(identity, Path::new("mock"), Some("t"), REVISION);
     assert_ne!(key, scoped);
 }
-const GOLDEN_WHOLE_KEY: &str = "115bd267c20b34cb"; // fnv1a of the key text, computed apart from the code
+// fnv1a of "remote:example.invalid/o/consumer\nmock\nrev=0123456789abcdef\n", computed apart from the code
+const GOLDEN_WHOLE_KEY: &str = "7d08e9889f649867";
