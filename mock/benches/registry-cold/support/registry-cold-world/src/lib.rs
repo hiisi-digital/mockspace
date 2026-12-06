@@ -7,7 +7,11 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Mutex, OnceLock};
 
-use mockspace::lint::verdicts::DiskVerdicts;
+/// The engine's verdict store, its own source compiled here, so the warm arm opens and reads the
+/// store a run of the engine does.
+#[path = "../../../../../../src/lint/verdicts.rs"]
+pub mod verdicts;
+
 use mockspace_registry::{
     Env,
     Kinds,
@@ -18,6 +22,7 @@ use mockspace_registry::{
     load_registry_kept,
 };
 use mockspace_verdicts::VerdictCache;
+use verdicts::DiskVerdicts;
 
 /// A generated project: its repository, its mock directory, where its verdict store is kept, the
 /// config's text, and how many rows the registry holds.
