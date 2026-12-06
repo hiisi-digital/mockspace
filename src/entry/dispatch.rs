@@ -208,16 +208,16 @@ fn subcommand_args<'a>(args: &'a [String], subcmd: &str) -> Vec<&'a str> {
 /// actually happened: a pack pinned to a branch that stopped moving keeps
 /// resolving cleanly to an old head while the engine moves on, so the two
 /// drift apart with nothing in either repository looking wrong.
+///
+/// What the build reported comes last, because a reader who keeps only the end of the output has
+/// to read what failed there and not the list of causes. The two-copies cause is listed only
+/// where the report says cargo printed it: it used to be listed for every failure, and a pack
+/// repository cargo could not read was read as that.
 fn explain_lint_load_failure(cfg: &Config, err: &impl std::fmt::Display) -> String {
+    let report = err.to_string();
     let mut s = String::new();
     s.push_str("this repo's custom lints could not be built, so no lint below\n");
-    s.push_str("them ran. Nothing was checked.\n\n");
-    s.push_str("  the build reported:\n");
-    for line in err.to_string().lines() {
-        s.push_str("    ");
-        s.push_str(line);
-        s.push('\n');
-    }
+    s.push_str("them ran. Nothing was checked.\n");
     s.push_str("\n  declared in:\n    ");
     s.push_str(&cfg.config_path.display().to_string());
     s.push_str("\n\n  what to check, most likely first:\n");
@@ -236,13 +236,23 @@ fn explain_lint_load_failure(cfg: &Config, err: &impl std::fmt::Display) -> Stri
         "    - a local lint in this repo's lints directory still on an older\n\
          \x20     trait shape than the engine expects.\n",
     );
-    s.push_str(
-        "    - `E0308` between `LintPack` and `LintPack` at one line, which is\n\
-         \x20     two copies of `mockspace-lint-rules` in one graph rather than\n\
-         \x20     anything in the source it names. Running again is the fix: the\n\
-         \x20     patch that collapses them is built from cargo's checkout of\n\
-         \x20     lint-rules, and this run is what extracted it.\n",
-    );
+    if report.contains(crate::custom_lints::TWO_COPIES_FOUND) {
+        s.push_str(
+            "    - `E0308` between `LintPack` and `LintPack`, which cargo printed.\n\
+             \x20     It is two copies of `mockspace-lint-rules` in one graph rather\n\
+             \x20     than anything in the source it names. The `[patch]` of the\n\
+             \x20     generated manifest holds them to one when it finds cargo's\n\
+             \x20     checkout of the engine's revision, so look for a pack or a tool\n\
+             \x20     naming the engine's repository by a url that is neither its\n\
+             \x20     `https://` nor its `ssh://git@` form.\n",
+        );
+    }
+    s.push_str("\n  the build reported:\n");
+    for line in report.lines() {
+        s.push_str("    ");
+        s.push_str(line);
+        s.push('\n');
+    }
     s
 }
 
@@ -1896,6 +1906,47 @@ mod tests {
             .find("package name")
             .expect("key-mismatch cause present");
         assert!(stale < key, "the stale-branch cause should lead: {msg}");
+    }
+
+    /// A pack repository cargo cannot read fails the build with nothing to do with two copies of
+    /// the lint rules. The message must not list that cause as if it had been seen, and must end
+    /// with what cargo wrote, so a reader keeping the last lines of the output reads the 401.
+    #[test]
+    fn a_report_that_prints_no_two_copies_lists_none() {
+        let cfg = Config::from_dir(Path::new("/nowhere"));
+        let report = "building the custom-lint cdylib failed; the last lines cargo wrote:\n  \
+                      Caused by:\n    failed to receive HTTP 200 response: got 401";
+        let msg = explain_lint_load_failure(&cfg, &report);
+
+        assert!(!msg.contains("E0308"), "a cause nobody printed is listed: {msg}");
+        assert!(
+            msg.trim_end().ends_with("failed to receive HTTP 200 response: got 401"),
+            "the message does not end with what the build reported: {msg}"
+        );
+    }
+
+    /// The control for the case above: where cargo did print the mismatch, the cause is listed,
+    /// with the patch that is meant to prevent it, and running again is not offered as the fix.
+    #[test]
+    fn the_two_copies_cause_is_listed_where_cargo_printed_it() {
+        let cfg = Config::from_dir(Path::new("/nowhere"));
+        let report = format!(
+            "building the custom-lint cdylib failed; the last lines cargo wrote:\n  \
+             error: could not compile `mockspace-lints` (lib)\n{}",
+            crate::custom_lints::TWO_COPIES_FOUND
+        );
+        let msg = explain_lint_load_failure(&cfg, &report);
+
+        assert!(msg.contains("E0308"), "a cause cargo printed is not listed: {msg}");
+        assert!(msg.contains("[patch]"), "the patch that prevents it is not named: {msg}");
+        assert!(
+            !msg.to_lowercase().contains("running again"),
+            "running again is offered as a fix: {msg}"
+        );
+        assert!(
+            msg.trim_end().ends_with(crate::custom_lints::TWO_COPIES_FOUND),
+            "the message does not end with what the build reported: {msg}"
+        );
     }
 
     /// Everything after the subcommand reaches it, flags included.

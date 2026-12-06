@@ -127,8 +127,78 @@ fn the_lint_crates_own_warnings_and_every_other_line_pass() {
 fn the_relay_passes_bytes_through_and_survives_a_line_that_is_not_text() {
     let input: &[u8] = b"first\n\xff\xfe not text\nwarning: engine-hash@0.0.0: held back\nlast\n";
     let mut out = Vec::new();
-    relay_stderr(input, &mut out, OWN).unwrap();
+    relay_stderr(input, &mut out, OWN, &mut StderrDigest::default()).unwrap();
     assert_eq!(out, b"first\n\xff\xfe not text\nlast\n".to_vec());
+}
+
+/// The report is the last lines cargo wrote, so the first of a long output are gone and the end of
+/// it is what is read; a blank line takes no place in it, and a colour code is not in the text.
+#[test]
+fn the_digest_keeps_the_last_lines_and_no_blank_ones() {
+    let mut digest = StderrDigest::default();
+    for n in 0 .. TAIL_LINES + 5 {
+        digest.feed(&format!("\x1b[1mline {n}\x1b[0m"));
+        digest.feed("   ");
+    }
+    let report = digest.report();
+    let last = TAIL_LINES + 4;
+    assert!(report.ends_with(&format!("line {last}")), "{report}");
+    assert!(report.contains(&format!("line {}", last + 1 - TAIL_LINES)), "{report}");
+    assert!(!report.contains(&format!("line {}", last - TAIL_LINES)), "{report}");
+    assert!(!report.contains('\x1b'), "{report}");
+    assert_eq!(report.lines().count(), TAIL_LINES + 1, "{report}");
+}
+
+/// Two copies of the lint rules are reported only where cargo printed both the mismatch and the
+/// type; either alone, which other errors make, is not it.
+#[test]
+fn two_copies_are_found_only_where_both_lines_were_printed() {
+    let found = |lines: &[&str]| {
+        let mut digest = StderrDigest::default();
+        for line in lines {
+            digest.feed(line);
+        }
+        digest.report().contains(TWO_COPIES_FOUND)
+    };
+    let mismatch = "\x1b[1m\x1b[38;5;9merror[E0308]\x1b[0m: mismatched types";
+    let pack = "  = note: `LintPack` and `LintPack` have similar names, but are actually distinct types";
+    assert!(found(&[mismatch, pack]));
+    assert!(!found(&[mismatch]), "the mismatch alone is not two copies");
+    assert!(!found(&[pack]), "the type alone is not two copies");
+    assert!(!found(&["error: failed to get `x` as a dependency"]));
+}
+
+/// A build that fails reports what cargo wrote, not that cargo wrote something above. The manifest
+/// has one dependency, a path that does not exist, so cargo stops at resolving and nothing is
+/// fetched or compiled.
+#[test]
+fn a_failed_build_reports_what_cargo_wrote() {
+    let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+    let gen_dir = tmp.path().join("gen");
+    std::fs::create_dir_all(gen_dir.join("src")).unwrap();
+    std::fs::write(gen_dir.join("src").join("lib.rs"), "").unwrap();
+    let missing = tmp.path().join("no-such-dependency-dir");
+    std::fs::write(
+        gen_dir.join("Cargo.toml"),
+        format!(
+            "[workspace]\n\n[package]\nname = \"probe-fails\"\nversion = \"0.0.0\"\n\
+             edition = \"2024\"\n\n[lib]\ncrate-type = [\"cdylib\"]\n\n[dependencies]\n\
+             absent = {{ path = {} }}\n",
+            mockspace_manifest::toml_text::basic_string(&missing.display().to_string())
+        ),
+    )
+    .unwrap();
+
+    let err = build_cdylib(&gen_dir, "probe-fails", &[])
+        .err()
+        .expect("a dependency that does not exist cannot build");
+
+    assert!(
+        err.contains("no-such-dependency-dir"),
+        "the error names nothing cargo said: {err}"
+    );
+    // the control: nothing here is two copies of anything, and the report must not say so
+    assert!(!err.contains("E0308"), "the report claims a cause cargo did not print: {err}");
 }
 
 /// `--color always` reaches cargo only where the output it relays goes to a
