@@ -15,10 +15,15 @@ pub(crate) fn head(dir: &Path) -> String {
 
 /// The source cargo resolves the package `name` to for the crate at `dir`, asked of `cargo
 /// metadata`, which writes the crate's lock as it resolves.
-pub(crate) fn resolved_source(dir: &Path, name: &str) -> String {
+///
+/// Cargo's home is `cargo-home` under `tmp`, the calling test's temporary directory, so what cargo
+/// fetches from a local repository is written there and goes with it, and never into the cargo home
+/// of the machine the test runs on.
+pub(crate) fn resolved_source(tmp: &Path, dir: &Path, name: &str) -> String {
     let out = Command::new("cargo")
         .args(["metadata", "--format-version", "1", "--manifest-path"])
         .arg(dir.join("Cargo.toml"))
+        .env("CARGO_HOME", tmp.join("cargo-home"))
         .output()
         .expect("cargo runs");
     assert!(

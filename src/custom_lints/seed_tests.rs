@@ -88,8 +88,8 @@ fn commit(repo: &Path, version: &str) -> String {
     head(repo)
 }
 
-fn dep_source(gen_dir: &Path) -> String {
-    resolved_source(gen_dir, "dep")
+fn dep_source(tmp: &Path, gen_dir: &Path) -> String {
+    resolved_source(tmp, gen_dir, "dep")
 }
 
 /// A moved pin in the consumer's lock is a moved member source, which the identity digests, so the
@@ -123,12 +123,12 @@ fn a_moved_consumer_pin_moves_the_resolution_the_identity_reads() {
     std::fs::write(gen_dir.join("Cargo.lock"), lock(&second, "0.1.1")).unwrap();
     std::fs::write(&consumer, lock(&first, "0.1.0")).unwrap();
     follow_consumer_lock(&gen_dir, &consumer).unwrap();
-    let pinned_first = dep_source(&gen_dir);
+    let pinned_first = dep_source(tmp.path(), &gen_dir);
     assert!(pinned_first.ends_with(&first), "{pinned_first}");
 
     std::fs::write(&consumer, lock(&second, "0.1.1")).unwrap();
     follow_consumer_lock(&gen_dir, &consumer).unwrap();
-    let pinned_second = dep_source(&gen_dir);
+    let pinned_second = dep_source(tmp.path(), &gen_dir);
     assert!(pinned_second.ends_with(&second), "{pinned_second}");
     assert_ne!(pinned_first, pinned_second);
 }

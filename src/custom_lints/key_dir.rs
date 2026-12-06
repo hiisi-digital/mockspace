@@ -6,9 +6,18 @@
 //! The key directory one build is made in: named by the revisions it builds against, held locked,
 //! its crate written for those revisions and its lock seeded.
 //!
-//! Every pin the manifest carries is in the key (`store::revision`), so a directory is only ever
-//! written for one set of pins, and the `Cargo.lock` cargo keeps there is its resolution of those.
-//! A moved pin is another directory, which cargo resolves with no lock from before.
+//! The key carries the engine's lint-rules dependency and each pack as cargo is handed it, a branch
+//! replaced by the rev of its tip (`store::revision`). A pack given by `path` is in it as that path
+//! and a tool crate is not in it at all, so nothing their own manifests pin is in any key. A moved
+//! revision of the engine or of a pack is another directory.
+//!
+//! A new directory starts from the consumer's `Cargo.lock` where the consumer has one
+//! (`seed::follow_consumer_lock`), and from no lock where it has none; cargo then keeps its own lock
+//! there. A branch dependency stays where that lock put it, at the consumer's pin where the
+//! consumer's lock holds the package, in the directory of a moved revision as much as in the first.
+//! That lock, or the tip where no lock holds the package yet, is all that decides the branch
+//! dependencies of a path pack and of a tool, and those a pack takes on the engine's own
+//! repository; the `[patch]` holds only lint-rules at the engine's revision (`patch`).
 //!
 //! One directory rewritten for every revision kept the lock of the first: cargo re-resolves a pack
 //! whose rev moved and keeps each branch dependency below it where the lock pinned it, so the pack

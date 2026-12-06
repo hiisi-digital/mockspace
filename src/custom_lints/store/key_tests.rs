@@ -159,6 +159,56 @@ fn a_moved_revision_is_another_key_directory() {
     );
 }
 
+/// A limit of the key: a pack given by `path` is in it as that path, so what the pack's own manifest
+/// pins moves no key directory, and the pack's branch dependencies are held by that directory's lock
+/// alone.
+#[test]
+fn a_path_packs_own_manifest_is_not_in_the_key() {
+    let c = consumer("ssh://git@example.invalid/o/consumer.git");
+    let cfg = Config::from_dir(&c.main.join("mock"));
+    let base = Path::new("/shared");
+    let pack_at = |dir: &str| {
+        let pack = c.main.join(dir);
+        std::fs::create_dir_all(&pack).unwrap();
+        let spec = format!(
+            "{{ path = {} }}",
+            mockspace_manifest::toml_text::basic_string(&pack.display().to_string())
+        );
+        (pack, vec![("pack".to_string(), spec)])
+    };
+    let pins = |pack: &Path, dep: &str| {
+        std::fs::write(
+            pack.join("Cargo.toml"),
+            format!(
+                "[package]\nname = \"pack\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n\
+                 [dependencies]\nmockspace-registry = {dep}\n"
+            ),
+        )
+        .unwrap();
+    };
+    let at = |packs: &[(String, String)]| {
+        lints_manifest_path(base, &cfg, None, &revision_of(base, DEP, packs, &no_remote))
+    };
+    let (pack, packs) = pack_at("pack");
+
+    pins(&pack, r#"{ git = "https://example.invalid/m.git", branch = "dev" }"#);
+    let here = at(&packs);
+    pins(&pack, r#"{ git = "https://example.invalid/m.git", rev = "2222222" }"#);
+    assert_eq!(
+        here,
+        at(&packs),
+        "a path pack whose own manifest moved its pin named another key directory"
+    );
+
+    let (elsewhere, moved) = pack_at("pack-elsewhere");
+    pins(&elsewhere, r#"{ git = "https://example.invalid/m.git", rev = "2222222" }"#);
+    assert_ne!(
+        here,
+        at(&moved),
+        "the control: a pack at another path is another key directory"
+    );
+}
+
 #[test]
 fn another_consumer_does_not_share_the_manifest_path() {
     let a = consumer("https://example.invalid/o/one.git");
