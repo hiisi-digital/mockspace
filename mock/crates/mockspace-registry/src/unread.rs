@@ -42,21 +42,29 @@ impl<'t> Placeholder<'t> {
 /// indentation. On any other line, a code span, a run of backticks closed by the next run of the
 /// same length on that line, a run after an escape opening none; and a placeholder whose opening
 /// braces follow an escape, an odd run of backslashes.
+///
+/// A run a line leaves open may open a span that closes on a later line, and a run there would then
+/// close it rather than open one: a line after one that left a run open, up to the next blank line
+/// or fenced block, has no code span, so a span is never taken where another reading has none.
 #[must_use]
 pub fn placeholders(text: &str) -> Vec<Placeholder<'_>> {
     let lines = lines_of(text);
     let fenced = fenced(text, &lines);
     let mut out = Vec::new();
+    let mut spans_hold = true;
     for (index, line) in lines.iter().enumerate() {
-        if fenced[index] {
+        let body = &text[line.clone()];
+        if fenced[index] || body.trim().is_empty() {
+            spans_hold = true;
             continue;
         }
-        let body = &text[line.clone()];
+        let (open, left_open) =
+            if spans_hold { without_code_spans(body) } else { (body.to_string(), false) };
+        spans_hold &= !left_open;
         if !body.contains("{{") {
             continue;
         }
         let number = u32::try_from(index + 1).unwrap_or(u32::MAX);
-        let open = without_code_spans(body);
         for (span, _) in crate::placeholder_spans(&open) {
             if escaped(&body[.. span.start]) {
                 continue;
@@ -142,10 +150,11 @@ fn escaped(before: &str) -> bool {
 }
 
 /// `line` with each code span on it blanked, byte for byte, so a placeholder found in it stands
-/// where it stands in the line.
-fn without_code_spans(line: &str) -> String {
+/// where it stands in the line, and whether a run on it, not escaped, closes on no later byte of it.
+fn without_code_spans(line: &str) -> (String, bool) {
     let b = line.as_bytes();
     let mut out = b.to_vec();
+    let mut left_open = false;
     let mut at = 0;
     while at < b.len() {
         if b[at] != b'`' {
@@ -163,11 +172,17 @@ fn without_code_spans(line: &str) -> String {
                 out[span.clone()].iter_mut().for_each(|c| *c = b' ');
                 at = span.end;
             },
-            None => at += n,
+            None => {
+                left_open = true;
+                at += n;
+            },
         }
     }
     // only ASCII bytes were replaced, by ASCII, so the text is UTF-8 still
-    String::from_utf8(out).unwrap_or_else(|_| line.to_string())
+    (
+        String::from_utf8(out).unwrap_or_else(|_| line.to_string()),
+        left_open,
+    )
 }
 
 /// Where in `rest` a run of exactly `n` backticks starts, if one does.

@@ -146,6 +146,21 @@ const TABLE: &[(&str, &str, &[&str])] = &[
     ("three backslashes", "a \\\\\\{{ x::three }} b", &[]),
     ("a placeholder over two lines", "a {{ x::\nsplit }} b", &[]),
     (
+        "a span of the line before closing on this one",
+        "a `open\nclose` {{ x::carried }} `a` `b`",
+        &["x::carried"],
+    ),
+    (
+        "a line two after an open run",
+        "a `open\nb\nc `{{ x::later }}` d",
+        &["x::later"],
+    ),
+    (
+        "a span past the blank line after an open run",
+        "a `open\n\nc `{{ x::past }}` d",
+        &[],
+    ),
+    (
         "a line ending in a carriage return",
         "a {{ x::crlf }}\r\nb",
         &["x::crlf"],
