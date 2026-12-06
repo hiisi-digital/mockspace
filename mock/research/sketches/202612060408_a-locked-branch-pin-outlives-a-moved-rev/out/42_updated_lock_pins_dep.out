@@ -1,0 +1,5 @@
+$ grep -A2 ^name = "dep" <sketch>/work/key/Cargo.lock
+name = "dep"
+version = "0.1.0"
+source = "git+file://<sketch>/work/dep?branch=dev#ec80c1b3a26935ac43cccae47e6baba14a942f2e"
+exit: 0

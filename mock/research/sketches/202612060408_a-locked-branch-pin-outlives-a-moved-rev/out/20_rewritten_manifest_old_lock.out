@@ -1,0 +1,10 @@
+$ cargo +nightly-2026-05-28 check --quiet --manifest-path <sketch>/work/key/Cargo.toml
+error[E0425]: cannot find function `new` in crate `dep`
+ --> <sketch>/work/cargo-home/git/checkouts/pack-aa0a255b970d49e1/7bc620b/lib.rs:1:22
+  |
+1 | pub fn call() { dep::new() }
+  |                      ^^^ not found in `dep`
+
+For more information about this error, try `rustc --explain E0425`.
+error: could not compile `pack` (lib) due to 1 previous error
+exit: 101
