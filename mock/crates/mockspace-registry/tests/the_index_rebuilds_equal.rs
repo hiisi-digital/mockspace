@@ -7,7 +7,8 @@
 //! a kept index equals the registry loaded from nothing, after any run of edits of the sources.
 //!
 //! Held over generated worlds, not chosen cases. Each seed makes a work tree of row files of three
-//! kinds, their headers written in every spelling the design reads as one kind, some rows sharing
+//! kinds, their headers written in every spelling the design reads as one kind, some files opening
+//! with a byte order mark, some rows sharing
 //! an id, some citing others, some files unreadable, and then edits it step by step: a file
 //! rewritten and staged or left unstaged, added, left untracked, deleted, renamed by git with the
 //! same bytes, flagged skip-worktree or assume-unchanged and then edited or taken off the disk,
@@ -240,15 +241,18 @@ fn row(d: &mut Draw) -> String {
     }
 }
 
-/// The text of one file: rows, or now and then bytes no carrier reads.
+/// The text of one file: rows, now and then opening with a byte order mark, or now and then bytes
+/// no carrier reads.
 fn file(d: &mut Draw) -> String {
     if d.below(9) == 0 {
         return "[[k_zero]\nid = ".to_string();
     }
-    (0 .. 1 + d.below(3))
+    let mark = if d.below(4) == 0 { "\u{feff}" } else { "" };
+    let rows = (0 .. 1 + d.below(3))
         .map(|_| row(d))
         .collect::<Vec<_>>()
-        .join("\n")
+        .join("\n");
+    format!("{mark}{rows}")
 }
 
 const NAMES: [&str; 6] = ["f0.toml", "f1.toml", "s/f2.toml", "s/f3.toml", "s/t/f4.toml", "f5.toml"];

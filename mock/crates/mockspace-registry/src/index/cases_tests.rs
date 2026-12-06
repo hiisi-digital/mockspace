@@ -378,6 +378,12 @@ fn a_partial_load_takes_every_spelling_of_a_wanted_header_through_the_index_and_
             &format!("[[{s}]]\nid = \"z{i}\"\ntitle = \"Z\"\n"),
         );
     }
+    // a first header after a byte order mark, which the carrier's parser skips
+    put(
+        &top,
+        "marked.toml",
+        "\u{feff}[[k_zero]]\nid = \"marked\"\ntitle = \"M\"\n",
+    );
     put(&top, "one.toml", "[[k_one]]\nid = \"o\"\ntitle = \"O\"\n");
     git(&top, &["add", "-A"]);
     let k = kinds(SPELLED);
@@ -389,7 +395,7 @@ fn a_partial_load_takes_every_spelling_of_a_wanted_header_through_the_index_and_
         .filter(|id| id.starts_with("k_zero::"))
         .map(String::from)
         .collect();
-    assert_eq!(want.len(), spellings.len(), "{want:?}");
+    assert_eq!(want.len(), spellings.len() + 1, "{want:?}");
     load_registry_kept(&stores, &k, None, Some(&keeper)).unwrap();
     let wanted: BTreeSet<String> = ["k_zero".to_string()].into();
     let partial = |kept: Option<&Keeper>| {
