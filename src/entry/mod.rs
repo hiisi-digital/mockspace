@@ -53,6 +53,7 @@ mod subcmd;
 mod test;
 pub(crate) mod test_benches;
 pub(crate) mod test_lints;
+pub(crate) mod test_route;
 pub(crate) use subcmd::*;
 mod resolve;
 pub(crate) mod rows_gate;

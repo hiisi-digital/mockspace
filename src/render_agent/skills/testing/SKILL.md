@@ -37,7 +37,10 @@
 - `--cheap` defers every heavy test that has passed before; deferred members stay owing them.
 - `-p <member>` and `--workspace` choose members as in cargo.
 - `--debug=<crate,...>` builds those with symbols and runs them; `--no-debug` gives none. Members build without debug info otherwise, except a member whose tests failed last time.
-- Everything else after `test` goes to cargo: `cargo mock test --release`, `cargo mock test -- --nocapture`.
+- A word cargo reads goes to cargo: `cargo mock test --release`, `cargo mock test -- --nocapture`. A word only nextest reads (`--retries`, `--no-capture`, `--max-fail`, `-P`) goes to a nextest run and to no `cargo test`; a tree under plain cargo says which word it left out, and where no tree is under nextest the word is refused before anything runs.
+- `--profile <name>` is cargo's profile under either runner (given to nextest as `--cargo-profile`; nextest's own is `-P` or `NEXTEST_PROFILE`). The four spellings record under one flavour. A named profile reaches a tool, lint or bench tree only where its own manifest or a cargo configuration declares it; the others run in their own test profile and say so. `--release` reaches every tree.
+- Every `cargo test` the verb starts is given `--no-fail-fast` unless you gave it, so a failed binary does not stop the ones after it.
+- `cargo mock bench test [<name>...]` runs `cargo test` in each bench crate a name selects, reads each run as one stream split at `Running <target>` and `Doc-tests`, and counts a binary that aborts, exits midway or ends with no `test result:` line as `aborted`; a flag that takes a value takes the next word as it.
 - `cargo mock help test` is the full text.
 
 ## Configuration

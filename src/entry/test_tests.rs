@@ -221,13 +221,14 @@ fn a_plain_run_gets_the_generated_config_before_the_callers_flags() {
         "/t",
         "--config",
         "/w/mock/target/state/cargo.toml",
+        "--no-fail-fast",
         "--config",
         "x=1",
         "--",
         "--nocapture"
     ]);
     let without = argv(&plain_command(Path::new("."), None, None, &["--release"]));
-    assert_eq!(without, ["test", "--release"]);
+    assert_eq!(without, ["test", "--no-fail-fast", "--release"]);
 }
 
 fn words(a: &[&str]) -> Vec<String> {
@@ -322,6 +323,33 @@ fn the_copy_is_tested_with_the_locked_flag() {
     // but a `--locked` after the separator is a test binary's word, and the flag is still added
     let after = args_of(&test_lints::lints_command(&dir, None, &["--", "--locked"]));
     assert_eq!(after.iter().filter(|w| *w == "--locked").count(), 2, "{after:?}");
+}
+
+/// Every `cargo test` the verb starts is given `--no-fail-fast` once, ahead of a
+/// `--` of the caller's, and not at all where the caller gave it: cargo refuses it
+/// twice. A `--no-fail-fast` after the separator is a test binary's word, and the
+/// verb's is still given. The lints tree is one of the commands, since it is run
+/// through the same function.
+#[test]
+fn every_cargo_test_the_verb_starts_is_given_no_fail_fast_once() {
+    let dir = PathBuf::from("/work/mock/tools/x");
+    let count = |args: &[&str]| {
+        let cmd = args_of(&plain_command(&dir, None, None, args));
+        let n = cmd.iter().filter(|w| *w == "--no-fail-fast").count();
+        (n, cmd)
+    };
+    let (n, cmd) = count(&[]);
+    assert_eq!(n, 1, "{cmd:?}");
+    let (n, cmd) = count(&["--release"]);
+    assert_eq!(n, 1, "{cmd:?}");
+    let (n, cmd) = count(&["--no-fail-fast", "--release"]);
+    assert_eq!(n, 1, "the caller's own is the only one: {cmd:?}");
+    let (n, cmd) = count(&["--", "--no-fail-fast"]);
+    assert_eq!(n, 2, "after the separator it is a test binary's: {cmd:?}");
+    let at = |cmd: &[String], w: &str| cmd.iter().position(|a| a == w).unwrap();
+    assert!(at(&cmd, "--no-fail-fast") < at(&cmd, "--"), "the verb's is ahead of the separator: {cmd:?}");
+    let lints = args_of(&test_lints::lints_command(&dir, None, &["--release"]));
+    assert_eq!(lints.iter().filter(|w| *w == "--no-fail-fast").count(), 1, "{lints:?}");
 }
 
 #[test]

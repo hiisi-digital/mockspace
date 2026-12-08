@@ -63,6 +63,7 @@ use crate::config::Config;
 use crate::entry::cargo_gate::workspace::{self, Located};
 use crate::entry::test_benches;
 use crate::entry::test_lints;
+use crate::entry::test_route;
 
 /// One tree, its label, and where its manifest lives.
 struct Tree {
@@ -253,6 +254,31 @@ pub fn run(cfg: &Config, copy: Option<&Path>, args: &[&str]) -> ExitCode {
         eprintln!("mock test: every member was excluded and nothing of the members was run");
     }
 
+    // A word only nextest reads goes to a nextest run and to no `cargo test`, which refuses
+    // it. Where no tree of the run is under nextest there is nowhere for it to go, and the run
+    // is refused before anything starts.
+    let words: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+    let nextest_words = test_route::nextest_only_words(&inv);
+    if !nextest_words.is_empty() {
+        let why = if inv.plain {
+            Some("`--plain` runs every tree under cargo test")
+        } else if !trees.iter().any(|t| t.members) {
+            Some("the run has no members tree")
+        } else if !crate::suite::nextest::installed(&cfg.mock_dir) {
+            Some("cargo-nextest is not installed")
+        } else {
+            None
+        };
+        if let Some(why) = why {
+            eprintln!(
+                "mock test: {} is read only by cargo-nextest, and no tree of this run is under it \
+                 ({why}), so nothing was run",
+                nextest_words.join(", ")
+            );
+            return ExitCode::FAILURE;
+        }
+    }
+
     // A benches tree left out because it passed at these inputs is not an empty
     // run: there was something to test and it stands.
     let benches_stand = matches!(
@@ -303,7 +329,13 @@ pub fn run(cfg: &Config, copy: Option<&Path>, args: &[&str]) -> ExitCode {
         } else {
             None
         };
-        let named = with_members_named(&t.packages, &inv.packages, &inv.exclude, args);
+        // Under plain cargo the tree is given what cargo reads, and says what it was not.
+        let given = test_route::plain(&t.dir, t.members, &words);
+        for note in &given.notes {
+            println!("    ({note})");
+        }
+        let given: Vec<&str> = given.words.iter().map(String::as_str).collect();
+        let named = with_members_named(&t.packages, &inv.packages, &inv.exclude, &given);
         let named: Vec<&str> = named.iter().map(String::as_str).collect();
         let ok = if t.what == test_lints::WHAT {
             test_lints::run_copy(&t.dir, redirect_for(t, shared.as_ref()), &named)
@@ -334,11 +366,21 @@ pub fn run(cfg: &Config, copy: Option<&Path>, args: &[&str]) -> ExitCode {
         let before = test_benches::digest(&cfg.repo_root, &cfg.mock_dir, &bench_dir);
         println!("\n=== benches : {} ===", bench_dir.display());
         println!("    (compiled per arm with generated manifests, never a member)");
-        if crate::bench::cmd(cfg, &["test"]) != ExitCode::SUCCESS {
+        // `--release` and a profile the tree knows reach it, and nothing else of the line.
+        let given = test_route::bench(&bench_dir, &words);
+        for note in &given.notes {
+            println!("    ({note})");
+        }
+        let mut bench_args: Vec<&str> = vec!["test"];
+        bench_args.extend(given.words.iter().map(String::as_str));
+        if crate::bench::cmd(cfg, &bench_args) != ExitCode::SUCCESS {
             failed.push(format!("benches at {}", bench_dir.display()));
         } else {
             let after = test_benches::digest(&cfg.repo_root, &cfg.mock_dir, &bench_dir);
-            if test_benches::recordable(before.as_deref(), after.as_deref())
+            // A pass in a profile of the caller's is not a pass of the benches as a bare run
+            // builds them, so it is not recorded as one.
+            if given.words.is_empty()
+                && test_benches::recordable(before.as_deref(), after.as_deref())
                 && let Some(d) = after
             {
                 test_benches::record_green(&cfg.mock_dir, &d);
@@ -431,6 +473,13 @@ pub(super) fn plain_command(
     }
     if let Some(c) = cargo_config {
         cmd.arg("--config").arg(c);
+    }
+    // A failed binary does not stop the ones after it, as under nextest, unless the caller gave
+    // the word themselves: cargo refuses it twice. Before the caller's words, so a `--` of theirs
+    // still separates cargo's flags from the test binaries'.
+    let given = args.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+    if !crate::suite::flags::says_when_to_stop(crate::suite::flags::Runner::Cargo, &given) {
+        cmd.arg("--no-fail-fast");
     }
     cmd.args(args);
     cmd
