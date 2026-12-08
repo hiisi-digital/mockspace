@@ -1,5 +1,7 @@
 # Evidence for the `mock bench test` subcommand
 
+Recorded outputs here are cut of the machine's paths: `<scratch>` stands for a scratch directory.
+
 Committed artifacts backing `mock/research/202608180722_bench-tree-test-discovery-findings.md`.
 
 - `01_parse_bug_repro.txt`: the negative-control reproduction of the parser bug

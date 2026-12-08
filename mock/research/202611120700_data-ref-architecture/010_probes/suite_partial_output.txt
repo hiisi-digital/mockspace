@@ -106,13 +106,13 @@ warning: `mockspace` (test "crate_readme_rules") generated 4 warnings
 warning: `mockspace` (test "generation_idempotent") generated 4 warnings
 warning: `mockspace` (lib test) generated 4 warnings (2 duplicates)
     Finished `test` profile [unoptimized] target(s) in 24.09s
-     Running unittests src/lib.rs (/home/user/target/debug/deps/bitwise_rotate-f0e9584f1094210c)
+     Running unittests src/lib.rs (target/debug/deps/bitwise_rotate-f0e9584f1094210c)
 
 running 0 tests
 
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running unittests src/lib.rs (/home/user/target/debug/deps/cargo_mock-760dd1999b4f77b4)
+     Running unittests src/lib.rs (target/debug/deps/cargo_mock-760dd1999b4f77b4)
 
 running 13 tests
 test tests::a_local_engine_gets_a_path_dep_and_never_a_git_one ... ok
@@ -131,19 +131,19 @@ test tests::the_alias_check_reports_the_file_it_found_it_in ... ok
 
 test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running unittests src/bin/cargo-mock.rs (/home/user/target/debug/deps/cargo_mock-7567c5f00cc46eb7)
+     Running unittests src/bin/cargo-mock.rs (target/debug/deps/cargo_mock-7567c5f00cc46eb7)
 
 running 0 tests
 
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running unittests src/bin/mock.rs (/home/user/target/debug/deps/mock-7ad138fb031dfd8f)
+     Running unittests src/bin/mock.rs (target/debug/deps/mock-7ad138fb031dfd8f)
 
 running 0 tests
 
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running tests/from_any_directory.rs (/home/user/target/debug/deps/from_any_directory-739d08306fa68fe6)
+     Running tests/from_any_directory.rs (target/debug/deps/from_any_directory-739d08306fa68fe6)
 
 running 7 tests
 test a_directory_in_no_repo_at_all_is_refused_and_the_message_names_both_reasons ... ok
@@ -156,7 +156,7 @@ test locate_answers_identically_from_every_directory_in_the_repo ... ok
 
 test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 
-     Running tests/the_readme_pin_example_is_what_the_descriptor_reads.rs (/home/user/target/debug/deps/the_readme_pin_example_is_what_the_descriptor_reads-afab42b5b0cc6b0c)
+     Running tests/the_readme_pin_example_is_what_the_descriptor_reads.rs (target/debug/deps/the_readme_pin_example_is_what_the_descriptor_reads-afab42b5b0cc6b0c)
 
 running 4 tests
 test a_version_pin_resolves_to_the_bare_version_as_a_tag ... ok
@@ -166,7 +166,7 @@ test the_readme_names_no_pin_key_the_descriptor_does_not_read ... ok
 
 test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running unittests src/lib.rs (/home/user/target/debug/deps/mockspace-bcb06d4a6f293c5e)
+     Running unittests src/lib.rs (target/debug/deps/mockspace-bcb06d4a6f293c5e)
 
 running 1807 tests
 test agent_mode::tests::a_signal_may_name_the_mode_it_selects ... ok
@@ -1983,13 +1983,13 @@ test suite::history_store::tests::a_lost_race_is_resolved_by_the_history_merge .
 
 test result: ok. 1779 passed; 0 failed; 28 ignored; 0 measured; 0 filtered out; finished in 27.30s
 
-     Running unittests src/main.rs (/home/user/target/debug/deps/mockspace-23c0c55b92ac97c2)
+     Running unittests src/main.rs (target/debug/deps/mockspace-23c0c55b92ac97c2)
 
 running 0 tests
 
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running tests/a_changed_path_listing_does_not_follow_renames.rs (/home/user/target/debug/deps/a_changed_path_listing_does_not_follow_renames-4053b44bff761224)
+     Running tests/a_changed_path_listing_does_not_follow_renames.rs (target/debug/deps/a_changed_path_listing_does_not_follow_renames-4053b44bff761224)
 
 running 3 tests
 test a_listing_without_the_flag_is_named_and_one_with_it_is_not ... ok
@@ -1998,7 +1998,7 @@ test every_scoping_listing_of_changed_paths_is_asked_without_renames ... ok
 
 test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
 
-     Running tests/a_clone_can_turn_its_commit_fixers_off.rs (/home/user/target/debug/deps/a_clone_can_turn_its_commit_fixers_off-be297ed4ad5203d1)
+     Running tests/a_clone_can_turn_its_commit_fixers_off.rs (target/debug/deps/a_clone_can_turn_its_commit_fixers_off-be297ed4ad5203d1)
 
 running 9 tests
 test a_tree_with_no_git_takes_the_files_value ... ok
@@ -2013,7 +2013,7 @@ test every_spelling_git_reads_as_false_turns_it_off ... ok
 
 test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
 
-     Running tests/a_commit_identity_reaches_the_message_gates.rs (/home/user/target/debug/deps/a_commit_identity_reaches_the_message_gates-c9fae1825b7311c8)
+     Running tests/a_commit_identity_reaches_the_message_gates.rs (target/debug/deps/a_commit_identity_reaches_the_message_gates-c9fae1825b7311c8)
 
 running 2 tests
 test the_commit_gate_refuses_an_agent_identity_and_passes_a_person ... ignored, runs cargo build; run with --ignored
@@ -2021,7 +2021,7 @@ test the_push_gate_refuses_a_branch_holding_an_agent_commit_and_passes_a_person_
 
 test result: ok. 0 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running tests/a_field_may_declare_its_closed_value_set.rs (/home/user/target/debug/deps/a_field_may_declare_its_closed_value_set-f29c32dc93d22d4b)
+     Running tests/a_field_may_declare_its_closed_value_set.rs (target/debug/deps/a_field_may_declare_its_closed_value_set-f29c32dc93d22d4b)
 
 running 3 tests
 test a_field_declaring_no_set_takes_anything ... ok
@@ -2030,7 +2030,7 @@ test a_declared_value_passes ... ok
 
 test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.98s
 
-     Running tests/a_field_may_hold_a_moment_or_a_span.rs (/home/user/target/debug/deps/a_field_may_hold_a_moment_or_a_span-fa37fdfe0a9fcb9e)
+     Running tests/a_field_may_hold_a_moment_or_a_span.rs (target/debug/deps/a_field_may_hold_a_moment_or_a_span-fa37fdfe0a9fcb9e)
 
 running 6 tests
 test a_toml_date_in_a_string_field_is_left_alone ... ok
@@ -2042,14 +2042,14 @@ test the_same_text_in_a_string_field_passes ... ok
 
 test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 23.66s
 
-     Running tests/a_global_fixer_setting_is_not_the_clones.rs (/home/user/target/debug/deps/a_global_fixer_setting_is_not_the_clones-42380e6aee7c081a)
+     Running tests/a_global_fixer_setting_is_not_the_clones.rs (target/debug/deps/a_global_fixer_setting_is_not_the_clones-42380e6aee7c081a)
 
 running 1 test
 test a_setting_in_the_global_config_is_not_read ... ok
 
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
 
-     Running tests/a_hook_named_after_a_lint_asks_the_lint.rs (/home/user/target/debug/deps/a_hook_named_after_a_lint_asks_the_lint-1ffcde8745bd5696)
+     Running tests/a_hook_named_after_a_lint_asks_the_lint.rs (target/debug/deps/a_hook_named_after_a_lint_asks_the_lint-1ffcde8745bd5696)
 
 running 22 tests
 test a_copilot_apply_patch_adding_a_violation_is_refused ... ignored, catalogue: Copilot's apply_patch carries a patch text and no path, and the wiring does not fire the hook for it, so a patch adding a forbidden import is let through
@@ -2077,7 +2077,7 @@ test the_hook_and_the_gate_give_one_verdict_on_the_same_text_in_every_layout ...
 
 test result: ok. 20 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 25.58s
 
-     Running tests/a_publishing_crate_has_no_git_dependency.rs (/home/user/target/debug/deps/a_publishing_crate_has_no_git_dependency-8eb490ff287d8a3b)
+     Running tests/a_publishing_crate_has_no_git_dependency.rs (target/debug/deps/a_publishing_crate_has_no_git_dependency-8eb490ff287d8a3b)
 
 running 7 tests
 test a_publishing_crate_pinned_to_git_is_reported ... ok
@@ -2090,7 +2090,7 @@ test no_publishing_crate_names_a_dependency_the_registry_refuses ... ok
 
 test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 
-     Running tests/a_publishing_crate_ships_its_licence.rs (/home/user/target/debug/deps/a_publishing_crate_ships_its_licence-2dc455ce95d1c6e9)
+     Running tests/a_publishing_crate_ships_its_licence.rs (target/debug/deps/a_publishing_crate_ships_its_licence-2dc455ce95d1c6e9)
 
 running 2 tests
 test the_check_catches_both_ways_a_licence_goes_missing ... ok
@@ -2098,7 +2098,7 @@ test every_publishing_crate_ships_its_licence_text ... ok
 
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 
-     Running tests/a_selective_run_keeps_other_records.rs (/home/user/target/debug/deps/a_selective_run_keeps_other_records-2622d487a6404e4d)
+     Running tests/a_selective_run_keeps_other_records.rs (target/debug/deps/a_selective_run_keeps_other_records-2622d487a6404e4d)
 
 running 4 tests
 test a_run_leaves_its_own_members_files_in_other_flavours ... ok
@@ -2108,7 +2108,7 @@ test a_run_for_one_member_leaves_the_others_files_as_they_are ... ok
 
 test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.93s
 
-     Running tests/a_shipped_test_compiles_where_the_package_lands.rs (/home/user/target/debug/deps/a_shipped_test_compiles_where_the_package_lands-a23f0ca30b72d70c)
+     Running tests/a_shipped_test_compiles_where_the_package_lands.rs (target/debug/deps/a_shipped_test_compiles_where_the_package_lands-a23f0ca30b72d70c)
 
 running 3 tests
 test a_path_attribute_in_a_published_source_is_caught ... ok
@@ -2117,7 +2117,7 @@ test no_shipped_test_reads_a_file_above_the_package_root ... ok
 
 test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running tests/a_tree_with_no_git_still_reads_its_config.rs (/home/user/target/debug/deps/a_tree_with_no_git_still_reads_its_config-52c745911769d738)
+     Running tests/a_tree_with_no_git_still_reads_its_config.rs (target/debug/deps/a_tree_with_no_git_still_reads_its_config-52c745911769d738)
 
 running 6 tests
 test a_project_with_no_config_at_all_still_loads ... ok
@@ -2129,7 +2129,7 @@ test a_config_that_does_not_parse_is_refused_rather_than_defaulted - should pani
 
 test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
 
-     Running tests/an_executable_is_written_by_the_one_writer.rs (/home/user/target/debug/deps/an_executable_is_written_by_the_one_writer-512a956c867023ec)
+     Running tests/an_executable_is_written_by_the_one_writer.rs (target/debug/deps/an_executable_is_written_by_the_one_writer-512a956c867023ec)
 
 running 6 tests
 test a_call_to_the_writer_and_a_comment_are_not_flagged ... ok
@@ -2141,7 +2141,7 @@ test nothing_sets_a_mode_except_the_one_writer ... ok
 
 test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
 
-     Running tests/an_incremental_run_equals_a_full_one_over_a_history.rs (/home/user/target/debug/deps/an_incremental_run_equals_a_full_one_over_a_history-e2f5e18d7039d009)
+     Running tests/an_incremental_run_equals_a_full_one_over_a_history.rs (target/debug/deps/an_incremental_run_equals_a_full_one_over_a_history-e2f5e18d7039d009)
 
 running 3 tests
 test an_incremental_run_equals_a_full_one_over_a_history ... ignored, walks a real repository's history; set MOCKSPACE_HISTORY_WORKTREE and friends
@@ -2150,7 +2150,7 @@ test replays_are_counted_from_the_hit_rows_only ... ok
 
 test result: ok. 2 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running tests/an_integer_field_may_declare_its_range.rs (/home/user/target/debug/deps/an_integer_field_may_declare_its_range-2384a764d1cf87f9)
+     Running tests/an_integer_field_may_declare_its_range.rs (target/debug/deps/an_integer_field_may_declare_its_range-2384a764d1cf87f9)
 
 running 6 tests
 test a_bound_on_a_string_or_a_min_above_its_max_is_refused ... ok
@@ -2162,7 +2162,7 @@ test a_listed_value_no_row_can_hold_is_refused_at_the_declaration ... ok
 
 test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.68s
 
-     Running tests/append_only_files_merge_without_conflict.rs (/home/user/target/debug/deps/append_only_files_merge_without_conflict-9ac36a0d8b3b4c51)
+     Running tests/append_only_files_merge_without_conflict.rs (target/debug/deps/append_only_files_merge_without_conflict-9ac36a0d8b3b4c51)
 
 running 7 tests
 test a_file_no_pattern_names_still_conflicts ... ok
@@ -2175,7 +2175,7 @@ test two_sections_appended_to_a_package_shame_both_stay ... ok
 
 test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.94s
 
-     Running tests/bench_generated_e2e.rs (/home/user/target/debug/deps/bench_generated_e2e-5eab1581944b57bc)
+     Running tests/bench_generated_e2e.rs (target/debug/deps/bench_generated_e2e-5eab1581944b57bc)
 
 running 2 tests
 run plan: 2 bench(es), 2 config(s)
@@ -2243,7 +2243,7 @@ test an_arm_declaring_another_output_size_than_its_routine_is_refused ... ok
 
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 49.66s
 
-     Running tests/canon_not_while_panel_open.rs (/home/user/target/debug/deps/canon_not_while_panel_open-7830ccd4edc6b6cf)
+     Running tests/canon_not_while_panel_open.rs (target/debug/deps/canon_not_while_panel_open-7830ccd4edc6b6cf)
 
 running 4 tests
 test staging_canon_with_no_panel_open_passes ... ok
@@ -2253,7 +2253,7 @@ test an_unstaged_canon_change_passes_the_commit_gate ... ok
 
 test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.91s
 
-     Running tests/cargo_debug_info_precedence.rs (/home/user/target/debug/deps/cargo_debug_info_precedence-89e209a00bc148c8)
+     Running tests/cargo_debug_info_precedence.rs (target/debug/deps/cargo_debug_info_precedence-89e209a00bc148c8)
 
 running 7 tests
 test naming_a_package_in_the_config_file_beats_the_manifests_entry_for_it ... ok
@@ -2266,7 +2266,7 @@ test the_file_of_the_run_wins_over_a_star_and_a_name_wins_over_a_star ... ok
 
 test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.58s
 
-     Running tests/cdylib_found_under_a_shared_target_dir.rs (/home/user/target/debug/deps/cdylib_found_under_a_shared_target_dir-7951339278971f11)
+     Running tests/cdylib_found_under_a_shared_target_dir.rs (target/debug/deps/cdylib_found_under_a_shared_target_dir-7951339278971f11)
 
 running 2 tests
 test a_tool_runs_with_cargo_target_dir_set_in_the_environment ... ignored, runs cargo build; run with --ignored
@@ -2274,7 +2274,7 @@ test without_the_variable_the_artifact_lands_under_the_shared_generated_crate ..
 
 test result: ok. 0 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running tests/crate_readme_rules.rs (/home/user/target/debug/deps/crate_readme_rules-840652bf12e7337b)
+     Running tests/crate_readme_rules.rs (target/debug/deps/crate_readme_rules-840652bf12e7337b)
 
 running 4 tests
 test a_removed_crate_loses_its_rule ... ok
@@ -2284,7 +2284,7 @@ test emptying_the_crates_dir_still_sweeps ... ok
 
 test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
 
-     Running tests/custom_lint_cdylib.rs (/home/user/target/debug/deps/custom_lint_cdylib-b74790e2254b9614)
+     Running tests/custom_lint_cdylib.rs (target/debug/deps/custom_lint_cdylib-b74790e2254b9614)
 
 running 4 tests
 test a_manifest_with_two_patch_tables_is_accepted_and_the_unused_one_is_inert ... ignored, runs cargo; run with --ignored
@@ -2294,7 +2294,7 @@ test two_tables_naming_one_source_is_refused_which_is_why_they_are_deduped ... i
 
 test result: ok. 0 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running tests/engine_lockfile_has_no_ssh_source.rs (/home/user/target/debug/deps/engine_lockfile_has_no_ssh_source-9d957b7472f024a9)
+     Running tests/engine_lockfile_has_no_ssh_source.rs (target/debug/deps/engine_lockfile_has_no_ssh_source-9d957b7472f024a9)
 
 running 2 tests
 test the_finder_names_an_ssh_source_and_passes_the_rest ... ok
@@ -2302,7 +2302,7 @@ test no_engine_lockfile_pulls_a_package_over_ssh ... ok
 
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running tests/foreign_registry_loads.rs (/home/user/target/debug/deps/foreign_registry_loads-cc71e6cfb4e8d273)
+     Running tests/foreign_registry_loads.rs (target/debug/deps/foreign_registry_loads-cc71e6cfb4e8d273)
 
 running 6 tests
 test a_foreign_registry_parses_and_validates ... ignored, set MOCKSPACE_FOREIGN_REGISTRY to a mock/ directory to run this
@@ -2314,7 +2314,7 @@ test the_drop_detection_sees_a_plain_table_where_an_array_was_meant ... ok
 
 test result: ok. 5 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running tests/generated_files_across_a_rebase.rs (/home/user/target/debug/deps/generated_files_across_a_rebase-b72336a282c5b8bb)
+     Running tests/generated_files_across_a_rebase.rs (target/debug/deps/generated_files_across_a_rebase-b72336a282c5b8bb)
 
 running 5 tests
 test a_rebase_with_the_apply_backend_finishes_regenerated ... ok
@@ -2325,7 +2325,7 @@ test an_aborted_rebase_leaves_the_branch_where_it_was ... ok
 
 test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.26s
 
-     Running tests/generated_files_hook_guard.rs (/home/user/target/debug/deps/generated_files_hook_guard-43c73cc2d249750a)
+     Running tests/generated_files_hook_guard.rs (target/debug/deps/generated_files_hook_guard-43c73cc2d249750a)
 
 running 10 tests
 test a_merge_on_a_branch_with_another_mock_directory_conflicts_as_plain_git_does ... ok
@@ -2341,7 +2341,7 @@ test with_the_hooks_off_a_rebase_conflicts_as_plain_git_does ... ok
 
 test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.67s
 
-     Running tests/generated_files_in_the_documents_directory.rs (/home/user/target/debug/deps/generated_files_in_the_documents_directory-a5e72117f25041b4)
+     Running tests/generated_files_in_the_documents_directory.rs (target/debug/deps/generated_files_in_the_documents_directory-a5e72117f25041b4)
 
 running 4 tests
 test a_strategy_option_decides_a_hand_written_file_in_the_documents_directory ... ignored, catalogue: -X theirs does not reach the driver, a hand-written file in docs/ still conflicts
@@ -2351,7 +2351,7 @@ test a_rendered_image_follows_the_diagram_beside_it ... ok
 
 test result: ok. 3 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 6.09s
 
-     Running tests/generated_files_kept_ours.rs (/home/user/target/debug/deps/generated_files_kept_ours-f8a5b1c4baf8c60f)
+     Running tests/generated_files_kept_ours.rs (target/debug/deps/generated_files_kept_ours-f8a5b1c4baf8c60f)
 
 running 10 tests
 test a_merge_that_was_aborted_leaves_nothing_to_refuse ... ok
@@ -2367,7 +2367,7 @@ test an_ordinary_merge_leaves_no_record ... ok
 
 test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 17.87s
 
-     Running tests/generated_files_lockfile.rs (/home/user/target/debug/deps/generated_files_lockfile-b5ee3dfe7c1d1604)
+     Running tests/generated_files_lockfile.rs (target/debug/deps/generated_files_lockfile-b5ee3dfe7c1d1604)
 
 running 3 tests
 test git_alone_conflicts_in_the_lock_of_two_branches_that_each_add_a_member ... ok
@@ -2376,7 +2376,7 @@ test a_stopped_merge_concluded_by_a_commit_carries_a_lock_with_both_members ... 
 
 test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.46s
 
-     Running tests/generated_files_merge_without_conflict.rs (/home/user/target/debug/deps/generated_files_merge_without_conflict-557dff9941e6f82c)
+     Running tests/generated_files_merge_without_conflict.rs (target/debug/deps/generated_files_merge_without_conflict-557dff9941e6f82c)
 
 running 14 tests
 test a_generated_document_deleted_on_one_side_merges_with_no_conflict ... ignored, catalogue: modify/delete of a generated document stops the merge, git calls no driver there
@@ -2396,7 +2396,7 @@ test the_follow_up_commit_leaves_an_ignored_generated_file_alone ... ok
 
 test result: ok. 12 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 18.82s
 
-     Running tests/generated_files_outside_a_merge.rs (/home/user/target/debug/deps/generated_files_outside_a_merge-d031852b40cbae65)
+     Running tests/generated_files_outside_a_merge.rs (target/debug/deps/generated_files_outside_a_merge-d031852b40cbae65)
 
 running 5 tests
 test a_cherry_pick_over_a_generated_document_change_conflicts_and_drops_no_edit ... ok
@@ -2407,7 +2407,7 @@ test checking_out_with_merge_over_a_generated_document_change_conflicts_and_drop
 
 test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.38s
 
-     Running tests/generation_idempotent.rs (/home/user/target/debug/deps/generation_idempotent-3cc4650f3816e01c)
+     Running tests/generation_idempotent.rs (target/debug/deps/generation_idempotent-3cc4650f3816e01c)
 
 running 6 tests
 test summary_links_match_the_files_written ... ok
@@ -2419,7 +2419,7 @@ test the_binary_touches_no_generated_file_the_second_time ... ok
 
 test result: ok. 5 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 2.95s
 
-     Running tests/help_for_a_name.rs (/home/user/target/debug/deps/help_for_a_name-90a2a3d53c0ee021)
+     Running tests/help_for_a_name.rs (target/debug/deps/help_for_a_name-90a2a3d53c0ee021)
 
 running 2 tests
 test help_for_an_unknown_name_outside_a_project_prints_the_general_help ... ok
@@ -2427,7 +2427,7 @@ test help_for_a_builtin_outside_a_project_describes_that_builtin ... ok
 
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running tests/maker_tool.rs (/home/user/target/debug/deps/maker_tool-d798bee01a24486d)
+     Running tests/maker_tool.rs (target/debug/deps/maker_tool-d798bee01a24486d)
 
 running 9 tests
 test a_false_no_failing_case_exits_as_a_broken_contract ... ignored, runs cargo build; run with --ignored
@@ -2442,14 +2442,14 @@ test help_for_a_maker_says_what_it_writes ... ignored, runs cargo build; run wit
 
 test result: ok. 0 passed; 0 failed; 9 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running tests/mock_test_benches_when_moved.rs (/home/user/target/debug/deps/mock_test_benches_when_moved-bd1b862eaf1fd40c)
+     Running tests/mock_test_benches_when_moved.rs (target/debug/deps/mock_test_benches_when_moved-bd1b862eaf1fd40c)
 
 running 1 test
 test the_benches_tree_runs_when_it_moved_or_is_asked_and_not_otherwise ... ok
 
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.72s
 
-     Running tests/mock_test_debug_symbols_only_where_needed.rs (/home/user/target/debug/deps/mock_test_debug_symbols_only_where_needed-778f6c6ca2bd6940)
+     Running tests/mock_test_debug_symbols_only_where_needed.rs (target/debug/deps/mock_test_debug_symbols_only_where_needed-778f6c6ca2bd6940)
 
 running 7 tests
 test a_clone_can_keep_its_own_debug_settings ... ok
@@ -2462,7 +2462,7 @@ test nextest_gives_symbols_to_the_crates_that_need_them_and_to_nothing_else ... 
 
 test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.06s
 
-     Running tests/mock_test_reaches_every_tree.rs (/home/user/target/debug/deps/mock_test_reaches_every_tree-8c32726e7b9ca9a6)
+     Running tests/mock_test_reaches_every_tree.rs (target/debug/deps/mock_test_reaches_every_tree-8c32726e7b9ca9a6)
 
 running 9 tests
 test it_does_not_claim_a_tree_that_is_not_there ... ok
@@ -2477,7 +2477,7 @@ test the_bench_crates_build_into_the_target_dir_the_environment_chose ... ok
 
 test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.69s
 
-     Running tests/mock_test_selects_what_changed.rs (/home/user/target/debug/deps/mock_test_selects_what_changed-e5fa6f494a5ecb86)
+     Running tests/mock_test_selects_what_changed.rs (target/debug/deps/mock_test_selects_what_changed-e5fa6f494a5ecb86)
 
 running 12 tests
 test a_deleted_example_with_a_heavy_test_does_not_stop_the_next_run ... ok
@@ -2495,14 +2495,14 @@ test a_piece_of_work_runs_only_what_it_reaches ... ok
 
 test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 14.64s
 
-     Running tests/real_trees.rs (/home/user/target/debug/deps/real_trees-da02f40734f83880)
+     Running tests/real_trees.rs (target/debug/deps/real_trees-da02f40734f83880)
 
 running 1 test
 test every_real_bench_tree_loads_and_resolves_through_the_benchspace_path ... ignored, needs MOCKSPACE_REAL_TREES pointing at a workspace of consumer clones
 
 test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running tests/refs_backup.rs (/home/user/target/debug/deps/refs_backup-64107d2873104dbb)
+     Running tests/refs_backup.rs (target/debug/deps/refs_backup-64107d2873104dbb)
 
 running 14 tests
 test a_file_git_wrote_through_a_filter_is_said ... ok
@@ -2522,7 +2522,7 @@ test restore_refuses_where_the_bytes_on_disk_cannot_be_copied_first ... ok
 
 test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 14.77s
 
-     Running tests/refs_checkout.rs (/home/user/target/debug/deps/refs_checkout-66858a305cba7c86)
+     Running tests/refs_checkout.rs (target/debug/deps/refs_checkout-66858a305cba7c86)
 
 running 7 tests
 test a_checkout_of_a_commit_from_before_the_migration_keeps_an_uncommitted_edit ... ok
@@ -2535,7 +2535,7 @@ test naming_the_path_overwrites_a_dirty_instance_file_and_that_is_the_window_git
 
 test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.90s
 
-     Running tests/refs_consumer_interrupted.rs (/home/user/target/debug/deps/refs_consumer_interrupted-baa20fbb5bf0bd09)
+     Running tests/refs_consumer_interrupted.rs (target/debug/deps/refs_consumer_interrupted-baa20fbb5bf0bd09)
 
 running 42 tests
 test elsewhere::a_directory_moved_by_pattern_killed_at_each_git_call_is_finished_by_the_same_call has been running for over 60 seconds
@@ -2610,7 +2610,7 @@ test odd::the_reference_rewrite_stopped_at_each_git_call_is_finished_by_the_same
 
 test result: ok. 42 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1247.30s
 
-     Running tests/refs_consumer_migrations.rs (/home/user/target/debug/deps/refs_consumer_migrations-6433210f541b3957)
+     Running tests/refs_consumer_migrations.rs (target/debug/deps/refs_consumer_migrations-6433210f541b3957)
 
 running 8 tests
 test a_consumer_with_no_data_refs_takes_the_other_migrations_and_loses_nothing ... ok
@@ -2624,7 +2624,7 @@ test a_consumer_with_a_large_mock_directory_migrates_and_loses_nothing ... ok
 
 test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 14.48s
 
-     Running tests/refs_consumer_setups.rs (/home/user/target/debug/deps/refs_consumer_setups-d68795ff45615ed2)
+     Running tests/refs_consumer_setups.rs (target/debug/deps/refs_consumer_setups-d68795ff45615ed2)
 
 running 5 tests
 test every_migration_keeps_a_bare_clone_with_linked_worktrees ... FAILED
@@ -2658,7 +2658,7 @@ failures:
 test result: FAILED. 4 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.80s
 
 error: test failed, to rerun pass `-p mockspace --test refs_consumer_setups`
-     Running tests/refs_cost_scaling.rs (/home/user/target/debug/deps/refs_cost_scaling-940871ac4028786c)
+     Running tests/refs_cost_scaling.rs (target/debug/deps/refs_cost_scaling-940871ac4028786c)
 
 running 3 tests
 test a_migration_starts_no_more_git_processes_on_a_tree_five_times_larger ... ok
@@ -2711,7 +2711,7 @@ failures:
 test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 63.71s
 
 error: test failed, to rerun pass `-p mockspace --test refs_cost_scaling`
-     Running tests/refs_daily.rs (/home/user/target/debug/deps/refs_daily-13ef66f17b24e2bb)
+     Running tests/refs_daily.rs (target/debug/deps/refs_daily-13ef66f17b24e2bb)
 
 running 2 tests
 test one_ref_file_edited_by_two_people_keeps_both_edits_and_is_resolved_by_hand ... ok
@@ -2719,7 +2719,7 @@ test edits_on_both_sides_of_the_ref_and_the_branch_meet_through_pull_and_update 
 
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.78s
 
-     Running tests/refs_daily_history.rs (/home/user/target/debug/deps/refs_daily_history-825976af7f116f38)
+     Running tests/refs_daily_history.rs (target/debug/deps/refs_daily_history-825976af7f116f38)
 
 running 9 tests
 test a_checkout_of_a_commit_from_before_the_migration_keeps_the_edit_and_the_way_back_is_refused ... ok
@@ -2761,7 +2761,7 @@ failures:
 test result: FAILED. 8 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 27.13s
 
 error: test failed, to rerun pass `-p mockspace --test refs_daily_history`
-     Running tests/refs_extra.rs (/home/user/target/debug/deps/refs_extra-be514e3033da60bf)
+     Running tests/refs_extra.rs (target/debug/deps/refs_extra-be514e3033da60bf)
 
 running 7 tests
 test a_ref_absent_from_the_declarations_is_still_refused_by_instantiate ... ok
@@ -2774,7 +2774,7 @@ test the_late_clone_of_a_ref_not_born_yet_merges_after_its_push_is_rejected ... 
 
 test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.80s
 
-     Running tests/refs_hook.rs (/home/user/target/debug/deps/refs_hook-404fa2ef11b2d22c)
+     Running tests/refs_hook.rs (target/debug/deps/refs_hook-404fa2ef11b2d22c)
 
 running 7 tests
 test git_moves_orig_head_before_it_writes_in_a_merge_and_after_in_a_reset_and_a_rebase ... ok
@@ -2787,7 +2787,7 @@ test the_hook_survives_the_gate_directory_made_again_and_a_clean_of_the_build ..
 
 test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.05s
 
-     Running tests/refs_ignored.rs (/home/user/target/debug/deps/refs_ignored-e81461f1b26575a0)
+     Running tests/refs_ignored.rs (target/debug/deps/refs_ignored-e81461f1b26575a0)
 
 running 3 tests
 test the_migration_names_the_ignored_files_in_its_dry_run_and_its_real_run ... ok
@@ -2796,7 +2796,7 @@ test a_dot_env_in_a_held_directory_never_reaches_the_ref ... ok
 
 test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.32s
 
-     Running tests/refs_instances.rs (/home/user/target/debug/deps/refs_instances-f4ad69b77d642c53)
+     Running tests/refs_instances.rs (target/debug/deps/refs_instances-f4ad69b77d642c53)
 
 running 8 tests
 test a_branch_switch_and_back_leaves_the_instance_and_its_edits_alone ... ok
@@ -2810,7 +2810,7 @@ test the_whole_directory_gone_blocks_every_other_command_until_it_is_restored ..
 
 test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.70s
 
-     Running tests/refs_interrupted_and_cost.rs (/home/user/target/debug/deps/refs_interrupted_and_cost-df34896d59025cd9)
+     Running tests/refs_interrupted_and_cost.rs (target/debug/deps/refs_interrupted_and_cost-df34896d59025cd9)
 
 running 9 tests
 test a_removed_and_rewritten_file_is_read_again ... ok

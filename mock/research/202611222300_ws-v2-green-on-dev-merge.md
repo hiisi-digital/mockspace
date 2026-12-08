@@ -4,11 +4,11 @@ The work of 22 November on `feat/v2` of mockspace, from 2eda430 (`work/mockspace
 
 ## Red groups on 2eda430, and their causes
 
-The suite of 2eda430 (`/home/user/.worktrees/ws-v2-suite-1.log`) had 64 red tests in 20 targets.
+The suite of 2eda430 (`<scratch>/ws-v2-suite-1.log`) had 64 red tests in 20 targets.
 
 1. The bench lint on the e2e fixtures, 46 tests in 15 `refs_*` targets (`tests/refs_e2e/world.rs:262`, "the lints refuse this tree") and the 6 of `refs_consumer_migrations.rs:85`, the same refusal. dev's `a-bench-runs-only-on-the-generated-driver` refuses any shell script under `<mock>/benches/`, and both fixtures (`tests/refs_e2e/fixture.rs`, `tests/refs_e2e/consumer.rs`) wrote `benches/hot/run.sh` as the executable the mode scenarios need. Fixed in ef2a13b: the executable is `benches/hot/sampler.bin`, a prebuilt input with no shebang and no script extension, named once in `fixture::BENCH_EXEC`, and `refs_sync.rs` reads it.
 2. The two red-on-purpose scenarios of ticket 7 (`refs_daily_history.rs`, `refs_consumer_setups.rs`), behind the bench lint until it was fixed. Fixed in af16cc8, below.
-3. `refs_consumer_setups.rs::every_migration_keeps_git_shook_dispatching_the_hooks` needs a `git-shook` on the `PATH`. It is the environment, not the code: with git-shook's `origin/dev` script (`git -C /home/user/git-shook show origin/dev:git-shook`) first on the `PATH` it is green. The final suite ran with it there.
+3. `refs_consumer_setups.rs::every_migration_keeps_git_shook_dispatching_the_hooks` needs a `git-shook` on the `PATH`. It is the environment, not the code: with git-shook's `origin/dev` script (`git -C <home>/git-shook show origin/dev:git-shook`) first on the `PATH` it is green. The final suite ran with it there.
 4. `refs_cost_scaling.rs::a_command_on_one_edited_file_costs_the_same_on_a_tree_five_times_larger`, red once the fixture was fixed, and by a different count on each run (11937, 11940, 11943 bytes). `remote_holds` in `mockspace-store` fetches into `refs/mockspace-store/probe-<pid>-<n>`, so a commit hands git the process id three times, and the ids of the two sizes' runs crossed from four digits to five. 5c0f158 had taken the spy's process-id mask out on the belief that no name held one. Fixed in b3ac08c: the mask is back, naming the ref that holds it.
 5. Red on `origin/dev` too, so not this branch's (evidence below): the four lib tests (`bench_builds::tests` three, `entry::clean_tests::suggest_subcommand_declines_far_words`), `a_test_run_leaves_nothing_in_its_scratch_root` (it runs the lib tests and fails on those four), `mock_test_reaches_every_tree::the_bench_crates_build_into_the_target_dir_the_environment_chose`, and `the_suite_leaves_the_repository_it_started_in_alone::every_top_level_target_declares_the_scrub`.
 
@@ -39,7 +39,7 @@ Checked in a detached worktree of `origin/dev` at 385773c (added and removed as 
 
 ## The whole suite on 43090df
 
-`CARGO_INCREMENTAL=0 cargo test --workspace --no-fail-fast`, git-shook's `origin/dev` first on the `PATH`, log at `/home/user/.worktrees/ws-v2-suite-2.log`.
+`CARGO_INCREMENTAL=0 cargo test --workspace --no-fail-fast`, git-shook's `origin/dev` first on the `PATH`, log at `<scratch>/ws-v2-suite-2.log`.
 
 3817 passed, 7 failed, 93 ignored, from 22:59 to 23:35 UTC (36 minutes). The 7 are the seven of "Reds shown red on `origin/dev`" and nothing else; 4 of 148 targets, doc-tests included, failed (`--lib`, `a_test_run_leaves_nothing_in_its_scratch_root`, `mock_test_reaches_every_tree`, `the_suite_leaves_the_repository_it_started_in_alone`). The log prints the lib's line twice, once from the run `a_test_run_leaves_nothing_in_its_scratch_root` makes inside itself, and the second is not counted. Every `refs_*` target is green; `refs_consumer_interrupted` took 21 minutes (1258 s), the longest target, under the 30. `mock/`'s own `cargo test -p mockspace-cli --test e2e_install` is green apart from it.
 

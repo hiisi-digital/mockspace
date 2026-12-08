@@ -15,7 +15,7 @@ reports one. Printed first.
 """
 import re, tomllib, pathlib, collections
 
-ROOT = pathlib.Path("/Users/orgrinrt/Dev/clause-dev/arvo/mock/benches")
+ROOT = pathlib.Path("<home>/arvo/mock/benches")
 
 FAMILIES = {
     "warm-container-shared": [

@@ -228,7 +228,7 @@ If divergence appears, the divergence is itself a v2 bug to fix. The dogfooding 
 The workaround was authorised by the user during the v2.1 follow-up alignment session (2026-05-19, immediately before the compaction round). The bash invocation that set it up:
 
 ```bash
-cd /Users/orgrinrt/Dev/clause-dev/mockspace && \
+cd <home>/mockspace && \
   git config core.hooksPath .git/v2-dev-no-hooks && \
   mkdir -p .git/v2-dev-no-hooks && \
   echo "set: $(git config core.hooksPath)"

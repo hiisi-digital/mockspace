@@ -23,6 +23,6 @@ A: r=c8be210 s=c8be210 -> no fire (seen := r)
 A: r=75dca77 s=ffc1c36 incomparable -> no fire (concurrent edit)
 remote still: 75dca77 (x5b = 75dca77); seen unchanged: ffc1c36
 == 7 race: A decided r=c1 and will push seen tip c4; the remote advanced to x5b meanwhile; the lease must refuse and x5b must survive
-push rc=1 (To file:///tmp/claude-0/-home-user/8f6b0721-ceea-5423-b931-8e7c87f0af7); remote: 75dca77, x5b was 75dca77
+push rc=1 (To file://<scratch>/...); remote: 75dca77, x5b was 75dca77
 == 8 an external job rewinds the remote five times; how many repairs?
 external rewinds: 5, repairs: 5 (one per rewind, none extra); remote now ffc1c36

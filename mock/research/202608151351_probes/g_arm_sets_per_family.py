@@ -58,7 +58,7 @@ def control():
 def main():
     control()
     doc = tomllib.loads(pathlib.Path(
-        "/Users/orgrinrt/Dev/clause-dev/arvo/mock/benches/bench.toml").read_text())["bench"]
+        "<home>/arvo/mock/benches/bench.toml").read_text())["bench"]
     comps = sorted(components(doc), key=lambda c: -len(c))
     multi = [c for c in comps if len(c) > 1]
     print(f"sections: {len(doc)}   families (components): {len(comps)}   "

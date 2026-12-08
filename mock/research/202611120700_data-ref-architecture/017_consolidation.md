@@ -1,5 +1,7 @@
 # Mock trees: final consolidation (seat 003, Fabian Giesen)
 
+Recorded outputs under this directory are cut of the machine's paths: `<scratch>`, `<repo>`, `<home>` or `target` stand for what was there.
+
 Status: this file is the canon candidate that the design rounds are cut from. It replaces `014_consolidation.md` and keeps its shape, with op's second answers folded in. It is unratified. Op's words in `000_op.md` govern, in four sections:
 - "During the audit";
 - "Answers to the consolidation";

@@ -23,7 +23,7 @@ help: use `'_` for type paths
 
 warning: `mockspace-lint-rules` (lib) generated 1 warning (run `cargo fix --lib -p mockspace-lint-rules` to apply 1 suggestion)
 warning: `mockspace-lint-rules` (lib test) generated 1 warning (run `cargo fix --lib -p mockspace-lint-rules --tests` to apply 1 suggestion)
-   Compiling mockspace v0.0.0 (/private/tmp/claude-501/-Users-orgrinrt-Dev-clause-dev/72eb2106-3756-4021-ac53-3ed816d184dc/scratchpad/mockspace-work)
+   Compiling mockspace v0.0.0 (<scratch>/mockspace-work)
 warning: struct `DirectState` is never constructed
   --> bench-matrix/tests/macro_expansion.rs:16:16
    |

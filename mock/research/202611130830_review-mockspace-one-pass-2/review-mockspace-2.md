@@ -115,5 +115,5 @@ Five new commits, in shape, no bylines.
 
 I did not establish how often the launcher re-resolves a branch pin.
 
-Scratch notes are `rv2-*` under `/tmp/claude-0/-home-user/043fb1ca-2567-5c5e-93b5-7a1c2a432e48/scratchpad/` (the three patches, the carriers diff, test bodies). No repository file was changed. I ran `git fetch` in the clones, and trial merges that write loose objects only.
+Scratch notes are `rv2-*` under `<scratch>/` (the three patches, the carriers diff, test bodies). No repository file was changed. I ran `git fetch` in the clones, and trial merges that write loose objects only.
 

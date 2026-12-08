@@ -19,6 +19,6 @@ git bisect start               hook called 0  time(s); first call saw:
 git rm -r --cached .           hook called 1  time(s); first call saw: edit on disk: EDIT
 git diff                       hook called 1  time(s); first call saw: edit on disk: EDIT
 git log                        hook called 0  time(s); first call saw: 
-rm -rf of the data dir, then status: hook saw edit? edit on disk: cat: /tmp/claude-0/-home-user/8f6b0721-ceea-5423-b931-8e7c87f0af72/scratchpad/009/p4/m/mock/study/N.md: No such file or directory  (the delete already happened, so no)
+rm -rf of the data dir, then status: hook saw edit? edit on disk: cat: <scratch>/009/p4/m/mock/study/N.md: No such file or directory  (the delete already happened, so no)
 git -c core.fsmonitor=false clean -ffdx: hook calls 0, edit now: cat: mock/study/N.md: No such file or directory
 worktree remove --force: hook calls 0

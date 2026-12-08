@@ -1,5 +1,7 @@
 # Sketch findings: a row is built only from a declared kind, and one contract suite holds every carrier
 
+Recorded outputs here are cut of the machine's paths: a build directory reads `target`.
+
 **Date:** 2026-12-05
 **Outcome:** WORKS
 **Unblocks:** design round `202612050145-wbph` can name a row type that holds its kind by a borrow of the kinds table, one carrier trait, and one generic contract suite every carrier instantiates, with a compile-fail test for a row built without its kind.

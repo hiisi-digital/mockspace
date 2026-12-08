@@ -2,7 +2,7 @@
 # Does the pre-command copy (core.fsmonitor, hook direct, no git-shook) hold the edit before the verbs that
 # t2 (008_probes) showed destroying it silently: merge, plain checkout, pull of a commit that tracks a regular
 # file at the hidden data path? Ad-hoc spike. All stdin from /dev/null.
-source /home/user/.worktrees/seat001/mock/research/202611120700_data-ref-architecture/008_probes/common.sh
+source <repo>/mock/research/202611120700_data-ref-architecture/008_probes/common.sh
 R=${1:?}; rm -rf "$R"; mkdir -p "$R"
 for verb in "merge polluted" "checkout -q polluted" "reset -q --hard polluted"; do
   mk "$R/m"; git worktree add -q mock/rdata data; echo mock/rdata/ >> .git/info/exclude

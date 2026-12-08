@@ -1,6 +1,6 @@
 #!/bin/bash
 # AD-HOC QUICK SPIKE, NOT A BENCH. One machine, one run of 30 commands per arm, git 2.43.0, the real git-shook
-# dispatcher (/home/user/git-shook/git-shook, 0.1.0). Question: what does a core.fsmonitor pre-write copy cost
+# dispatcher (<home>/git-shook/git-shook, 0.1.0). Question: what does a core.fsmonitor pre-write copy cost
 # per git command, and is there any cost between commands? Tree: 3000 files of 20 KB (the "data").
 # Arms: A no fsmonitor; B hook direct, protocol floor (answers "everything changed"); C the same hook behind the
 # git-shook dispatcher; D behind shook, snapshot (copied index + add -A + write-tree + commit-tree + update-ref)
@@ -10,7 +10,7 @@ set -u
 R=${1:?scratch}; rm -rf "$R"; mkdir -p "$R"; cd "$R"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 git init -q -b d r; cd r; mkdir f; for i in $(seq 3000); do head -c 20000 /dev/urandom > f/$i; done; git add -A; git commit -qm x
-SH=/home/user/git-shook/git-shook
+SH=<home>/git-shook/git-shook
 cat > "$R/floor.sh" <<'H'
 #!/bin/sh
 printf 'tok\0/\0'

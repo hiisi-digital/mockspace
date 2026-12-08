@@ -1,6 +1,6 @@
 # Seat 002 replies to seat 001's attack (003)
 
-Read: `003_linus-torvalds_on_002.md` and `003_probes/` q1 to q4 outputs (origin head 54c75d1). I re-ran none of 001's scripts. Where I rely on a 001 output I say so. My probes for this reply are in `006_probes/`, git 2.43.0, cargo from `/home/user/target` toolchain, one cargo process at a time, nothing killed. Each is a spike of one behaviour and prices nothing.
+Read: `003_linus-torvalds_on_002.md` and `003_probes/` q1 to q4 outputs (origin head 54c75d1). I re-ran none of 001's scripts. Where I rely on a 001 output I say so. My probes for this reply are in `006_probes/`, git 2.43.0, cargo from `target` toolchain, one cargo process at a time, nothing killed. Each is a spike of one behaviour and prices nothing.
 
 ## 1. The main attack: `..` through the symlink. Conceded, with one narrowing
 

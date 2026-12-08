@@ -20,7 +20,7 @@ O: git push --no-verify --mirror origin   rc=0   remote refs/mock/x after: ABSEN
       (hook not called)
 O: git push --all origin   rc=0   remote refs/mock/x after: 31dc0a9
 == does the refusal print anything the person sees?
-To file:///tmp/claude-0/-home-user/8f6b0721-ceea-5423-b931-8e7c87f0af72/scratchpad/013/p1/origin.git
+To file://<scratch>/013/p1/origin.git
  - [deleted]         refs/mock/x
 == P has no hook and no ref: the clone we cannot guard
 P: git push --mirror origin   rc=0   remote refs/mock/x after: ABSENT

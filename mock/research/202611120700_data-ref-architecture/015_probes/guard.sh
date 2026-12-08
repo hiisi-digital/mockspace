@@ -1,6 +1,6 @@
 # Sourced by every 015 probe. The probe makes its own scratch directory under a fixed base and refuses to
 # run anywhere else; HOME is redirected into it so no global config or cache of the machine is touched.
-BASE=/tmp/claude-0/-home-user/8f6b0721-ceea-5423-b931-8e7c87f0af72/scratchpad/015
+BASE=<scratch>/015
 scratch() { # <name> : sets R to $BASE/<name>, creates it empty, and cd's into it
   case "$1" in ''|*/*|.*) echo "bad scratch name" >&2; exit 2;; esac
   R="$BASE/$1"

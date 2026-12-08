@@ -46,7 +46,7 @@ Stamped names: `.shared/research/<12 digits>_<name>/...` in notes and in `done_w
 
 ## Runs over the real trees
 
-Built `mockspace-facts` in release (`CARGO_TARGET_DIR=/home/user/target cargo build --release -p mockspace-facts`), run on 5 December 2026 over the working trees named in the survey, read-only. Each tree was run twice and the two outputs compared with `cmp`: equal in all five. The output is not committed.
+Built `mockspace-facts` in release (`CARGO_TARGET_DIR=target cargo build --release -p mockspace-facts`), run on 5 December 2026 over the working trees named in the survey, read-only. Each tree was run twice and the two outputs compared with `cmp`: equal in all five. The output is not committed.
 
 Two configs were used and are written here whole, since the crate names none of these paths. The root is the checkout directory the tree sits in, which is what lets a path citation resolve.
 

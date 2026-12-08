@@ -1,6 +1,6 @@
 control held: the marked byline is newly matched, the subject is not
 
-repo:     /Users/orgrinrt/Dev/clause-work/kenno/.worktrees/ms-attribution
+repo:     <repo>
 ref:      HEAD (5b09587)
 anchored: 3
 widened:  6

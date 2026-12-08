@@ -6,14 +6,14 @@ line: [refs/remotes/origin/dev] [59da3e9f6f15eaf355fddee06beaa849b23a2a32] [refs
 deletion line among them: 0
 == 1. plain clone with the hook, push --mirror (it has no refs/mock): what does the hook see, does it refuse?
 refusing: refs/remotes/origin/HEAD is a clone-local ref, this looks like push --mirror
-error: failed to push some refs to '/tmp/claude-0/-home-user/8f6b0721-ceea-5423-b931-8e7c87f0af72/scratchpad/012/m1g/remote.git'
+error: failed to push some refs to '<scratch>/012/m1g/remote.git'
 rc=1
 args: origin remote.git
 line: [refs/remotes/origin/HEAD] [59da3e9f6f15eaf355fddee06beaa849b23a2a32] [refs/remotes/origin/HEAD] [0000000000000000000000000000000000000000]
 remote still has: refs/mock/research 
 (the hook above now also refuses when it sees refs/remotes/* on the way out; case 1 repeated:)
 refusing: refs/remotes/origin/HEAD is a clone-local ref, this looks like push --mirror
-error: failed to push some refs to '/tmp/claude-0/-home-user/8f6b0721-ceea-5423-b931-8e7c87f0af72/scratchpad/012/m1g/remote.git'
+error: failed to push some refs to '<scratch>/012/m1g/remote.git'
 remote still has: refs/mock/research 
 == 2. the same without the hook: remote loses it, objects remain?
 remote refs/mock: 0; old tip object still on the remote: commit
@@ -23,7 +23,7 @@ dangling on the remote (fsck): 2 commit(s); restore by update-ref: refs/mock/res
 lines handed to the hook: 0; remote refs/mock after: 0  (0 means the deletion went through the hook)
 == 3. rewind: stale clone mirror-pushes an old tip over a newer remote tip; the hook sees both shas
 refusing a rewind or divergence of refs/mock/research (remote 938e51613cb445b30eb5a754f1c1b1f839f71051 not an ancestor of e549750724cb3478520c11adb696062140bed63c)
-error: failed to push some refs to '/tmp/claude-0/-home-user/8f6b0721-ceea-5423-b931-8e7c87f0af72/scratchpad/012/m1g/remote.git'
+error: failed to push some refs to '<scratch>/012/m1g/remote.git'
 line: [refs/mock/research] [e549750724cb3478520c11adb696062140bed63c] [refs/mock/research] [938e51613cb445b30eb5a754f1c1b1f839f71051]
 remote tip is still the newest: yes
 == 4. no hook anywhere, rewind lands; a newer holder re-pushes; the stale holder cannot undo it

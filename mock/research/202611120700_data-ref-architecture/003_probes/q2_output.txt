@@ -2,7 +2,7 @@
 BROKEN: dot-dot resolves physically, under .git/mock-data
 == (a2) cargo path dependency through the link
 cargo FAILED:
-error: failed to get `lib` as a dependency of package `sk v0.1.0 (/tmp/claude-0/-home-user/8f6b0721-ceea-5423-b931-8e7c87f0af72/scratchpad/003/q2c/m/.git/mock-data/research/sketch)`
+error: failed to get `lib` as a dependency of package `sk v0.1.0 (<scratch>/003/q2c/m/.git/mock-data/research/sketch)`
 
 Caused by:
 == (b1) git checkout OLD -- mock/research/NOTES.md
@@ -28,4 +28,4 @@ error: could not apply fb5cc34... old branch edit
 hint: After resolving the conflicts, mark them with
    link still a link=NO, data edit survives=1, data files=NOTES.md sketch 
 == (c) realpath of the link
-/tmp/claude-0/-home-user/8f6b0721-ceea-5423-b931-8e7c87f0af72/scratchpad/003/q2c/m/.git/mock-data/research
+<scratch>/003/q2c/m/.git/mock-data/research
