@@ -137,6 +137,27 @@ impl Invocation {
     }
 }
 
+/// The flag of a unit the table splits, where it is one that takes a value, with its value as the
+/// table reads it: attached (`--package=x`, `-px`, `-p=x`) or the next word, and `None` where an
+/// optional value was left out.
+fn valued(unit: &[String]) -> Option<(&'static str, Option<String>)> {
+    use super::flags::{Arity, flag_of};
+    let (row, attached) = flag_of(&unit[0])?;
+    let takes = [row.cargo, row.nextest]
+        .iter()
+        .any(|a| matches!(a, Some(Arity::Value | Arity::Optional)));
+    if !takes {
+        return None;
+    }
+    let value = if attached {
+        let rest = &unit[0][row.flag.len() ..];
+        Some(rest.strip_prefix('=').unwrap_or(rest).to_string())
+    } else {
+        unit.get(1).cloned()
+    };
+    Some((row.flag, value))
+}
+
 pub fn parse(args: &[&str]) -> Invocation {
     let mut inv = Invocation {
         mode:      Mode::Changed,
@@ -153,21 +174,33 @@ pub fn parse(args: &[&str]) -> Invocation {
         benches:   false,
         read_only: false,
     };
-    let mut it = args.iter().copied();
-    while let Some(a) = it.next() {
-        if a == "--" {
-            inv.test_args = it.by_ref().map(str::to_string).collect();
+    // The words as the table splits them: each flag with the value it takes, and the words from a
+    // bare `--` on, which are the test binaries'.
+    let words: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+    for unit in super::flags::units(&words) {
+        if unit[0] == "--" {
+            inv.test_args = unit[1 ..].to_vec();
             break;
         }
-        // The value of a flag written as two words, or as `--flag=value`.
-        let mut value = |long: &str, short: Option<&str>| -> Option<String> {
-            if a == long || Some(a) == short {
-                return it.next().map(str::to_string);
+        let a = unit[0].as_str();
+        if let Some((row, value)) = valued(unit) {
+            match (row, value) {
+                ("--package" | "-p", Some(p)) => inv.packages.push(p),
+                ("--exclude", Some(x)) => inv.exclude.push(x),
+                ("--filterset" | "-E", Some(e)) => {
+                    inv.filter = Some(match inv.filter.take() {
+                        Some(prev) => format!("({prev}) | ({e})"),
+                        None => e,
+                    });
+                },
+                ("--profile" | "--cargo-profile", Some(p)) => {
+                    inv.profile_as.get_or_insert_with(|| row.to_string());
+                    inv.passed.extend(["--cargo-profile".to_string(), p]);
+                },
+                _ => inv.passed.extend(unit.iter().cloned()),
             }
-            a.strip_prefix(long)
-                .and_then(|r| r.strip_prefix('='))
-                .map(str::to_string)
-        };
+            continue;
+        }
         match a {
             "--full" => inv.mode = Mode::Full,
             "--cheap" => inv.mode = Mode::Cheap,
@@ -190,25 +223,8 @@ pub fn parse(args: &[&str]) -> Invocation {
                         inv.packages.push(n.to_string());
                     }
                     inv.debug.off = false;
-                } else if let Some(p) = value("--package", Some("-p")) {
-                    inv.packages.push(p);
-                } else if let Some(p) = a.strip_prefix("-p").filter(|p| !p.is_empty()) {
-                    inv.packages.push(p.to_string());
-                } else if let Some(x) = value("--exclude", None) {
-                    inv.exclude.push(x);
-                } else if let Some(e) = value("--filterset", Some("-E")) {
-                    inv.filter = Some(match inv.filter.take() {
-                        Some(prev) => format!("({prev}) | ({e})"),
-                        None => e,
-                    });
-                } else if let Some(p) = value("--profile", None) {
-                    inv.profile_as.get_or_insert_with(|| "--profile".to_string());
-                    inv.passed.extend(["--cargo-profile".to_string(), p]);
-                } else if let Some(p) = value("--cargo-profile", None) {
-                    inv.profile_as.get_or_insert_with(|| "--cargo-profile".to_string());
-                    inv.passed.extend(["--cargo-profile".to_string(), p]);
                 } else {
-                    inv.passed.push(a.to_string());
+                    inv.passed.extend(unit.iter().cloned());
                 }
             },
         }

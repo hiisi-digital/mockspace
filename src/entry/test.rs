@@ -99,16 +99,15 @@ struct Tree {
 /// The command line as every cargo this builds is given it: what `crate::suite`
 /// reads is left out, ahead of a `--` (after it the words are the test
 /// binaries'), and a `--debug=<crate,...>` stands as the `-p` of each crate it
-/// names, since asking for a crate's symbols chooses it.
+/// names, since asking for a crate's symbols chooses it. The words are split by
+/// the table of flags, so a word a valued flag takes is that flag's and is kept.
 fn cargo_args(args: &[&str]) -> Vec<String> {
+    let words: Vec<String> = args.iter().map(|a| a.to_string()).collect();
     let mut out = Vec::new();
-    let mut after_separator = false;
-    for a in args {
-        if after_separator {
-            out.push(a.to_string());
-        } else if *a == "--" {
-            after_separator = true;
-            out.push(a.to_string());
+    for unit in crate::suite::flags::units(&words) {
+        let a = unit[0].as_str();
+        if a == "--" || unit.len() > 1 {
+            out.extend(unit.iter().cloned());
         } else if let Some(list) = a.strip_prefix("--debug=") {
             for n in list.split(',').map(str::trim).filter(|n| !n.is_empty()) {
                 out.push("-p".to_string());

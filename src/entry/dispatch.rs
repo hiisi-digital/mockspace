@@ -27,6 +27,13 @@ fn could_not_load_the_pack(args: &[String]) -> ExitCode {
     pack_failure_code(first_positional(args), args.iter().any(|a| a == "--lint-only"))
 }
 
+/// Whether `mock test` runs the maker tools ahead of its trees: every run but a read-only one,
+/// which regenerates nothing in the tree. Read by the verb's one reader of its words, so a
+/// `--read-only` after `--` or taken as a flag's value is not the verb's.
+fn runs_the_makers(test_args: &[&str]) -> bool {
+    !crate::suite::args::parse(test_args).read_only
+}
+
 fn pack_failure_code(verb: Option<&str>, lint_only: bool) -> ExitCode {
     if verb == Some("test") && !lint_only {
         crate::suite::exit::code(crate::suite::exit::COULD_NOT_RUN)
@@ -970,8 +977,7 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
             },
             "test" => {
                 let test_args = subcommand_args(&args, "test");
-                // A read-only run starts no maker tool: it regenerates nothing in the tree.
-                if !test_args.contains(&"--read-only")
+                if runs_the_makers(&test_args)
                     && let Err(failed) = super::make_first::run(&cfg, pack)
                 {
                     return failed.ends_the_test_verb();
@@ -1850,6 +1856,16 @@ mod tests {
         std::iter::once("mock".to_string())
             .chain(rest.iter().map(|s| s.to_string()))
             .collect()
+    }
+
+    #[test]
+    fn a_read_only_run_starts_no_maker_and_only_the_verbs_own_word_makes_one() {
+        assert!(!runs_the_makers(&["--read-only"]));
+        assert!(!runs_the_makers(&["--release", "--read-only", "--", "x"]));
+        // A word after `--` is the test binaries', and a value is its flag's.
+        assert!(runs_the_makers(&["--", "--read-only"]));
+        assert!(runs_the_makers(&["--target-dir", "--read-only"]));
+        assert!(runs_the_makers(&[]));
     }
 
     #[test]
