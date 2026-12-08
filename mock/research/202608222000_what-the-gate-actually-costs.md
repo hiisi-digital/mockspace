@@ -52,7 +52,7 @@ actually about. It is not the performance win I dressed it up as.
 
 ## What was actually eating the machine
 
-Spotlight. Two throwaway build trees under `/private/tmp` with no
+Spotlight. Two throwaway build trees under `<scratch>` with no
 `.metadata_never_index` put four `mdworker_shared` and `mds` on the cpu at once,
 and `mds_stores` was still at 180% cleaning up after I deleted them. kamu had a
 marker in `mock/target/` already, put there by hand, which is the tell: the

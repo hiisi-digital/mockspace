@@ -36,7 +36,7 @@ def control():
 def main():
     control()
     doc = tomllib.loads(pathlib.Path(
-        "/Users/orgrinrt/Dev/clause-dev/arvo/mock/benches/bench.toml").read_text())["bench"]
+        "<home>/arvo/mock/benches/bench.toml").read_text())["bench"]
     print(f"{'sweep':<30} {'axis':<6} {'values':<34} held")
     for name in FAMILY:
         pts = [s["n"] if isinstance(s, dict) else s for s in doc[name]["sizes"]]

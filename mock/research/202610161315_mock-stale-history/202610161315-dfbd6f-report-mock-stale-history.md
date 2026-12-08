@@ -27,7 +27,7 @@ Before (launcher's pin = mockspace dev ad523ec): nextest fails before running an
 After (launcher pinned to `fix/stale-test-history`): plan reports 25 heavy tests (was 26 with
 the gone one), 524 tests run, `mock test: 1 tree(s) green`, exit 0. The run rewrote
 `mock/test-history/default/kaski-village.json` and `"kaski-village::example/figure_preview"` is gone from it.
-Run log: /home/user/repro-before.txt, /home/user/repro-after.txt (container only).
+Run log: <scratch>/repro-before.txt, <scratch>/repro-after.txt (container only).
 
 Container workarounds (kaski clone only, nothing pushed to kaski): `mockspace.toml` had both
 `[lint-crates]` lines commented out and `mockspace_branch` set to my branch; git global
@@ -35,7 +35,7 @@ Container workarounds (kaski clone only, nothing pushed to kaski): `mockspace.to
 did not work: it makes lint-rules a path dep next to kaski's git deps (two copies, E0308).
 
 ## Tests (mockspace, `cargo test --lib suite::`)
-Shown failing against no-op stubs (5 failed / 61 passed), saved in /home/user/red-run.txt:
+Shown failing against no-op stubs (5 failed / 61 passed), saved in <scratch>/red-run.txt:
 - history::a_gone_binary_is_forgotten_and_a_present_one_keeps_its_entry: FAIL then pass
 - history::a_gone_test_in_a_present_binary_is_forgotten: FAIL then pass
 - history::the_pruned_record_is_what_a_save_leaves_on_disk: FAIL then pass

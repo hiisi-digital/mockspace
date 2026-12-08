@@ -13,7 +13,7 @@
    Compiling blocking v1.7.0
    Compiling polling v3.11.0
    Compiling async-lock v3.4.2
-   Compiling kaski-engine-registry v0.0.0 (/home/user/kaski/mock/crates/kaski-engine-registry)
+   Compiling kaski-engine-registry v0.0.0 (<checkout>/mock/crates/kaski-engine-registry)
    Compiling cpufeatures v0.3.1
    Compiling constant_time_eq v0.4.2
    Compiling futures-task v0.3.34
@@ -36,7 +36,7 @@
    Compiling constgebra v0.1.4
    Compiling lexical-parse-float v1.0.6
    Compiling lexical-write-float v1.0.6
-   Compiling kaski-engine-space v0.0.0 (/home/user/kaski/mock/crates/kaski-engine-space)
+   Compiling kaski-engine-space v0.0.0 (<checkout>/mock/crates/kaski-engine-space)
    Compiling bit-set v0.10.0
    Compiling itertools v0.14.0
    Compiling rand_distr v0.6.0
@@ -72,9 +72,9 @@
    Compiling wgpu-naga-bridge v30.0.1
    Compiling annotate-snippets v0.12.16
    Compiling wgsl-types v0.4.4
-   Compiling kaski-engine-volume v0.0.0 (/home/user/kaski/mock/crates/kaski-engine-volume)
+   Compiling kaski-engine-volume v0.0.0 (<checkout>/mock/crates/kaski-engine-volume)
    Compiling bevy_input v0.20.0-rc.2
-   Compiling kaski-engine-genome v0.0.0 (/home/user/kaski/mock/crates/kaski-engine-genome)
+   Compiling kaski-engine-genome v0.0.0 (<checkout>/mock/crates/kaski-engine-genome)
    Compiling matchers v0.2.0
    Compiling tracing-log v0.2.0
    Compiling ordered-float v5.5.0
@@ -96,7 +96,7 @@
    Compiling bevy_camera v0.20.0-rc.2
    Compiling bevy_log v0.20.0-rc.2
    Compiling wgpu-core-deps-windows-linux-android v30.0.1
-   Compiling kaski-view-contracts v0.0.0 (/home/user/kaski/mock/crates/kaski-view-contracts)
+   Compiling kaski-view-contracts v0.0.0 (<checkout>/mock/crates/kaski-view-contracts)
    Compiling toml_datetime v1.1.1+spec-1.1.0
    Compiling wesl v0.4.4
    Compiling serde_spanned v1.1.1
@@ -115,30 +115,30 @@
    Compiling twox-hash v2.1.4
    Compiling ruzstd v0.9.0
    Compiling bevy_a11y v0.20.0-rc.2
-   Compiling kaski-wind v0.0.0 (/home/user/kaski/mock/crates/kaski-wind)
-   Compiling kaski-sprite v0.0.0 (/home/user/kaski/mock/crates/kaski-sprite)
+   Compiling kaski-wind v0.0.0 (<checkout>/mock/crates/kaski-wind)
+   Compiling kaski-sprite v0.0.0 (<checkout>/mock/crates/kaski-sprite)
    Compiling bevy_core_pipeline v0.20.0-rc.2
-   Compiling kaski-engine-ledger v0.0.0 (/home/user/kaski/mock/crates/kaski-engine-ledger)
-   Compiling kaski-skeleton v0.0.0 (/home/user/kaski/mock/crates/kaski-skeleton)
-   Compiling kaski-motion v0.0.0 (/home/user/kaski/mock/crates/kaski-motion)
+   Compiling kaski-engine-ledger v0.0.0 (<checkout>/mock/crates/kaski-engine-ledger)
+   Compiling kaski-skeleton v0.0.0 (<checkout>/mock/crates/kaski-skeleton)
+   Compiling kaski-motion v0.0.0 (<checkout>/mock/crates/kaski-motion)
    Compiling bevy_internal v0.20.0-rc.2
-   Compiling kaski-bundle v0.0.0 (/home/user/kaski/mock/crates/kaski-bundle)
-   Compiling kaski-mesh v0.0.0 (/home/user/kaski/mock/crates/kaski-mesh)
-   Compiling kaski-engine-frame v0.0.0 (/home/user/kaski/mock/crates/kaski-engine-frame)
+   Compiling kaski-bundle v0.0.0 (<checkout>/mock/crates/kaski-bundle)
+   Compiling kaski-mesh v0.0.0 (<checkout>/mock/crates/kaski-mesh)
+   Compiling kaski-engine-frame v0.0.0 (<checkout>/mock/crates/kaski-engine-frame)
    Compiling naga v29.0.4
-   Compiling kaski-engine-journal v0.0.0 (/home/user/kaski/mock/crates/kaski-engine-journal)
-   Compiling kaski-figure v0.0.0 (/home/user/kaski/mock/crates/kaski-figure)
+   Compiling kaski-engine-journal v0.0.0 (<checkout>/mock/crates/kaski-engine-journal)
+   Compiling kaski-figure v0.0.0 (<checkout>/mock/crates/kaski-figure)
    Compiling bevy v0.20.0-rc.2
-   Compiling kaski-engine-culture v0.0.0 (/home/user/kaski/mock/crates/kaski-engine-culture)
-   Compiling kaski-engine-nature v0.0.0 (/home/user/kaski/mock/crates/kaski-engine-nature)
-   Compiling kaski-engine-agency v0.0.0 (/home/user/kaski/mock/crates/kaski-engine-agency)
-   Compiling kaski-engine-advancement v0.0.0 (/home/user/kaski/mock/crates/kaski-engine-advancement)
-   Compiling kaski-items v0.0.0 (/home/user/kaski/mock/crates/kaski-items)
-   Compiling kaski-engine-lattice v0.0.0 (/home/user/kaski/mock/crates/kaski-engine-lattice)
-   Compiling kaski-sky v0.0.0 (/home/user/kaski/mock/crates/kaski-sky)
+   Compiling kaski-engine-culture v0.0.0 (<checkout>/mock/crates/kaski-engine-culture)
+   Compiling kaski-engine-nature v0.0.0 (<checkout>/mock/crates/kaski-engine-nature)
+   Compiling kaski-engine-agency v0.0.0 (<checkout>/mock/crates/kaski-engine-agency)
+   Compiling kaski-engine-advancement v0.0.0 (<checkout>/mock/crates/kaski-engine-advancement)
+   Compiling kaski-items v0.0.0 (<checkout>/mock/crates/kaski-items)
+   Compiling kaski-engine-lattice v0.0.0 (<checkout>/mock/crates/kaski-engine-lattice)
+   Compiling kaski-sky v0.0.0 (<checkout>/mock/crates/kaski-sky)
    Compiling hexf-parse v0.2.1
-   Compiling kaski-village v0.0.0 (/home/user/kaski/mock/crates/kaski-village)
-   Compiling kaski-planet v0.0.0 (/home/user/kaski/mock/crates/kaski-planet)
-   Compiling kaski-render v0.0.0 (/home/user/kaski/mock/crates/kaski-render)
+   Compiling kaski-village v0.0.0 (<checkout>/mock/crates/kaski-village)
+   Compiling kaski-planet v0.0.0 (<checkout>/mock/crates/kaski-planet)
+   Compiling kaski-render v0.0.0 (<checkout>/mock/crates/kaski-render)
     Finished `test` profile [optimized + debuginfo] target(s) in 9m 31s
   Executable unittests src/lib.rs (target/debug/deps/kaski_render-47588ece18dc6974)

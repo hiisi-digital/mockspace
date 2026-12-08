@@ -93,7 +93,7 @@ if arg.starts_with('-') { continue; }
 Observed under a cargo shim, `mock bench test --release`:
 
 ```
-cargo argv actually used: test --manifest-path /private/tmp/fxT/mock/benches/support/alpha/Cargo.toml
+cargo argv actually used: test --manifest-path <scratch>/fxT/mock/benches/support/alpha/Cargo.toml
 ```
 
 No `--release`. The flag is accepted, discarded, and the run reports a pass. The same is true of

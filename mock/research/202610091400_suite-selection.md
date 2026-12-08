@@ -1,5 +1,7 @@
 # `cargo mock test` on kaski: what it selects, what it caches, what it saves
 
+Recorded outputs under `202610091400_probes/` are cut of the machine's paths: `<checkout>` stands for the measured checkout.
+
 kaski's landings spent most of their time in three test suites, `kaski-render`
 and `kaski-web` without and with its `editor` feature, each rerun whole on
 every `cargo test` whatever had changed. Op asked for one command that every
@@ -119,7 +121,7 @@ The rest of the sequence, the `kaski-web` baselines and every `after.*` row,
 was stopped on op's word to land the work before spending hours on suites. It
 is one command once this has landed:
 
-    measure /home/user/kaski <mockspace checkout> before-none before-change \\
+    measure <checkout> <mockspace checkout> before-none before-change \\
         after-first after-none after-change after-full after-cheap
 
 What each `after` phase should show, from the end-to-end test rather than from
