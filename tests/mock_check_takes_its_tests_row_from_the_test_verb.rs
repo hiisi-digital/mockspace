@@ -366,6 +366,9 @@ fn a_report_started_inside_a_hook_tests_as_one_started_by_hand() {
             // The engine drops the seven that name a repository as it starts; a hook sets more.
             ("GIT_REFLOG_ACTION", "commit"),
             ("GIT_AUTHOR_NAME", "hook"),
+            // And those that reach it from its caller, the connection to a remote among them.
+            ("GIT_SSH_COMMAND", "ssh -o BatchMode=yes"),
+            ("GIT_CONFIG_PARAMETERS", "'user.name'='hook'"),
         ],
     );
     assert_eq!(tests_row(&in_hook).0, '✓', "inside a hook:\n{}", text(&in_hook));

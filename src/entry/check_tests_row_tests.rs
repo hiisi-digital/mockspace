@@ -43,8 +43,19 @@ fn only_the_variables_that_begin_git_are_removed() {
     let mut cmd = Command::new("true");
     without_git_variables(
         &mut cmd,
-        ["GIT_DIR", "GIT_INDEX_FILE", "GIT_", "PATH", "GITHUB_TOKEN", "git_dir", "MY_GIT_X"]
-            .map(OsString::from),
+        [
+            "GIT_DIR",
+            "GIT_INDEX_FILE",
+            "GIT_",
+            "GIT_SSH_COMMAND",
+            "GIT_CONFIG_PARAMETERS",
+            "GIT_SSL_CAINFO",
+            "PATH",
+            "GITHUB_TOKEN",
+            "git_dir",
+            "MY_GIT_X",
+        ]
+        .map(OsString::from),
     );
     let mut removed: Vec<String> = cmd
         .get_envs()
@@ -52,8 +63,12 @@ fn only_the_variables_that_begin_git_are_removed() {
         .map(|(k, _)| k.to_string_lossy().into_owned())
         .collect();
     removed.sort();
-    assert_eq!(removed, ["GIT_", "GIT_DIR", "GIT_INDEX_FILE"]);
-    assert_eq!(cmd.get_envs().count(), 3, "no other variable is touched");
+    // Every variable of the family, those that carry a connection to a remote among them.
+    assert_eq!(
+        removed,
+        ["GIT_", "GIT_CONFIG_PARAMETERS", "GIT_DIR", "GIT_INDEX_FILE", "GIT_SSH_COMMAND", "GIT_SSL_CAINFO"]
+    );
+    assert_eq!(cmd.get_envs().count(), 6, "no other variable is touched");
 }
 
 #[test]
