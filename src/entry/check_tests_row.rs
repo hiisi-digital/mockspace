@@ -9,7 +9,8 @@
 //! that runs the report. It reads the verb's exit code and nothing a message says: 0 passes, 1 is
 //! a failed tree, 3 is no tree to test and a warning, 4 is a verb that could not run. A verb that
 //! cannot be started, or ends by a signal or with another code, is a failed row that says so. The
-//! variables a git hook sets are removed from what it starts, and the whole output is kept in
+//! variables a git hook sets are removed from what it starts, the caller's connection to a remote
+//! kept, and the whole output is kept in
 //! `<mock>/target/mockspace-check/tests.log`, rewritten by each report.
 
 use std::path::{Path, PathBuf};
@@ -45,7 +46,7 @@ pub(crate) fn outcome(status: &ExitStatus) -> (CheckResult, String) {
 }
 
 /// The verb's command: `program`, the mock directory and the lint-rules dependency this engine
-/// was started with, then `test --read-only`; every variable that begins `GIT_` removed.
+/// was started with, then `test --read-only`; the variables a git hook sets removed.
 pub(crate) fn command(program: &Path, cfg: &Config, lint_rules_dep: Option<&str>) -> Command {
     let mut cmd = Command::new(program);
     cmd.arg("--dir").arg(&cfg.mock_dir);
@@ -57,14 +58,20 @@ pub(crate) fn command(program: &Path, cfg: &Config, lint_rules_dep: Option<&str>
     cmd
 }
 
-/// Removes from what `cmd` starts every variable of `names` that begins `GIT_`, the family a
-/// git hook sets, so a report started inside a hook tests as one started by hand.
+/// Removes from what `cmd` starts every variable of `names` that begins `GIT_` and is not the
+/// caller's connection to a remote, which the lint library's build keeps for its fetches and
+/// names in one place (`is_a_git_connection_variable`). What is removed is the family a git hook
+/// sets, so a report started inside a hook tests as one started by hand, and a fetch of what it
+/// starts still reaches a remote the caller's way.
 pub(crate) fn without_git_variables(
     cmd: &mut Command,
     names: impl IntoIterator<Item = std::ffi::OsString>,
 ) {
     for name in names {
-        if name.to_str().is_some_and(|n| n.starts_with("GIT_")) {
+        if name
+            .to_str()
+            .is_some_and(|n| n.starts_with("GIT_") && !crate::custom_lints::is_a_git_connection_variable(n))
+        {
             cmd.env_remove(name);
         }
     }

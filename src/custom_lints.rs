@@ -70,7 +70,7 @@ mod patch;
 mod registry;
 mod seed;
 pub(crate) mod store;
-pub(crate) use build::TWO_COPIES_FOUND;
+pub(crate) use build::{TWO_COPIES_FOUND, is_a_git_connection_variable};
 use collector::gen_collect_lib;
 use key_dir::KeyDir;
 use patch::{

@@ -83,6 +83,14 @@ pub(crate) fn keeps_env(name: &str) -> bool {
     KEPT_ENV.contains(&name) || KEPT_ENV_PREFIXES.iter().any(|p| name.starts_with(p))
 }
 
+/// Whether `name` is a variable of git's that the build keeps for a fetch: the caller's way of
+/// reaching a remote (ssh, a password prompt, configuration and certificates), which git does not
+/// set for a hook. Every other variable that begins `GIT_` names the repository being committed or
+/// pushed to, or the commit itself, and a command the engine starts for another tree drops it.
+pub(crate) fn is_a_git_connection_variable(name: &str) -> bool {
+    name.starts_with("GIT_") && keeps_env(name)
+}
+
 /// How many of cargo's last lines a failed build carries in its report.
 const TAIL_LINES: usize = 8;
 
