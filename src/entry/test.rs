@@ -21,6 +21,12 @@
 //!
 //! So this runs all four, reports them separately, and fails if any fails.
 //!
+//! **The verb ends with one of four codes**, which the readiness report reads and nothing else
+//! does by message: 0 when every tree passed or stands, 1 when a tree failed its tests, 3 when
+//! there is no tree to test and 4 when it could not run at all. `--read-only` runs and selects as
+//! the verb does and writes no record another run selects by; what failed goes to
+//! `crate::suite::read_only`'s file under the target directory.
+//!
 //! **The benches tree is selected like the members.** Compiling every arm is the
 //! one expensive step here, so [`test_benches`] runs it only when its inputs
 //! moved since it last passed, or when asked, with `--benches` or with
@@ -61,9 +67,7 @@ use std::process::ExitCode;
 use crate::build_dir::{build_target_dir, may_pass_target_dir as may_share};
 use crate::config::Config;
 use crate::entry::cargo_gate::workspace::{self, Located};
-use crate::entry::test_benches;
-use crate::entry::test_lints;
-use crate::entry::test_route;
+use crate::entry::{test_benches, test_lints, test_route};
 use crate::suite::exit;
 
 /// One tree, its label, and where its manifest lives.
@@ -253,7 +257,9 @@ pub fn run(cfg: &Config, copy: Option<&Path>, args: &[&str]) -> ExitCode {
     // in its place would run the root package of a manifest that is also one, and end green with
     // the members unrun, so the tree is left out and the run says so.
     let before = trees.len();
-    trees.retain(|t| !(t.members && every_member_excluded(&t.packages, &inv.packages, &inv.exclude)));
+    trees.retain(|t| {
+        !(t.members && every_member_excluded(&t.packages, &inv.packages, &inv.exclude))
+    });
     if trees.len() != before {
         eprintln!("mock test: every member was excluded and nothing of the members was run");
     }
@@ -635,17 +641,19 @@ fn members_tree(cfg: &Config) -> Option<Vec<String>> {
                 Some(Vec::new())
             }
         },
-        Located::Within(ws) => match crate::suite::graph::Graph::read(&cfg.mock_dir) {
-            Ok(graph) if graph.members.is_empty() => None,
-            Ok(graph) => Some(graph.members),
-            Err(e) if crate::entry::cargo_gate::diagnostic_is_no_members(&e) => None,
-            Err(e) => {
-                eprintln!(
-                    "note: {e}; the members of {} are run as cargo reads them",
-                    ws.display()
-                );
-                Some(Vec::new())
-            },
+        Located::Within(ws) => {
+            match crate::suite::graph::Graph::read(&cfg.mock_dir) {
+                Ok(graph) if graph.members.is_empty() => None,
+                Ok(graph) => Some(graph.members),
+                Err(e) if crate::entry::cargo_gate::diagnostic_is_no_members(&e) => None,
+                Err(e) => {
+                    eprintln!(
+                        "note: {e}; the members of {} are run as cargo reads them",
+                        ws.display()
+                    );
+                    Some(Vec::new())
+                },
+            }
         },
         Located::Outside(ws) => {
             eprintln!(
@@ -672,7 +680,6 @@ fn same_file(a: &Path, b: &Path) -> bool {
 #[cfg(test)]
 #[path = "test_tests.rs"]
 mod tests;
-
 
 /// The lints tree of the copy this run wrote, or `None` where it wrote none.
 fn lints_tree(copy: Option<&Path>) -> Option<Tree> {

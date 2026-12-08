@@ -41,6 +41,9 @@
 - `--profile <name>` is cargo's profile under either runner (given to nextest as `--cargo-profile`; nextest's own is `-P` or `NEXTEST_PROFILE`). The four spellings record under one flavour. A named profile reaches a tool, lint or bench tree only where its own manifest or a cargo configuration declares it; the others run in their own test profile and say so. `--release` reaches every tree.
 - Every `cargo test` the verb starts is given `--no-fail-fast` unless you gave it, so a failed binary does not stop the ones after it.
 - `cargo mock bench test [<name>...]` runs `cargo test` in each bench crate a name selects, reads each run as one stream split at `Running <target>` and `Doc-tests`, and counts a binary that aborts, exits midway or ends with no `test result:` line as `aborted`; a flag that takes a value takes the next word as it.
+- `cargo mock test` ends 0 when every tree passed or stands, 1 when a tree failed, 3 when there is no tree to test and 4 when it could not run (a lint pack that will not build, a word refused before anything started).
+- `--read-only` selects and runs as the verb does and writes no record another run selects by: no `test-history/` file, no push to a history ref, no `failed.json`, no benches record, no maker tool. What failed is listed in `<mock>/target/mockspace-check/failed.txt`. `cargo mock check` runs it for its tests row, as the engine's own executable with the variables a hook sets (`GIT_` and the rest of the family) removed, keeps the output in `<mock>/target/mockspace-check/tests.log`, and starts no `cargo test` of its own.
+- Neither verb limits builds: `CARGO_BUILD_JOBS` or `build.jobs` reaches every cargo they start, the build of the lint library included.
 - `cargo mock help test` is the full text.
 
 ## Configuration
