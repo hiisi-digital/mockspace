@@ -397,6 +397,39 @@ fn a_pack_that_will_not_build_ends_the_test_verb_with_four_and_no_other_verb() {
     assert_eq!(code(&lint_only), 1, "the hooks' verb keeps its code:\n{}", text(&lint_only));
 }
 
+#[test]
+fn a_tree_whose_cargo_cannot_be_started_ends_the_test_verb_with_four() {
+    let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+    let root = tmp.path().join("r");
+    empty_fixture(&root);
+    // A tool crate that is its own root: a tree of the verb found by its directory alone.
+    let tool = root.join("mock/tools/t");
+    write(&tool.join("Cargo.toml"), "[workspace]\n\n[package]\nname = \"t\"\nversion = \"0.0.0\"\nedition = \"2021\"\n");
+    write(&tool.join("src/lib.rs"), PASSES);
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "-q", "-m", "a tool crate"]);
+    // A `PATH` that has git and no cargo, so the tree's `cargo test` cannot be started.
+    let bin = tmp.path().join("no-cargo");
+    fs::create_dir_all(&bin).unwrap();
+    let real_git = std::env::var_os("PATH")
+        .and_then(|p| std::env::split_paths(&p).map(|d| d.join("git")).find(|c| c.is_file()))
+        .expect("a git on PATH");
+    std::os::unix::fs::symlink(real_git, bin.join("git")).unwrap();
+    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut cmd = common::mockspace();
+    cmd.args(["--dir", "mock", "test"]).current_dir(&root).env("PATH", &bin);
+    for (name, _) in std::env::vars_os() {
+        if name.to_str().is_some_and(|n| n.starts_with("GIT_")) {
+            cmd.env_remove(name);
+        }
+    }
+    let verb = cmd.output().unwrap();
+    let said = text(&verb);
+    assert!(said.contains("=== tool"), "the tool tree was reached:\n{said}");
+    assert_eq!(code(&verb), 4, "a tree that could not be started:\n{said}");
+    assert!(said.contains("could not be started"), "the verb says so:\n{said}");
+}
+
 /// A maker tool whose product git ignores, so `mock test` runs it ahead of the trees, and which
 /// cannot make it.
 const A_MAKER_THAT_CANNOT_MAKE: &str = r#"use mockspace::tool::{Outcome, Purpose, Tool, ToolContext, ToolReport};
