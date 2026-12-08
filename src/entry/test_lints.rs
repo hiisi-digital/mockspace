@@ -48,7 +48,8 @@ pub(crate) fn untestable(dir: &Path) -> Option<String> {
     (!dir.join("Cargo.lock").is_file()).then(|| {
         format!(
             "the lint crate copy at {} has no Cargo.lock, so it cannot be tested with `--locked`. \
-             Run `mock check` here to write it again.",
+             The next `mock test` writes it again in the hold of the lint crate's lock, with the \
+             lock its library stands on.",
             dir.display()
         )
     })
