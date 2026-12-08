@@ -56,6 +56,27 @@ fn only_the_variables_that_begin_git_are_removed() {
     assert_eq!(cmd.get_envs().count(), 3, "no other variable is touched");
 }
 
+#[test]
+fn a_connection_variable_of_the_caller_reaches_what_the_row_starts_and_a_hooks_do_not() {
+    let connection = ["GIT_SSH_COMMAND", "GIT_SSH", "GIT_ASKPASS", "GIT_TERMINAL_PROMPT", "GIT_CONFIG_COUNT", "GIT_SSL_CAINFO"];
+    let hook = ["GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_REFLOG_ACTION", "GIT_AUTHOR_NAME"];
+    let mut cmd = Command::new("sh");
+    let names = connection.iter().chain(hook.iter());
+    let script: String = names.clone().map(|n| format!("echo {n}=${{{n}-unset}};")).collect();
+    cmd.args(["-c", &script]);
+    for n in names.clone() {
+        cmd.env(n, "set");
+    }
+    without_git_variables(&mut cmd, names.map(OsString::from));
+    let seen = String::from_utf8(cmd.output().unwrap().stdout).unwrap();
+    for n in connection {
+        assert!(seen.contains(&format!("{n}=set")), "{n} did not reach it:\n{seen}");
+    }
+    for n in hook {
+        assert!(seen.contains(&format!("{n}=unset")), "{n} reached it:\n{seen}");
+    }
+}
+
 fn project(tmp: &Path) -> Config {
     std::fs::create_dir_all(tmp.join("mock")).unwrap();
     std::fs::write(

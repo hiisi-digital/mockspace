@@ -334,6 +334,32 @@ fn a_report_started_inside_a_hook_tests_as_one_started_by_hand() {
     assert_eq!(tests_row(&in_hook).0, '✓', "inside a hook:\n{}", text(&in_hook));
 }
 
+/// A member test that passes only where the caller's connection reached it and a hook's
+/// variables did not.
+const NEEDS_THE_CALLERS_CONNECTION: &str = "#[test]\nfn the_callers_connection_reaches_a_test() {\n    \
+    assert_eq!(std::env::var(\"GIT_SSH_COMMAND\").ok().as_deref(), Some(\"ssh -o BatchMode=yes\"));\n    \
+    let set: Vec<String> = std::env::vars().map(|(k, _)| k)\n        \
+    .filter(|k| k.starts_with(\"GIT_\") && k != \"GIT_SSH_COMMAND\").collect();\n    \
+    assert!(set.is_empty(), \"reached the test: {set:?}\");\n}\n";
+
+#[test]
+fn a_report_inside_a_hook_keeps_the_callers_git_connection() {
+    let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+    let root = tmp.path().join("r");
+    mock_workspace_fixture(&root, NEEDS_THE_CALLERS_CONNECTION);
+    let in_hook = run(
+        &root,
+        tmp.path(),
+        &["check"],
+        &[
+            ("GIT_SSH_COMMAND", "ssh -o BatchMode=yes"),
+            ("GIT_REFLOG_ACTION", "commit"),
+            ("GIT_AUTHOR_NAME", "hook"),
+        ],
+    );
+    assert_eq!(tests_row(&in_hook).0, '✓', "inside a hook:\n{}", text(&in_hook));
+}
+
 /// The lint-rules dependency by path, as the launcher hands it.
 fn dep_spec() -> String {
     let lint_rules =
