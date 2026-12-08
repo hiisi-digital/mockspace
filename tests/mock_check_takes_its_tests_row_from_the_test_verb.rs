@@ -396,3 +396,64 @@ fn a_pack_that_will_not_build_ends_the_test_verb_with_four_and_no_other_verb() {
     assert_eq!(code(&verb), 4, "the test verb:\n{}", text(&verb));
     assert_eq!(code(&lint_only), 1, "the hooks' verb keeps its code:\n{}", text(&lint_only));
 }
+
+/// A maker tool whose product git ignores, so `mock test` runs it ahead of the trees, and which
+/// cannot make it.
+const A_MAKER_THAT_CANNOT_MAKE: &str = r#"use mockspace::tool::{Outcome, Purpose, Tool, ToolContext, ToolReport};
+
+pub struct Ahead;
+impl Tool for Ahead {
+    fn name(&self) -> &'static str { "ahead" }
+    fn description(&self) -> &'static str { "write what git ignores" }
+    fn purpose(&self) -> Purpose { Purpose::Make { writes: &["built/out.txt"], roots: &[] } }
+    fn run(&self, _: &ToolContext<'_>) -> ToolReport {
+        ToolReport {
+            outcome: Outcome::Inconclusive { reason: "the source of built/out.txt is missing".to_string() },
+            output: String::new(),
+        }
+    }
+}
+
+mockspace::lint_pack! {
+    tools: [Ahead],
+}
+"#;
+
+#[test]
+fn a_maker_tool_that_fails_ends_the_test_verb_with_four_and_says_its_error() {
+    let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+    let root = tmp.path().join("r");
+    mock_workspace_fixture(&root, PASSES);
+    let tool = root.join("mock/tools/ahead");
+    write(
+        &tool.join("Cargo.toml"),
+        &format!(
+            "[package]\nname = \"probe-ahead\"\nversion = \"0.0.0\"\nedition = \"2024\"\npublish = false\n\n\
+             [dependencies]\nmockspace = {}\n",
+            dep_spec()
+        ),
+    );
+    write(&tool.join("src/lib.rs"), A_MAKER_THAT_CANNOT_MAKE);
+    write(&root.join(".gitignore"), "target/\nCargo.lock\nbuilt/\n");
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "-q", "-m", "a maker that cannot make"]);
+    let target = Path::new(env!("CARGO_BIN_EXE_mockspace"))
+        .parent()
+        .and_then(Path::parent)
+        .unwrap()
+        .to_path_buf();
+    let dep = dep_spec();
+    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut cmd = common::mockspace();
+    cmd.args(["--mockspace-lint-rules-dep", dep.as_str(), "--dir", "mock", "test"])
+        .current_dir(&root)
+        .env("CARGO_TARGET_DIR", &target)
+        .env("CARGO_BUILD_JOBS", "2");
+    let verb = cmd.output().unwrap();
+    let said = text(&verb);
+    assert!(said.contains("running it before the checks"), "the maker ran ahead:\n{said}");
+    assert_eq!(code(&verb), 4, "a run that could not run:\n{said}");
+    assert!(said.contains("the source of built/out.txt is missing"), "the tool's own error:\n{said}");
+    assert!(said.contains("`ahead`") && said.contains("could not run"), "the verb says why:\n{said}");
+    assert!(!said.contains("=== workspace members"), "no tree started:\n{said}");
+}
