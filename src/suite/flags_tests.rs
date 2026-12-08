@@ -140,7 +140,11 @@ fn every_valued_flag_of_the_installed_tools_is_in_the_table_and_every_flag_in_it
                 .filter(|r| r.cargo.is_none() && r.nextest.is_some())
                 .map(|r| r.flag)
                 .collect();
-            eprintln!(
+            // Written to the process's own standard error and not through `eprintln!`, which the
+            // test harness captures and drops for a test that passes.
+            use std::io::Write;
+            let _ = writeln!(
+                std::io::stderr().lock(),
                 "cargo nextest is not installed here, so its half of the comparison is not made; \
                  the {} flags only nextest has are checked against nothing: {}",
                 alone.len(),
