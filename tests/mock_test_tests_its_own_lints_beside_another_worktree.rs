@@ -341,6 +341,27 @@ fn a_test_run_after_two_lint_runs_tests_its_own_lints() {
     assert!(!ran.text.contains(SECOND_TEST), "{}", ran.text);
 }
 
+/// Both worktrees test their lints in turn, under the one target directory the engines are given.
+/// The copy of each is a crate of its own, so the second to run is not found fresh from the first's
+/// binary: the first passes its lint test, the second fails its own.
+#[test]
+fn worktrees_testing_in_turn_under_one_target_each_run_their_own_lints() {
+    let p = pair("in-turn");
+    // each worktree's lint run leaves its copy, the second's after the first's; then the first
+    // tests, and the second's files are older than the build the first left
+    assert_eq!(run(&p.first, &["--lint-only"]).code, Some(0));
+    assert_eq!(run(&p.second, &["--lint-only"]).code, Some(0));
+    let first = run(&p.first, &["test", "--full"]);
+    assert_eq!(first.code, Some(0), "{}", first.text);
+    assert!(first.text.contains(FIRST_TEST), "{}", first.text);
+    assert!(!first.text.contains(SECOND_TEST), "{}", first.text);
+
+    let second = run(&p.second, &["test", "--full"]);
+    assert_ne!(second.code, Some(0), "the second worktree's own lint test fails:\n{}", second.text);
+    assert!(second.text.contains(SECOND_TEST), "{}", second.text);
+    assert!(!second.text.contains(FIRST_TEST), "the first worktree's binary was run:\n{}", second.text);
+}
+
 /// A copy is the one this run wrote. A worktree whose lint files are gone since a run that wrote
 /// a copy has no lint crate to test, and the run says so and tests its other trees: a copy found
 /// on disk by name would be a stale one tested as current.
