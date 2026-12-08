@@ -124,7 +124,7 @@ L25. Cost of the pre-write copy per `git status`. These are spikes, not benches.
 - Held by 001 and 007.
 - Probes: `012_probes/f1` (3000 files), `014_probes/g2` (30000 files).
 
-L26. The git-shook dispatcher replays stdin whenever stdin is not a terminal (`[ -t 0 ] || cat`, `/home/user/git-shook/git-shook`). Under `core.fsmonitor` this fails in two ways, wherever git runs with a non-terminal stdin:
+L26. The git-shook dispatcher replays stdin whenever stdin is not a terminal (`[ -t 0 ] || cat`, `<home>/git-shook/git-shook`). Under `core.fsmonitor` this fails in two ways, wherever git runs with a non-terminal stdin:
 - With an open stdin, every git command that reads the index hangs: a script, an editor subprocess, an agent harness. See `012_probes/f1_hang_evidence.txt` and `014_probes/g1_hang_evidence.txt`, where `git ls-files` waits on `cat` on the harness socket.
 - In a read loop, the hook swallows the loop's input. `git ls-files | while read f; do git diff -- "$f"; done` visited 1 of 6 files with the hook and 6 of 6 without it (`014_probes/g1b`).
 

@@ -1,7 +1,7 @@
 == status
 ?? mock/
 == worktree remove of the parent (from main)
-fatal: '/tmp/claude-0/-home-user/8f6b0721-ceea-5423-b931-8e7c87f0af72/scratchpad/003/q4/w2' contains modified or untracked files, use --force to delete it
+fatal: '<scratch>/003/q4/w2' contains modified or untracked files, use --force to delete it
 parent exists=yes
 == git add -A
 warning: adding embedded git repository: mock/data/research

@@ -2,7 +2,7 @@
 # Op's question: could the instances live in a platform state dir ($XDG_STATE_HOME) with commands in the git
 # tree associating them? A fake XDG_STATE_HOME inside the scratch. Spike, git 2.43.0, cargo offline.
 source "$(dirname "$0")/guard.sh"; scratch s1
-export XDG_STATE_HOME="$R/state" CARGO_TARGET_DIR=/home/user/target
+export XDG_STATE_HOME="$R/state" CARGO_TARGET_DIR=target
 g init -q -b dev m; cd m; mkdir -p crates/lib/src .mock mock/research
 printf '[package]\nname="lib"\nversion="0.1.0"\nedition="2021"\n' > crates/lib/Cargo.toml; echo 'pub fn f(){}' > crates/lib/src/lib.rs
 echo old > mock/research/N.md; g add -A; g commit -qm old; OLD=$(g rev-parse HEAD); g rm -rqf mock/research; g commit -qm migrate

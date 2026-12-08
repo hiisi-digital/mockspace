@@ -21,7 +21,7 @@ hint: 'git pull' before pushing again.
 hint: See the 'Note about fast-forwards' in 'git push --help' for details.
 -- push with lease on a stale expectation (oc2 already moved it):
  ! [rejected]        HEAD -> refs/mock/research (stale info)
-error: failed to push some refs to '/tmp/claude-0/-home-user/8f6b0721-ceea-5423-b931-8e7c87f0af72/scratchpad/008/t7c/remote.git'
+error: failed to push some refs to '<scratch>/008/t7c/remote.git'
 -- merge refs/mock/research (shared driver):
  1 file changed, 1 insertion(+)
 NOTES: a|b|c|mine|theirs|
@@ -31,13 +31,13 @@ You are not currently on a branch.
 fatal: You are not currently on a branch.
 == bare clone kept current by +refs/heads/*:refs/heads/*, data worktree HEAD on a non-heads working ref
 Fetching origin
-From /tmp/claude-0/-home-user/8f6b0721-ceea-5423-b931-8e7c87f0af72/scratchpad/008/t7c/remote
+From <scratch>/008/t7c/remote
    dee103f..1aa6ff9  dev        -> dev
 fetch --all in the bare clone rc=0; dev advanced: 1aa6ff9
 == gc keeps what only a working ref holds
 commit
 == push --all from the opted-in clone
-To /tmp/claude-0/-home-user/8f6b0721-ceea-5423-b931-8e7c87f0af72/scratchpad/008/t7c/remote.git
+To <scratch>/008/t7c/remote.git
 remote refs: refs/heads/dev refs/mock/research 
 == push --mirror from a PLAIN clone (it never had refs/mock)
 deleted refs reported: 1

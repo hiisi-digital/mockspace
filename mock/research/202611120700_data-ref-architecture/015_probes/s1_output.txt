@@ -9,5 +9,5 @@ state path: cargo FAILED
 link .mock/research: cargo FAILED
 == (c) the clone is deleted: what is left at the state dir
 files still there: N.md sketch  edit bytes: 1
-fatal: not a git repository: /tmp/claude-0/-home-user/8f6b0721-ceea-5423-b931-8e7c87f0af72/scratchpa
+fatal: not a git repository: <scratch>/
 (the data's own commits lived in the deleted object database; only the bytes on disk survive)

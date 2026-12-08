@@ -15,5 +15,5 @@ after clean -fdx: ls: cannot access 'mock': No such file or directory
 == clean -ff -dx with a nested data worktree
 clean -fdx : UNCOMMITTED
 clean -ffdx: cat: mock/research/N.md: No such file or directory
-/tmp/claude-0/-home-user/8f6b0721-ceea-5423-b931-8e7c87f0af72/scratchpad/002/p2/n                8d8cadb [dev]
-/tmp/claude-0/-home-user/8f6b0721-ceea-5423-b931-8e7c87f0af72/scratchpad/002/p2/n/mock/research  07de2f7 [mock/research] prunable
+<scratch>/002/p2/n                8d8cadb [dev]
+<scratch>/002/p2/n/mock/research  07de2f7 [mock/research] prunable

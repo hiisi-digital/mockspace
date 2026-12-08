@@ -70,7 +70,7 @@ So the true loss case is narrow and exact: the remote ref gone or rewound, the r
 
 ## 4. The pre-write copy through git-shook
 
-f1 (ad-hoc quick spike, not a bench: one machine, 30 `git status` per arm, 3000 files of 20 KB, the real git-shook dispatcher at `/home/user/git-shook/git-shook`, git 2.43.0). Mean per `git status`:
+f1 (ad-hoc quick spike, not a bench: one machine, 30 `git status` per arm, 3000 files of 20 KB, the real git-shook dispatcher at `<home>/git-shook/git-shook`, git 2.43.0). Mean per `git status`:
 
 - A no fsmonitor: 7 ms.
 - B hook direct, protocol floor (answers "everything changed"): 10 ms.
@@ -87,7 +87,7 @@ What it covers, with f2 added (hook direct, `core.fsmonitor`, the hidden arm of 
 
 ### 4.1 A defect in git-shook that blocks shipping it as is
 
-The first f1 run hung. Cause, from the process tree (`f1_hang_evidence.txt`): git runs the `fsmonitor-watchman` hook with git's stdin inherited, the dispatcher replays stdin to its entries with `cat`, and `cat` waits for an end of file that never comes (`git status` -> dispatcher `sh` -> `cat`, 8 minutes and still waiting when I stopped looking). `git-shook` lists `fsmonitor-watchman` among its known events (`/home/user/git-shook/git-shook:246-248`) and replays stdin for every event (`:26-29` says it does so for `pre-push` and `pre-receive`). In a terminal the person's `git status` would wait on the keyboard. The dispatcher must not read stdin for events that do not give any (`fsmonitor-watchman` and most others); with `</dev/null` it works (f1 C to F). That is a fix in git-shook, a prerequisite for ever shipping this, and the probe is the evidence.
+The first f1 run hung. Cause, from the process tree (`f1_hang_evidence.txt`): git runs the `fsmonitor-watchman` hook with git's stdin inherited, the dispatcher replays stdin to its entries with `cat`, and `cat` waits for an end of file that never comes (`git status` -> dispatcher `sh` -> `cat`, 8 minutes and still waiting when I stopped looking). `git-shook` lists `fsmonitor-watchman` among its known events (`<home>/git-shook/git-shook:246-248`) and replays stdin for every event (`:26-29` says it does so for `pre-push` and `pre-receive`). In a terminal the person's `git status` would wait on the keyboard. The dispatcher must not read stdin for events that do not give any (`fsmonitor-watchman` and most others); with `</dev/null` it works (f1 C to F). That is a fix in git-shook, a prerequisite for ever shipping this, and the probe is the evidence.
 
 Chaining: the dispatcher runs entries in order and stops at the first failure and, for this event, the protocol wants one answer on stdout, so two entries both answering would produce two answers. A person's own fsmonitor entry cannot be chained by running it as a second entry; the mock-tree entry has to be the one that answers, after running the person's and merging their answer. Not probed; impression from the dispatcher's source (`:37-74`).
 
