@@ -78,6 +78,61 @@ fn a_verb_that_cannot_be_started_is_a_failed_row_that_names_the_error() {
     assert!(lines[0].contains("could not run") && lines[0].contains("engine"), "{lines:?}");
 }
 
+/// Leaves the file of an earlier report's failures where the row reads it.
+fn an_earlier_report_failed(cfg: &Config) {
+    std::fs::write(
+        crate::suite::read_only::path(&cfg.mock_dir),
+        "tree workspace members at /earlier\ntest earlier_bin tests::earlier_case\n",
+    )
+    .unwrap();
+}
+
+fn names_a_failure(lines: &[String]) -> bool {
+    lines.iter().any(|l| l.starts_with("failed tree:") || l.starts_with("failed test:"))
+}
+
+#[test]
+fn a_verb_that_could_not_run_names_no_failure_of_an_earlier_report() {
+    let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+    let cfg = project(tmp.path());
+    an_earlier_report_failed(&cfg);
+    // The verb ends 4 before its own run starts, so it writes nothing of its own.
+    let script = tmp.path().join("engine.sh");
+    crate::test_exec::write_executable(&script, "#!/bin/sh\nexit 4\n");
+    let (r, lines) = run_with(&script, &cfg, None);
+    assert_eq!(r, CheckResult::Fail);
+    assert!(!names_a_failure(&lines), "an earlier report's failures named: {lines:?}");
+    // Control: what the verb itself lists is named.
+    let script = tmp.path().join("engine-that-lists.sh");
+    crate::test_exec::write_executable(
+        &script,
+        &format!(
+            "#!/bin/sh\necho 'test this_bin tests::this_case' > '{}'\nexit 1\n",
+            crate::suite::read_only::path(&cfg.mock_dir).display()
+        ),
+    );
+    let (_, lines) = run_with(&script, &cfg, None);
+    assert!(lines.iter().any(|l| l == "failed test: tests::this_case in this_bin"), "{lines:?}");
+}
+
+#[test]
+fn a_verb_that_cannot_be_started_names_no_failure_of_an_earlier_report() {
+    let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+    let cfg = project(tmp.path());
+    an_earlier_report_failed(&cfg);
+    let program = tmp.path().join("engine");
+    std::fs::write(&program, "not a program").unwrap();
+    let (r, lines) = run_with(&program, &cfg, None);
+    assert_eq!(r, CheckResult::Fail);
+    assert!(!names_a_failure(&lines), "an earlier report's failures named: {lines:?}");
+    // Nor does the next report, whose verb ends with a code and lists nothing of its own.
+    let script = tmp.path().join("engine.sh");
+    crate::test_exec::write_executable(&script, "#!/bin/sh\nexit 1\n");
+    an_earlier_report_failed(&cfg);
+    let (_, lines) = run_with(&script, &cfg, None);
+    assert!(!names_a_failure(&lines), "an earlier report's failures named: {lines:?}");
+}
+
 #[test]
 fn the_verb_gets_the_mock_directory_and_the_dependency_it_was_started_with() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
