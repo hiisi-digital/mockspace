@@ -89,6 +89,12 @@ pub(crate) fn run_with(program: &Path, cfg: &Config, dep: Option<&str>) -> (Chec
             return (CheckResult::Fail, vec![format!("could not write {}: {e}", log.display())]);
         },
     };
+    // The file of failures is emptied before the verb starts, so a verb that ends before its own
+    // run starts, or never starts, names nothing of an earlier report's.
+    let listing = crate::suite::read_only::path(&cfg.mock_dir);
+    if let Err(e) = crate::suite::read_only::clear(&cfg.mock_dir) {
+        return (CheckResult::Fail, vec![format!("could not write {}: {e}", listing.display())]);
+    }
     let mut cmd = command(program, cfg, dep);
     cmd.stdout(out).stderr(err);
     let status = match cmd.status() {
@@ -106,7 +112,7 @@ pub(crate) fn run_with(program: &Path, cfg: &Config, dep: Option<&str>) -> (Chec
         lines.push(format!("output: {}", log.display()));
     }
     if result == CheckResult::Fail {
-        let listed = std::fs::read_to_string(crate::suite::read_only::path(&cfg.mock_dir))
+        let listed = std::fs::read_to_string(&listing)
             .map(|t| crate::suite::read_only::parse(&t))
             .unwrap_or_default();
         for tree in &listed.trees {

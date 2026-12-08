@@ -22,12 +22,15 @@ pub fn path(mock_dir: &Path) -> PathBuf {
     crate::build_dir::ensure_under_target(mock_dir, &["mockspace-check"]).join("failed.txt")
 }
 
-/// Empties the file at the start of a read-only run, so one run's lines are never read as the
-/// next one's.
+/// Empties the file, so one run's lines are never read as the next one's.
+pub fn clear(mock_dir: &Path) -> std::io::Result<()> {
+    std::fs::write(path(mock_dir), "")
+}
+
+/// Empties the file at the start of a read-only run.
 pub fn start(cfg: &Config) {
-    let p = path(&cfg.mock_dir);
-    if let Err(e) = std::fs::write(&p, "") {
-        eprintln!("note: could not write {}: {e}", p.display());
+    if let Err(e) = clear(&cfg.mock_dir) {
+        eprintln!("note: could not write {}: {e}", path(&cfg.mock_dir).display());
     }
 }
 
