@@ -56,6 +56,8 @@ pub(crate) fn wanted(scope: Option<&str>, lint_files: &[String]) -> bool {
 /// Each file is written only where its text changed, so cargo's freshness check holds across runs
 /// that change nothing.
 pub(crate) fn write_copy(gen_dir: &Path, mock_dir: &Path) -> Result<Option<PathBuf>, String> {
+    #[cfg(test)]
+    super::store::knobs::run_at_copy(gen_dir);
     let lock = gen_dir.join("Cargo.lock");
     let Ok(lock_text) = std::fs::read_to_string(&lock) else {
         return Ok(None);

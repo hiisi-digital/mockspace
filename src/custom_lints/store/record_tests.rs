@@ -81,9 +81,8 @@ fn the_copy_is_written_in_the_hold_of_the_lock_and_holds_what_the_shared_crate_h
         assert_eq!(std::fs::read_to_string(dir.join(file)).unwrap(), held, "{file}");
     }
     assert!(own.starts_with("mockspace-lints-k-"), "{own}");
-    // a peer rewrites the shared crate afterwards, and the copy keeps what the hold wrote
-    std::fs::write(gen_dir.join("src").join("lib.rs"), "mod peers;\n").unwrap();
-    assert_eq!(std::fs::read_to_string(dir.join("src").join("lib.rs")).unwrap(), "mod one;\n");
+    // That a load calls this before it lets the lock go is held over a real load, by
+    // `a_verbs_own_load_waits_on_a_peers_hold`, which asks for the lock where the copy is written.
 }
 
 #[test]

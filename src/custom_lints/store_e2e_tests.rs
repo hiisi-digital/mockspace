@@ -300,6 +300,24 @@ fn a_verbs_own_load_waits_on_a_peers_hold() {
     let key = the_key_dir(&p.cache);
     let owner_of_a = std::fs::read_to_string(key.join(OWNER)).unwrap();
 
+    // Where the load writes its copy, a probe asks for the key directory's lock from a thread of
+    // its own: it is to wait, since the copy is written in the hold. A copy written after the
+    // release lets the probe through at once.
+    let (probed, probe) = mpsc::channel::<bool>();
+    {
+        let (key, probed) = (key.clone(), std::sync::Mutex::new(probed));
+        knobs::at_copy(&p.cache, move || {
+            let (took, taken) = mpsc::channel();
+            let key = key.clone();
+            std::thread::spawn(move || {
+                let _held = lock_dir(&key).unwrap();
+                let _ = took.send(());
+            });
+            let held = taken.recv_timeout(Duration::from_secs(2)).is_err();
+            let _ = probed.lock().unwrap().send(held);
+        });
+    }
+
     let (done, loaded) = mpsc::channel();
     std::thread::scope(|s| {
         let peer = lock_dir(&key).unwrap();
@@ -324,4 +342,13 @@ fn a_verbs_own_load_waits_on_a_peers_hold() {
         );
     });
     assert_ne!(std::fs::read_to_string(key.join(OWNER)).unwrap(), owner_of_a);
+    assert_eq!(
+        probe.try_iter().collect::<Vec<_>>().last(),
+        Some(&true),
+        "the copy was written with the key directory's lock let go"
+    );
+    // The copy the load wrote names its own lint files and none of the other worktree's.
+    let copied =
+        std::fs::read_to_string(crate::custom_lints::copy::copy_dir(&p.b).join("src").join("lib.rs")).unwrap();
+    assert!(copied.contains("lint_from_b") && !copied.contains("lint_from_a"), "{copied}");
 }

@@ -82,6 +82,11 @@ fn empty_fixture(root: &Path) {
 
 /// The `cargo` of the test's own, in `dir/bin`, and the log it appends to.
 fn shim(dir: &Path) -> (PathBuf, PathBuf) {
+    shim_logging(dir, "$*")
+}
+
+/// The same `cargo`, logging the shell words `logged` stand for on each call.
+fn shim_logging(dir: &Path, logged: &str) -> (PathBuf, PathBuf) {
     let bin = dir.join("bin");
     let log = dir.join("cargo-calls.log");
     let real = std::env::var_os("PATH")
@@ -90,7 +95,7 @@ fn shim(dir: &Path) -> (PathBuf, PathBuf) {
     common::write_executable(
         &bin.join("cargo"),
         format!(
-            "#!/bin/sh\necho \"$*\" >> '{}'\nif [ \"$1\" = mock ]; then exit 0; fi\nexec '{}' \"$@\"\n",
+            "#!/bin/sh\necho \"{logged}\" >> '{}'\nif [ \"$1\" = mock ]; then exit 0; fi\nexec '{}' \"$@\"\n",
             log.display(),
             real.display()
         ),
@@ -307,14 +312,30 @@ fn the_report_starts_no_cargo_test_of_its_own() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     let root = tmp.path().join("r");
     fixture(&root, PASSES);
+    let log = tmp.path().join("cargo-calls.log");
+    // The runs of tests `mock test --read-only` gives by itself, over the same tree: it records
+    // nothing, so the report's own run selects what this one did.
+    let verb = run(&root, tmp.path(), &["test", "--read-only"], &[]);
+    assert_eq!(code(&verb), 0, "{}", text(&verb));
+    let by_the_verb = test_runs(&fs::read_to_string(&log).unwrap());
+    assert!(!by_the_verb.is_empty(), "the verb ran the tests");
+    fs::remove_file(&log).unwrap();
     let report = run(&root, tmp.path(), &["check"], &[]);
     assert_eq!(tests_row(&report).0, '✓', "{}", text(&report));
-    let calls = fs::read_to_string(tmp.path().join("cargo-calls.log")).unwrap();
-    let tests: Vec<&str> = calls.lines().filter(|l| l.split(' ').next() == Some("test")).collect();
-    for call in &tests {
-        assert!(call.contains("--no-fail-fast"), "a `cargo test` the verb does not give: {call}");
-    }
+    let calls = fs::read_to_string(&log).unwrap();
     assert!(!calls.lines().any(|l| l == "test"), "the bare `cargo test` of the old row:\n{calls}");
+    assert_eq!(test_runs(&calls), by_the_verb, "a run of tests the verb does not give:\n{calls}");
+}
+
+/// The calls of a log that run tests, `cargo test` or a nextest run or listing, sorted.
+fn test_runs(calls: &str) -> Vec<String> {
+    let mut runs: Vec<String> = calls
+        .lines()
+        .filter(|l| matches!(l.split(' ').next(), Some("test" | "nextest")))
+        .map(str::to_string)
+        .collect();
+    runs.sort();
+    runs
 }
 
 /// A member test that fails where any variable of the family a hook sets reaches it.
@@ -445,6 +466,69 @@ fn a_tree_whose_cargo_cannot_be_started_ends_the_test_verb_with_four() {
     assert_eq!(code(&verb), 4, "a tree that could not be started:\n{said}");
     assert!(said.contains("could not be started"), "the verb says so:\n{said}");
 }
+
+#[test]
+fn the_build_limit_reaches_every_cargo_the_test_verb_starts() {
+    let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+    let root = tmp.path().join("r");
+    fixture(&root, PASSES);
+    // Beside the members, a bench crate and a lint file, whose library the load builds and whose
+    // copy is tested through the plain `cargo test` every tool tree is tested through too.
+    write(
+        &root.join("mock/benches/b1/Cargo.toml"),
+        "[workspace]\n\n[package]\nname = \"b1\"\nversion = \"0.0.0\"\nedition = \"2021\"\n",
+    );
+    write(&root.join("mock/benches/b1/src/lib.rs"), "");
+    write(&root.join("mock/benches/b1/tests/b.rs"), PASSES);
+    // Its text names this run's directory, so no library an earlier run built is found by
+    // identity and the load builds one.
+    write(
+        &root.join("mock/lints/the_build_limit_probe.rs"),
+        &format!("// {}\n{BUILD_LIMIT_LINT}", tmp.path().display()),
+    );
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "-q", "-m", "a tree of each kind"]);
+    let target = Path::new(env!("CARGO_BIN_EXE_mockspace"))
+        .parent()
+        .and_then(Path::parent)
+        .unwrap()
+        .to_path_buf();
+    let dep = dep_spec();
+    let (bin, log) = shim_logging(tmp.path(), "jobs=${CARGO_BUILD_JOBS-unset} $*");
+    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut cmd = common::mockspace();
+    cmd.args(["--mockspace-lint-rules-dep", dep.as_str(), "--dir", "mock", "test"])
+        .current_dir(&root)
+        .env("CARGO_TARGET_DIR", &target)
+        .env("CARGO_BUILD_JOBS", "3");
+    with_shim(&mut cmd, &bin);
+    let verb = cmd.output().unwrap();
+    assert_eq!(code(&verb), 0, "{}", text(&verb));
+    let calls = fs::read_to_string(&log).unwrap();
+    // Each place that starts cargo is among the calls: the lint library's build, the members, the
+    // lint copy and the bench crate.
+    let started = |what: &str| calls.lines().any(|l| l.contains(what));
+    assert!(started(" rustc --release --lib "), "the lint library's build:\n{calls}");
+    assert!(started(" test --no-fail-fast --locked"), "the copy:\n{calls}");
+    assert!(started("benches/b1/Cargo.toml"), "the bench crate:\n{calls}");
+    assert!(started("-p m1"), "the members:\n{calls}");
+    let unreached: Vec<&str> = calls.lines().filter(|l| !l.starts_with("jobs=3 ")).collect();
+    assert!(unreached.is_empty(), "cargo started without the build limit:\n{}", unreached.join("\n"));
+}
+
+/// A lint file that only has to compile.
+const BUILD_LIMIT_LINT: &str = r#"use mockspace::{CrateLint, Lint, LintContext, LintError};
+pub fn lint() -> Box<dyn CrateLint> { Box::new(Probe) }
+struct Probe;
+impl Lint for Probe {
+    fn name(&self) -> &'static str { "the-build-limit-probe" }
+}
+impl CrateLint for Probe {
+    fn check(&self, _ctx: &LintContext) -> Vec<LintError> { Vec::new() }
+}
+#[test]
+fn the_probe_lint_passes() {}
+"#;
 
 /// A maker tool whose product git ignores, so `mock test` runs it ahead of the trees, and which
 /// cannot make it.

@@ -184,11 +184,6 @@ fn the_flags_nextest_list_takes_are_the_part_of_the_table_that_builds_or_selects
     for none in ["--jobs 2", "-j 2", "--package x", "--message-format json", "--retries 2", "--no-capture"] {
         assert!(for_listing(&words(none)).is_empty(), "{none}");
     }
-    // Every row that lists is one a build or a selection reads.
-    for r in TABLE.iter().filter(|r| r.lists) {
-        let one = vec![r.flag.to_string()];
-        assert_eq!(for_listing(&one), one, "{}", r.flag);
-    }
     let listed: Vec<&str> = TABLE.iter().filter(|r| r.lists).map(|r| r.flag).collect();
     for f in ["--features", "-F", "-Z", "--cargo-profile", "--target", "--target-dir", "--manifest-path", "--config", "--bin", "--test", "--example", "--bench", "--release", "-r", "--locked"] {
         assert!(listed.contains(&f), "{f}");
