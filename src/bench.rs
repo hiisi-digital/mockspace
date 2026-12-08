@@ -97,6 +97,52 @@ fn split_positional_and_flags<'a>(
     (positional, flags)
 }
 
+/// Splits the words of `mock bench test` into crate names and the flags given to
+/// cargo, by the one table of the flags of `cargo test` and `cargo nextest run`
+/// (`suite::flags`): a flag that takes a value takes the next word as it, as
+/// cargo reads it, the attached forms (`-j2`, `-pfoo`, `--test=x`) are one word,
+/// and a flag whose value is optional takes the next word only where it is not
+/// itself a flag. From a bare `--` on, every word is the test binaries'.
+fn split_cargo_words<'a>(args: &[&'a str]) -> (Vec<&'a str>, Vec<&'a str>) {
+    let owned: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+    let mut positional = Vec::new();
+    let mut flags = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == "--" {
+            flags.extend_from_slice(&args[i..]);
+            break;
+        }
+        if args[i].starts_with('-') {
+            let w = crate::suite::flags::width(&owned, i);
+            flags.extend_from_slice(&args[i..i + w]);
+            i += w;
+        } else {
+            positional.push(args[i]);
+            i += 1;
+        }
+    }
+    (positional, flags)
+}
+
+/// Runs `cargo test` with standard output and standard error on one pipe, so the
+/// text comes back in the order cargo and the test binaries wrote it, and says
+/// how it ended. The command holds the write ends until it is dropped, which is
+/// what lets the read end see the end of the stream.
+fn run_on_one_pipe(mut cmd: Command) -> std::io::Result<(std::process::ExitStatus, String)> {
+    use std::io::Read as _;
+    let (mut reader, writer) = std::io::pipe()?;
+    cmd.stdin(std::process::Stdio::null())
+        .stdout(writer.try_clone()?)
+        .stderr(writer);
+    let mut child = cmd.spawn()?;
+    drop(cmd);
+    let mut bytes = Vec::new();
+    reader.read_to_end(&mut bytes)?;
+    let status = child.wait()?;
+    Ok((status, String::from_utf8_lossy(&bytes).into_owned()))
+}
+
 /// One `mock bench` subcommand: its name and what runs it with the arguments
 /// after the name.
 type Subcommand = (&'static str, fn(&Config, &[&str]) -> ExitCode);
@@ -142,7 +188,12 @@ pub(crate) const HELP: &str = concat!(
     "  init     scaffold mock/benches/ in this consumer\n",
     "  run      build the arms and the generated driver, run the harness\n",
     "  report   render report.md for any run that has none\n",
-    "  test     run cargo test in every crate under the bench tree\n",
+    "  test     run cargo test in every crate under the bench tree:\n",
+    "           mock bench test [<crate> ...] [<cargo test flags>]\n",
+    "           a flag that takes a value takes the next word as it, and every\n",
+    "           cargo test is given --no-fail-fast unless you gave it; a binary\n",
+    "           that aborts, exits midway or ends with no `test result:` line is\n",
+    "           a failed binary, named, and its unreported tests count as aborted\n",
     "  list     list benches, sizes, and variants from bench.toml\n",
     "  add      scaffold a new variant crate: mock bench add <name>\n",
     "  disasm   write one function of one arm as a results artifact:\n",
@@ -314,13 +365,30 @@ fn cmd_test(cfg: &Config, args: &[&str]) -> ExitCode {
         return code;
     }
 
-    // `--profile <name>` takes its following token as its value, per
-    // split_positional_and_flags: without this, `mock bench test --profile
-    // bench` sent "bench" to the crate-name filter (matching nothing, or
-    // matching something the caller never named) instead of leaving it
-    // attached to `--profile`, the same class of bug `cmd_run` had with
-    // `--seed`.
-    let (filters, extra) = split_positional_and_flags(args, &["--profile"]);
+    // A flag that takes a value takes the next word as it, wherever it stands,
+    // by the one table of the flags of `cargo test`: without this `mock bench
+    // test --profile bench` sent "bench" to the crate-name filter, matching
+    // nothing or something the caller never named, and `--test <name>` left
+    // `--test` bare for cargo to refuse. Words only nextest reads are left out of
+    // a `cargo test` and named, as `mock test` does for its own.
+    let (filters, flags) = split_cargo_words(args);
+    let flags: Vec<String> = flags.iter().map(|f| f.to_string()).collect();
+    let routed = crate::suite::flags::for_cargo(&flags);
+    if !routed.left_out.is_empty() {
+        eprintln!(
+            "note: left out of cargo test, which does not read it: {}",
+            routed.left_out.join(", ")
+        );
+    }
+    let mut extra: Vec<&str> = routed.kept.iter().map(String::as_str).collect();
+    // A failed binary does not stop the ones after it, unless the caller gave
+    // the word themselves: cargo refuses it twice. Before the test binaries' own
+    // words, which follow a `--`.
+    if !crate::suite::flags::says_when_to_stop(crate::suite::flags::Runner::Cargo, &routed.kept) {
+        let at = extra.iter().position(|a| *a == "--").unwrap_or(extra.len());
+        extra.insert(at, "--no-fail-fast");
+    }
+    let extra = extra;
     let mut manifests = find_crate_manifests(&bench_dir);
 
     // The generated-driver shape has no committed manifest for an arm
@@ -416,6 +484,7 @@ fn cmd_test(cfg: &Config, args: &[&str]) -> ExitCode {
     let mut total_passed = 0u64;
     let mut total_failed = 0u64;
     let mut total_ignored = 0u64;
+    let mut total_aborted = 0u64;
     let mut crates_with_tests = 0usize;
     let mut crates_failed: Vec<PathBuf> = Vec::new();
 
@@ -462,32 +531,40 @@ fn cmd_test(cfg: &Config, args: &[&str]) -> ExitCode {
         for e in &extra {
             cmd.arg(e);
         }
-        let output = match cmd.current_dir(dir).output() {
+        cmd.current_dir(dir);
+        let (status, text) = match run_on_one_pipe(cmd) {
             Ok(o) => o,
             Err(e) => {
                 eprintln!("error: failed to run cargo test in {}: {e}", dir.display());
                 return ExitCode::FAILURE;
             },
         };
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let (passed, failed, ignored) = parse_test_result_lines(&stdout);
+        let read = crate::bench_stream::read(&text);
+        let (passed, failed, ignored, aborted) = (read.passed, read.failed, read.ignored, read.aborted);
         total_passed += passed;
         total_failed += failed;
         total_ignored += ignored;
-        if passed > 0 || failed > 0 || ignored > 0 {
+        total_aborted += aborted;
+        if read.carries_tests() {
             crates_with_tests += 1;
         }
-        if output.status.success() {
-            println!("ok    {rel}  {passed} passed, {failed} failed, {ignored} ignored");
+        // A crate fails where a binary of it failed, whatever cargo's own exit
+        // says (a binary that ends the process with code 0 leaves cargo green),
+        // or where cargo fails in a way no section shows.
+        let counts = format!("{passed} passed, {failed} failed, {ignored} ignored, {aborted} aborted");
+        if status.success() && read.binaries.is_empty() {
+            println!("ok    {rel}  {counts}");
         } else {
-            println!("FAIL  {rel}  {passed} passed, {failed} failed, {ignored} ignored");
-            crates_failed.push(manifest.clone());
-            if !stdout.trim().is_empty() {
-                eprintln!("{stdout}");
+            // Cargo's own status is said where it failed, which is all there is to say of a
+            // build that does not compile and no section shows.
+            let cargo = if status.success() { String::new() } else { format!("  (cargo test ended with {status})") };
+            println!("FAIL  {rel}  {counts}{cargo}");
+            for b in &read.binaries {
+                println!("      failed binary {}: {}, {} test(s) aborted", b.target, b.ended, b.aborted);
             }
-            if !stderr.trim().is_empty() {
-                eprintln!("{stderr}");
+            crates_failed.push(manifest.clone());
+            if !text.trim().is_empty() {
+                eprintln!("{text}");
             }
         }
     }
@@ -498,7 +575,7 @@ fn cmd_test(cfg: &Config, args: &[&str]) -> ExitCode {
     // handed only the number cannot tell which was run, and a panel in this
     // workspace retired a true figure on exactly that ambiguity.
     println!(
-        "\n{} crates, {crates_with_tests} carrying tests, {total_passed} passed, {total_failed} failed, {total_ignored} ignored  [{}]",
+        "\n{} crates, {crates_with_tests} carrying tests, {total_passed} passed, {total_failed} failed, {total_ignored} ignored, {total_aborted} aborted  [{}]",
         manifests.len(),
         describe_cargo_profile(&extra)
     );
@@ -605,7 +682,7 @@ fn find_crate_manifests(dir: &Path) -> Vec<PathBuf> {
 /// text rather than `--format json` because the unstable json output would
 /// add a nightly-only dependency this command does not otherwise need, and
 /// the line format is `cargo`'s own stable, documented summary line.
-fn parse_test_result_lines(stdout: &str) -> (u64, u64, u64) {
+pub(crate) fn parse_test_result_lines(stdout: &str) -> (u64, u64, u64) {
     let mut passed = 0u64;
     let mut failed = 0u64;
     let mut ignored = 0u64;
@@ -1843,6 +1920,55 @@ mod tests {
         let (pos, flags) = split_positional_and_flags(&["--seed"], &["--seed"]);
         assert!(pos.is_empty());
         assert_eq!(flags, vec!["--seed"]);
+    }
+
+    /// Over every flag of the table that takes a value, written as two words, as
+    /// one with `=` and, for a short one, attached, the value stays with its flag
+    /// and no crate is named by it. A name beside it is still a name.
+    #[test]
+    fn a_value_flags_value_is_never_a_crate_name() {
+        use crate::suite::flags::{Arity, Runner, TABLE, arity};
+        let mut checked = 0;
+        for row in TABLE {
+            let Some(a) = arity(Runner::Cargo, row.flag) else { continue };
+            if a == Arity::Bare {
+                continue;
+            }
+            checked += 1;
+            let flag = row.flag;
+            let (pos, flags) = split_cargo_words(&[flag, "value", "some-crate"]);
+            assert_eq!(flags, vec![flag, "value"], "{flag} value");
+            assert_eq!(pos, vec!["some-crate"], "{flag} value: only the crate is a name");
+            let eq = format!("{flag}=value");
+            let (pos, flags) = split_cargo_words(&[eq.as_str(), "some-crate"]);
+            assert_eq!((pos, flags), (vec!["some-crate"], vec![eq.as_str()]), "{eq}");
+            if !flag.starts_with("--") {
+                for attached in [format!("{flag}value"), format!("{flag}=2")] {
+                    let (pos, flags) = split_cargo_words(&[attached.as_str(), "some-crate"]);
+                    assert_eq!(
+                        (pos, flags),
+                        (vec!["some-crate"], vec![attached.as_str()]),
+                        "{attached}"
+                    );
+                }
+            }
+        }
+        assert!(checked > 15, "the table has the flags of cargo that take a value: {checked}");
+        // A flag whose value is optional: the word after it is its value where it
+        // is not a flag, and where none follows, or a flag does, it stands alone
+        // and cargo's own refusal of a bare one reaches the caller.
+        let (pos, flags) = split_cargo_words(&["--test", "b_after", "crate-name"]);
+        assert_eq!((pos, flags), (vec!["crate-name"], vec!["--test", "b_after"]));
+        let (pos, flags) = split_cargo_words(&["--test", "--no-fail-fast", "crate-name"]);
+        assert_eq!((pos, flags), (vec!["crate-name"], vec!["--test", "--no-fail-fast"]));
+        let (pos, flags) = split_cargo_words(&["crate-name", "--test"]);
+        assert_eq!((pos, flags), (vec!["crate-name"], vec!["--test"]));
+        // After `--` every word is the test binaries'.
+        let (pos, flags) = split_cargo_words(&["crate-name", "--", "--test", "x", "y"]);
+        assert_eq!((pos, flags), (vec!["crate-name"], vec!["--", "--test", "x", "y"]));
+        // `-j` is two meanings, both valued.
+        let (pos, flags) = split_cargo_words(&["-j", "4", "crate-name"]);
+        assert_eq!((pos, flags), (vec!["crate-name"], vec!["-j", "4"]));
     }
 
     /// Everything after a bare `--` is a flag argument (libtest's own
