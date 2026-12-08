@@ -360,24 +360,26 @@ pub fn run(cfg: &Config, copy: Option<&Path>, args: &[&str]) -> ExitCode {
         let given: Vec<&str> = given.words.iter().map(String::as_str).collect();
         let named = with_members_named(&t.packages, &inv.packages, &inv.exclude, &given);
         let named: Vec<&str> = named.iter().map(String::as_str).collect();
-        let ok = if t.what == test_lints::WHAT {
+        let ended = if t.what == test_lints::WHAT {
             test_lints::run_copy(&t.dir, redirect_for(t, shared.as_ref()), &named)
         } else {
-            plain_command(
+            how_it_ran(
+                plain_command(&t.dir, redirect_for(t, shared.as_ref()), cargo_config.as_deref(), &named)
+                    .status(),
                 &t.dir,
-                redirect_for(t, shared.as_ref()),
-                cargo_config.as_deref(),
-                &named,
             )
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false)
         };
-        if ok && t.members {
-            crate::suite::plain_passed(cfg, &inv);
-        }
-        if !ok {
-            fail(&mut failed, t.what, &t.dir);
+        match ended {
+            Ran::Passed => {
+                if t.members {
+                    crate::suite::plain_passed(cfg, &inv);
+                }
+            },
+            Ran::Failed => fail(&mut failed, t.what, &t.dir),
+            Ran::NotStarted => {
+                could_not_run = true;
+                fail(&mut failed, t.what, &t.dir);
+            },
         }
     }
 
@@ -424,6 +426,31 @@ pub fn run(cfg: &Config, copy: Option<&Path>, args: &[&str]) -> ExitCode {
             test_benches::failure_summary(failed.len(), ran, skipped_benches)
         );
         exit::code(if could_not_run { exit::COULD_NOT_RUN } else { exit::FAILED })
+    }
+}
+
+/// How a tree's `cargo test` ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Ran {
+    /// It ran and passed.
+    Passed,
+    /// It ran, and a test or the build failed.
+    Failed,
+    /// It never started, and the error of the start was said.
+    NotStarted,
+}
+
+/// Reads a tree's `cargo test` from what starting it gave. Where the start itself failed, the
+/// error is the start's and no test ran, so the tree could not be started; every status cargo
+/// ended with is a run.
+pub(crate) fn how_it_ran(status:std::io::Result<std::process::ExitStatus>, dir: &Path) -> Ran {
+    match status {
+        Ok(s) if s.success() => Ran::Passed,
+        Ok(_) => Ran::Failed,
+        Err(e) => {
+            eprintln!("mock test: cargo could not be started in {}: {e}", dir.display());
+            Ran::NotStarted
+        },
     }
 }
 

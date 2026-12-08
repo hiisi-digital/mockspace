@@ -228,6 +228,12 @@ pub fn run(cfg: &Config, inv: &Invocation) -> Option<ExitCode> {
         test_args:    &inv.test_args,
     })
     .status();
+    // A runner that could not be started ran no test: the members could not be started, and no
+    // record of a run is kept.
+    if let Err(e) = &status {
+        eprintln!("mock test: cargo nextest could not be started in {}: {e}", cfg.mock_dir.display());
+        return Some(exit::code(exit::COULD_NOT_RUN));
+    }
     let code = status.as_ref().ok().and_then(|s| s.code());
 
     let report = std::fs::read_to_string(&junit).unwrap_or_default();

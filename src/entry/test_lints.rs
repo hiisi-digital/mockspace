@@ -13,6 +13,8 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+pub(crate) use super::test::Ran;
+
 /// The label of the lints tree in the run's output.
 pub(crate) const WHAT: &str = "lints";
 
@@ -40,19 +42,24 @@ pub(crate) fn lints_command(dir: &Path, target_dir: Option<&PathBuf>, args: &[&s
     super::test::plain_command(dir, target_dir, None, &all)
 }
 
-/// Run the tests of the copy at `dir` and answer whether they passed. A copy with no `Cargo.lock`
-/// is a failed tree that says so.
-pub(crate) fn run_copy(dir: &Path, target_dir: Option<&PathBuf>, args: &[&str]) -> bool {
-    if !dir.join("Cargo.lock").is_file() {
-        eprintln!(
-            "mock test: the lint crate copy at {} has no Cargo.lock, so it cannot be tested \
-             with `--locked`. Run `mock check` here to write it again.",
+/// Why the copy at `dir` cannot be tested at all, where it cannot: it has no `Cargo.lock`, so
+/// `--locked` has nothing to hold it to.
+pub(crate) fn untestable(dir: &Path) -> Option<String> {
+    (!dir.join("Cargo.lock").is_file()).then(|| {
+        format!(
+            "the lint crate copy at {} has no Cargo.lock, so it cannot be tested with `--locked`. \
+             Run `mock check` here to write it again.",
             dir.display()
-        );
-        return false;
+        )
+    })
+}
+
+/// Run the tests of the copy at `dir` and say how they ended. A copy with no `Cargo.lock` is a
+/// failed tree that says so, and no cargo is started for it.
+pub(crate) fn run_copy(dir: &Path, target_dir: Option<&PathBuf>, args: &[&str]) -> Ran {
+    if let Some(why) = untestable(dir) {
+        eprintln!("mock test: {why}");
+        return Ran::Failed;
     }
-    lints_command(dir, target_dir, args)
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
+    super::test::how_it_ran(lints_command(dir, target_dir, args).status(), dir)
 }

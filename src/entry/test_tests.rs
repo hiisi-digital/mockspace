@@ -388,7 +388,16 @@ fn every_cargo_test_the_verb_starts_is_given_no_fail_fast_once() {
 #[test]
 fn a_copy_with_no_lock_is_a_failed_tree_and_not_a_run_of_cargo() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
-    assert!(!test_lints::run_copy(tmp.path(), None, &[]));
+    // It says so, naming the copy and the flag it cannot be held to.
+    let why = test_lints::untestable(tmp.path()).expect("a copy with no lock is untestable");
+    assert!(why.contains("no Cargo.lock") && why.contains("--locked"), "{why}");
+    assert!(why.contains(&tmp.path().display().to_string()), "{why}");
+    std::fs::write(tmp.path().join("Cargo.lock"), "").unwrap();
+    assert_eq!(test_lints::untestable(tmp.path()), None, "the control: a copy with a lock");
+    // No cargo is started for it: a copy whose directory is gone has no lock either, and a cargo
+    // started there would fail to start, which is a tree that could not be started.
+    let gone = tmp.path().join("gone");
+    assert_eq!(test_lints::run_copy(&gone, None, &[]), test_lints::Ran::Failed);
 }
 
 fn names(list: &[&str]) -> Vec<String> {
