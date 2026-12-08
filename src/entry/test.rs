@@ -363,8 +363,13 @@ pub fn run(cfg: &Config, copy: Option<&Path>, args: &[&str]) -> ExitCode {
             test_lints::run_copy(&t.dir, redirect_for(t, shared.as_ref()), &named)
         } else {
             how_it_ran(
-                plain_command(&t.dir, redirect_for(t, shared.as_ref()), cargo_config.as_deref(), &named)
-                    .status(),
+                plain_command(
+                    &t.dir,
+                    redirect_for(t, shared.as_ref()),
+                    cargo_config.as_deref(),
+                    &named,
+                )
+                .status(),
                 &t.dir,
             )
         };
@@ -395,9 +400,13 @@ pub fn run(cfg: &Config, copy: Option<&Path>, args: &[&str]) -> ExitCode {
         for note in &given.notes {
             println!("    ({note})");
         }
-        let mut bench_args: Vec<&str> = vec!["test"];
-        bench_args.extend(given.words.iter().map(String::as_str));
-        if crate::bench::cmd(cfg, &bench_args) != ExitCode::SUCCESS {
+        let bench_args: Vec<&str> = given.words.iter().map(String::as_str).collect();
+        // A bench crate whose cargo could not be started is a tree that could not be started.
+        let ended = crate::bench::test_tree(cfg, &bench_args);
+        if ended == Ran::NotStarted {
+            could_not_run = true;
+        }
+        if ended != Ran::Passed {
             fail(&mut failed, "benches", &bench_dir);
         } else if !inv.read_only {
             let after = test_benches::digest(&cfg.repo_root, &cfg.mock_dir, &bench_dir);
@@ -442,12 +451,15 @@ pub(crate) enum Ran {
 /// Reads a tree's `cargo test` from what starting it gave. Where the start itself failed, the
 /// error is the start's and no test ran, so the tree could not be started; every status cargo
 /// ended with is a run.
-pub(crate) fn how_it_ran(status:std::io::Result<std::process::ExitStatus>, dir: &Path) -> Ran {
+pub(crate) fn how_it_ran(status: std::io::Result<std::process::ExitStatus>, dir: &Path) -> Ran {
     match status {
         Ok(s) if s.success() => Ran::Passed,
         Ok(_) => Ran::Failed,
         Err(e) => {
-            eprintln!("mock test: cargo could not be started in {}: {e}", dir.display());
+            eprintln!(
+                "mock test: cargo could not be started in {}: {e}",
+                dir.display()
+            );
             Ran::NotStarted
         },
     }
