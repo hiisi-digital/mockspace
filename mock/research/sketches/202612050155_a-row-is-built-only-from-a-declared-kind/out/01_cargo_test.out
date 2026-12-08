@@ -1,5 +1,5 @@
     Finished `test` profile [unoptimized] target(s) in 0.44s
-     Running unittests src/lib.rs (/home/user/target/debug/deps/sketch_a_row_is_built_only_from_a_declared_kind-089ae59f270da959)
+     Running unittests src/lib.rs (target/debug/deps/sketch_a_row_is_built_only_from_a_declared_kind-089ae59f270da959)
 
 running 4 tests
 test tests::a_registry_holds_the_rows_of_every_carrier_by_id_and_finds_the_second ... ok

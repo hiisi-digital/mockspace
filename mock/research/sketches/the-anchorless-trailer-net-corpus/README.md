@@ -1,5 +1,7 @@
 # What taking the anchor off the trailer net costs, on a real corpus
 
+Recorded outputs here are cut of the machine's paths: `<repo>` stands for the repository that was measured.
+
 `attribution_is_attribution_trailer` in `lib/attribution/shape.sh` strips
 `[[:space:]#]*` off the front of a line before it tests the trailer pattern,
 because the anchor was the hole: a byline behind one leading space or one `#`

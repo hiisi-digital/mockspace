@@ -1,5 +1,7 @@
 # Sketch findings: a bench arm that measures a build from clean
 
+Recorded outputs here are cut of the machine's paths: a build directory reads `target`.
+
 **Date:** 2026-11-16
 **Outcome:** WORKS
 **Unblocks:** a build time can be taken in the bench harness and not with a clock beside it, so the two measurements that wait on this (a layout settled at build time, and the compile time of a product over a large registry) have a place to be made.
