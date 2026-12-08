@@ -585,9 +585,71 @@ fn a_tree_whose_cargo_cannot_be_started_ends_the_test_verb_with_four() {
         said.contains("=== benches"),
         "the bench tree was reached:\n{said}"
     );
-    assert_eq!(code(&verb), 4, "a bench tree that could not be started:\n{said}");
+    assert_eq!(
+        code(&verb),
+        4,
+        "a bench tree that could not be started:\n{said}"
+    );
     assert!(
         said.contains("could not be started"),
+        "the verb says so:\n{said}"
+    );
+    // The members under nextest, whose runner cannot be started where the listing before it
+    // could: a `cargo` of the test's own runs the real one with the whole `PATH`, and removes
+    // itself once the listing has run, so `cargo nextest run` finds no cargo on the verb's `PATH`.
+    let whole = std::env::var_os("PATH").unwrap_or_default();
+    let real = std::env::split_paths(&whole)
+        .map(|d| d.join("cargo"))
+        .find(|c| c.is_file())
+        .expect("a cargo on PATH");
+    let has_nextest = Command::new(&real)
+        .args(["nextest", "--version"])
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !has_nextest {
+        eprintln!("cargo-nextest is not installed, so the case of the members under it is not run");
+        return;
+    }
+    let members = tmp.path().join("m");
+    mock_workspace_fixture(&members, PASSES);
+    let gone = tmp.path().join("gone");
+    let shim = gone.join("cargo");
+    common::write_executable(
+        &shim,
+        format!(
+            "#!/bin/sh\nPATH='{}'\nexport PATH\nif [ \"$1 $2\" = 'nextest list' ]; then\n    \
+             '{}' \"$@\"\n    s=$?\n    rm -f '{}'\n    exit $s\nfi\nexec '{}' \"$@\"\n",
+            whole.to_str().unwrap(),
+            real.display(),
+            shim.display(),
+            real.display()
+        ),
+    );
+    let without: Vec<PathBuf> = std::iter::once(gone.clone())
+        .chain(std::env::split_paths(&whole).filter(|d| !d.join("cargo").is_file()))
+        .collect();
+    let mut cmd = common::mockspace();
+    cmd.args(["--dir", "mock", "test"])
+        .current_dir(&members)
+        .env("PATH", std::env::join_paths(without).unwrap());
+    for (name, _) in std::env::vars_os() {
+        if name.to_str().is_some_and(|n| n.starts_with("GIT_")) {
+            cmd.env_remove(name);
+        }
+    }
+    let verb = cmd.output().unwrap();
+    let said = text(&verb);
+    assert!(
+        !shim.exists(),
+        "the members were listed under nextest:\n{said}"
+    );
+    assert_eq!(
+        code(&verb),
+        4,
+        "members whose runner could not be started:\n{said}"
+    );
+    assert!(
+        said.contains("cargo nextest could not be started"),
         "the verb says so:\n{said}"
     );
 }
