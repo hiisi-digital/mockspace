@@ -10,7 +10,15 @@ use crate::config::Config;
 use crate::custom_lints::load_in;
 
 fn git(dir: &Path, args: &[&str]) {
-    assert!(Command::new("git").args(args).current_dir(dir).status().unwrap().success(), "git {args:?}");
+    assert!(
+        Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .status()
+            .unwrap()
+            .success(),
+        "git {args:?}"
+    );
 }
 
 /// A mock directory holding one tool, which derives with the procedural macro crate beside it, and
@@ -24,7 +32,12 @@ fn tree(parent: &Path, derive_dependencies: &str, derive_source: &str) -> PathBu
         std::fs::create_dir_all(dir).unwrap();
     }
     git(&root, &["init", "-q"]);
-    git(&root, &["remote", "add", "origin", "ssh://git@example.invalid/o/purity.git"]);
+    git(&root, &[
+        "remote",
+        "add",
+        "origin",
+        "ssh://git@example.invalid/o/purity.git",
+    ]);
     std::fs::write(mock.join("mockspace.toml"), "project_name = \"probe\"\n").unwrap();
     std::fs::write(
         tool.join("Cargo.toml"),
@@ -59,12 +72,26 @@ const PURE: &str = "use proc_macro::TokenStream;\n#[proc_macro_derive(Probe)]\np
 
 /// How many libraries the store kept after a build of the tree.
 fn kept_after_build(mock: &Path, cache: &Path) -> usize {
-    std::thread::sleep(crate::custom_lints::depinfo::TRUST_MARGIN + std::time::Duration::from_millis(200));
+    std::thread::sleep(
+        crate::custom_lints::depinfo::TRUST_MARGIN + std::time::Duration::from_millis(200),
+    );
     let cfg = Config::from_dir(mock);
-    let dep = format!("{{ package = \"mockspace-lint-rules\", path = {} }}", mockspace_manifest::toml_text::basic_string(concat!(env!("CARGO_MANIFEST_DIR"), "/lint-rules")));
-    load_in(cache, &cfg, &mock.join("mockspace.toml"), &dep).unwrap().expect("something to load");
+    let dep = format!(
+        "{{ package = \"mockspace-lint-rules\", path = {} }}",
+        mockspace_manifest::toml_text::basic_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/lint-rules"
+        ))
+    );
+    load_in(cache, &cfg, &mock.join("mockspace.toml"), &dep)
+        .unwrap()
+        .expect("something to load");
     std::fs::read_dir(cache.join("built"))
-        .map(|d| d.flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".deps")).count())
+        .map(|d| {
+            d.flatten()
+                .filter(|e| e.file_name().to_string_lossy().ends_with(".deps"))
+                .count()
+        })
         .unwrap_or(0)
 }
 

@@ -68,7 +68,8 @@ pub(crate) fn write_copy(gen_dir: &Path, mock_dir: &Path) -> Result<Option<PathB
     // one tested second would be found fresh from the other's binary and run the other's lints.
     let own = copy_name(gen_dir, mock_dir);
     let key = super::gen_crate_name(gen_dir);
-    let named = |text: &str| text.replace(&format!("name = \"{key}\""), &format!("name = \"{own}\""));
+    let named =
+        |text: &str| text.replace(&format!("name = \"{key}\""), &format!("name = \"{own}\""));
     let manifest = named(&read(&gen_dir.join("Cargo.toml"))?);
     let lock_text = named(&lock_text);
     let lib = read(&gen_dir.join("src").join("lib.rs"))?;

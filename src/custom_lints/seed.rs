@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: MPL-2.0     https://mozilla.org/MPL/2.0        contact@hiisi.digital
 //--------------------------------------------------------------------------------------------------
 
-
 //! The generated crate's lock follows the consumer's.
 //!
 //! The generated crate is its own workspace root under a shared key directory, so cargo writes
@@ -39,8 +38,10 @@ pub(crate) fn follow_consumer_lock(gen_dir: &Path, consumer_lock: &Path) -> Resu
     if lock.exists() && std::fs::read_to_string(&marker).is_ok_and(|seen| seen == digest) {
         return Ok(());
     }
-    std::fs::write(&lock, &bytes).map_err(|e| format!("could not write {}: {e}", lock.display()))?;
-    std::fs::write(&marker, &digest).map_err(|e| format!("could not write {}: {e}", marker.display()))
+    std::fs::write(&lock, &bytes)
+        .map_err(|e| format!("could not write {}: {e}", lock.display()))?;
+    std::fs::write(&marker, &digest)
+        .map_err(|e| format!("could not write {}: {e}", marker.display()))
 }
 
 #[cfg(test)]

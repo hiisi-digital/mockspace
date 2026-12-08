@@ -8,9 +8,9 @@
 use std::fs::File;
 use std::path::Path;
 
+use super::LOCK;
 #[cfg(test)]
 use super::knobs;
-use super::LOCK;
 
 /// What goes wrong when the lock cannot be had, said once for both places it
 /// can fail.

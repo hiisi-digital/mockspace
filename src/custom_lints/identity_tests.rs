@@ -30,19 +30,38 @@ fn every_input_that_decides_the_library_moves_the_identity() {
         ("toolchain", Box::new(|i| i.toolchain.push('x'))),
         ("config", Box::new(|i| i.config.push('x'))),
         ("manifest", Box::new(|i| i.manifest.push('x'))),
-        ("lint content", Box::new(|i| i.lints[0].1 = "d2".to_string())),
+        (
+            "lint content",
+            Box::new(|i| i.lints[0].1 = "d2".to_string()),
+        ),
         ("lint name", Box::new(|i| i.lints[0].0 = "two".to_string())),
         ("collector", Box::new(|i| i.collector.push('x'))),
-        ("member version", Box::new(|i| i.members[0].version = "2.0.0".to_string())),
+        (
+            "member version",
+            Box::new(|i| i.members[0].version = "2.0.0".to_string()),
+        ),
         ("member source", Box::new(|i| i.members[0].source = None)),
-        ("member features", Box::new(|i| i.members[0].features.clear())),
-        ("member content", Box::new(|i| i.members[0].content = Some("c".to_string()))),
-        ("member added", Box::new(|i| i.members.push(member("extra")))),
+        (
+            "member features",
+            Box::new(|i| i.members[0].features.clear()),
+        ),
+        (
+            "member content",
+            Box::new(|i| i.members[0].content = Some("c".to_string())),
+        ),
+        (
+            "member added",
+            Box::new(|i| i.members.push(member("extra"))),
+        ),
     ];
     for (what, mutate) in mutations {
         let mut changed = inputs();
         mutate(&mut changed);
-        assert_ne!(digest_inputs(&changed), base, "{what} did not move the identity");
+        assert_ne!(
+            digest_inputs(&changed),
+            base,
+            "{what} did not move the identity"
+        );
     }
 }
 
@@ -70,11 +89,19 @@ fn a_tree_digest_is_its_content_and_not_where_it_sits() {
     assert!(!digest_tree(&a).unwrap().is_empty());
 
     std::fs::write(b.join("src").join("lib.rs"), "fn y() {}").unwrap();
-    assert_ne!(digest_tree(&a).unwrap(), digest_tree(&b).unwrap(), "an edit");
+    assert_ne!(
+        digest_tree(&a).unwrap(),
+        digest_tree(&b).unwrap(),
+        "an edit"
+    );
 
     tree(&b, "fn x() {}");
     std::fs::rename(b.join("src").join("lib.rs"), b.join("src").join("main.rs")).unwrap();
-    assert_ne!(digest_tree(&a).unwrap(), digest_tree(&b).unwrap(), "a rename");
+    assert_ne!(
+        digest_tree(&a).unwrap(),
+        digest_tree(&b).unwrap(),
+        "a rename"
+    );
 }
 
 #[test]
@@ -128,10 +155,17 @@ fn a_graph_read_from_two_trees_of_the_same_content_is_one_graph() {
     let a = members_from_metadata(&metadata(&one), &one.join("gen").join("Cargo.toml")).unwrap();
     let b = members_from_metadata(&metadata(&two), &two.join("gen").join("Cargo.toml")).unwrap();
     assert_eq!(a, b);
-    assert_eq!(a.len(), 2, "the generated crate itself is not a member: {a:?}");
+    assert_eq!(
+        a.len(),
+        2,
+        "the generated crate itself is not a member: {a:?}"
+    );
     let serde = a.iter().find(|m| m.name == "serde").unwrap();
     assert_eq!(serde.features, ["derive", "std"]);
-    assert_eq!(serde.content, None, "a registry package is its version, not its files");
+    assert_eq!(
+        serde.content, None,
+        "a registry package is its version, not its files"
+    );
     let tool = a.iter().find(|m| m.name == "tool").unwrap();
     assert!(tool.content.is_some(), "a path package is its files");
     assert_eq!(tool.source, None, "and not the path they are at");
@@ -188,21 +222,38 @@ fn the_cargo_config_files_the_build_meets_are_part_of_the_identity() {
     let home = tmp.path().join("home");
     let none = config_digest(&work, &home);
 
-    write(&tmp.path().join("repo").join(".cargo").join("config.toml"), "[build]\nrustflags = [\"-Cx\"]\n");
+    write(
+        &tmp.path().join("repo").join(".cargo").join("config.toml"),
+        "[build]\nrustflags = [\"-Cx\"]\n",
+    );
     let repo = config_digest(&work, &home);
     assert_ne!(repo, none, "a config above the working directory");
 
-    write(&home.join("config.toml"), "[profile.release]\ndebug-assertions = true\n");
+    write(
+        &home.join("config.toml"),
+        "[profile.release]\ndebug-assertions = true\n",
+    );
     let both = config_digest(&work, &home);
     assert_ne!(both, repo, "cargo's home");
 
-    write(&tmp.path().join("repo").join(".cargo").join("config.toml"), "[build]\nrustflags = [\"-Cy\"]\n");
+    write(
+        &tmp.path().join("repo").join(".cargo").join("config.toml"),
+        "[build]\nrustflags = [\"-Cy\"]\n",
+    );
     assert_ne!(config_digest(&work, &home), both, "an edit");
 
     // The same config under a longer path is the same input.
-    let other = tmp.path().join("a-much-longer-name").join("repo").join("mock");
+    let other = tmp
+        .path()
+        .join("a-much-longer-name")
+        .join("repo")
+        .join("mock");
     write(
-        &tmp.path().join("a-much-longer-name").join("repo").join(".cargo").join("config.toml"),
+        &tmp.path()
+            .join("a-much-longer-name")
+            .join("repo")
+            .join(".cargo")
+            .join("config.toml"),
         "[build]\nrustflags = [\"-Cy\"]\n",
     );
     assert_eq!(config_digest(&other, &home), config_digest(&work, &home));
@@ -215,7 +266,9 @@ fn generated(tmp: &Path, manifest_extra: &str) -> PathBuf {
     let manifest = dir.join("Cargo.toml");
     write(
         &manifest,
-        &format!("[workspace]\n\n[package]\nname = \"probe-gen\"\nversion = \"0.0.0\"\nedition = \"2024\"\n{manifest_extra}"),
+        &format!(
+            "[workspace]\n\n[package]\nname = \"probe-gen\"\nversion = \"0.0.0\"\nedition = \"2024\"\n{manifest_extra}"
+        ),
     );
     manifest
 }
@@ -223,7 +276,10 @@ fn generated(tmp: &Path, manifest_extra: &str) -> PathBuf {
 #[test]
 fn every_input_is_read_where_it_is_collected() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
-    let manifest = generated(tmp.path(), &format!("# {}/repo/tool\n", tmp.path().display()));
+    let manifest = generated(
+        tmp.path(),
+        &format!("# {}/repo/tool\n", tmp.path().display()),
+    );
     let lints_dir = tmp.path().join("lints");
     write(&lints_dir.join("one.rs"), "fn one() {}");
     let lints = vec![("one".to_string(), lints_dir.join("one.rs"))];
@@ -242,13 +298,30 @@ fn every_input_is_read_where_it_is_collected() {
     };
     let (inputs, roots) = collect_inputs(&tree).expect("collected");
 
-    assert!(inputs.toolchain.starts_with("rustc "), "the compiler's own words: {:?}", inputs.toolchain);
+    assert!(
+        inputs.toolchain.starts_with("rustc "),
+        "the compiler's own words: {:?}",
+        inputs.toolchain
+    );
     assert!(inputs.toolchain.contains("host:"), "{:?}", inputs.toolchain);
-    assert_eq!(inputs.config, config_digest(&work, &home), "the config the build meets");
-    assert_ne!(inputs.config, config_digest(&tmp.path().join("elsewhere"), &home));
+    assert_eq!(
+        inputs.config,
+        config_digest(&work, &home),
+        "the config the build meets"
+    );
+    assert_ne!(
+        inputs.config,
+        config_digest(&tmp.path().join("elsewhere"), &home)
+    );
     assert_eq!(inputs.collector, "fn collect");
-    assert_eq!(inputs.lints, [("one".to_string(), digest_bytes(b"fn one() {}"))]);
-    assert!(inputs.members.is_empty(), "the generated crate itself is not a member");
+    assert_eq!(inputs.lints, [(
+        "one".to_string(),
+        digest_bytes(b"fn one() {}")
+    )]);
+    assert!(
+        inputs.members.is_empty(),
+        "the generated crate itself is not a member"
+    );
     assert!(
         inputs.manifest.contains("# <repo>/tool"),
         "the tree's path is taken out of the manifest: {:?}",
@@ -259,7 +332,10 @@ fn every_input_is_read_where_it_is_collected() {
     expected.add("repo", &repo);
     expected.add("lints", &lints_dir);
     expected.allow_absolute(&home);
-    assert_eq!(roots, expected, "the repository and its lint directory, and no root for the generated crate");
+    assert_eq!(
+        roots, expected,
+        "the repository and its lint directory, and no root for the generated crate"
+    );
 
     // And through the whole path: every input moves the key.
     let key = |t: &Tree| of_generated_crate(t).unwrap().key;
@@ -268,7 +344,10 @@ fn every_input_is_read_where_it_is_collected() {
     assert_ne!(key(&tree), base, "a lint edit");
     write(&lints_dir.join("one.rs"), "fn one() {}");
     assert_eq!(key(&tree), base, "and its undoing");
-    write(&work.join(".cargo").join("config.toml"), "[build]\nrustflags = []\n");
+    write(
+        &work.join(".cargo").join("config.toml"),
+        "[build]\nrustflags = []\n",
+    );
     assert_ne!(key(&tree), base, "a config edit");
 }
 
@@ -276,10 +355,16 @@ fn every_input_is_read_where_it_is_collected() {
 fn a_generated_manifest_that_differs_only_by_the_tree_is_one_manifest() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     let text = |root: &Path| {
-        let manifest = generated(&tmp.path().join(root.file_name().unwrap()), &format!("# {}/tool\n", root.display()));
+        let manifest = generated(
+            &tmp.path().join(root.file_name().unwrap()),
+            &format!("# {}/tool\n", root.display()),
+        );
         manifest_text(&manifest, root).unwrap()
     };
-    assert_eq!(text(&tmp.path().join("one")), text(&tmp.path().join("two-with-a-longer-name")));
+    assert_eq!(
+        text(&tmp.path().join("one")),
+        text(&tmp.path().join("two-with-a-longer-name"))
+    );
 }
 
 #[test]
@@ -301,13 +386,25 @@ fn collecting_nothing_unreadable_is_none_and_never_a_partial_identity() {
 }
 
 fn git_in(dir: &Path, args: &[&str]) {
-    let out = std::process::Command::new("git").args(args).current_dir(dir).output().unwrap();
-    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    let out = std::process::Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 /// A package at `<repo>/pkg` in a fresh git repository, with its files staged.
 fn tracked_package(repo: &Path) -> std::path::PathBuf {
-    git_in(repo.parent().unwrap(), &["init", "-q", repo.to_str().unwrap()]);
+    git_in(repo.parent().unwrap(), &[
+        "init",
+        "-q",
+        repo.to_str().unwrap(),
+    ]);
     let pkg = repo.join("pkg");
     tree(&pkg, "fn x() {}");
     git_in(repo, &["add", "pkg"]);
@@ -324,11 +421,19 @@ fn a_file_git_does_not_track_is_not_part_of_a_package_in_a_repository() {
     std::fs::write(pkg.join("scratch.rs"), "fn scratch() {}").unwrap();
     std::fs::create_dir_all(pkg.join("src").join("notes")).unwrap();
     std::fs::write(pkg.join("src").join("notes").join("draft.rs"), "fn d() {}").unwrap();
-    assert_eq!(digest_tree(&pkg).unwrap(), before, "an untracked file moved the identity");
+    assert_eq!(
+        digest_tree(&pkg).unwrap(),
+        before,
+        "an untracked file moved the identity"
+    );
 
     std::fs::write(repo.join(".gitignore"), "ignored.bin\n").unwrap();
     std::fs::write(pkg.join("ignored.bin"), [1, 2, 3]).unwrap();
-    assert_eq!(digest_tree(&pkg).unwrap(), before, "an ignored file moved the identity");
+    assert_eq!(
+        digest_tree(&pkg).unwrap(),
+        before,
+        "an ignored file moved the identity"
+    );
 }
 
 #[test]
@@ -350,7 +455,11 @@ fn a_tracked_file_is_part_of_a_package_whatever_its_state() {
 
     // A tracked file gone from the disk is a change, and is not an error.
     std::fs::remove_file(pkg.join("src").join("extra.rs")).unwrap();
-    assert_ne!(digest_tree(&pkg).unwrap(), added, "a tracked file deleted from the disk");
+    assert_ne!(
+        digest_tree(&pkg).unwrap(),
+        added,
+        "a tracked file deleted from the disk"
+    );
 }
 
 #[test]
@@ -360,7 +469,11 @@ fn a_package_outside_any_repository_is_read_whole() {
     tree(&pkg, "fn x() {}");
     let before = digest_tree(&pkg).unwrap();
     std::fs::write(pkg.join("more.rs"), "fn m() {}").unwrap();
-    assert_ne!(digest_tree(&pkg).unwrap(), before, "git cannot say, so every file counts");
+    assert_ne!(
+        digest_tree(&pkg).unwrap(),
+        before,
+        "git cannot say, so every file counts"
+    );
 }
 
 #[test]
@@ -373,7 +486,11 @@ fn a_package_git_does_not_track_at_all_is_read_whole() {
     let before = digest_tree(&pkg).unwrap();
     // A pack drafted before its first `git add`: the manifest is not in any lint source or dep-info.
     std::fs::write(pkg.join("Cargo.toml"), "[package]\nedition = \"2021\"\n").unwrap();
-    assert_ne!(digest_tree(&pkg).unwrap(), before, "a manifest edit in an untracked package");
+    assert_ne!(
+        digest_tree(&pkg).unwrap(),
+        before,
+        "a manifest edit in an untracked package"
+    );
     std::fs::write(pkg.join("src").join("lib.rs"), "fn y() {}").unwrap();
     let edited = digest_tree(&pkg).unwrap();
     assert_ne!(edited, before, "a source edit in an untracked package");
@@ -388,7 +505,15 @@ fn a_build_script_git_does_not_track_yet_still_moves_the_digest() {
     let pkg = tracked_package(&repo);
     let before = digest_tree(&pkg).unwrap();
     std::fs::write(pkg.join("scratch.rs"), "fn s() {}").unwrap();
-    assert_eq!(digest_tree(&pkg).unwrap(), before, "the control: a scratch file is not read");
+    assert_eq!(
+        digest_tree(&pkg).unwrap(),
+        before,
+        "the control: a scratch file is not read"
+    );
     std::fs::write(pkg.join("build.rs"), "fn main() {}").unwrap();
-    assert_ne!(digest_tree(&pkg).unwrap(), before, "an untracked build script");
+    assert_ne!(
+        digest_tree(&pkg).unwrap(),
+        before,
+        "an untracked build script"
+    );
 }

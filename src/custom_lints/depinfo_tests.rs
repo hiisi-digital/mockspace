@@ -9,7 +9,12 @@ pub(super) fn later() -> SystemTime {
 
 /// What a build reports, for a library at `dylib` that cargo `fresh`ly reused or built after `started`.
 pub(super) fn made(dylib: &Path, started: SystemTime, fresh: bool) -> Built {
-    Built { dylib: dylib.to_path_buf(), started, units: Vec::new(), fresh }
+    Built {
+        dylib: dylib.to_path_buf(),
+        started,
+        units: Vec::new(),
+        fresh,
+    }
 }
 
 /// A built tree: the library, its dep-info listing `sources`, under `target/release`.
@@ -18,7 +23,10 @@ pub(super) fn built(root: &Path, sources: &str) -> PathBuf {
     std::fs::create_dir_all(&release).unwrap();
     std::fs::write(release.join("libgen.so"), "library").unwrap();
     // Cargo leaves the variables out of the copy beside the library.
-    let uplifted: Vec<&str> = sources.lines().filter(|l| !l.starts_with("# env-dep:")).collect();
+    let uplifted: Vec<&str> = sources
+        .lines()
+        .filter(|l| !l.starts_with("# env-dep:"))
+        .collect();
     std::fs::write(release.join("libgen.d"), uplifted.join("\n")).unwrap();
     let deps = release.join("deps");
     std::fs::create_dir_all(&deps).unwrap();
@@ -35,7 +43,10 @@ fn the_sources_of_a_dep_info_are_its_first_rule() {
         PathBuf::from("/a/two words.rs"),
         PathBuf::from("src/lib.rs")
     ]);
-    assert!(sources_of("# env-dep:X\n").is_empty(), "comments are not sources");
+    assert!(
+        sources_of("# env-dep:X\n").is_empty(),
+        "comments are not sources"
+    );
     assert!(sources_of("").is_empty());
 }
 
@@ -65,10 +76,17 @@ fn a_file_under_no_root_is_named_absolutely_and_the_deepest_root_wins() {
     let mut roots = Roots::default();
     roots.add("outer", &outer);
     roots.add("inner", &inner);
-    assert_eq!(roots.name(&inner.join("f.rs")).as_deref(), Some("inner\tf.rs"));
+    assert_eq!(
+        roots.name(&inner.join("f.rs")).as_deref(),
+        Some("inner\tf.rs")
+    );
     let elsewhere = tmp.path().join("elsewhere.rs");
     std::fs::write(&elsewhere, "x").unwrap();
-    assert_eq!(roots.name(&elsewhere), None, "under no root, and not declared the same for every tree");
+    assert_eq!(
+        roots.name(&elsewhere),
+        None,
+        "under no root, and not declared the same for every tree"
+    );
     roots.allow_absolute(tmp.path());
     assert!(roots.name(&elsewhere).unwrap().starts_with("abs\t"));
 }
@@ -99,8 +117,13 @@ fn what_was_recorded_holds_in_a_tree_of_the_same_content_and_not_after_an_edit()
     a.add("lints", &trees[0]);
     b.add("lints", &trees[1]);
 
-    let deps = record(&made(&dylib, later(), false), &gen_dir, &a, Duration::ZERO).expect("recorded");
-    assert_eq!(deps.len(), 2, "the generated crate's own files are not inputs: {deps:?}");
+    let deps =
+        record(&made(&dylib, later(), false), &gen_dir, &a, Duration::ZERO).expect("recorded");
+    assert_eq!(
+        deps.len(),
+        2,
+        "the generated crate's own files are not inputs: {deps:?}"
+    );
     assert!(hold(&deps, &a));
     assert!(hold(&deps, &b), "another tree of the same content");
 
@@ -121,23 +144,62 @@ fn nothing_is_recorded_that_cannot_be_trusted() {
     roots.add("lints", source.parent().unwrap());
     let dylib = built(&gen_dir, &format!("out.d: {}\n", source.display()));
 
-    assert!(record(&made(&dylib, later(), false), &gen_dir, &roots, Duration::ZERO).is_some(), "the control");
+    assert!(
+        record(
+            &made(&dylib, later(), false),
+            &gen_dir,
+            &roots,
+            Duration::ZERO
+        )
+        .is_some(),
+        "the control"
+    );
     let before_the_file = SystemTime::now() - Duration::from_secs(3600);
     assert!(
-        record(&made(&dylib, before_the_file, false), &gen_dir, &roots, Duration::ZERO).is_none(),
+        record(
+            &made(&dylib, before_the_file, false),
+            &gen_dir,
+            &roots,
+            Duration::ZERO
+        )
+        .is_none(),
         "a source modified after the build began may have been read half-edited"
     );
     std::fs::remove_file(&source).unwrap();
-    assert!(record(&made(&dylib, later(), false), &gen_dir, &roots, Duration::ZERO).is_none(), "a source that is gone");
+    assert!(
+        record(
+            &made(&dylib, later(), false),
+            &gen_dir,
+            &roots,
+            Duration::ZERO
+        )
+        .is_none(),
+        "a source that is gone"
+    );
     std::fs::remove_file(dylib.with_extension("d")).unwrap();
-    assert!(record(&made(&dylib, later(), false), &gen_dir, &roots, Duration::ZERO).is_none(), "no dep-info");
+    assert!(
+        record(
+            &made(&dylib, later(), false),
+            &gen_dir,
+            &roots,
+            Duration::ZERO
+        )
+        .is_none(),
+        "no dep-info"
+    );
 }
 
 #[test]
 fn a_record_reads_back_as_written_and_a_foreign_one_does_not() {
     let deps = vec![
-        Dep { name: "lints\tsub/a.rs".to_string(), digest: "d1".to_string() },
-        Dep { name: "abs\t/x/y.rs".to_string(), digest: "d2".to_string() },
+        Dep {
+            name:   "lints\tsub/a.rs".to_string(),
+            digest: "d1".to_string(),
+        },
+        Dep {
+            name:   "abs\t/x/y.rs".to_string(),
+            digest: "d2".to_string(),
+        },
     ];
     assert_eq!(decode(&encode(&deps)), Some(deps));
     assert_eq!(decode("something else\nd\tn\n"), None);
@@ -163,7 +225,15 @@ fn a_source_whose_timestamp_was_set_back_is_not_trusted() {
     let mut roots = Roots::default();
     roots.add("lints", source.parent().unwrap());
     let dylib = built(&gen_dir, &format!("out.d: {}\n", source.display()));
-    assert!(record(&made(&dylib, began, false), &gen_dir, &roots, Duration::ZERO).is_none());
+    assert!(
+        record(
+            &made(&dylib, began, false),
+            &gen_dir,
+            &roots,
+            Duration::ZERO
+        )
+        .is_none()
+    );
 }
 
 #[test]
@@ -175,9 +245,23 @@ fn a_source_under_no_root_leaves_nothing_kept_unless_the_directory_is_the_same_f
     std::fs::write(&outside, "x").unwrap();
     let dylib = built(&gen_dir, &format!("out.d: {}\n", outside.display()));
     let mut roots = Roots::default();
-    assert!(record(&made(&dylib, later(), false), &gen_dir, &roots, Duration::ZERO).is_none());
+    assert!(
+        record(
+            &made(&dylib, later(), false),
+            &gen_dir,
+            &roots,
+            Duration::ZERO
+        )
+        .is_none()
+    );
     roots.add("repo", &tmp.path().join("repo"));
-    let deps = record(&made(&dylib, later(), false), &gen_dir, &roots, Duration::ZERO).expect("under the repository root");
+    let deps = record(
+        &made(&dylib, later(), false),
+        &gen_dir,
+        &roots,
+        Duration::ZERO,
+    )
+    .expect("under the repository root");
     assert_eq!(deps.len(), 1);
 }
 
@@ -207,13 +291,28 @@ fn a_variable_the_build_was_given_is_compared_and_one_it_was_not_is_not() {
     let info = "out.d: \n# env-dep:CARGO_PKG_NAME=probe\n# env-dep:NO_COLOR=1\n# env-dep:MOCKSPACE_PROBE_UNSET_VARIABLE\n";
     let dylib = built(&gen_dir, info);
     let roots = Roots::default();
-    let deps = record(&made(&dylib, later(), false), &gen_dir, &roots, Duration::ZERO).expect("recorded");
+    let deps = record(
+        &made(&dylib, later(), false),
+        &gen_dir,
+        &roots,
+        Duration::ZERO,
+    )
+    .expect("recorded");
     assert_eq!(deps.len(), 3);
     // a variable the build was not given is not compared, whatever this process has
-    let cargo_set = Dep { name: "env\tCARGO_PKG_NAME".to_string(), digest: digest_bytes(b"other") };
+    let cargo_set = Dep {
+        name:   "env\tCARGO_PKG_NAME".to_string(),
+        digest: digest_bytes(b"other"),
+    };
     assert!(hold(&[cargo_set], &roots));
-    let given = Dep { name: "env\tPATH".to_string(), digest: digest_bytes(b"not this process's PATH") };
-    assert!(!hold(&[given], &roots), "a variable the build was given, and reads differently now");
+    let given = Dep {
+        name:   "env\tPATH".to_string(),
+        digest: digest_bytes(b"not this process's PATH"),
+    };
+    assert!(
+        !hold(&[given], &roots),
+        "a variable the build was given, and reads differently now"
+    );
 }
 
 #[test]
@@ -222,7 +321,16 @@ fn a_unit_dep_info_left_by_an_earlier_build_is_not_read_for_this_one() {
     let gen_dir = tmp.path().join("gen");
     let dylib = built(&gen_dir, "out.d: \n# env-dep:NO_COLOR=1\n");
     let roots = Roots::default();
-    assert!(record(&made(&dylib, later(), false), &gen_dir, &roots, Duration::ZERO).is_some(), "the control");
+    assert!(
+        record(
+            &made(&dylib, later(), false),
+            &gen_dir,
+            &roots,
+            Duration::ZERO
+        )
+        .is_some(),
+        "the control"
+    );
     // With `build.build-dir` set rustc writes the unit's dep-info elsewhere, and this one is what
     // an earlier build without it left behind.
     std::fs::File::options()
@@ -231,7 +339,15 @@ fn a_unit_dep_info_left_by_an_earlier_build_is_not_read_for_this_one() {
         .unwrap()
         .set_modified(SystemTime::now() - Duration::from_secs(3600))
         .unwrap();
-    assert!(record(&made(&dylib, later(), false), &gen_dir, &roots, Duration::ZERO).is_none());
+    assert!(
+        record(
+            &made(&dylib, later(), false),
+            &gen_dir,
+            &roots,
+            Duration::ZERO
+        )
+        .is_none()
+    );
 }
 
 #[test]
@@ -245,7 +361,10 @@ fn a_reused_build_holds_the_sources_to_the_time_it_was_made() {
     roots.add("lints", source.parent().unwrap());
     let dylib = built(&gen_dir, &format!("out.d: {}\n", source.display()));
     let reused = made(&dylib, later(), true);
-    assert!(record(&reused, &gen_dir, &roots, Duration::ZERO).is_some(), "the source is older than the output");
+    assert!(
+        record(&reused, &gen_dir, &roots, Duration::ZERO).is_some(),
+        "the source is older than the output"
+    );
     // The source changes after the output was made, with a modification time set back, and cargo
     // calls the output fresh all the same.
     std::fs::File::options()
@@ -266,20 +385,57 @@ fn a_unit_that_read_the_directory_of_a_manifest_in_the_tree_leaves_nothing_kept(
     let info = format!("out.d: \n# env-dep:CARGO_MANIFEST_DIR={}\n", tool.display());
     let dylib = built(&gen_dir, &info);
     let mut roots = Roots::default();
-    assert!(record(&made(&dylib, later(), false), &gen_dir, &roots, Duration::ZERO).is_none());
-    let own = built(&gen_dir, &format!("out.d: \n# env-dep:CARGO_MANIFEST_DIR={}\n", gen_dir.display()));
-    assert!(record(&made(&own, later(), false), &gen_dir, &roots, Duration::ZERO).is_some(), "the shared crate itself");
+    assert!(
+        record(
+            &made(&dylib, later(), false),
+            &gen_dir,
+            &roots,
+            Duration::ZERO
+        )
+        .is_none()
+    );
+    let own = built(
+        &gen_dir,
+        &format!(
+            "out.d: \n# env-dep:CARGO_MANIFEST_DIR={}\n",
+            gen_dir.display()
+        ),
+    );
+    assert!(
+        record(
+            &made(&own, later(), false),
+            &gen_dir,
+            &roots,
+            Duration::ZERO
+        )
+        .is_some(),
+        "the shared crate itself"
+    );
     roots.allow_absolute(tmp.path().join("repo").as_path());
-    assert!(record(&made(&dylib, later(), false), &gen_dir, &roots, Duration::ZERO).is_some());
+    assert!(
+        record(
+            &made(&dylib, later(), false),
+            &gen_dir,
+            &roots,
+            Duration::ZERO
+        )
+        .is_some()
+    );
 }
 
 #[test]
 fn the_unit_dep_info_is_named_for_the_unit_wherever_the_output_was_linked() {
     let name = |file: &str| unit_info_of(Path::new(file)).unwrap();
     // The library linked up into the profile directory.
-    assert_eq!(name("/t/release/libmockspace_lints_ab.so"), Path::new("/t/release/deps/mockspace_lints_ab.d"));
+    assert_eq!(
+        name("/t/release/libmockspace_lints_ab.so"),
+        Path::new("/t/release/deps/mockspace_lints_ab.d")
+    );
     // A dependency in `deps/` carries its hash, and rustc leaves the `lib` off its dep-info.
-    assert_eq!(name("/t/release/deps/libserde-0f1e.rlib"), Path::new("/t/release/deps/serde-0f1e.d"));
+    assert_eq!(
+        name("/t/release/deps/libserde-0f1e.rlib"),
+        Path::new("/t/release/deps/serde-0f1e.d")
+    );
     // A cross target adds a directory above the profile and changes nothing below it.
     assert_eq!(
         name("/t/x86_64-unknown-linux-gnu/release/libmockspace_lints_ab.so"),
@@ -290,9 +446,22 @@ fn the_unit_dep_info_is_named_for_the_unit_wherever_the_output_was_linked() {
 /// A dependency unit beside the library: its output in `deps/`, its dep-info listing `source`.
 fn with_unit(dylib: &Path, source: &Path, fresh: bool, kind: UnitKind) -> Built {
     let deps = dylib.parent().unwrap().join("deps");
-    std::fs::write(deps.join("tool-0f.d"), format!("tool-0f.rlib: {}\n", source.display())).unwrap();
-    let unit = Unit { files: vec![deps.join("libtool-0f.rlib")], fresh, kind, in_tree: true, manifest: source.parent().unwrap().join("Cargo.toml") };
-    Built { units: vec![unit], ..made(dylib, later(), false) }
+    std::fs::write(
+        deps.join("tool-0f.d"),
+        format!("tool-0f.rlib: {}\n", source.display()),
+    )
+    .unwrap();
+    let unit = Unit {
+        files: vec![deps.join("libtool-0f.rlib")],
+        fresh,
+        kind,
+        in_tree: true,
+        manifest: source.parent().unwrap().join("Cargo.toml"),
+    };
+    Built {
+        units: vec![unit],
+        ..made(dylib, later(), false)
+    }
 }
 
 #[test]
@@ -306,7 +475,10 @@ fn a_reused_dependency_unit_holds_its_sources_to_the_time_it_was_made() {
     roots.add("lints", source.parent().unwrap());
     let dylib = built(&gen_dir, "out.d: \n");
     let reused = with_unit(&dylib, &source, true, UnitKind::Lib);
-    assert!(record(&reused, &gen_dir, &roots, Duration::ZERO).is_some(), "the source is older than its unit");
+    assert!(
+        record(&reused, &gen_dir, &roots, Duration::ZERO).is_some(),
+        "the source is older than its unit"
+    );
     // The unit is old, the library above it was built just now, and the source is newer than the unit.
     let unit_info = dylib.parent().unwrap().join("deps").join("tool-0f.d");
     std::fs::File::options()
@@ -323,7 +495,10 @@ fn a_reused_dependency_unit_holds_its_sources_to_the_time_it_was_made() {
         .unwrap()
         .set_modified(SystemTime::now() - Duration::from_secs(3600))
         .unwrap();
-    assert!(record(&rebuilt, &gen_dir, &roots, Duration::ZERO).is_some(), "a unit cargo built is held to the build");
+    assert!(
+        record(&rebuilt, &gen_dir, &roots, Duration::ZERO).is_some(),
+        "a unit cargo built is held to the build"
+    );
 }
 
 #[test]
@@ -331,8 +506,23 @@ fn a_unit_without_dep_info_leaves_nothing_kept() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     let gen_dir = tmp.path().join("gen");
     let dylib = built(&gen_dir, "out.d: \n");
-    let unit = Unit { files: vec![dylib.parent().unwrap().join("deps").join("libabsent-1.rlib")], fresh: false, kind: UnitKind::Lib, in_tree: false, manifest: PathBuf::new() };
-    let build = Built { units: vec![unit], ..made(&dylib, later(), false) };
+    let unit = Unit {
+        files:    vec![
+            dylib
+                .parent()
+                .unwrap()
+                .join("deps")
+                .join("libabsent-1.rlib"),
+        ],
+        fresh:    false,
+        kind:     UnitKind::Lib,
+        in_tree:  false,
+        manifest: PathBuf::new(),
+    };
+    let build = Built {
+        units: vec![unit],
+        ..made(&dylib, later(), false)
+    };
     assert!(record(&build, &gen_dir, &Roots::default(), Duration::ZERO).is_none());
 }
 
@@ -346,8 +536,24 @@ fn a_build_script_of_a_path_package_leaves_nothing_kept() {
     let mut roots = Roots::default();
     roots.add("lints", source.parent().unwrap());
     let dylib = built(&gen_dir, "out.d: \n");
-    assert!(record(&with_unit(&dylib, &source, false, UnitKind::Lib), &gen_dir, &roots, Duration::ZERO).is_some());
-    assert!(record(&with_unit(&dylib, &source, false, UnitKind::BuildScript), &gen_dir, &roots, Duration::ZERO).is_none());
+    assert!(
+        record(
+            &with_unit(&dylib, &source, false, UnitKind::Lib),
+            &gen_dir,
+            &roots,
+            Duration::ZERO
+        )
+        .is_some()
+    );
+    assert!(
+        record(
+            &with_unit(&dylib, &source, false, UnitKind::BuildScript),
+            &gen_dir,
+            &roots,
+            Duration::ZERO
+        )
+        .is_none()
+    );
 }
 
 /// The change time of a file edited inside the window between the compiler's read and ours is
@@ -368,8 +574,16 @@ fn a_source_edited_between_the_read_and_the_stat_is_not_recorded() {
     let began = SystemTime::now();
     std::thread::sleep(Duration::from_millis(60));
 
-    let control = record(&made(&dylib, began, false), &gen_dir, &roots, Duration::ZERO);
-    assert!(control.is_some(), "the control: a source older than the build, with nobody editing it");
+    let control = record(
+        &made(&dylib, began, false),
+        &gen_dir,
+        &roots,
+        Duration::ZERO,
+    );
+    assert!(
+        control.is_some(),
+        "the control: a source older than the build, with nobody editing it"
+    );
 
     // The hook stays between the two calls in `record`, which is what makes a swap of them fail
     // here: an edit made before both would show in the stat whatever their order.
@@ -380,10 +594,20 @@ fn a_source_edited_between_the_read_and_the_stat_is_not_recorded() {
         }
     });
     assert!(
-        record(&made(&dylib, began, false), &gen_dir, &roots, Duration::ZERO).is_none(),
+        record(
+            &made(&dylib, began, false),
+            &gen_dir,
+            &roots,
+            Duration::ZERO
+        )
+        .is_none(),
         "an edit after the read must show in the change time, or the old library is kept beside the new content"
     );
-    assert_eq!(std::fs::read_to_string(&source).unwrap(), "new", "the hook ran");
+    assert_eq!(
+        std::fs::read_to_string(&source).unwrap(),
+        "new",
+        "the hook ran"
+    );
 }
 
 #[test]
@@ -396,7 +620,15 @@ fn a_registry_source_is_never_touched_to_make_cargo_rebuild_its_unit() {
     let own = tmp.path().join("lints").join("tool.rs");
     std::fs::create_dir_all(own.parent().unwrap()).unwrap();
     std::fs::write(&own, "x").unwrap();
-    let registry = tmp.path().join("home").join("registry").join("src").join("idx-1").join("foo-1.0.0").join("src").join("lib.rs");
+    let registry = tmp
+        .path()
+        .join("home")
+        .join("registry")
+        .join("src")
+        .join("idx-1")
+        .join("foo-1.0.0")
+        .join("src")
+        .join("lib.rs");
     std::fs::create_dir_all(registry.parent().unwrap()).unwrap();
     std::fs::write(&registry, "y").unwrap();
     let dylib = built(&gen_dir, "out.d: \n");
@@ -413,7 +645,20 @@ fn a_registry_source_is_never_touched_to_make_cargo_rebuild_its_unit() {
         .unwrap()
         .set_modified(SystemTime::now() - Duration::from_secs(3600))
         .unwrap();
-    let unit = Unit { files: vec![deps.join("libtool-0f.rlib")], fresh: true, kind: UnitKind::Lib, in_tree: false, manifest: PathBuf::new() };
-    let build = Built { units: vec![unit], ..made(&dylib, later(), false) };
-    assert_eq!(newer_than_their_units(&build, &gen_dir), [own], "the control: a source of the tree is");
+    let unit = Unit {
+        files:    vec![deps.join("libtool-0f.rlib")],
+        fresh:    true,
+        kind:     UnitKind::Lib,
+        in_tree:  false,
+        manifest: PathBuf::new(),
+    };
+    let build = Built {
+        units: vec![unit],
+        ..made(&dylib, later(), false)
+    };
+    assert_eq!(
+        newer_than_their_units(&build, &gen_dir),
+        [own],
+        "the control: a source of the tree is"
+    );
 }

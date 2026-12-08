@@ -13,14 +13,13 @@
 //!
 //! Every case keeps its store in a directory of its own, deleted with it.
 
-use std::time::Duration;
-
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use super::key::is_key_name;
 use super::support::git;
-use crate::config::Config;
 use super::*;
+use crate::config::Config;
 use crate::custom_lints::{LoadedLints, load_in};
 
 /// A lint named `name`, in the shape the consumer lints are written.
@@ -254,7 +253,9 @@ fn a_test_of_the_copy_holds_no_lock_while_a_peer_holds_the_key_directory() {
     )
     .unwrap();
     let mock = tmp.path().join("one").join("mock");
-    let copy = crate::custom_lints::copy::write_copy(&gen_dir, &mock).unwrap().unwrap();
+    let copy = crate::custom_lints::copy::write_copy(&gen_dir, &mock)
+        .unwrap()
+        .unwrap();
     let target = tmp.path().join("target");
 
     // the peer: holds the key directory and writes its own lint into the shared crate
@@ -341,14 +342,24 @@ fn a_verbs_own_load_waits_on_a_peers_hold() {
             "the load goes on once the peer lets go"
         );
     });
-    assert_ne!(std::fs::read_to_string(key.join(OWNER)).unwrap(), owner_of_a);
+    assert_ne!(
+        std::fs::read_to_string(key.join(OWNER)).unwrap(),
+        owner_of_a
+    );
     assert_eq!(
         probe.try_iter().collect::<Vec<_>>().last(),
         Some(&true),
         "the copy was written with the key directory's lock let go"
     );
     // The copy the load wrote names its own lint files and none of the other worktree's.
-    let copied =
-        std::fs::read_to_string(crate::custom_lints::copy::copy_dir(&p.b).join("src").join("lib.rs")).unwrap();
-    assert!(copied.contains("lint_from_b") && !copied.contains("lint_from_a"), "{copied}");
+    let copied = std::fs::read_to_string(
+        crate::custom_lints::copy::copy_dir(&p.b)
+            .join("src")
+            .join("lib.rs"),
+    )
+    .unwrap();
+    assert!(
+        copied.contains("lint_from_b") && !copied.contains("lint_from_a"),
+        "{copied}"
+    );
 }

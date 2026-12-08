@@ -10,7 +10,11 @@ use crate::custom_lints::store::lock_dir;
 fn key_dir(tmp: &Path, lock: Option<&str>) -> PathBuf {
     let dir = tmp.join("shared").join("k");
     std::fs::create_dir_all(dir.join("src")).unwrap();
-    std::fs::write(dir.join("Cargo.toml"), "[package]\nname = \"mockspace-lints-k\"\n").unwrap();
+    std::fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"mockspace-lints-k\"\n",
+    )
+    .unwrap();
     std::fs::write(dir.join("src").join("lib.rs"), "mod one;\n").unwrap();
     if let Some(text) = lock {
         std::fs::write(dir.join("Cargo.lock"), text).unwrap();
@@ -33,9 +37,16 @@ fn every_run_records_its_owner_for_the_reaper_and_leaves_no_pointer() {
     );
     let local = crate::build_dir::lint_crate_dir(&mock);
     let names: Vec<_> = std::fs::read_dir(&local)
-        .map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect())
+        .map(|d| {
+            d.flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
         .unwrap_or_default();
-    assert!(names.is_empty(), "the worktree holds {names:?} beside its target for a test run");
+    assert!(
+        names.is_empty(),
+        "the worktree holds {names:?} beside its target for a test run"
+    );
 }
 
 #[test]
@@ -44,10 +55,16 @@ fn a_scoped_build_never_replaces_the_copy_the_test_run_reads() {
     // it would replace the copy of the last whole run. Mutation: `wanted` ignores the scope, and the
     // first assertion fails.
     let files = vec!["a_lint".to_string()];
-    assert!(!copy::wanted(Some("ticket-add"), &files), "a one-tool build writes no copy");
+    assert!(
+        !copy::wanted(Some("ticket-add"), &files),
+        "a one-tool build writes no copy"
+    );
     // the controls: the whole run with lint files writes one, and one with none writes none
     assert!(copy::wanted(None, &files));
-    assert!(!copy::wanted(None, &[]), "a repo with no lint file has no lint tests to copy");
+    assert!(
+        !copy::wanted(None, &[]),
+        "a repo with no lint file has no lint tests to copy"
+    );
 }
 
 #[test]
@@ -78,7 +95,11 @@ fn the_copy_is_written_in_the_hold_of_the_lock_and_holds_what_the_shared_crate_h
         let held = std::fs::read_to_string(gen_dir.join(file))
             .unwrap()
             .replace("name = \"mockspace-lints-k\"", &format!("name = \"{own}\""));
-        assert_eq!(std::fs::read_to_string(dir.join(file)).unwrap(), held, "{file}");
+        assert_eq!(
+            std::fs::read_to_string(dir.join(file)).unwrap(),
+            held,
+            "{file}"
+        );
     }
     assert!(own.starts_with("mockspace-lints-k-"), "{own}");
     // That a load calls this before it lets the lock go is held over a real load, by
@@ -91,17 +112,29 @@ fn two_worktrees_copies_are_two_packages_so_a_shared_target_tells_them_apart() {
     // copy is a root. Same name in one target directory is one build: the worktree tested second
     // would be found fresh from the first's binary. Mutation: `copy_name` returns the key's name.
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
-    let gen_dir = key_dir(tmp.path(), Some("[[package]]\nname = \"mockspace-lints-k\"\n"));
+    let gen_dir = key_dir(
+        tmp.path(),
+        Some("[[package]]\nname = \"mockspace-lints-k\"\n"),
+    );
     let one = tmp.path().join("one").join("mock");
     let two = tmp.path().join("two").join("mock");
-    assert_ne!(copy::copy_name(&gen_dir, &one), copy::copy_name(&gen_dir, &two));
+    assert_ne!(
+        copy::copy_name(&gen_dir, &one),
+        copy::copy_name(&gen_dir, &two)
+    );
     // the control: one worktree keeps its name from run to run, or cargo's freshness would never hold
-    assert_eq!(copy::copy_name(&gen_dir, &one), copy::copy_name(&gen_dir, &one));
+    assert_eq!(
+        copy::copy_name(&gen_dir, &one),
+        copy::copy_name(&gen_dir, &one)
+    );
     let a = copy::write_copy(&gen_dir, &one).unwrap().unwrap();
     let b = copy::write_copy(&gen_dir, &two).unwrap().unwrap();
     let name = |d: &Path| {
         let text = std::fs::read_to_string(d.join("Cargo.toml")).unwrap();
-        text.lines().find(|l| l.starts_with("name = ")).unwrap().to_string()
+        text.lines()
+            .find(|l| l.starts_with("name = "))
+            .unwrap()
+            .to_string()
     };
     assert_ne!(name(&a), name(&b));
 }
@@ -115,22 +148,35 @@ fn a_library_found_by_identity_leaves_a_copy_with_the_lock_it_stands_on() {
     let gen_dir = key_dir(tmp.path(), Some(seeded));
     let mock = tmp.path().join("one").join("mock");
     let dir = copy::write_copy(&gen_dir, &mock).unwrap().unwrap();
-    assert_eq!(std::fs::read_to_string(dir.join("Cargo.lock")).unwrap(), seeded);
+    assert_eq!(
+        std::fs::read_to_string(dir.join("Cargo.lock")).unwrap(),
+        seeded
+    );
 
     let bare = tmp.path().join("two");
     let no_lock = key_dir(&bare, None);
     let other = bare.join("mock");
     assert_eq!(copy::write_copy(&no_lock, &other).unwrap(), None);
-    assert!(!copy_dir(&other).exists(), "a copy without its lock would be resolved afresh");
+    assert!(
+        !copy_dir(&other).exists(),
+        "a copy without its lock would be resolved afresh"
+    );
 }
 
 #[test]
 fn a_whole_build_records_its_duplicate_tool_names() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     let mock = tmp.path().join("mock");
-    assert_eq!(duplicates_of(&mock), None, "nothing is recorded before a whole build");
+    assert_eq!(
+        duplicates_of(&mock),
+        None,
+        "nothing is recorded before a whole build"
+    );
     record_duplicates(&mock, &["audit".to_string(), "sweep".to_string()]).unwrap();
-    assert_eq!(duplicates_of(&mock), Some(vec!["audit".to_string(), "sweep".to_string()]));
+    assert_eq!(
+        duplicates_of(&mock),
+        Some(vec!["audit".to_string(), "sweep".to_string()])
+    );
     // the control: a whole build with none is a record of none, which is not the absent file
     record_duplicates(&mock, &[]).unwrap();
     assert_eq!(duplicates_of(&mock), Some(Vec::new()));
@@ -139,7 +185,10 @@ fn a_whole_build_records_its_duplicate_tool_names() {
 #[test]
 fn a_scoped_run_refuses_a_recorded_duplicate_and_builds_the_rest_alone() {
     let rec = Some(vec!["audit".to_string()]);
-    assert_eq!(plan_scoped(rec.clone(), "audit"), ScopedPlan::Refuse(vec!["audit".to_string()]));
+    assert_eq!(
+        plan_scoped(rec.clone(), "audit"),
+        ScopedPlan::Refuse(vec!["audit".to_string()])
+    );
     assert_eq!(plan_scoped(rec, "ticket-add"), ScopedPlan::OneTool);
     assert_eq!(plan_scoped(Some(Vec::new()), "audit"), ScopedPlan::OneTool);
 }
@@ -175,10 +224,19 @@ fn a_worktree_with_no_record_reads_the_newest_a_sibling_left() {
     let seat_mock = seat.join("mock");
     // the control: nothing recorded anywhere, so the run builds the tool with the packs
     assert_eq!(duplicates_for_run(&seat, &seat_mock), None);
-    assert_eq!(plan_scoped(duplicates_for_run(&seat, &seat_mock), "ticket-add"), ScopedPlan::OneToolAndPacks);
+    assert_eq!(
+        plan_scoped(duplicates_for_run(&seat, &seat_mock), "ticket-add"),
+        ScopedPlan::OneToolAndPacks
+    );
     record_duplicates(&main.join("mock"), &["check".to_string()]).unwrap();
-    assert_eq!(duplicates_for_run(&seat, &seat_mock), Some(vec!["check".to_string()]));
-    assert_eq!(plan_scoped(duplicates_for_run(&seat, &seat_mock), "ticket-add"), ScopedPlan::OneTool);
+    assert_eq!(
+        duplicates_for_run(&seat, &seat_mock),
+        Some(vec!["check".to_string()])
+    );
+    assert_eq!(
+        plan_scoped(duplicates_for_run(&seat, &seat_mock), "ticket-add"),
+        ScopedPlan::OneTool
+    );
     assert_eq!(
         plan_scoped(duplicates_for_run(&seat, &seat_mock), "check"),
         ScopedPlan::Refuse(vec!["check".to_string()]),

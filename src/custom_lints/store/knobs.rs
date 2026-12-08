@@ -48,7 +48,10 @@ impl Hooks {
     }
 
     fn add(&self, under: &Path, hook: impl Fn() + Send + Sync + 'static) {
-        self.0.lock().unwrap().push((under.to_path_buf(), std::sync::Arc::new(hook)));
+        self.0
+            .lock()
+            .unwrap()
+            .push((under.to_path_buf(), std::sync::Arc::new(hook)));
     }
 
     fn run(&self, dir: &Path) {
@@ -98,7 +101,12 @@ pub(crate) fn note_build(dir: &Path) {
 
 /// How many builds ran for crates under `base`, so a case can show that a load built nothing.
 pub(crate) fn builds_under(base: &Path) -> usize {
-    BUILDS.lock().unwrap().iter().filter(|d| d.starts_with(base)).count()
+    BUILDS
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|d| d.starts_with(base))
+        .count()
 }
 
 type FileHook = Box<dyn Fn(&Path)>;

@@ -11,7 +11,6 @@ use std::process::{Command, Stdio};
 
 use super::write_if_changed;
 
-
 /// Build the `[patch]` that pins `mockspace-lint-rules` to the engine's exact
 /// lint-rules, so a `[lint-crates]` pack that references lint-rules by branch
 /// unifies with the engine's rev-pinned copy instead of building a second one.

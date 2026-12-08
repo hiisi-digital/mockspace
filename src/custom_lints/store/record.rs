@@ -35,7 +35,12 @@ pub(crate) fn duplicates_of(mock_dir: &Path) -> Option<Vec<String>> {
 
 fn read_record(file: &Path) -> Option<Vec<String>> {
     let text = std::fs::read_to_string(file).ok()?;
-    Some(text.lines().filter(|l| !l.is_empty()).map(str::to_string).collect())
+    Some(
+        text.lines()
+            .filter(|l| !l.is_empty())
+            .map(str::to_string)
+            .collect(),
+    )
 }
 
 /// The record a run of one tool reads: this worktree's own, else the newest one a sibling worktree of the

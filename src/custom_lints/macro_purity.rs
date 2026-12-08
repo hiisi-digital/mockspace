@@ -30,7 +30,10 @@ use tree_sitter::{Node, Parser};
 const DEPENDENCIES: [&str; 4] = ["proc-macro2", "quote", "syn", "unicode-ident"];
 
 /// The sources cargo names the crates.io index by, as the git index and the sparse one.
-const CRATES_IO: [&str; 2] = ["registry+https://github.com/rust-lang/crates.io-index", "sparse+https://index.crates.io/"];
+const CRATES_IO: [&str; 2] = [
+    "registry+https://github.com/rust-lang/crates.io-index",
+    "sparse+https://index.crates.io/",
+];
 
 /// The roots of the standard library a path may start from.
 const ROOTS: [&str; 3] = ["std", "core", "alloc"];
@@ -38,12 +41,64 @@ const ROOTS: [&str; 3] = ["std", "core", "alloc"];
 /// The modules and macros of the standard library that reach nothing outside the program: no file,
 /// no variable, no process, no network, no clock, no thread, no path.
 const PURE_MODULES: &[&str] = &[
-    "alloc", "any", "array", "borrow", "boxed", "cell", "char", "clone", "cmp", "collections", "convert",
-    "default", "error", "fmt", "hash", "iter", "marker", "mem", "num", "ops", "option", "prelude", "rc",
-    "result", "slice", "str", "string", "vec", "f32", "f64", "i8", "i16", "i32", "i64", "i128", "isize",
-    "u8", "u16", "u32", "u64", "u128", "usize", "format", "matches", "write", "writeln", "assert",
-    "assert_eq", "assert_ne", "debug_assert", "debug_assert_eq", "debug_assert_ne", "unreachable",
-    "unimplemented", "todo", "panic", "concat", "stringify",
+    "alloc",
+    "any",
+    "array",
+    "borrow",
+    "boxed",
+    "cell",
+    "char",
+    "clone",
+    "cmp",
+    "collections",
+    "convert",
+    "default",
+    "error",
+    "fmt",
+    "hash",
+    "iter",
+    "marker",
+    "mem",
+    "num",
+    "ops",
+    "option",
+    "prelude",
+    "rc",
+    "result",
+    "slice",
+    "str",
+    "string",
+    "vec",
+    "f32",
+    "f64",
+    "i8",
+    "i16",
+    "i32",
+    "i64",
+    "i128",
+    "isize",
+    "u8",
+    "u16",
+    "u32",
+    "u64",
+    "u128",
+    "usize",
+    "format",
+    "matches",
+    "write",
+    "writeln",
+    "assert",
+    "assert_eq",
+    "assert_ne",
+    "debug_assert",
+    "debug_assert_eq",
+    "debug_assert_ne",
+    "unreachable",
+    "unimplemented",
+    "todo",
+    "panic",
+    "concat",
+    "stringify",
 ];
 
 /// Macros whose body is the code they generate and not code the macro runs.
@@ -63,18 +118,33 @@ pub(crate) fn macro_closures(json: &serde_json::Value) -> BTreeMap<PathBuf, Vec<
     ) else {
         return out;
     };
-    let text = |v: &serde_json::Value, k: &str| v.get(k).and_then(|s| s.as_str()).map(str::to_string);
-    let package = |id: &str| packages.iter().find(|p| p.get("id").and_then(|i| i.as_str()) == Some(id));
-    let dir_of = |p: &serde_json::Value| text(p, "manifest_path").and_then(|m| Path::new(&m).parent().map(Path::to_path_buf));
+    let text =
+        |v: &serde_json::Value, k: &str| v.get(k).and_then(|s| s.as_str()).map(str::to_string);
+    let package = |id: &str| {
+        packages
+            .iter()
+            .find(|p| p.get("id").and_then(|i| i.as_str()) == Some(id))
+    };
+    let dir_of = |p: &serde_json::Value| {
+        text(p, "manifest_path").and_then(|m| Path::new(&m).parent().map(Path::to_path_buf))
+    };
     let is_macro_package = |p: &serde_json::Value| {
-        p.get("targets").and_then(|t| t.as_array()).is_some_and(|ts| {
-            ts.iter().any(|t| t.get("kind").and_then(|k| k.as_array()).is_some_and(|k| k.iter().any(|k| k == "proc-macro")))
-        })
+        p.get("targets")
+            .and_then(|t| t.as_array())
+            .is_some_and(|ts| {
+                ts.iter().any(|t| {
+                    t.get("kind")
+                        .and_then(|k| k.as_array())
+                        .is_some_and(|k| k.iter().any(|k| k == "proc-macro"))
+                })
+            })
     };
     for root in packages {
         let in_tree = root.get("source").is_none_or(|s| s.is_null());
         let is_macro = is_macro_package(root);
-        let (Some(root_id), Some(root_dir), true) = (text(root, "id"), dir_of(root), in_tree && is_macro) else {
+        let (Some(root_id), Some(root_dir), true) =
+            (text(root, "id"), dir_of(root), in_tree && is_macro)
+        else {
             continue;
         };
         let mut seen = BTreeSet::from([root_id.clone()]);
@@ -82,11 +152,19 @@ pub(crate) fn macro_closures(json: &serde_json::Value) -> BTreeMap<PathBuf, Vec<
         let mut closure = Vec::new();
         let mut within = true;
         while let Some(id) = todo.pop() {
-            let Some(node) = nodes.iter().find(|n| n.get("id").and_then(|i| i.as_str()) == Some(id.as_str())) else {
+            let Some(node) = nodes
+                .iter()
+                .find(|n| n.get("id").and_then(|i| i.as_str()) == Some(id.as_str()))
+            else {
                 within = false;
                 break;
             };
-            for dep in node.get("deps").and_then(|d| d.as_array()).into_iter().flatten() {
+            for dep in node
+                .get("deps")
+                .and_then(|d| d.as_array())
+                .into_iter()
+                .flatten()
+            {
                 let normal = dep
                     .get("dep_kinds")
                     .and_then(|k| k.as_array())
@@ -107,7 +185,8 @@ pub(crate) fn macro_closures(json: &serde_json::Value) -> BTreeMap<PathBuf, Vec<
                     },
                     Some(source) => {
                         let name = text(pkg, "name").unwrap_or_default();
-                        within &= CRATES_IO.contains(&source.as_str()) && DEPENDENCIES.contains(&name.as_str());
+                        within &= CRATES_IO.contains(&source.as_str())
+                            && DEPENDENCIES.contains(&name.as_str());
                     },
                 }
                 todo.push(dep_id);
@@ -126,14 +205,16 @@ pub(crate) fn macro_closures(json: &serde_json::Value) -> BTreeMap<PathBuf, Vec<
 /// so a file reached by `include!` or `#[path]` is among them. Relative sources are read against
 /// `gen_dir`, as the build ran there. A dep-info that lists nothing is no answer.
 pub(crate) fn held(info: &str, gen_dir: &Path, closure: &[String]) -> bool {
-    std::iter::once(info).chain(closure.iter().map(String::as_str)).all(|info| {
-        let sources = super::depinfo::sources_of(info);
-        !sources.is_empty()
-            && sources.iter().all(|s| {
-                let file = if s.is_absolute() { s.clone() } else { gen_dir.join(s) };
-                std::fs::read_to_string(&file).is_ok_and(|text| source_is_pure(&text))
-            })
-    })
+    std::iter::once(info)
+        .chain(closure.iter().map(String::as_str))
+        .all(|info| {
+            let sources = super::depinfo::sources_of(info);
+            !sources.is_empty()
+                && sources.iter().all(|s| {
+                    let file = if s.is_absolute() { s.clone() } else { gen_dir.join(s) };
+                    std::fs::read_to_string(&file).is_ok_and(|text| source_is_pure(&text))
+                })
+        })
 }
 
 /// Whether the standard library path whose segments are `segments` is one of the pure ones.
@@ -148,7 +229,11 @@ fn path_is_pure(segments: &[&str]) -> bool {
 /// The segments of a path as written, without whitespace and a leading `::`.
 fn segments_of(text: &str) -> Vec<String> {
     let squeezed: String = text.chars().filter(|c| !c.is_whitespace()).collect();
-    squeezed.split("::").filter(|s| !s.is_empty()).map(|s| plain(s).to_string()).collect()
+    squeezed
+        .split("::")
+        .filter(|s| !s.is_empty())
+        .map(|s| plain(s).to_string())
+        .collect()
 }
 
 /// An identifier without the `r#` that makes a keyword or any name raw, which rustc reads as the same name.
@@ -166,8 +251,14 @@ fn use_is_pure(node: Node, src: &[u8], prefix: &[String]) -> bool {
     let with = |tail: Vec<String>| [prefix, tail.as_slice()].concat();
     match node.kind() {
         "use_as_clause" => {
-            let alias = node.child_by_field_name("alias").map(&text).unwrap_or_default();
-            !QUOTING.contains(&plain(&alias)) && node.child_by_field_name("path").is_some_and(|p| use_is_pure(p, src, prefix))
+            let alias = node
+                .child_by_field_name("alias")
+                .map(&text)
+                .unwrap_or_default();
+            !QUOTING.contains(&plain(&alias))
+                && node
+                    .child_by_field_name("path")
+                    .is_some_and(|p| use_is_pure(p, src, prefix))
         },
         "use_wildcard" => {
             let body = text(node);
@@ -177,16 +268,21 @@ fn use_is_pure(node: Node, src: &[u8], prefix: &[String]) -> bool {
             !(all.len() == 1 && ROOTS.contains(&all[0].as_str())) && path_is_pure(&refs(&all))
         },
         "scoped_use_list" => {
-            let head = node.child_by_field_name("path").map(|p| segments_of(&text(p))).unwrap_or_default();
+            let head = node
+                .child_by_field_name("path")
+                .map(|p| segments_of(&text(p)))
+                .unwrap_or_default();
             let base = with(head);
             node.child_by_field_name("list").is_some_and(|list| {
                 let mut walk = list.walk();
-                list.named_children(&mut walk).all(|c| use_is_pure(c, src, &base))
+                list.named_children(&mut walk)
+                    .all(|c| use_is_pure(c, src, &base))
             })
         },
         "use_list" => {
             let mut walk = node.walk();
-            node.named_children(&mut walk).all(|c| use_is_pure(c, src, prefix))
+            node.named_children(&mut walk)
+                .all(|c| use_is_pure(c, src, prefix))
         },
         _ => {
             let mut all = with(segments_of(&text(node)));
@@ -215,7 +311,11 @@ fn imports_a_quoting_name_only_from_its_crate(all: &[String]) -> bool {
 fn is_quoting_path(segments: &[String]) -> bool {
     match segments {
         [name] => QUOTING.contains(&name.as_str()),
-        [c, name] => (c == "quote" || c == "syn") && QUOTING.contains(&name.as_str()) && imports_a_quoting_name_only_from_its_crate(segments),
+        [c, name] => {
+            (c == "quote" || c == "syn")
+                && QUOTING.contains(&name.as_str())
+                && imports_a_quoting_name_only_from_its_crate(segments)
+        },
         _ => false,
     }
 }
@@ -227,7 +327,9 @@ fn tokens_are_pure(node: Node, src: &[u8]) -> bool {
     collect_leaves(node, src, &mut leaves);
     for (i, leaf) in leaves.iter().enumerate() {
         if ROOTS.contains(&plain(leaf)) {
-            let module = (leaves.get(i + 1) == Some(&"::")).then(|| leaves.get(i + 2)).flatten();
+            let module = (leaves.get(i + 1) == Some(&"::"))
+                .then(|| leaves.get(i + 2))
+                .flatten();
             if !module.is_some_and(|m| PURE_MODULES.contains(&plain(m))) {
                 return false;
             }
@@ -251,7 +353,9 @@ fn node_is_pure(node: Node, src: &[u8]) -> bool {
     let text = |n: Node| n.utf8_text(src).unwrap_or("").to_string();
     match node.kind() {
         "use_declaration" => {
-            return node.child_by_field_name("argument").is_some_and(|a| use_is_pure(a, src, &[]));
+            return node
+                .child_by_field_name("argument")
+                .is_some_and(|a| use_is_pure(a, src, &[]));
         },
         "foreign_mod_item" => return false,
         "extern_crate_declaration" => {
@@ -259,7 +363,10 @@ fn node_is_pure(node: Node, src: &[u8]) -> bool {
             return squeezed == "externcrateproc_macro;";
         },
         "macro_invocation" => {
-            let name = node.child_by_field_name("macro").map(&text).unwrap_or_default();
+            let name = node
+                .child_by_field_name("macro")
+                .map(&text)
+                .unwrap_or_default();
             let segments = segments_of(&name);
             let last = segments.last().cloned().unwrap_or_default();
             if ASSEMBLY.contains(&last.as_str()) {
@@ -267,11 +374,16 @@ fn node_is_pure(node: Node, src: &[u8]) -> bool {
             }
             if is_quoting_path(&segments) {
                 // The name itself may be a refused path; the body is generated code.
-                return node.child_by_field_name("macro").is_none_or(|m| node_is_pure(m, src));
+                return node
+                    .child_by_field_name("macro")
+                    .is_none_or(|m| node_is_pure(m, src));
             }
         },
         "macro_definition" => {
-            let name = node.child_by_field_name("name").map(&text).unwrap_or_default();
+            let name = node
+                .child_by_field_name("name")
+                .map(&text)
+                .unwrap_or_default();
             if QUOTING.contains(&plain(&name)) {
                 return false;
             }
@@ -283,7 +395,9 @@ fn node_is_pure(node: Node, src: &[u8]) -> bool {
         },
         k if k.starts_with("scoped_")
             && k != "scoped_use_list"
-            && !node.parent().is_some_and(|p| p.kind().starts_with("scoped_") && p.kind() != "scoped_use_list") =>
+            && !node.parent().is_some_and(|p| {
+                p.kind().starts_with("scoped_") && p.kind() != "scoped_use_list"
+            }) =>
         {
             let all = segments_of(&text(node));
             if !path_is_pure(&refs(&all)) {
@@ -300,7 +414,10 @@ fn node_is_pure(node: Node, src: &[u8]) -> bool {
 /// no foreign block and no assembly. A source that does not parse is not pure.
 pub(crate) fn source_is_pure(text: &str) -> bool {
     let mut parser = Parser::new();
-    if parser.set_language(&tree_sitter_rust::LANGUAGE.into()).is_err() {
+    if parser
+        .set_language(&tree_sitter_rust::LANGUAGE.into())
+        .is_err()
+    {
         return false;
     }
     let Some(tree) = parser.parse(text, None) else {

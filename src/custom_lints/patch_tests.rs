@@ -244,8 +244,8 @@ fn a_cold_cargo_home_gets_its_checkout_from_the_fetch() {
 
     ensure_lint_rules_checkout(&gen_dir, &dep, &home);
 
-    let patch = patch_section(&dep, &home)
-        .expect("the fetch must leave a checkout the patch can point at");
+    let patch =
+        patch_section(&dep, &home).expect("the fetch must leave a checkout the patch can point at");
     // It points into the planted home rather than the machine's own, which
     // is what says the fetch honoured the `CARGO_HOME` it was passed.
     assert!(

@@ -32,7 +32,12 @@ impl CrateLint for Probe {{
 }
 
 fn git(dir: &Path, args: &[&str]) {
-    let ok = Command::new("git").args(args).current_dir(dir).status().unwrap().success();
+    let ok = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .status()
+        .unwrap()
+        .success();
     assert!(ok, "git {args:?}");
 }
 
@@ -41,15 +46,30 @@ fn tree(parent: &Path, remote: &str, lint: &str) -> PathBuf {
     let root = parent.join("clone");
     std::fs::create_dir_all(root.join("mock").join("lints")).unwrap();
     git(&root, &["init", "-q"]);
-    git(&root, &["remote", "add", "origin", &format!("ssh://git@example.invalid/o/{remote}.git")]);
-    std::fs::write(root.join("mock").join("mockspace.toml"), "project_name = \"probe\"\n").unwrap();
-    std::fs::write(root.join("mock").join("lints").join("probe.rs"), lint_source(lint)).unwrap();
+    git(&root, &[
+        "remote",
+        "add",
+        "origin",
+        &format!("ssh://git@example.invalid/o/{remote}.git"),
+    ]);
+    std::fs::write(
+        root.join("mock").join("mockspace.toml"),
+        "project_name = \"probe\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("mock").join("lints").join("probe.rs"),
+        lint_source(lint),
+    )
+    .unwrap();
     root.join("mock")
 }
 
 /// The fixture was written just now, and a source changed within the trust margin is not kept.
 fn settle() {
-    std::thread::sleep(crate::custom_lints::depinfo::TRUST_MARGIN + std::time::Duration::from_millis(200));
+    std::thread::sleep(
+        crate::custom_lints::depinfo::TRUST_MARGIN + std::time::Duration::from_millis(200),
+    );
 }
 
 fn identity_in(cache: &Path, mock: &Path) -> String {
@@ -76,7 +96,11 @@ fn the_same_sources_in_two_trees_are_one_identity() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     let cache = tmp.path().join("cache");
     let a = tree(&tmp.path().join("a"), "identity-same", "same");
-    let b = tree(&tmp.path().join("a-longer-path-for-b"), "identity-same", "same");
+    let b = tree(
+        &tmp.path().join("a-longer-path-for-b"),
+        "identity-same",
+        "same",
+    );
     let (ida, idb) = (identity_in(&cache, &a), identity_in(&cache, &b));
     assert!(!ida.is_empty());
     assert_eq!(ida, idb);
@@ -164,14 +188,17 @@ fn a_file_a_lint_includes_is_part_of_what_was_built() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     let cache = tmp.path().join("cache");
     let mock = tree(tmp.path(), "identity-include", "unused");
-    std::fs::write(lint_path(&mock), lint_named_by(r#"include_str!("probe_name.txt")"#)).unwrap();
+    std::fs::write(
+        lint_path(&mock),
+        lint_named_by(r#"include_str!("probe_name.txt")"#),
+    )
+    .unwrap();
     let text = mock.join("lints").join("probe_name.txt");
     std::fs::write(&text, "one").unwrap();
     assert_eq!(name_in(&cache, &mock), "one");
     std::fs::write(&text, "two").unwrap();
     assert_eq!(name_in(&cache, &mock), "two");
 }
-
 
 #[test]
 #[ignore = "the_mockspace_real_cargo_end_to_end_tests_are_ignored_for_th: runs a cargo build"]
@@ -197,7 +224,12 @@ fn the_build_does_not_read_the_profile_from_the_environment() {
 
 /// Two trees of one commit, each with the lint `lint_src` and its own `files` under the mock
 /// directory, loaded in turn from one store. What each answers, in order.
-fn names_in_two_trees(tag: &str, lint_src: &str, setup: impl Fn(&Path, &str), what: [&str; 2]) -> [String; 2] {
+fn names_in_two_trees(
+    tag: &str,
+    lint_src: &str,
+    setup: impl Fn(&Path, &str),
+    what: [&str; 2],
+) -> [String; 2] {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     let cache = tmp.path().join("cache");
     let trees: Vec<PathBuf> = ["a", "b"]
@@ -291,7 +323,10 @@ fn a_variable_a_dependency_reads_is_checked() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     let cache = tmp.path().join("cache");
     let mock = tree(tmp.path(), "review-dep-env", "unused");
-    probe_tool(&mock, r#"pub const NAME: &str = match option_env!("NO_COLOR") { Some(_) => "set", None => "unset" };"#);
+    probe_tool(
+        &mock,
+        r#"pub const NAME: &str = match option_env!("NO_COLOR") { Some(_) => "set", None => "unset" };"#,
+    );
     std::fs::write(lint_path(&mock), lint_named_by("probe_tool::NAME")).unwrap();
     unsafe { std::env::set_var("NO_COLOR", "1") };
     let with = name_in(&cache, &mock);
@@ -306,7 +341,12 @@ fn a_tool_manifest_dir_names_the_asking_tree() {
     let got = names_in_two_trees(
         "review-manifest-dir",
         &lint_named_by("probe_tool::NAME"),
-        |mock, _| probe_tool(mock, r#"pub const NAME: &str = env!("CARGO_MANIFEST_DIR");"#),
+        |mock, _| {
+            probe_tool(
+                mock,
+                r#"pub const NAME: &str = env!("CARGO_MANIFEST_DIR");"#,
+            )
+        },
         ["", ""],
     );
     assert!(got[0].contains("/a/clone/"), "{got:?}");
@@ -320,16 +360,22 @@ fn a_source_set_back_in_time_is_built_not_reused_by_cargo() {
     let cache = tmp.path().join("cache");
     let mock = tree(tmp.path(), "review-setback", "unused");
     let text = mock.join("lints").join("probe_name.txt");
-    std::fs::write(lint_path(&mock), lint_named_by(r#"include_str!("probe_name.txt")"#)).unwrap();
+    std::fs::write(
+        lint_path(&mock),
+        lint_named_by(r#"include_str!("probe_name.txt")"#),
+    )
+    .unwrap();
     std::fs::write(&text, "one").unwrap();
     assert_eq!(name_in(&cache, &mock), "one");
     std::fs::write(&text, "two").unwrap();
-    std::fs::File::options().write(true).open(&text).unwrap()
-        .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600)).unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&text)
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600))
+        .unwrap();
     assert_eq!(name_in(&cache, &mock), "two");
 }
-
-
 
 #[test]
 #[ignore = "the_mockspace_real_cargo_end_to_end_tests_are_ignored_for_th: runs a cargo build"]
@@ -340,10 +386,22 @@ fn a_tool_source_set_back_in_time_is_not_kept_as_the_new_content() {
     probe_tool(&a, r#"pub const NAME: &str = "one";"#);
     std::fs::write(lint_path(&a), lint_named_by("probe_tool::NAME")).unwrap();
     assert_eq!(name_in(&cache, &a), "one");
-    let lib = a.join("tools").join("probe-tool").join("src").join("lib.rs");
-    std::fs::write(&lib, "pub fn collect(_p: &mut mockspace::LintPack) {}\npub const NAME: &str = \"two\";\n").unwrap();
-    std::fs::File::options().write(true).open(&lib).unwrap()
-        .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600)).unwrap();
+    let lib = a
+        .join("tools")
+        .join("probe-tool")
+        .join("src")
+        .join("lib.rs");
+    std::fs::write(
+        &lib,
+        "pub fn collect(_p: &mut mockspace::LintPack) {}\npub const NAME: &str = \"two\";\n",
+    )
+    .unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&lib)
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600))
+        .unwrap();
     let in_a = name_in(&cache, &a);
     // A second tree of the new content, written plainly, with no set-back time.
     let b = tree(&tmp.path().join("b"), "r3-tool-setback", "unused");
@@ -356,9 +414,15 @@ fn a_tool_source_set_back_in_time_is_not_kept_as_the_new_content() {
 #[test]
 #[ignore = "the_mockspace_real_cargo_end_to_end_tests_are_ignored_for_th: runs a cargo build"]
 fn a_lint_file_macro_reads_the_same_in_every_tree_and_names_none() {
-    let got = names_in_two_trees("r3-file-macro", &lint_named_by("file!()"), |_, _| {}, ["", ""]);
+    let got = names_in_two_trees("r3-file-macro", &lint_named_by("file!()"), |_, _| {}, [
+        "", "",
+    ]);
     assert_eq!(got[0], got[1]);
-    assert!(!got.iter().any(|g| g.contains("/a/clone/") || g.contains("/b/clone/")), "{got:?}");
+    assert!(
+        !got.iter()
+            .any(|g| g.contains("/a/clone/") || g.contains("/b/clone/")),
+        "{got:?}"
+    );
 }
 
 #[test]
@@ -462,10 +526,17 @@ fn a_second_tree_of_the_same_sources_loads_the_kept_library_and_builds_nothing()
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     let cache = tmp.path().join("cache");
     let a = tree(&tmp.path().join("a"), "review2-no-build", "same");
-    let b = tree(&tmp.path().join("a-longer-path-for-b"), "review2-no-build", "same");
+    let b = tree(
+        &tmp.path().join("a-longer-path-for-b"),
+        "review2-no-build",
+        "same",
+    );
     identity_in(&cache, &a);
     let after_a = crate::custom_lints::store::knobs::builds_under(&cache);
     assert!(after_a >= 1, "the first tree has to build");
     identity_in(&cache, &b);
-    assert_eq!(crate::custom_lints::store::knobs::builds_under(&cache), after_a);
+    assert_eq!(
+        crate::custom_lints::store::knobs::builds_under(&cache),
+        after_a
+    );
 }

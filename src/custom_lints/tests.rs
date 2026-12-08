@@ -49,7 +49,10 @@ fn a_tool_scope_carries_the_one_tool_and_no_lints() {
     // With no record of a whole build the packs come too, so their tools can say whether the name
     // is taken, and still no lint.
     let unrecorded = discover_scoped(&cfg, &path, "ticket-add", true).unwrap();
-    assert!(unrecorded.lint_files.is_empty(), "no lint builds for a tool");
+    assert!(
+        unrecorded.lint_files.is_empty(),
+        "no lint builds for a tool"
+    );
     assert_eq!(unrecorded.packs.len(), 1);
     assert_eq!(unrecorded.tools.len(), 1);
 }
@@ -271,18 +274,40 @@ fn an_engine_path_is_refused_when_a_repo_declares_a_pack() {
     let dir = mockspace_manifest::scratch::tempdir().unwrap();
     let cfg = crate::config::Config::from_dir(dir.path());
     let path_dep = "{ package = \"mockspace-lint-rules\", path = \"/engine/lint-rules\" }";
-    let packs = [("p".to_string(), "{ git = \"ssh://g/p.git\", branch = \"dev\" }".to_string())];
+    let packs = [(
+        "p".to_string(),
+        "{ git = \"ssh://g/p.git\", branch = \"dev\" }".to_string(),
+    )];
 
     let refused = dir.path().join("refused");
-    let err = write_cdylib_crate(&refused, &dir.path().join("lints"), &[], &packs, &[], path_dep, &cfg)
-        .expect_err("a pack beside a path engine would build a second lint-rules");
+    let err = write_cdylib_crate(
+        &refused,
+        &dir.path().join("lints"),
+        &[],
+        &packs,
+        &[],
+        path_dep,
+        &cfg,
+    )
+    .expect_err("a pack beside a path engine would build a second lint-rules");
     assert!(err.contains("has no git url"), "{err}");
     assert!(err.contains("`[lint-crates]` pack(s)"), "{err}");
-    assert!(!refused.join("Cargo.toml").exists(), "a refused crate writes no manifest");
+    assert!(
+        !refused.join("Cargo.toml").exists(),
+        "a refused crate writes no manifest"
+    );
 
     // The case that must pass: the same engine path with no pack declared has nothing to unify.
     let allowed = dir.path().join("allowed");
-    write_cdylib_crate(&allowed, &dir.path().join("lints"), &[], &[], &[], path_dep, &cfg)
-        .expect("without a pack a path engine is fine");
+    write_cdylib_crate(
+        &allowed,
+        &dir.path().join("lints"),
+        &[],
+        &[],
+        &[],
+        path_dep,
+        &cfg,
+    )
+    .expect("without a pack a path engine is fine");
     assert!(allowed.join("Cargo.toml").exists());
 }
