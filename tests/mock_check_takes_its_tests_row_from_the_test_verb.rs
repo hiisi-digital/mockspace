@@ -544,22 +544,48 @@ fn a_tree_whose_cargo_cannot_be_started_ends_the_test_verb_with_four() {
         .expect("a git on PATH");
     std::os::unix::fs::symlink(real_git, bin.join("git")).unwrap();
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let mut cmd = common::mockspace();
-    cmd.args(["--dir", "mock", "test"])
-        .current_dir(&root)
-        .env("PATH", &bin);
-    for (name, _) in std::env::vars_os() {
-        if name.to_str().is_some_and(|n| n.starts_with("GIT_")) {
-            cmd.env_remove(name);
+    let without_cargo = |root: &Path| {
+        let mut cmd = common::mockspace();
+        cmd.args(["--dir", "mock", "test"])
+            .current_dir(root)
+            .env("PATH", &bin);
+        for (name, _) in std::env::vars_os() {
+            if name.to_str().is_some_and(|n| n.starts_with("GIT_")) {
+                cmd.env_remove(name);
+            }
         }
-    }
-    let verb = cmd.output().unwrap();
+        cmd.output().unwrap()
+    };
+    let verb = without_cargo(&root);
     let said = text(&verb);
     assert!(
         said.contains("=== tool"),
         "the tool tree was reached:\n{said}"
     );
     assert_eq!(code(&verb), 4, "a tree that could not be started:\n{said}");
+    assert!(
+        said.contains("could not be started"),
+        "the verb says so:\n{said}"
+    );
+    // The bench tree alone, whose crates the bench verb starts cargo in.
+    let benches = tmp.path().join("b");
+    empty_fixture(&benches);
+    let bench = benches.join("mock/benches/b1");
+    write(
+        &bench.join("Cargo.toml"),
+        "[workspace]\n\n[package]\nname = \"b1\"\nversion = \"0.0.0\"\nedition = \"2021\"\n",
+    );
+    write(&bench.join("src/lib.rs"), "");
+    write(&bench.join("tests/b.rs"), PASSES);
+    git(&benches, &["add", "."]);
+    git(&benches, &["commit", "-q", "-m", "a bench crate"]);
+    let verb = without_cargo(&benches);
+    let said = text(&verb);
+    assert!(
+        said.contains("=== benches"),
+        "the bench tree was reached:\n{said}"
+    );
+    assert_eq!(code(&verb), 4, "a bench tree that could not be started:\n{said}");
     assert!(
         said.contains("could not be started"),
         "the verb says so:\n{said}"
