@@ -1,0 +1,7 @@
+$ (cd runner && cargo test --offline --test)
+error: "--test" takes one argument.
+Available test targets:
+    a_aborts
+    b_passes
+
+exit=101

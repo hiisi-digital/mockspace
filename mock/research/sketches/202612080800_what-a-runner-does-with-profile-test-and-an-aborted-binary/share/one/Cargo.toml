@@ -1,0 +1,15 @@
+[workspace]
+
+[package]
+name = "share-one"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+fnv = "=1.0.7"
+
+# A setting no other build on the machine is likely to use, so that the first
+# build of the dependency compiles it and the line says so.
+[profile.dev]
+codegen-units = 7

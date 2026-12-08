@@ -1,0 +1,11 @@
+$ (cd runner && cargo test --offline --test b_passes)
+    Finished `test` profile [unoptimized] target(s) in 0.01s
+     Running tests/b_passes.rs (/home/user/target/debug/deps/b_passes-82014bfc259b20c5)
+
+running 2 tests
+test passes ... ok
+test passes_again ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+exit=0
