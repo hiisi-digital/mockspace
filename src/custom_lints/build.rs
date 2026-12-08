@@ -59,8 +59,15 @@ const KEPT_ENV: &[&str] = &[
 
 /// Families of the same kind, by prefix. `GIT_DIR` and its kin are not among them: a commit hook
 /// sets those for the repository being committed to, and a fetch must not follow them.
-const KEPT_ENV_PREFIXES: &[&str] =
-    &["CARGO_NET_", "CARGO_HTTP_", "CARGO_REGISTRIES_", "CARGO_REGISTRY_", "CARGO_TERM_", "GIT_CONFIG_", "GIT_SSL_"];
+const KEPT_ENV_PREFIXES: &[&str] = &[
+    "CARGO_NET_",
+    "CARGO_HTTP_",
+    "CARGO_REGISTRIES_",
+    "CARGO_REGISTRY_",
+    "CARGO_TERM_",
+    "GIT_CONFIG_",
+    "GIT_SSL_",
+];
 
 /// The release profile as the identity names it, pinned with `--config` so no file or variable
 /// moves it.
@@ -83,14 +90,6 @@ pub(crate) fn keeps_env(name: &str) -> bool {
     KEPT_ENV.contains(&name) || KEPT_ENV_PREFIXES.iter().any(|p| name.starts_with(p))
 }
 
-/// Whether `name` is a variable of git's that the build keeps for a fetch: the caller's way of
-/// reaching a remote (ssh, a password prompt, configuration and certificates), which git does not
-/// set for a hook. Every other variable that begins `GIT_` names the repository being committed or
-/// pushed to, or the commit itself, and a command the engine starts for another tree drops it.
-pub(crate) fn is_a_git_connection_variable(name: &str) -> bool {
-    name.starts_with("GIT_") && keeps_env(name)
-}
-
 /// How many of cargo's last lines a failed build carries in its report.
 const TAIL_LINES: usize = 8;
 
@@ -103,8 +102,8 @@ pub(crate) const TWO_COPIES_FOUND: &str = "cargo printed `E0308` between two `Li
 /// the type mismatch that two copies of the lint rules make.
 #[derive(Default)]
 pub(crate) struct StderrDigest {
-    tail:     VecDeque<String>,
-    mismatch: bool,
+    tail:      VecDeque<String>,
+    mismatch:  bool,
     lint_pack: bool,
 }
 
@@ -127,9 +126,8 @@ impl StderrDigest {
     /// The report of a failed build: the last lines cargo wrote, then [`TWO_COPIES_FOUND`] where
     /// cargo printed it.
     pub(crate) fn report(&self) -> String {
-        let mut out = String::from(
-            "building the custom-lint cdylib failed; the last lines cargo wrote:",
-        );
+        let mut out =
+            String::from("building the custom-lint cdylib failed; the last lines cargo wrote:");
         for line in &self.tail {
             out.push_str("\n  ");
             out.push_str(line);
@@ -291,7 +289,12 @@ pub(crate) fn build_cdylib(
     // `<mock>/target` marks an almost-empty directory and leaves the large one
     // indexed. Only reachable here because the path came from cargo.
     crate::build_dir::mark_target_root_of(&dylib);
-    Ok(Built { dylib, started, units, fresh })
+    Ok(Built {
+        dylib,
+        started,
+        units,
+        fresh,
+    })
 }
 
 /// Whether a `compiler-artifact` line says cargo reused the output.
@@ -329,8 +332,15 @@ fn artifact_unit(line: &str) -> Option<Unit> {
     } else {
         UnitKind::Lib
     };
-    let in_tree = msg.get("package_id").and_then(|p| p.as_str()).is_some_and(|p| p.contains("path+"));
-    let manifest = msg.get("manifest_path").and_then(|m| m.as_str()).map(PathBuf::from).unwrap_or_default();
+    let in_tree = msg
+        .get("package_id")
+        .and_then(|p| p.as_str())
+        .is_some_and(|p| p.contains("path+"));
+    let manifest = msg
+        .get("manifest_path")
+        .and_then(|m| m.as_str())
+        .map(PathBuf::from)
+        .unwrap_or_default();
     Some(Unit {
         files,
         fresh: msg.get("fresh").and_then(|f| f.as_bool()).unwrap_or(false),
@@ -393,7 +403,9 @@ fn relay_stderr(
         if reader.read_until(b'\n', &mut line)? == 0 {
             return Ok(());
         }
-        let text = std::str::from_utf8(&line).ok().map(|t| t.trim_end_matches(['\n', '\r']));
+        let text = std::str::from_utf8(&line)
+            .ok()
+            .map(|t| t.trim_end_matches(['\n', '\r']));
         if text.is_some_and(|t| is_dependency_build_script_warning(t, own)) {
             continue;
         }
@@ -438,14 +450,19 @@ fn without_escapes(line: &str) -> String {
 /// so a dependency whose name is a prefix of it is still a dependency.
 fn is_dependency_build_script_warning(line: &str, own: &str) -> bool {
     let line = without_escapes(line);
-    let Some((unit, _)) = line.strip_prefix("warning: ").and_then(|rest| rest.split_once(": ")) else {
+    let Some((unit, _)) = line
+        .strip_prefix("warning: ")
+        .and_then(|rest| rest.split_once(": "))
+    else {
         return false;
     };
     let Some((package, version)) = unit.split_once('@') else {
         return false;
     };
     let named = !package.is_empty()
-        && package.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+        && package
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
     let versioned = version.starts_with(|c: char| c.is_ascii_digit());
     named && versioned && own.replace('-', "_") != package.replace('-', "_")
 }

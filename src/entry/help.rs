@@ -145,10 +145,9 @@ const COMMANDS: &[Cmd] = &[
         help:    "A full readiness report: working-tree cleanliness, branch/remote \
                   sync, round phase, build, tests, and lints, without regenerating \
                   anything. The tests row is the verdict of `mock test --read-only`, \
-                  run as this engine's own executable with the variables a git hook \
-                  sets removed and the caller's connection to a remote (the ssh command, \
-                  the password prompt, git's configuration and certificate variables) \
-                  kept: a pass on exit 0, a failed tree on 1, a warning where \
+                  run as this engine's own executable with none of the variables a git \
+                  hook sets (`GIT_DIR`, `GIT_INDEX_FILE`, `GIT_WORK_TREE` and the rest \
+                  that begin `GIT_`): a pass on exit 0, a failed tree on 1, a warning where \
                   there is no tree to test on 3, a failed row that could not run on 4, \
                   and a failed row that says so where the verb cannot be started or \
                   ends by a signal or another code. The verb's whole output is kept in \

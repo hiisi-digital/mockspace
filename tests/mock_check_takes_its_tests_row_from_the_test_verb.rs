@@ -11,7 +11,8 @@
 //! The row's outcome is read from the icon the report prints and the verb's from its exit code,
 //! never from the words beside either.
 
-#[path = "common/ambient.rs"] mod ambient;
+#[path = "common/ambient.rs"]
+mod ambient;
 mod common;
 
 use std::fs;
@@ -44,11 +45,20 @@ fn fixture(root: &Path, member_test: &str) {
         "[package]\nname = \"rootpkg\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n\
          [workspace]\nmembers = [\"mock/crates/m1\"]\n",
     );
-    write(&root.join("src/lib.rs"), "#[cfg(test)]\nmod t {\n    #[test]\n    fn root_passes() {}\n}\n");
-    write(&root.join("mockspace.toml"), "[project]\nname = \"fixture\"\n");
+    write(
+        &root.join("src/lib.rs"),
+        "#[cfg(test)]\nmod t {\n    #[test]\n    fn root_passes() {}\n}\n",
+    );
+    write(
+        &root.join("mockspace.toml"),
+        "[project]\nname = \"fixture\"\n",
+    );
     write(&root.join(".gitignore"), "target/\n");
     let m = root.join("mock/crates/m1");
-    write(&m.join("Cargo.toml"), "[package]\nname = \"m1\"\nversion = \"0.0.0\"\nedition = \"2021\"\n");
+    write(
+        &m.join("Cargo.toml"),
+        "[package]\nname = \"m1\"\nversion = \"0.0.0\"\nedition = \"2021\"\n",
+    );
     write(&m.join("src/lib.rs"), "");
     write(&m.join("tests/member.rs"), member_test);
     git(root, &["add", "."]);
@@ -59,11 +69,20 @@ fn fixture(root: &Path, member_test: &str) {
 /// in `mock/` and the verb both run it.
 fn mock_workspace_fixture(root: &Path, member_test: &str) {
     common::git_init(root);
-    write(&root.join("mock/Cargo.toml"), "[workspace]\nresolver = \"2\"\nmembers = [\"crates/m1\"]\n");
-    write(&root.join("mockspace.toml"), "[project]\nname = \"fixture\"\n");
+    write(
+        &root.join("mock/Cargo.toml"),
+        "[workspace]\nresolver = \"2\"\nmembers = [\"crates/m1\"]\n",
+    );
+    write(
+        &root.join("mockspace.toml"),
+        "[project]\nname = \"fixture\"\n",
+    );
     write(&root.join(".gitignore"), "target/\n");
     let m = root.join("mock/crates/m1");
-    write(&m.join("Cargo.toml"), "[package]\nname = \"m1\"\nversion = \"0.0.0\"\nedition = \"2021\"\n");
+    write(
+        &m.join("Cargo.toml"),
+        "[package]\nname = \"m1\"\nversion = \"0.0.0\"\nedition = \"2021\"\n",
+    );
     write(&m.join("src/lib.rs"), "");
     write(&m.join("tests/member.rs"), member_test);
     git(root, &["add", "."]);
@@ -73,8 +92,14 @@ fn mock_workspace_fixture(root: &Path, member_test: &str) {
 /// A repository with an empty workspace: nothing to test.
 fn empty_fixture(root: &Path) {
     common::git_init(root);
-    write(&root.join("mock/Cargo.toml"), "[workspace]\nresolver = \"2\"\nmembers = []\n");
-    write(&root.join("mockspace.toml"), "[project]\nname = \"fixture\"\n");
+    write(
+        &root.join("mock/Cargo.toml"),
+        "[workspace]\nresolver = \"2\"\nmembers = []\n",
+    );
+    write(
+        &root.join("mockspace.toml"),
+        "[project]\nname = \"fixture\"\n",
+    );
     write(&root.join(".gitignore"), "target/\n");
     git(root, &["add", "."]);
     git(root, &["commit", "-q", "-m", "one"]);
@@ -90,7 +115,11 @@ fn shim_logging(dir: &Path, logged: &str) -> (PathBuf, PathBuf) {
     let bin = dir.join("bin");
     let log = dir.join("cargo-calls.log");
     let real = std::env::var_os("PATH")
-        .and_then(|p| std::env::split_paths(&p).map(|d| d.join("cargo")).find(|c| c.is_file()))
+        .and_then(|p| {
+            std::env::split_paths(&p)
+                .map(|d| d.join("cargo"))
+                .find(|c| c.is_file())
+        })
         .expect("a cargo on PATH");
     common::write_executable(
         &bin.join("cargo"),
@@ -114,7 +143,10 @@ fn run(root: &Path, shim_dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Out
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let (bin, _) = shim(shim_dir);
     let mut cmd = common::mockspace();
-    cmd.args(["--dir", "mock"]).args(args).current_dir(root).env("CARGO_BUILD_JOBS", "2");
+    cmd.args(["--dir", "mock"])
+        .args(args)
+        .current_dir(root)
+        .env("CARGO_BUILD_JOBS", "2");
     with_shim(&mut cmd, &bin);
     // A run is started by hand unless the case sets the variables of a hook: whatever of the
     // family this process was started with is removed from what it starts, by name.
@@ -130,14 +162,20 @@ fn run(root: &Path, shim_dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Out
 }
 
 fn text(o: &Output) -> String {
-    format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr))
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&o.stdout),
+        String::from_utf8_lossy(&o.stderr)
+    )
 }
 
 /// The tests row of a report: its first line and the lines that continue it.
 fn tests_row(o: &Output) -> (char, String) {
     let t = text(o);
     let mut lines = t.lines();
-    let first = lines.by_ref().find(|l| l.trim_start().starts_with(['✓', '!', '✗']) && l.contains(" tests "));
+    let first = lines
+        .by_ref()
+        .find(|l| l.trim_start().starts_with(['✓', '!', '✗']) && l.contains(" tests "));
     let first = first.unwrap_or_else(|| panic!("no tests row in:\n{t}"));
     let mut row = first.to_string();
     for l in lines {
@@ -167,11 +205,20 @@ fn the_row_is_red_where_the_verb_is_red_and_a_bare_cargo_test_is_green() {
         .env("CARGO_BUILD_JOBS", "2")
         .output()
         .unwrap();
-    assert!(bare.status.success(), "the fixture's bare cargo test must be green:\n{}", text(&bare));
+    assert!(
+        bare.status.success(),
+        "the fixture's bare cargo test must be green:\n{}",
+        text(&bare)
+    );
     let verb = run(&root, tmp.path(), &["test"], &[]);
     assert_eq!(code(&verb), 1, "the verb is red:\n{}", text(&verb));
     let report = run(&root, tmp.path(), &["check"], &[]);
-    assert_eq!(tests_row(&report).0, '✗', "the row follows the verb:\n{}", text(&report));
+    assert_eq!(
+        tests_row(&report).0,
+        '✗',
+        "the row follows the verb:\n{}",
+        text(&report)
+    );
 }
 
 #[test]
@@ -199,7 +246,12 @@ fn the_four_outcomes_of_the_verb_are_four_exit_codes() {
     let nothing = code(&run(&none, tmp.path(), &["test"], &[]));
     // A word only nextest reads, where no tree is under nextest, is refused before anything
     // starts: a run that could not start.
-    let refused = code(&run(&ok, tmp.path(), &["test", "--plain", "--retries", "1"], &[]));
+    let refused = code(&run(
+        &ok,
+        tmp.path(),
+        &["test", "--plain", "--retries", "1"],
+        &[],
+    ));
     assert_eq!([passes, failed_tree, nothing, refused], [0, 1, 3, 4]);
 }
 
@@ -228,14 +280,24 @@ fn the_row_keeps_the_verbs_output_and_names_it() {
         .find_map(|l| l.trim().strip_prefix("output: "))
         .unwrap_or_else(|| panic!("the row names no file:\n{row}"));
     let kept = fs::read_to_string(log).unwrap();
-    assert!(kept.contains("fails_on_purpose"), "the file holds the verb's output:\n{kept}");
+    assert!(
+        kept.contains("fails_on_purpose"),
+        "the file holds the verb's output:\n{kept}"
+    );
     assert!(row.contains("failed tree: workspace members"), "{row}");
-    assert!(row.contains("failed test: fails_on_purpose") && row.contains("m1::member"), "{row}");
+    assert!(
+        row.contains("failed test: fails_on_purpose") && row.contains("m1::member"),
+        "{row}"
+    );
     // A second report rewrites the file.
     let again = run(&root, tmp.path(), &["check"], &[]);
     assert_eq!(tests_row(&again).0, '✗');
     let kept2 = fs::read_to_string(log).unwrap();
-    assert_eq!(kept2.matches("=== workspace members").count(), 1, "rewritten, not appended:\n{kept2}");
+    assert_eq!(
+        kept2.matches("=== workspace members").count(),
+        1,
+        "rewritten, not appended:\n{kept2}"
+    );
 }
 
 #[test]
@@ -245,7 +307,10 @@ fn a_report_leaves_the_tree_as_its_git_row_found_it() {
     fixture(&root, PASSES);
     // A bench tree of one crate, its own root, so the green run records the benches' pass.
     let bench = root.join("mock/benches/b1");
-    write(&bench.join("Cargo.toml"), "[workspace]\n\n[package]\nname = \"b1\"\nversion = \"0.0.0\"\nedition = \"2021\"\n");
+    write(
+        &bench.join("Cargo.toml"),
+        "[workspace]\n\n[package]\nname = \"b1\"\nversion = \"0.0.0\"\nedition = \"2021\"\n",
+    );
     write(&bench.join("src/lib.rs"), "");
     write(&bench.join("tests/b.rs"), PASSES);
     git(&root, &["add", "."]);
@@ -267,18 +332,41 @@ fn a_report_leaves_the_tree_as_its_git_row_found_it() {
     let diff = git(&root, &["diff"]);
     let report = run(&root, tmp.path(), &["check"], &[]);
     assert_eq!(tests_row(&report).0, '✗', "{}", text(&report));
-    assert_eq!(git(&root, &["status", "--porcelain"]), status, "the report changed the tree");
-    assert_eq!(git(&root, &["diff"]), diff, "the report changed a tracked file");
-    assert_eq!(records(&root), before, "the report rewrote a record a later run selects by");
+    assert_eq!(
+        git(&root, &["status", "--porcelain"]),
+        status,
+        "the report changed the tree"
+    );
+    assert_eq!(
+        git(&root, &["diff"]),
+        diff,
+        "the report changed a tracked file"
+    );
+    assert_eq!(
+        records(&root),
+        before,
+        "the report rewrote a record a later run selects by"
+    );
     // The control: the verb itself rewrites them, so the assertions above are not about a run
     // that writes nothing either way.
     let log = fs::read_to_string(root.join("mock/target/mockspace-check/tests.log")).unwrap();
-    assert!(log.contains("=== benches"), "the report ran the bench tree:\n{log}");
+    assert!(
+        log.contains("=== benches"),
+        "the report ran the bench tree:\n{log}"
+    );
     assert_eq!(code(&run(&root, tmp.path(), &["test"], &[])), 1);
     let after = records(&root);
     assert_ne!(after, before, "the verb leaves a trace the report does not");
-    let benches = |r: &[(PathBuf, Vec<u8>)]| r.iter().find(|(p, _)| p.ends_with("benches-green")).cloned();
-    assert_ne!(benches(&after), benches(&before), "the verb records the moved benches' pass");
+    let benches = |r: &[(PathBuf, Vec<u8>)]| {
+        r.iter()
+            .find(|(p, _)| p.ends_with("benches-green"))
+            .cloned()
+    };
+    assert_ne!(
+        benches(&after),
+        benches(&before),
+        "the verb records the moved benches' pass"
+    );
 }
 
 /// Every record a run selects by, with its bytes: the tracked history, the failed members and
@@ -323,8 +411,15 @@ fn the_report_starts_no_cargo_test_of_its_own() {
     let report = run(&root, tmp.path(), &["check"], &[]);
     assert_eq!(tests_row(&report).0, '✓', "{}", text(&report));
     let calls = fs::read_to_string(&log).unwrap();
-    assert!(!calls.lines().any(|l| l == "test"), "the bare `cargo test` of the old row:\n{calls}");
-    assert_eq!(test_runs(&calls), by_the_verb, "a run of tests the verb does not give:\n{calls}");
+    assert!(
+        !calls.lines().any(|l| l == "test"),
+        "the bare `cargo test` of the old row:\n{calls}"
+    );
+    assert_eq!(
+        test_runs(&calls),
+        by_the_verb,
+        "a run of tests the verb does not give:\n{calls}"
+    );
 }
 
 /// The calls of a log that run tests, `cargo test` or a nextest run or listing, sorted.
@@ -356,54 +451,30 @@ fn a_report_started_inside_a_hook_tests_as_one_started_by_hand() {
     // Another repository's variables, set for the process the test starts and nothing else.
     let git_dir = other.join(".git");
     let index = git_dir.join("index");
-    let in_hook = run(
-        &root,
-        tmp.path(),
-        &["check"],
-        &[
-            ("GIT_DIR", git_dir.to_str().unwrap()),
-            ("GIT_INDEX_FILE", index.to_str().unwrap()),
-            // The engine drops the seven that name a repository as it starts; a hook sets more.
-            ("GIT_REFLOG_ACTION", "commit"),
-            ("GIT_AUTHOR_NAME", "hook"),
-            // And those that reach it from its caller, the connection to a remote among them.
-            ("GIT_SSH_COMMAND", "ssh -o BatchMode=yes"),
-            ("GIT_CONFIG_PARAMETERS", "'user.name'='hook'"),
-        ],
+    let in_hook = run(&root, tmp.path(), &["check"], &[
+        ("GIT_DIR", git_dir.to_str().unwrap()),
+        ("GIT_INDEX_FILE", index.to_str().unwrap()),
+        // The engine drops the seven that name a repository as it starts; a hook sets more.
+        ("GIT_REFLOG_ACTION", "commit"),
+        ("GIT_AUTHOR_NAME", "hook"),
+        // And those that reach it from its caller, the connection to a remote among them.
+        ("GIT_SSH_COMMAND", "ssh -o BatchMode=yes"),
+        ("GIT_CONFIG_PARAMETERS", "'user.name'='hook'"),
+    ]);
+    assert_eq!(
+        tests_row(&in_hook).0,
+        '✓',
+        "inside a hook:\n{}",
+        text(&in_hook)
     );
-    assert_eq!(tests_row(&in_hook).0, '✓', "inside a hook:\n{}", text(&in_hook));
-}
-
-/// A member test that passes only where the caller's connection reached it and a hook's
-/// variables did not.
-const NEEDS_THE_CALLERS_CONNECTION: &str = "#[test]\nfn the_callers_connection_reaches_a_test() {\n    \
-    assert_eq!(std::env::var(\"GIT_SSH_COMMAND\").ok().as_deref(), Some(\"ssh -o BatchMode=yes\"));\n    \
-    let set: Vec<String> = std::env::vars().map(|(k, _)| k)\n        \
-    .filter(|k| k.starts_with(\"GIT_\") && k != \"GIT_SSH_COMMAND\").collect();\n    \
-    assert!(set.is_empty(), \"reached the test: {set:?}\");\n}\n";
-
-#[test]
-fn a_report_inside_a_hook_keeps_the_callers_git_connection() {
-    let tmp = mockspace_manifest::scratch::tempdir().unwrap();
-    let root = tmp.path().join("r");
-    mock_workspace_fixture(&root, NEEDS_THE_CALLERS_CONNECTION);
-    let in_hook = run(
-        &root,
-        tmp.path(),
-        &["check"],
-        &[
-            ("GIT_SSH_COMMAND", "ssh -o BatchMode=yes"),
-            ("GIT_REFLOG_ACTION", "commit"),
-            ("GIT_AUTHOR_NAME", "hook"),
-        ],
-    );
-    assert_eq!(tests_row(&in_hook).0, '✓', "inside a hook:\n{}", text(&in_hook));
 }
 
 /// The lint-rules dependency by path, as the launcher hands it.
 fn dep_spec() -> String {
-    let lint_rules =
-        mockspace_manifest::toml_text::basic_string(concat!(env!("CARGO_MANIFEST_DIR"), "/lint-rules"));
+    let lint_rules = mockspace_manifest::toml_text::basic_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/lint-rules"
+    ));
     format!("{{ package = \"mockspace-lint-rules\", path = {lint_rules} }}")
 }
 
@@ -414,7 +485,12 @@ fn a_pack_that_will_not_build_ends_the_test_verb_with_four_and_no_other_verb() {
     fixture(&root, PASSES);
     write(&root.join("mock/lints/broken.rs"), "this is not rust\n");
     git(&root, &["add", "."]);
-    git(&root, &["commit", "-q", "-m", "a lint that does not compile"]);
+    git(&root, &[
+        "commit",
+        "-q",
+        "-m",
+        "a lint that does not compile",
+    ]);
     let target = Path::new(env!("CARGO_BIN_EXE_mockspace"))
         .parent()
         .and_then(Path::parent)
@@ -434,7 +510,12 @@ fn a_pack_that_will_not_build_ends_the_test_verb_with_four_and_no_other_verb() {
     let verb = engine(&["test"]);
     let lint_only = engine(&["--lint-only"]);
     assert_eq!(code(&verb), 4, "the test verb:\n{}", text(&verb));
-    assert_eq!(code(&lint_only), 1, "the hooks' verb keeps its code:\n{}", text(&lint_only));
+    assert_eq!(
+        code(&lint_only),
+        1,
+        "the hooks' verb keeps its code:\n{}",
+        text(&lint_only)
+    );
 }
 
 #[test]
@@ -444,7 +525,10 @@ fn a_tree_whose_cargo_cannot_be_started_ends_the_test_verb_with_four() {
     empty_fixture(&root);
     // A tool crate that is its own root: a tree of the verb found by its directory alone.
     let tool = root.join("mock/tools/t");
-    write(&tool.join("Cargo.toml"), "[workspace]\n\n[package]\nname = \"t\"\nversion = \"0.0.0\"\nedition = \"2021\"\n");
+    write(
+        &tool.join("Cargo.toml"),
+        "[workspace]\n\n[package]\nname = \"t\"\nversion = \"0.0.0\"\nedition = \"2021\"\n",
+    );
     write(&tool.join("src/lib.rs"), PASSES);
     git(&root, &["add", "."]);
     git(&root, &["commit", "-q", "-m", "a tool crate"]);
@@ -452,12 +536,18 @@ fn a_tree_whose_cargo_cannot_be_started_ends_the_test_verb_with_four() {
     let bin = tmp.path().join("no-cargo");
     fs::create_dir_all(&bin).unwrap();
     let real_git = std::env::var_os("PATH")
-        .and_then(|p| std::env::split_paths(&p).map(|d| d.join("git")).find(|c| c.is_file()))
+        .and_then(|p| {
+            std::env::split_paths(&p)
+                .map(|d| d.join("git"))
+                .find(|c| c.is_file())
+        })
         .expect("a git on PATH");
     std::os::unix::fs::symlink(real_git, bin.join("git")).unwrap();
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut cmd = common::mockspace();
-    cmd.args(["--dir", "mock", "test"]).current_dir(&root).env("PATH", &bin);
+    cmd.args(["--dir", "mock", "test"])
+        .current_dir(&root)
+        .env("PATH", &bin);
     for (name, _) in std::env::vars_os() {
         if name.to_str().is_some_and(|n| n.starts_with("GIT_")) {
             cmd.env_remove(name);
@@ -465,9 +555,15 @@ fn a_tree_whose_cargo_cannot_be_started_ends_the_test_verb_with_four() {
     }
     let verb = cmd.output().unwrap();
     let said = text(&verb);
-    assert!(said.contains("=== tool"), "the tool tree was reached:\n{said}");
+    assert!(
+        said.contains("=== tool"),
+        "the tool tree was reached:\n{said}"
+    );
     assert_eq!(code(&verb), 4, "a tree that could not be started:\n{said}");
-    assert!(said.contains("could not be started"), "the verb says so:\n{said}");
+    assert!(
+        said.contains("could not be started"),
+        "the verb says so:\n{said}"
+    );
 }
 
 #[test]
@@ -511,12 +607,28 @@ fn the_build_limit_reaches_every_cargo_the_test_verb_starts() {
     // Each place that starts cargo is among the calls: the lint library's build, the members, the
     // lint copy and the bench crate.
     let started = |what: &str| calls.lines().any(|l| l.contains(what));
-    assert!(started(" rustc --release --lib "), "the lint library's build:\n{calls}");
-    assert!(started(" test --no-fail-fast --locked"), "the copy:\n{calls}");
-    assert!(started("benches/b1/Cargo.toml"), "the bench crate:\n{calls}");
+    assert!(
+        started(" rustc --release --lib "),
+        "the lint library's build:\n{calls}"
+    );
+    assert!(
+        started(" test --no-fail-fast --locked"),
+        "the copy:\n{calls}"
+    );
+    assert!(
+        started("benches/b1/Cargo.toml"),
+        "the bench crate:\n{calls}"
+    );
     assert!(started("-p m1"), "the members:\n{calls}");
-    let unreached: Vec<&str> = calls.lines().filter(|l| !l.starts_with("jobs=3 ")).collect();
-    assert!(unreached.is_empty(), "cargo started without the build limit:\n{}", unreached.join("\n"));
+    let unreached: Vec<&str> = calls
+        .lines()
+        .filter(|l| !l.starts_with("jobs=3 "))
+        .collect();
+    assert!(
+        unreached.is_empty(),
+        "cargo started without the build limit:\n{}",
+        unreached.join("\n")
+    );
 }
 
 /// A lint file that only has to compile.
@@ -587,9 +699,21 @@ fn a_maker_tool_that_fails_ends_the_test_verb_with_four_and_says_its_error() {
         .env("CARGO_BUILD_JOBS", "2");
     let verb = cmd.output().unwrap();
     let said = text(&verb);
-    assert!(said.contains("running it before the checks"), "the maker ran ahead:\n{said}");
+    assert!(
+        said.contains("running it before the checks"),
+        "the maker ran ahead:\n{said}"
+    );
     assert_eq!(code(&verb), 4, "a run that could not run:\n{said}");
-    assert!(said.contains("the source of built/out.txt is missing"), "the tool's own error:\n{said}");
-    assert!(said.contains("`ahead`") && said.contains("could not run"), "the verb says why:\n{said}");
-    assert!(!said.contains("=== workspace members"), "no tree started:\n{said}");
+    assert!(
+        said.contains("the source of built/out.txt is missing"),
+        "the tool's own error:\n{said}"
+    );
+    assert!(
+        said.contains("`ahead`") && said.contains("could not run"),
+        "the verb says why:\n{said}"
+    );
+    assert!(
+        !said.contains("=== workspace members"),
+        "no tree started:\n{said}"
+    );
 }
