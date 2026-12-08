@@ -40,6 +40,7 @@ pub mod history_guard;
 pub mod history_merge;
 pub mod history_store;
 pub mod junit;
+pub mod layout_report;
 pub mod live;
 pub mod lock;
 pub mod nextest;
@@ -49,7 +50,6 @@ pub mod select;
 pub mod settings;
 pub mod timings;
 pub mod units;
-pub mod layout_report;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -58,11 +58,6 @@ use args::Invocation;
 use select::{Inputs, Mode};
 
 use crate::config::Config;
-
-/// What the members tree ends with where no member matches the packages the caller asked for: a
-/// tree that failed, since what was asked for is not there to test, and never the code of a run
-/// with no tree to test, which the verb gives only where it found no tree at all.
-const NO_MEMBER_MATCHES: u8 = exit::FAILED;
 
 /// Runs the members' tests as `inv` asks. `None` when the members tree is not
 /// this module's to run (no nextest, or `--plain`), and the caller runs
@@ -96,7 +91,7 @@ pub fn run(cfg: &Config, inv: &Invocation) -> Option<ExitCode> {
     let candidates = candidates(&graph, inv);
     if candidates.is_empty() {
         eprintln!("mock test: no member matches the packages asked for");
-        return Some(exit::code(NO_MEMBER_MATCHES));
+        return Some(exit::code(exit::NO_MEMBER_MATCHES));
     }
 
     let cargo_config_text = opt_level_config(
@@ -236,7 +231,10 @@ pub fn run(cfg: &Config, inv: &Invocation) -> Option<ExitCode> {
     // A runner that could not be started ran no test: the members could not be started, and no
     // record of a run is kept.
     if let Err(e) = &status {
-        eprintln!("mock test: cargo nextest could not be started in {}: {e}", cfg.mock_dir.display());
+        eprintln!(
+            "mock test: cargo nextest could not be started in {}: {e}",
+            cfg.mock_dir.display()
+        );
         return Some(exit::code(exit::COULD_NOT_RUN));
     }
     let code = status.as_ref().ok().and_then(|s| s.code());
@@ -246,14 +244,14 @@ pub fn run(cfg: &Config, inv: &Invocation) -> Option<ExitCode> {
     // Every test of the run is timed and spooled, whatever the plan did with it.
     timings::record_run(
         &timings::Run {
-            state:       &state,
-            flavour:     &flavour,
-            profile:     &profile,
-            passed:      &inv.passed,
-            report:      &report,
+            state: &state,
+            flavour: &flavour,
+            profile: &profile,
+            passed: &inv.passed,
+            report: &report,
             load_before,
             threads_env: threads_env.as_deref(),
-            commit:      &commit,
+            commit: &commit,
             fingerprint: fp.as_ref(),
         },
         &cases,
