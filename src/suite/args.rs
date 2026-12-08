@@ -21,8 +21,16 @@ pub struct Invocation {
     pub exclude:   Vec<String>,
     /// A filterset the caller passed with `-E`.
     pub filter:    Option<String>,
-    /// Every other cargo or nextest argument, passed through as written.
+    /// Every other cargo or nextest argument, passed through as written, except
+    /// that the profile is always `--cargo-profile <name>`: the four spellings of
+    /// it (`--profile <p>`, `--profile=<p>`, `--cargo-profile <p>` and
+    /// `--cargo-profile=<p>`) are one word, so a run's flavour, its build and
+    /// the command given to nextest read one thing.
     pub passed:    Vec<String>,
+    /// The flag the profile was written as, where one was: `--profile` or
+    /// `--cargo-profile`. The plan says it, so a caller who meant nextest's own
+    /// profile is told where to write it.
+    pub profile_as: Option<String>,
     /// Whatever followed `--`, for the test binaries.
     pub test_args: Vec<String>,
     /// Which crates the caller asked to be built with symbols.
@@ -128,6 +136,7 @@ pub fn parse(args: &[&str]) -> Invocation {
         exclude:   Vec::new(),
         filter:    None,
         passed:    Vec::new(),
+        profile_as: None,
         test_args: Vec::new(),
         debug:     DebugAsk::default(),
         benches:   false,
@@ -179,6 +188,12 @@ pub fn parse(args: &[&str]) -> Invocation {
                         Some(prev) => format!("({prev}) | ({e})"),
                         None => e,
                     });
+                } else if let Some(p) = value("--profile", None) {
+                    inv.profile_as.get_or_insert_with(|| "--profile".to_string());
+                    inv.passed.extend(["--cargo-profile".to_string(), p]);
+                } else if let Some(p) = value("--cargo-profile", None) {
+                    inv.profile_as.get_or_insert_with(|| "--cargo-profile".to_string());
+                    inv.passed.extend(["--cargo-profile".to_string(), p]);
                 } else {
                     inv.passed.push(a.to_string());
                 }
@@ -289,6 +304,29 @@ mod tests {
         assert_eq!(i.filter.as_deref(), Some("(test(a)) | (test(b))"));
         assert!(i.narrowed());
         assert!(parse(&["--run-ignored", "all"]).narrowed());
+    }
+
+    /// Every spelling of the profile is kept as the one word, and the flag it was
+    /// written as is remembered; a `--profile` with nothing after it is left to the
+    /// runner to refuse, and the words after `--` are the test binaries'.
+    #[test]
+    fn the_profile_is_kept_as_one_word_whatever_it_was_written_as() {
+        for (spelling, as_written) in [
+            (&["--profile", "x"][..], "--profile"),
+            (&["--profile=x"], "--profile"),
+            (&["--cargo-profile", "x"], "--cargo-profile"),
+            (&["--cargo-profile=x"], "--cargo-profile"),
+        ] {
+            let i = parse(spelling);
+            assert_eq!(i.passed, vec!["--cargo-profile", "x"], "{spelling:?}");
+            assert_eq!(i.profile_as.as_deref(), Some(as_written), "{spelling:?}");
+        }
+        let i = parse(&["--features", "a", "--profile", "x", "--release"]);
+        assert_eq!(i.passed, vec!["--features", "a", "--cargo-profile", "x", "--release"]);
+        assert_eq!(parse(&["--profile"]).passed, vec!["--profile"]);
+        let i = parse(&["--", "--profile", "x"]);
+        assert_eq!((i.passed.is_empty(), i.test_args, i.profile_as), (true, vec!["--profile".to_string(), "x".to_string()], None));
+        assert_eq!(parse(&["-P", "ci"]).passed, vec!["-P", "ci"], "nextest's own profile is not the cargo one");
     }
 
     #[test]

@@ -32,6 +32,7 @@ mod cargo_config;
 pub mod debug;
 pub mod failed;
 pub mod fingerprint;
+pub mod flags;
 pub mod graph;
 pub mod history;
 pub mod history_guard;
@@ -94,7 +95,7 @@ pub fn run(cfg: &Config, inv: &Invocation) -> Option<ExitCode> {
     let cargo_config_text = opt_level_config(
         cfg,
         Some(&graph.members),
-        &nextest::build_profile(&inv.passed, "--cargo-profile"),
+        &nextest::build_profile(&inv.passed),
     );
 
     // A fingerprint that cannot be taken, outside git for one, runs everything:
@@ -132,7 +133,7 @@ pub fn run(cfg: &Config, inv: &Invocation) -> Option<ExitCode> {
     let state = crate::build_dir::ensure_under_target(&cfg.mock_dir, &["mockspace-test-state"]);
     let run_members: Vec<String> = plan.run.iter().map(|(n, _)| n.clone()).collect();
     let mut failed = failed::Failed::load(&state);
-    let profile = nextest::build_profile(&inv.passed, "--cargo-profile");
+    let profile = nextest::build_profile(&inv.passed);
     let mut symbols = debug::decide(&cfg.test, &debug::Basis {
         ask:      &inv.debug,
         packages: &inv.packages,
@@ -335,7 +336,7 @@ pub fn run(cfg: &Config, inv: &Invocation) -> Option<ExitCode> {
 pub fn plain_cargo_config(cfg: &Config, inv: &Invocation) -> Result<Option<PathBuf>, String> {
     let graph = graph::Graph::read(&cfg.mock_dir).ok();
     let members = graph.as_ref().map(|g| g.members.as_slice());
-    let profile = nextest::build_profile(&inv.passed, "--profile");
+    let profile = nextest::build_profile(&inv.passed);
     let state = crate::build_dir::ensure_under_target(&cfg.mock_dir, &["mockspace-test-state"]);
     note_unknown_opt_levels(cfg, members);
     let mut symbols = debug::decide(&cfg.test, &debug::Basis {

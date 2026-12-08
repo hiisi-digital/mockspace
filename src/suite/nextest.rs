@@ -68,23 +68,20 @@ pub fn tool_config(s: &TestSettings, heavy: &[(String, String)], junit: &Path) -
 }
 
 /// The cargo profile a run builds, which is where a member's opt level goes:
-/// `release` for `--release`, the profile named by `profile_flag`, else `dev`.
-/// The flag is `--cargo-profile` for nextest and `--profile` for `cargo test`.
-pub fn build_profile(passed: &[String], profile_flag: &str) -> String {
-    let mut it = passed.iter();
+/// `release` for `--release`, the profile `--cargo-profile` names, else `dev`.
+/// `passed` is what `args::parse` kept, in which every spelling of the profile
+/// is `--cargo-profile <name>`, so both runners are asked the one thing. Words
+/// from a bare `--` on are the test binaries' and are not read.
+pub fn build_profile(passed: &[String]) -> String {
+    let mut it = passed.iter().take_while(|a| *a != "--");
     while let Some(a) = it.next() {
         if a == "--release" || a == "-r" {
             return "release".to_string();
         }
-        if a == profile_flag {
-            if let Some(p) = it.next() {
-                return p.clone();
-            }
-        } else if let Some(p) = a
-            .strip_prefix(profile_flag)
-            .and_then(|r| r.strip_prefix('='))
+        if a == "--cargo-profile"
+            && let Some(p) = it.next()
         {
-            return p.to_string();
+            return p.clone();
         }
     }
     "dev".to_string()
@@ -189,11 +186,16 @@ pub struct RunSpec<'a> {
 pub fn command(r: &RunSpec) -> Command {
     let mut cmd = crate::entry::cargo_gate::cargo(r.mock_dir, &["nextest", "run"]);
     cmd.arg("--tool-config-file")
-        .arg(format!("mockspace:{}", r.tool_config.display()))
-        .arg("--no-fail-fast")
-        // A member whose every test is skipped as cached runs nothing, and that
-        // is a result rather than an error.
-        .arg("--no-tests=warn");
+        .arg(format!("mockspace:{}", r.tool_config.display()));
+    // A failed test does not stop the ones after it, unless the caller said when
+    // to stop: nextest refuses `--no-fail-fast` twice and `--max-fail` beside it,
+    // and settles `--fail-fast` against it by the order, which is not ours to pick.
+    if !super::flags::says_when_to_stop(super::flags::Runner::Nextest, r.passed) {
+        cmd.arg("--no-fail-fast");
+    }
+    // A member whose every test is skipped as cached runs nothing, and that
+    // is a result rather than an error.
+    cmd.arg("--no-tests=warn");
     for p in r.packages {
         cmd.arg("-p").arg(p);
     }

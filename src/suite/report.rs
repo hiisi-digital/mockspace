@@ -56,6 +56,16 @@ pub fn plan_text(
         "\n=== members : nextest, {mode}{flavour}{} ===",
         if inv.cache { "" } else { ", cache off" }
     );
+    // Cargo and nextest both read `--profile` and mean different things by it, so
+    // the run says which one it took, and where nextest's own is written.
+    if let Some(written) = &inv.profile_as {
+        let _ = writeln!(
+            t,
+            "    profile  {}, cargo's (written {written}), given to nextest as --cargo-profile; \
+             nextest's own profile is -P or NEXTEST_PROFILE",
+            super::nextest::build_profile(&inv.passed)
+        );
+    }
     for (name, why) in &p.run {
         let why = match why {
             Why::Asked => "asked for".to_string(),
