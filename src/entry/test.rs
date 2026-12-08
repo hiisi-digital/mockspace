@@ -360,7 +360,12 @@ pub fn run(cfg: &Config, copy: Option<&Path>, args: &[&str]) -> ExitCode {
         let named = with_members_named(&t.packages, &inv.packages, &inv.exclude, &given);
         let named: Vec<&str> = named.iter().map(String::as_str).collect();
         let ended = if t.what == test_lints::WHAT {
-            test_lints::run_copy(&t.dir, redirect_for(t, shared.as_ref()), &named)
+            test_lints::run_copy(
+                &t.dir,
+                redirect_for(t, shared.as_ref()),
+                &named,
+                &mut std::io::stderr(),
+            )
         } else {
             how_it_ran(
                 plain_command(

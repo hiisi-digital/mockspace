@@ -270,7 +270,12 @@ fn a_test_of_the_copy_holds_no_lock_while_a_peer_holds_the_key_directory() {
     {
         let (copy, target) = (copy.clone(), target.clone());
         std::thread::spawn(move || {
-            let _ = done.send(crate::entry::test_lints::run_copy(&copy, Some(&target), &[]));
+            let _ = done.send(crate::entry::test_lints::run_copy(
+                &copy,
+                Some(&target),
+                &[],
+                &mut std::io::stderr(),
+            ));
         });
     }
     let got = passed.recv_timeout(Duration::from_secs(600));
@@ -282,7 +287,7 @@ fn a_test_of_the_copy_holds_no_lock_while_a_peer_holds_the_key_directory() {
     );
 
     assert_eq!(
-        crate::entry::test_lints::run_copy(&gen_dir, Some(&target), &[]),
+        crate::entry::test_lints::run_copy(&gen_dir, Some(&target), &[], &mut std::io::stderr()),
         crate::entry::test_lints::Ran::Failed,
         "the control: the shared crate holds the peer's failing test, so a run reading it fails"
     );

@@ -420,11 +420,18 @@ fn a_copy_with_no_lock_is_a_failed_tree_and_not_a_run_of_cargo() {
         "the control: a copy with a lock"
     );
     // No cargo is started for it: a copy whose directory is gone has no lock either, and a cargo
-    // started there would fail to start, which is a tree that could not be started.
+    // started there would fail to start, which is a tree that could not be started. The run says
+    // why, naming the copy, on what it was given to say it on.
     let gone = tmp.path().join("gone");
+    let mut said = Vec::new();
     assert_eq!(
-        test_lints::run_copy(&gone, None, &[]),
+        test_lints::run_copy(&gone, None, &[], &mut said),
         test_lints::Ran::Failed
+    );
+    let said = String::from_utf8(said).unwrap();
+    assert!(
+        said.contains("no Cargo.lock") && said.contains(&gone.display().to_string()),
+        "the run says why: {said:?}"
     );
 }
 

@@ -56,10 +56,16 @@ pub(crate) fn untestable(dir: &Path) -> Option<String> {
 }
 
 /// Run the tests of the copy at `dir` and say how they ended. A copy with no `Cargo.lock` is a
-/// failed tree that says so, and no cargo is started for it.
-pub(crate) fn run_copy(dir: &Path, target_dir: Option<&PathBuf>, args: &[&str]) -> Ran {
+/// failed tree that says so on `says`, and no cargo is started for it.
+pub(crate) fn run_copy(
+    dir: &Path,
+    target_dir: Option<&PathBuf>,
+    args: &[&str],
+    says: &mut impl std::io::Write,
+) -> Ran {
     if let Some(why) = untestable(dir) {
-        eprintln!("mock test: {why}");
+        // What cannot be written to a stream cannot be said anywhere else either.
+        let _ = writeln!(says, "mock test: {why}");
         return Ran::Failed;
     }
     super::test::how_it_ran(lints_command(dir, target_dir, args).status(), dir)
