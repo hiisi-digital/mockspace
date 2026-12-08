@@ -11,6 +11,7 @@
 //! The row's outcome is read from the icon the report prints and the verb's from its exit code,
 //! never from the words beside either.
 
+#[path = "common/ambient.rs"] mod ambient;
 mod common;
 
 use std::fs;

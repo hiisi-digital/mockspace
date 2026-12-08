@@ -99,9 +99,7 @@ fn the_output_is_kept_in_a_file_that_each_report_rewrites() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     let cfg = project(tmp.path());
     let script = tmp.path().join("engine.sh");
-    std::fs::write(&script, "#!/bin/sh\necho out-line\necho err-line >&2\nexit 1\n").unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    crate::test_exec::write_executable(&script, "#!/bin/sh\necho out-line\necho err-line >&2\nexit 1\n");
     let (r, lines) = run_with(&script, &cfg, None);
     assert_eq!(r, CheckResult::Fail);
     let log = log_path(&cfg.mock_dir);

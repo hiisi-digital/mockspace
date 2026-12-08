@@ -10,6 +10,7 @@
 //! The members run under `--plain` here, which is `cargo test`; the tool crate
 //! runs under `cargo test` whichever runner the members have.
 
+#[path = "common/ambient.rs"] mod ambient;
 mod common;
 
 use std::fs;

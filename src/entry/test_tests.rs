@@ -268,7 +268,6 @@ fn the_words_after_the_separator_are_left_alone() {
     );
 }
 
-
 // --- the copy of the generated lint crate, which this run's own load wrote -------
 
 #[test]
@@ -289,7 +288,10 @@ fn a_copy_this_worktree_wrote_is_a_tree_to_test() {
 
 #[test]
 fn a_worktree_with_no_copy_says_so_and_tests_its_other_trees() {
-    assert!(lints_tree(None).is_none(), "no copy, no lints tree and no failure");
+    assert!(
+        lints_tree(None).is_none(),
+        "no copy, no lints tree and no failure"
+    );
     let note = test_lints::no_copy_note();
     assert!(note.contains("wrote no copy"), "{note}");
     assert!(note.contains("tests are not in this run"), "{note}");
@@ -297,7 +299,9 @@ fn a_worktree_with_no_copy_says_so_and_tests_its_other_trees() {
 }
 
 fn args_of(cmd: &std::process::Command) -> Vec<String> {
-    cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect()
+    cmd.get_args()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect()
 }
 
 #[test]
@@ -305,24 +309,46 @@ fn the_copy_is_tested_with_the_locked_flag() {
     let dir = PathBuf::from("/work/mock/target/mockspace-lints/crate");
     let shared = PathBuf::from("/shared");
     let at = |words: &[String], what: &str| {
-        words.iter().position(|w| w == what).unwrap_or_else(|| panic!("no `{what}` in {words:?}"))
+        words
+            .iter()
+            .position(|w| w == what)
+            .unwrap_or_else(|| panic!("no `{what}` in {words:?}"))
     };
 
-    let plain = args_of(&test_lints::lints_command(&dir, Some(&shared), &["--release"]));
+    let plain = args_of(&test_lints::lints_command(&dir, Some(&shared), &[
+        "--release",
+    ]));
     assert!(at(&plain, "test") < at(&plain, "--locked"), "{plain:?}");
-    assert!(at(&plain, "--locked") < at(&plain, "--release"), "{plain:?}");
-    assert!(at(&plain, "--target-dir") < at(&plain, "--locked"), "{plain:?}");
+    assert!(
+        at(&plain, "--locked") < at(&plain, "--release"),
+        "{plain:?}"
+    );
+    assert!(
+        at(&plain, "--target-dir") < at(&plain, "--locked"),
+        "{plain:?}"
+    );
 
     // the words after a `--` stay the test binaries', so the flag is ahead of it
-    let split = args_of(&test_lints::lints_command(&dir, None, &["--", "--nocapture"]));
+    let split = args_of(&test_lints::lints_command(&dir, None, &[
+        "--",
+        "--nocapture",
+    ]));
     assert!(at(&split, "--locked") < at(&split, "--"), "{split:?}");
 
     // given once is once
     let twice = args_of(&test_lints::lints_command(&dir, None, &["--locked"]));
-    assert_eq!(twice.iter().filter(|w| *w == "--locked").count(), 1, "{twice:?}");
+    assert_eq!(
+        twice.iter().filter(|w| *w == "--locked").count(),
+        1,
+        "{twice:?}"
+    );
     // but a `--locked` after the separator is a test binary's word, and the flag is still added
     let after = args_of(&test_lints::lints_command(&dir, None, &["--", "--locked"]));
-    assert_eq!(after.iter().filter(|w| *w == "--locked").count(), 2, "{after:?}");
+    assert_eq!(
+        after.iter().filter(|w| *w == "--locked").count(),
+        2,
+        "{after:?}"
+    );
 }
 
 /// Every `cargo test` the verb starts is given `--no-fail-fast` once, ahead of a
@@ -347,9 +373,16 @@ fn every_cargo_test_the_verb_starts_is_given_no_fail_fast_once() {
     let (n, cmd) = count(&["--", "--no-fail-fast"]);
     assert_eq!(n, 2, "after the separator it is a test binary's: {cmd:?}");
     let at = |cmd: &[String], w: &str| cmd.iter().position(|a| a == w).unwrap();
-    assert!(at(&cmd, "--no-fail-fast") < at(&cmd, "--"), "the verb's is ahead of the separator: {cmd:?}");
+    assert!(
+        at(&cmd, "--no-fail-fast") < at(&cmd, "--"),
+        "the verb's is ahead of the separator: {cmd:?}"
+    );
     let lints = args_of(&test_lints::lints_command(&dir, None, &["--release"]));
-    assert_eq!(lints.iter().filter(|w| *w == "--no-fail-fast").count(), 1, "{lints:?}");
+    assert_eq!(
+        lints.iter().filter(|w| *w == "--no-fail-fast").count(),
+        1,
+        "{lints:?}"
+    );
 }
 
 #[test]
@@ -366,13 +399,18 @@ fn names(list: &[&str]) -> Vec<String> {
 /// own, which would have chosen the root package or every member.
 #[test]
 fn a_bare_run_names_the_members_and_drops_the_workspace_selection() {
-    let got = with_members_named(
-        &names(&["a", "b", "c"]),
-        &[],
-        &names(&["b"]),
-        &["--workspace", "--exclude", "b", "--release", "--", "--workspace"],
+    let got = with_members_named(&names(&["a", "b", "c"]), &[], &names(&["b"]), &[
+        "--workspace",
+        "--exclude",
+        "b",
+        "--release",
+        "--",
+        "--workspace",
+    ]);
+    assert_eq!(
+        got,
+        names(&["-p", "a", "-p", "c", "--release", "--", "--workspace"])
     );
-    assert_eq!(got, names(&["-p", "a", "-p", "c", "--release", "--", "--workspace"]));
     let got = with_members_named(&names(&["a"]), &[], &[], &["--all", "--exclude=x", "--lib"]);
     assert_eq!(got, names(&["-p", "a", "--lib"]));
 }
@@ -383,11 +421,19 @@ fn a_bare_run_names_the_members_and_drops_the_workspace_selection() {
 fn every_member_excluded_is_true_only_where_the_list_is_all_excluded() {
     let members = names(&["a", "b"]);
     assert!(every_member_excluded(&members, &[], &names(&["a", "b"])));
-    assert!(every_member_excluded(&members, &[], &names(&["b", "c", "a"])));
+    assert!(every_member_excluded(
+        &members,
+        &[],
+        &names(&["b", "c", "a"])
+    ));
     assert!(!every_member_excluded(&members, &[], &names(&["a"])));
     assert!(!every_member_excluded(&members, &[], &[]));
     assert!(!every_member_excluded(&[], &[], &names(&["a"])));
-    assert!(!every_member_excluded(&members, &names(&["a"]), &names(&["a", "b"])));
+    assert!(!every_member_excluded(
+        &members,
+        &names(&["a"]),
+        &names(&["a", "b"])
+    ));
 }
 
 /// A run that names a package chose, and a tree with nothing to name has no list to give.

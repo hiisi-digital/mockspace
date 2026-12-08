@@ -10,6 +10,7 @@
 //! verb end to end over a bench crate whose binaries abort, exit midway or have
 //! no harness, which is where the counts are made from a real stream.
 
+#[path = "common/ambient.rs"] mod ambient;
 mod common;
 
 use std::fs;
