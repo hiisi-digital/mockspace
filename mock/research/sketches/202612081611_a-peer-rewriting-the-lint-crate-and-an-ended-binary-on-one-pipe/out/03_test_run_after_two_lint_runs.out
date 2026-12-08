@@ -1,0 +1,69 @@
+$ (cd fixture && cargo mock test --full)
+--- gate: registered with git-shook, which took core.hooksPath ---
+   Compiling mockspace-lints-c6132db07df44d54 v0.0.0 (target/mockspace-lints/c6132db07df44d54)
+    Finished `release` profile [optimized] target(s) in 0.13s
+
+=== workspace members : scratch/fixture/mock/. ===
+    (reached by a plain cargo test)
+   Compiling probe-m1 v0.0.0 (scratch/fixture/mock/crates/m1)
+    Finished `test` profile [unoptimized] target(s) in 0.12s
+
+=== members : nextest, full ===
+    run      probe-m1: asked for
+    debug    no crate needs symbols; every crate is built without debug info
+    Finished `test` profile [unoptimized] target(s) in 0.01s
+────────────
+ Nextest run ID cb312616-01b0-4ddf-8c2b-bbb440a1dfcc with nextest profile: default
+    Starting 1 test across 2 binaries
+        PASS [   0.005s] (1/1) probe-m1::hold holds_until_released
+────────────
+     Summary [   0.006s] 1 test run: 1 passed, 0 skipped
+
+mock test: 1 test(s) in 1 binary(ies) ran, 0s of test time, 0 at or over 10s; slowest:
+         0.0s  probe-m1::hold holds_until_released
+
+=== lints : target/mockspace-lints/c6132db07df44d54 ===
+    (generated outside the worktree, its own workspace, never a member)
+   Compiling serde_core v1.0.229
+   Compiling find-msvc-tools v0.1.17
+   Compiling shlex v2.0.1
+   Compiling tree-sitter-language v0.1.9
+   Compiling serde v1.0.229
+   Compiling cc v1.13.0
+   Compiling memchr v2.8.4
+   Compiling regex-syntax v0.8.12
+   Compiling aho-corasick v1.1.5
+   Compiling equivalent v1.0.3
+   Compiling hashbrown v0.17.2
+   Compiling toml_datetime v0.6.11
+   Compiling indexmap v2.14.2
+   Compiling serde_spanned v0.6.9
+   Compiling tree-sitter v0.24.7
+   Compiling tree-sitter-rust v0.23.3
+   Compiling regex-automata v0.4.19
+   Compiling winnow v0.7.15
+   Compiling letkajenkka v0.0.1-rc.1
+   Compiling streaming-iterator v0.1.9
+   Compiling mockspace-refnames v0.1.0 (cargo-home/git/checkouts/mockspace-725094cc58de1ed7/03e78a9/mock/crates/mockspace-refnames)
+   Compiling toml_edit v0.22.27
+   Compiling mockspace-verdicts v0.0.0 (cargo-home/git/checkouts/mockspace-725094cc58de1ed7/03e78a9/verdicts)
+   Compiling regex v1.13.2
+   Compiling mockspace-bench-layout v0.0.0 (cargo-home/git/checkouts/mockspace-725094cc58de1ed7/03e78a9/bench-layout)
+   Compiling toml v0.8.23
+   Compiling mockspace-lint-rules v0.0.0 (cargo-home/git/checkouts/mockspace-725094cc58de1ed7/03e78a9/lint-rules)
+   Compiling mockspace-lints-c6132db07df44d54 v0.0.0 (target/mockspace-lints/c6132db07df44d54)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 12.53s
+     Running unittests src/lib.rs (target/debug/deps/mockspace_lints_c6132db07df44d54-1f2d288fd9b82a15)
+
+running 1 test
+test probe_check::the_lint_file_of_the_first_worktree_passes ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+mock test: 2 tree(s) green
+exit=0
+key directory owner: scratch/fixture/mock/.
+lint files its src/lib.rs names:
+path = "scratch/fixture/mock/./lints/probe_check.rs"
+copy of the crate in the worktree: duplicate-tools shared-dir 

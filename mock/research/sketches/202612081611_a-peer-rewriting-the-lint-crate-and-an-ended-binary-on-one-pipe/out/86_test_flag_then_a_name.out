@@ -1,0 +1,7 @@
+$ (cd shapes && cargo test --offline --no-run --test c_three)
+--- stdout ---
+--- stderr ---
+warning: unused config key `build.fingerprint` in `.cargo/config.toml`
+    Finished `test` profile [unoptimized] target(s) in 0.01s
+  Executable tests/c_three.rs (target/debug/deps/c_three-abe428f09eaf0527)
+exit=0

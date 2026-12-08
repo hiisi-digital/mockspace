@@ -1,0 +1,14 @@
+$ (cd shapes && cargo nextest run --offline --no-run -pshapes-fixture)
+--- stdout ---
+--- stderr ---
+warning: unused config key `build.fingerprint` in `.cargo/config.toml`
+warning: unused config key `build.fingerprint` in `.cargo/config.toml`
+    Finished `test` profile [unoptimized] target(s) in 0.00s
+error: creating test list failed
+
+Caused by:
+  for `shapes-fixture::e_noharness`, line "e_noharness main ran" did not end with the string ": test" or ": benchmark"
+  full output:
+  e_noharness main ran
+
+exit=104

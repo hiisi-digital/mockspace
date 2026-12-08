@@ -1,0 +1,1 @@
+$ grep -n '\[<' out/82_nextest_list_help.out

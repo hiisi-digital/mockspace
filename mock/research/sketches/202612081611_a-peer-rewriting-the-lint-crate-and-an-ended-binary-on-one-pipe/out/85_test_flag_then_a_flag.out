@@ -1,0 +1,11 @@
+$ (cd shapes && cargo test --offline --no-run --test --no-fail-fast)
+--- stdout ---
+--- stderr ---
+warning: unused config key `build.fingerprint` in `.cargo/config.toml`
+error: "--test" takes one argument.
+Available test targets:
+    c_three
+    d_exits
+    e_noharness
+
+exit=101

@@ -1,0 +1,40 @@
+$ (cd fixture && SKETCH_HOLD_DIR=<dir> cargo mock test --full)   [held open; meanwhile: nothing]
+the member test said it started: yes
+--- the held test run's output ---
+mock: pointed core.hooksPath at ~/.config/mockspace/hooks-v3
+--- gate: registered with git-shook, which took core.hooksPath ---
+
+=== workspace members : scratch/fixture/mock/. ===
+    (reached by a plain cargo test)
+    Finished `test` profile [unoptimized] target(s) in 0.01s
+
+=== members : nextest, full ===
+    run      probe-m1: asked for
+    debug    no crate needs symbols; every crate is built without debug info
+    Finished `test` profile [unoptimized] target(s) in 0.01s
+────────────
+ Nextest run ID 45207732-80c9-44d2-a80c-36139b650f84 with nextest profile: default
+    Starting 1 test across 2 binaries
+        PASS [   0.106s] (1/1) probe-m1::hold holds_until_released
+────────────
+     Summary [   0.107s] 1 test run: 1 passed, 0 skipped
+
+mock test: 1 test(s) in 1 binary(ies) ran, 0s of test time, 0 at or over 10s; slowest:
+         0.1s  probe-m1::hold holds_until_released
+
+=== lints : target/mockspace-lints/c6132db07df44d54 ===
+    (generated outside the worktree, its own workspace, never a member)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.02s
+     Running unittests src/lib.rs (target/debug/deps/mockspace_lints_c6132db07df44d54-1f2d288fd9b82a15)
+
+running 1 test
+test probe_check::the_lint_file_of_the_first_worktree_passes ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+mock test: 2 tree(s) green
+exit=0
+key directory owner: scratch/fixture/mock/.
+lint files its src/lib.rs names:
+path = "scratch/fixture/mock/./lints/probe_check.rs"

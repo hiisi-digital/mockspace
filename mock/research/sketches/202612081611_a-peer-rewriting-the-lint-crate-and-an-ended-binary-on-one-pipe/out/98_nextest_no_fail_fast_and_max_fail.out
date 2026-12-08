@@ -1,0 +1,9 @@
+$ (cd shapes && env SKETCH_SHAPE=abort cargo nextest run --offline --no-fail-fast --max-fail 1 --test c_three --test d_exits)
+--- stdout ---
+--- stderr ---
+error: the argument '--no-fail-fast' cannot be used with '--max-fail <N[:MODE]>'
+
+Usage: cargo nextest run --offline --no-fail-fast --test <TEST> [FILTERS]... [-- <FILTERS_AND_ARGS>...]
+
+For more information, try '--help'.
+exit=2
