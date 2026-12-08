@@ -238,15 +238,26 @@ fn a_report_leaves_the_tree_as_its_git_row_found_it() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     let root = tmp.path().join("r");
     fixture(&root, PASSES);
-    // A green run leaves its records; the member then fails for the first time.
+    // A bench tree of one crate, its own root, so the green run records the benches' pass.
+    let bench = root.join("mock/benches/b1");
+    write(&bench.join("Cargo.toml"), "[workspace]\n\n[package]\nname = \"b1\"\nversion = \"0.0.0\"\nedition = \"2021\"\n");
+    write(&bench.join("src/lib.rs"), "");
+    write(&bench.join("tests/b.rs"), PASSES);
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "-q", "-m", "a bench tree"]);
+    // A green run leaves its records; the member then fails for the first time, and the bench
+    // tree moves, so the report runs it and passes it again.
     assert_eq!(code(&run(&root, tmp.path(), &["test"], &[])), 0);
     write(&root.join("mock/crates/m1/tests/member.rs"), FAILS);
+    write(&bench.join("tests/b.rs"), "#[test]\nfn passes_too() {}\n");
     let before = records(&root);
-    assert!(
-        before.iter().any(|(p, _)| p.ends_with("failed.json")),
-        "the green run left its failed.json: {:?}",
-        before.iter().map(|(p, _)| p).collect::<Vec<_>>()
-    );
+    for name in ["failed.json", "benches-green"] {
+        assert!(
+            before.iter().any(|(p, _)| p.ends_with(name)),
+            "the green run left its {name}: {:?}",
+            before.iter().map(|(p, _)| p).collect::<Vec<_>>()
+        );
+    }
     let status = git(&root, &["status", "--porcelain"]);
     let diff = git(&root, &["diff"]);
     let report = run(&root, tmp.path(), &["check"], &[]);
@@ -256,8 +267,13 @@ fn a_report_leaves_the_tree_as_its_git_row_found_it() {
     assert_eq!(records(&root), before, "the report rewrote a record a later run selects by");
     // The control: the verb itself rewrites them, so the assertions above are not about a run
     // that writes nothing either way.
+    let log = fs::read_to_string(root.join("mock/target/mockspace-check/tests.log")).unwrap();
+    assert!(log.contains("=== benches"), "the report ran the bench tree:\n{log}");
     assert_eq!(code(&run(&root, tmp.path(), &["test"], &[])), 1);
-    assert_ne!(records(&root), before, "the verb leaves a trace the report does not");
+    let after = records(&root);
+    assert_ne!(after, before, "the verb leaves a trace the report does not");
+    let benches = |r: &[(PathBuf, Vec<u8>)]| r.iter().find(|(p, _)| p.ends_with("benches-green")).cloned();
+    assert_ne!(benches(&after), benches(&before), "the verb records the moved benches' pass");
 }
 
 /// Every record a run selects by, with its bytes: the tracked history, the failed members and
