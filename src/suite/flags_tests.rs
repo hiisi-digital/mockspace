@@ -30,14 +30,16 @@ fn parse_help(help: &str) -> BTreeMap<String, Arity> {
     }
     fn long(rest: &str) -> Option<(String, Arity)> {
         let rest = rest.strip_prefix("--")?;
-        let n = rest.find(|c: char| !(c.is_ascii_alphanumeric() || c == '-')).unwrap_or(rest.len());
-        Some((format!("--{}", &rest[..n]), read(&rest[n..])))
+        let n = rest
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+            .unwrap_or(rest.len());
+        Some((format!("--{}", &rest[.. n]), read(&rest[n ..])))
     }
     let mut out = BTreeMap::new();
     let mut last = Arity::Bare;
     for line in help.lines() {
         if let Some(at) = line.find("[alias") {
-            let list = line[at..].split_once(": ").map_or("", |(_, l)| l);
+            let list = line[at ..].split_once(": ").map_or("", |(_, l)| l);
             for a in list.trim_end_matches(']').split(',').map(str::trim) {
                 if a.starts_with("--") {
                     out.insert(a.to_string(), last);
@@ -46,19 +48,20 @@ fn parse_help(help: &str) -> BTreeMap<String, Arity> {
             continue;
         }
         let b = line.as_bytes();
-        let found = if line.starts_with("      --") && b.get(6) == Some(&b'-') && b.get(8) != Some(&b' ') {
-            long(&line[6..]).map(|(n, a)| (None, n, a))
-        } else if line.starts_with("  -") && b.get(3).is_some_and(u8::is_ascii_alphabetic) {
-            let short = &line[2..4];
-            if line[4..].starts_with(", ") {
-                long(&line[6..]).map(|(n, a)| (Some(short.to_string()), n, a))
+        let found =
+            if line.starts_with("      --") && b.get(6) == Some(&b'-') && b.get(8) != Some(&b' ') {
+                long(&line[6 ..]).map(|(n, a)| (None, n, a))
+            } else if line.starts_with("  -") && b.get(3).is_some_and(u8::is_ascii_alphabetic) {
+                let short = &line[2 .. 4];
+                if line[4 ..].starts_with(", ") {
+                    long(&line[6 ..]).map(|(n, a)| (Some(short.to_string()), n, a))
+                } else {
+                    // A short alone, as `-Z <FLAG>`.
+                    Some((Some(short.to_string()), String::new(), read(&line[4 ..])))
+                }
             } else {
-                // A short alone, as `-Z <FLAG>`.
-                Some((Some(short.to_string()), String::new(), read(&line[4..])))
-            }
-        } else {
-            None
-        };
+                None
+            };
         if let Some((short, name, arity)) = found {
             if let Some(s) = short {
                 out.insert(s, arity);
@@ -74,7 +77,9 @@ fn parse_help(help: &str) -> BTreeMap<String, Arity> {
 
 fn help_of(args: &[&str]) -> Option<String> {
     let o = Command::new("cargo").args(args).output().ok()?;
-    o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
+    o.status
+        .success()
+        .then(|| String::from_utf8_lossy(&o.stdout).into_owned())
 }
 
 /// The flags in a help the table reads otherwise or lacks, and the table's that
@@ -84,8 +89,16 @@ fn differences(runner: Runner, tool: &str, help: &BTreeMap<String, Arity>) -> Ve
     for (flag, a) in help {
         match arity(runner, flag) {
             Some(t) if t == *a => {},
-            Some(t) => out.push(format!("{tool}: `{flag}` is {a:?} in its help and {t:?} in the table")),
-            None => out.push(format!("{tool}: `{flag}` ({a:?}) is in its help and missing from the table")),
+            Some(t) => {
+                out.push(format!(
+                    "{tool}: `{flag}` is {a:?} in its help and {t:?} in the table"
+                ))
+            },
+            None => {
+                out.push(format!(
+                    "{tool}: `{flag}` ({a:?}) is in its help and missing from the table"
+                ))
+            },
         }
     }
     for r in TABLE {
@@ -94,7 +107,10 @@ fn differences(runner: Runner, tool: &str, help: &BTreeMap<String, Arity>) -> Ve
             Runner::Nextest => r.nextest,
         };
         if ours.is_some() && !help.contains_key(r.flag) {
-            out.push(format!("{tool}: `{}` is in the table and missing from its help", r.flag));
+            out.push(format!(
+                "{tool}: `{}` is in the table and missing from its help",
+                r.flag
+            ));
         }
     }
     out
@@ -111,7 +127,11 @@ fn every_valued_flag_of_the_installed_tools_is_in_the_table_and_every_flag_in_it
     // The parser reads the shapes of the help: the six flags cargo writes with
     // an optional value, a flag that repeats, a short alone.
     for flag in ["-p", "--package", "--bin", "--example", "--test", "--bench", "--target"] {
-        assert_eq!(cargo.get(flag), Some(&Arity::Optional), "{flag} is an optional value in cargo's help");
+        assert_eq!(
+            cargo.get(flag),
+            Some(&Arity::Optional),
+            "{flag} is an optional value in cargo's help"
+        );
     }
     assert_eq!(cargo.get("-Z"), Some(&Arity::Value));
     assert_eq!(cargo.get("--verbose"), Some(&Arity::Bare));
@@ -121,9 +141,16 @@ fn every_valued_flag_of_the_installed_tools_is_in_the_table_and_every_flag_in_it
         Some(help) => {
             let nextest = parse_help(&help);
             assert_eq!(nextest.get("--test-threads"), Some(&Arity::Value));
-            assert_eq!(nextest.get("--jobs"), Some(&Arity::Value), "an alias is a spelling of its own");
+            assert_eq!(
+                nextest.get("--jobs"),
+                Some(&Arity::Value),
+                "an alias is a spelling of its own"
+            );
             assert_eq!(nextest.get("-P"), Some(&Arity::Value));
-            assert!(nextest.values().all(|a| *a != Arity::Optional), "nextest's help writes no optional value");
+            assert!(
+                nextest.values().all(|a| *a != Arity::Optional),
+                "nextest's help writes no optional value"
+            );
             let mut found = differences(Runner::Nextest, "cargo nextest run", &nextest);
             if !found.is_empty() {
                 let v = help_of(&["nextest", "--version"]).unwrap_or_default();
@@ -152,7 +179,11 @@ fn every_valued_flag_of_the_installed_tools_is_in_the_table_and_every_flag_in_it
             );
         },
     }
-    assert!(all.is_empty(), "the table and the tools' help differ:\n{}", all.join("\n"));
+    assert!(
+        all.is_empty(),
+        "the table and the tools' help differ:\n{}",
+        all.join("\n")
+    );
 }
 
 /// The comparison itself fails on a table that is wrong, whatever the machine
@@ -163,12 +194,24 @@ fn the_comparison_names_each_kind_of_difference() {
     let parsed = parse_help(help);
     assert_eq!(parsed.get("--brand-new"), Some(&Arity::Value));
     let d = differences(Runner::Cargo, "cargo test", &parsed).join("\n");
-    assert!(d.contains("`--brand-new` (Value) is in its help and missing from the table"), "{d}");
-    assert!(d.contains("`--no-fail-fast` is in the table and missing from its help"), "{d}");
-    assert!(!d.contains("`--package`"), "an optional value is read as the table has it:\n{d}");
+    assert!(
+        d.contains("`--brand-new` (Value) is in its help and missing from the table"),
+        "{d}"
+    );
+    assert!(
+        d.contains("`--no-fail-fast` is in the table and missing from its help"),
+        "{d}"
+    );
+    assert!(
+        !d.contains("`--package`"),
+        "an optional value is read as the table has it:\n{d}"
+    );
     let wrong = parse_help("  -p, --package <SPEC>  Package\n");
     let d = differences(Runner::Cargo, "cargo test", &wrong).join("\n");
-    assert!(d.contains("`--package` is Value in its help and Optional in the table"), "{d}");
+    assert!(
+        d.contains("`--package` is Value in its help and Optional in the table"),
+        "{d}"
+    );
 }
 
 /// The part of the table `nextest list` accepts is the flags that choose what is
@@ -183,13 +226,38 @@ fn the_flags_nextest_list_takes_are_the_part_of_the_table_that_builds_or_selects
     );
     assert_eq!(
         for_listing(&line),
-        words("--features editor --release --target-dir=out --cargo-profile dev --locked --test x --target -Ffoo")
+        words(
+            "--features editor --release --target-dir=out --cargo-profile dev --locked --test x --target -Ffoo"
+        )
     );
-    for none in ["--jobs 2", "-j 2", "--package x", "--message-format json", "--retries 2", "--no-capture"] {
+    for none in [
+        "--jobs 2",
+        "-j 2",
+        "--package x",
+        "--message-format json",
+        "--retries 2",
+        "--no-capture",
+    ] {
         assert!(for_listing(&words(none)).is_empty(), "{none}");
     }
     let listed: Vec<&str> = TABLE.iter().filter(|r| r.lists).map(|r| r.flag).collect();
-    for f in ["--features", "-F", "-Z", "--cargo-profile", "--target", "--target-dir", "--manifest-path", "--config", "--bin", "--test", "--example", "--bench", "--release", "-r", "--locked"] {
+    for f in [
+        "--features",
+        "-F",
+        "-Z",
+        "--cargo-profile",
+        "--target",
+        "--target-dir",
+        "--manifest-path",
+        "--config",
+        "--bin",
+        "--test",
+        "--example",
+        "--bench",
+        "--release",
+        "-r",
+        "--locked",
+    ] {
         assert!(listed.contains(&f), "{f}");
     }
     for f in ["--jobs", "-j", "--message-format", "--retries", "--package", "--exclude"] {
@@ -216,7 +284,11 @@ fn a_flags_value_stays_with_it_in_every_spelling() {
                 for attached in [format!("{}v", r.flag), format!("{}=2", r.flag)] {
                     let line = vec![attached.clone(), "after".to_string()];
                     assert_eq!(width(&line, 0), 1, "{attached}");
-                    assert_eq!(flag_of(&attached).map(|(row, att)| (row.flag, att)), Some((r.flag, true)), "{attached}");
+                    assert_eq!(
+                        flag_of(&attached).map(|(row, att)| (row.flag, att)),
+                        Some((r.flag, true)),
+                        "{attached}"
+                    );
                 }
             }
         }
@@ -248,15 +320,28 @@ fn a_word_only_nextest_reads_is_left_out_of_a_plain_cargo_test_and_named() {
     let got = for_cargo(&words(
         "--features x --retries 2 --release --no-capture -P ci --test-threads 3 -j 4 --no-fail-fast",
     ));
-    assert_eq!(got.kept, words("--features x --release -j 4 --no-fail-fast"));
-    assert_eq!(got.left_out, vec!["--retries 2", "--no-capture", "-P ci", "--test-threads 3"]);
+    assert_eq!(
+        got.kept,
+        words("--features x --release -j 4 --no-fail-fast")
+    );
+    assert_eq!(got.left_out, vec![
+        "--retries 2",
+        "--no-capture",
+        "-P ci",
+        "--test-threads 3"
+    ]);
     // Words after `--` are the test binaries' and are never read.
     let got = for_cargo(&words("--release -- --retries 2 --no-capture"));
     assert_eq!(got.kept, words("--release -- --retries 2 --no-capture"));
     assert!(got.left_out.is_empty());
     // A word the table does not know goes to cargo, which says what it thinks.
-    assert_eq!(for_cargo(&words("--some-new-flag 1")).kept, words("--some-new-flag 1"));
-    assert_eq!(nextest_only(&words("--fail-fast --release")), vec!["--fail-fast"]);
+    assert_eq!(
+        for_cargo(&words("--some-new-flag 1")).kept,
+        words("--some-new-flag 1")
+    );
+    assert_eq!(nextest_only(&words("--fail-fast --release")), vec![
+        "--fail-fast"
+    ]);
 }
 
 /// The verb's own `--no-fail-fast` is left out wherever the caller said when to
@@ -267,13 +352,25 @@ fn the_callers_stop_words_are_read_for_the_runner_they_go_to() {
         assert!(says_when_to_stop(Runner::Nextest, &words(w)), "{w}");
     }
     assert!(says_when_to_stop(Runner::Nextest, &words("--max-fail 1")));
-    assert!(says_when_to_stop(Runner::Cargo, &words("--release --no-fail-fast")));
+    assert!(says_when_to_stop(
+        Runner::Cargo,
+        &words("--release --no-fail-fast")
+    ));
     // Cargo has no other word for it, and the nextest ones go to it nowhere.
     for w in ["--fail-fast", "--max-fail 1", "--nff", "--release"] {
         assert!(!says_when_to_stop(Runner::Cargo, &words(w)), "{w}");
     }
-    assert!(!says_when_to_stop(Runner::Nextest, &words("--release --retries 2")));
+    assert!(!says_when_to_stop(
+        Runner::Nextest,
+        &words("--release --retries 2")
+    ));
     // After `--` the words are the test binaries'.
-    assert!(!says_when_to_stop(Runner::Nextest, &words("--release -- --no-fail-fast")));
-    assert!(!says_when_to_stop(Runner::Cargo, &words("-- --no-fail-fast")));
+    assert!(!says_when_to_stop(
+        Runner::Nextest,
+        &words("--release -- --no-fail-fast")
+    ));
+    assert!(!says_when_to_stop(
+        Runner::Cargo,
+        &words("-- --no-fail-fast")
+    ));
 }

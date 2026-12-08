@@ -30,7 +30,10 @@ pub fn clear(mock_dir: &Path) -> std::io::Result<()> {
 /// Empties the file at the start of a read-only run.
 pub fn start(cfg: &Config) {
     if let Err(e) = clear(&cfg.mock_dir) {
-        eprintln!("note: could not write {}: {e}", path(&cfg.mock_dir).display());
+        eprintln!(
+            "note: could not write {}: {e}",
+            path(&cfg.mock_dir).display()
+        );
     }
 }
 
@@ -84,9 +87,13 @@ mod tests {
 
     #[test]
     fn a_test_name_keeps_its_spaces_and_the_binary_is_the_first_word() {
-        let l = parse("tree workspace members at /w/mock\ntest pkg::bin tests::a name with spaces\n");
+        let l =
+            parse("tree workspace members at /w/mock\ntest pkg::bin tests::a name with spaces\n");
         assert_eq!(l.trees, vec!["workspace members at /w/mock".to_string()]);
-        assert_eq!(l.tests, vec![("pkg::bin".to_string(), "tests::a name with spaces".to_string())]);
+        assert_eq!(l.tests, vec![(
+            "pkg::bin".to_string(),
+            "tests::a name with spaces".to_string()
+        )]);
     }
 
     #[test]

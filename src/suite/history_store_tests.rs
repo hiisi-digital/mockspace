@@ -8,12 +8,12 @@
 
 use std::collections::BTreeMap;
 
+use mockspace_store::test_support::{Remote, git};
 use mockspace_store::{RefPair, RefStore, RetryPolicy, StoreError};
 
 use super::*;
 use crate::config::Config;
 use crate::suite::history::{Green, TestRecord};
-use mockspace_store::test_support::{Remote, git};
 
 const REF: &str = "refs/heads/mock/test-history";
 
@@ -408,7 +408,11 @@ fn a_run_keeps_its_history_under_the_guard_when_the_history_is_declared() {
         matches!(&err, HistoryError::Nulled(f) if f == &["m1"]),
         "{err}"
     );
-    assert_eq!(remote.tip(REF), tip, "the refused write never reached the ref");
+    assert_eq!(
+        remote.tip(REF),
+        tip,
+        "the refused write never reached the ref"
+    );
 }
 
 #[test]
@@ -456,7 +460,10 @@ fn a_file_the_winner_removed_is_not_put_back_by_the_merge() {
         .unwrap()
         .save_to(&sa, &scope(&none, &none), None, "m1 is gone")
         .unwrap();
-    assert!(remote.file(REF, "default/m1.json").is_none(), "control: A removed it");
+    assert!(
+        remote.file(REF, "default/m1.json").is_none(),
+        "control: A removed it"
+    );
     // B records one more test of m1 on what it read, and loses the race to A
     hist("m1", "fp1", &["first", "from_b"])
         .save_to(&sb, &scope(&m, &m), None, "b")

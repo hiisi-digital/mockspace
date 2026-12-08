@@ -34,9 +34,8 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
-
 use mockspace_store::DirStore;
+use serde::{Deserialize, Serialize};
 
 use super::junit::{Case, Outcome, package_of};
 
@@ -77,9 +76,9 @@ pub struct Flavour {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Red {
     /// The binary's fingerprint when it failed.
-    pub at:    String,
+    pub at:     String,
     /// The names that failed, sorted.
-    pub names: Vec<String>,
+    pub names:  Vec<String>,
     /// A digest of the tests the binary listed when it failed ([`super::live::digest`]).
     /// A narrowing stands only while the listing is the same, and only against a
     /// listing that was read; absent, it never does.
@@ -185,9 +184,14 @@ impl History {
     /// version, or not a record at all. Taking the memory for the whole directory
     /// deleted every one of those, and rewrote an older record without its green.
     pub fn save(&self, mock_dir: &Path, scope: &Scope) -> Result<(), String> {
-        self.save_to(&DirStore::new(Self::dir(mock_dir)), scope, None, "test history")
-            .map(|_| ())
-            .map_err(|e| e.to_string())
+        self.save_to(
+            &DirStore::new(Self::dir(mock_dir)),
+            scope,
+            None,
+            "test history",
+        )
+        .map(|_| ())
+        .map_err(|e| e.to_string())
     }
 
     pub fn flavour(&self, key: &str) -> Option<&Flavour> {
@@ -299,7 +303,9 @@ impl History {
         // is run whole again.
         f.red.retain(|bin, r| {
             !members.iter().any(|m| m == package_of(bin))
-                || live.get(bin).is_some_and(|now| r.names.iter().all(|n| now.contains(n)))
+                || live
+                    .get(bin)
+                    .is_some_and(|now| r.names.iter().all(|n| now.contains(n)))
         });
     }
 }

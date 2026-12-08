@@ -210,7 +210,7 @@ mod tests {
     #[test]
     fn the_plan_says_why_each_member_runs() {
         let p = Plan {
-            run:     vec![
+            run:          vec![
                 ("mesh".to_string(), Why::Moved(vec!["mesh".to_string()])),
                 (
                     "web".to_string(),
@@ -218,15 +218,15 @@ mod tests {
                 ),
                 ("new".to_string(), Why::NeverGreen),
             ],
-            settled: vec!["tool".to_string()],
-            heavy:   vec![("render".to_string(), "drawn".to_string())],
-            skip:    vec![Skip {
+            settled:      vec!["tool".to_string()],
+            heavy:        vec![("render".to_string(), "drawn".to_string())],
+            skip:         vec![Skip {
                 binary: "render".to_string(),
                 name:   "drawn".to_string(),
                 why:    SkipWhy::Cached,
             }],
-            reuse:   vec!["mesh::it".to_string(), "mesh::gait".to_string()],
-            rerun:   Default::default(),
+            reuse:        vec!["mesh::it".to_string(), "mesh::gait".to_string()],
+            rerun:        Default::default(),
             rerun_listed: Default::default(),
         };
         let t = plan_text(

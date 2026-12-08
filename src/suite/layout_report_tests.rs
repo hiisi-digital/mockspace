@@ -37,7 +37,12 @@ fn repo(_tag: &str) -> (tempfile::TempDir, Config) {
     .unwrap();
     std::fs::write(krate.join("src/lib.rs"), "").unwrap();
     git(&root, &["init", "-q"]);
-    git(&root, &["add", "mock/Cargo.toml", "mock/solo/Cargo.toml", "mock/solo/src/lib.rs"]);
+    git(&root, &[
+        "add",
+        "mock/Cargo.toml",
+        "mock/solo/Cargo.toml",
+        "mock/solo/src/lib.rs",
+    ]);
     git(&root, &["commit", "-q", "-m", "init"]);
     let mut cfg = Config::from_dir(Path::new("/nonexistent-mock-dir"));
     cfg.repo_root = root.clone();

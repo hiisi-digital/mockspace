@@ -51,7 +51,11 @@ pub fn digest(tests: &BTreeSet<String>) -> String {
         h.update(t.as_bytes());
         h.update([0]);
     }
-    h.finalize().iter().take(8).map(|b| format!("{b:02x}")).collect()
+    h.finalize()
+        .iter()
+        .take(8)
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// The part of what the caller passed that `nextest list` accepts: the build
@@ -194,7 +198,12 @@ mod tests {
         let valued_and_listed = |r: &&super::super::flags::Row| {
             r.lists && matches!(arity(Runner::Nextest, r.flag), Some(Arity::Value))
         };
-        for long in TABLE.iter().filter(valued_and_listed).map(|r| r.flag).filter(|f| f.starts_with("--")) {
+        for long in TABLE
+            .iter()
+            .filter(valued_and_listed)
+            .map(|r| r.flag)
+            .filter(|f| f.starts_with("--"))
+        {
             let sep = words(&format!("{long} v"));
             assert_eq!(list_args(&sep), sep, "{long} v");
             let eq = words(&format!("{long}=v"));
@@ -207,7 +216,10 @@ mod tests {
             .map(|r| r.flag)
             .filter(|f| !f.starts_with("--"))
             .collect();
-        assert!(shorts.contains(&"-F") && shorts.contains(&"-Z"), "{shorts:?}");
+        assert!(
+            shorts.contains(&"-F") && shorts.contains(&"-Z"),
+            "{shorts:?}"
+        );
         for short in shorts {
             for value in ["v", "build-std=core,alloc", "foo=bar"] {
                 for form in [
@@ -232,7 +244,9 @@ mod tests {
         );
         assert_eq!(
             args,
-            words("-p a -p b --config /w/mock/target/state/cargo.toml --config x=1 --release --tests")
+            words(
+                "-p a -p b --config /w/mock/target/state/cargo.toml --config x=1 --release --tests"
+            )
         );
         assert_eq!(
             list_command_args(&words("a"), &words("--release"), None),

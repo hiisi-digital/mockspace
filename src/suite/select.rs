@@ -60,19 +60,19 @@ pub struct Skip {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Plan {
-    pub run:     Vec<(String, Why)>,
+    pub run:          Vec<(String, Why)>,
     /// Members asked for and not run, since nothing they depend on moved.
-    pub settled: Vec<String>,
+    pub settled:      Vec<String>,
     /// Every heavy test known in the members that run, as (binary, name).
-    pub heavy:   Vec<(String, String)>,
-    pub skip:    Vec<Skip>,
+    pub heavy:        Vec<(String, String)>,
+    pub skip:         Vec<Skip>,
     /// Test binaries of the members that run which are left out, since their
     /// inputs have not moved since they last ran whole and passed.
-    pub reuse:   Vec<String>,
+    pub reuse:        Vec<String>,
     /// Test binaries of the members that run whose last whole run failed at the
     /// fingerprint they have now, by the tests that failed. Every other test in
     /// them passed then and stands, so only these run.
-    pub rerun:   BTreeMap<String, Vec<String>>,
+    pub rerun:        BTreeMap<String, Vec<String>>,
     /// The listing each narrowing was made against, as a digest, by binary. A
     /// narrowing stands only against the same listing.
     pub rerun_listed: BTreeMap<String, String>,
@@ -273,8 +273,16 @@ pub fn greens(
 /// green. Printing green for tests that did not run is the answer this refuses.
 pub fn empty_filtered_run(plan: &Plan, cases: &[Case], filtered: bool) -> Option<String> {
     let ran = cases.iter().any(|c| c.outcome != Outcome::Skipped);
-    let cached = plan.skip.iter().filter(|s| s.why == SkipWhy::Cached).count();
-    let deferred = plan.skip.iter().filter(|s| s.why == SkipWhy::Deferred).count();
+    let cached = plan
+        .skip
+        .iter()
+        .filter(|s| s.why == SkipWhy::Cached)
+        .count();
+    let deferred = plan
+        .skip
+        .iter()
+        .filter(|s| s.why == SkipWhy::Deferred)
+        .count();
     let (reused, narrowed) = (plan.reuse.len(), plan.rerun.len());
     if !filtered || ran || cached + deferred + reused + narrowed == 0 {
         return None;
@@ -364,8 +372,7 @@ pub fn binary_outcomes(
     }
     // Without a listing a run that failed may have stopped at the failure, so no
     // binary of it is known to have passed.
-    let unknown_after_failure =
-        live.is_none() && cases.iter().any(|c| c.outcome == Outcome::Fail);
+    let unknown_after_failure = live.is_none() && cases.iter().any(|c| c.outcome == Outcome::Fail);
     let coverage = Coverage::new(plan, cases, live);
     let whole = |bin: &str| coverage.whole(bin);
     let deferred: BTreeSet<&str> = plan
@@ -380,7 +387,9 @@ pub fn binary_outcomes(
         let ok = verdict.entry(c.binary.as_str()).or_insert(true);
         *ok &= c.outcome != Outcome::Fail;
         if c.outcome == Outcome::Fail {
-            red.entry(c.binary.as_str()).or_default().insert(c.name.clone());
+            red.entry(c.binary.as_str())
+                .or_default()
+                .insert(c.name.clone());
         }
     }
     for (bin, ok) in verdict {
@@ -393,8 +402,15 @@ pub fn binary_outcomes(
                 && let Some(at) = fp.of_binary(bin)
             {
                 let names = red.remove(bin).unwrap_or_default().into_iter().collect();
-                let listed = live.and_then(|l| l.get(bin)).map(super::live::digest).unwrap_or_default();
-                out.red.push((bin.to_string(), Red { at: at.clone(), names, listed }));
+                let listed = live
+                    .and_then(|l| l.get(bin))
+                    .map(super::live::digest)
+                    .unwrap_or_default();
+                out.red.push((bin.to_string(), Red {
+                    at: at.clone(),
+                    names,
+                    listed,
+                }));
             }
         } else if !deferred.contains(bin)
             && whole(bin) != Some(false)
@@ -418,8 +434,15 @@ struct Coverage<'a> {
 impl<'a> Coverage<'a> {
     fn new(plan: &'a Plan, cases: &'a [Case], live: Option<&'a super::live::Live>) -> Self {
         Coverage {
-            reported: cases.iter().map(|c| (c.binary.as_str(), c.name.as_str())).collect(),
-            skipped:  plan.skip.iter().map(|s| (s.binary.as_str(), s.name.as_str())).collect(),
+            reported: cases
+                .iter()
+                .map(|c| (c.binary.as_str(), c.name.as_str()))
+                .collect(),
+            skipped: plan
+                .skip
+                .iter()
+                .map(|s| (s.binary.as_str(), s.name.as_str()))
+                .collect(),
             plan,
             live,
         }
@@ -437,7 +460,11 @@ impl<'a> Coverage<'a> {
         Some(tests.iter().all(|t| {
             self.reported.contains(&(bin, t.as_str()))
                 || self.skipped.contains(&(bin, t.as_str()))
-                || self.plan.rerun.get(bin).is_some_and(|names| !names.contains(t))
+                || self
+                    .plan
+                    .rerun
+                    .get(bin)
+                    .is_some_and(|names| !names.contains(t))
         }))
     }
 }

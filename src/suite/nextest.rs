@@ -223,8 +223,16 @@ pub fn command(r: &RunSpec) -> Command {
 /// Whether the caller's own flags choose which cargo targets are built.
 pub fn selects_targets(passed: &[String]) -> bool {
     const TARGETS: &[&str] = &[
-        "--lib", "--bins", "--bin", "--tests", "--test", "--examples", "--example", "--benches",
-        "--bench", "--all-targets",
+        "--lib",
+        "--bins",
+        "--bin",
+        "--tests",
+        "--test",
+        "--examples",
+        "--example",
+        "--benches",
+        "--bench",
+        "--all-targets",
     ];
     passed
         .iter()

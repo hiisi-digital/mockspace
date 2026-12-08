@@ -59,7 +59,12 @@ const O: Option<Arity> = Some(Arity::Optional);
 const N: Option<Arity> = None;
 
 const fn row(flag: &'static str, cargo: Option<Arity>, nextest: Option<Arity>, lists: bool) -> Row {
-    Row { flag, cargo, nextest, lists }
+    Row {
+        flag,
+        cargo,
+        nextest,
+        lists,
+    }
 }
 
 /// Every flag of the two tools. Short spellings and aliases are rows of their
@@ -180,9 +185,11 @@ pub fn row_of(flag: &str) -> Option<&'static Row> {
 
 /// How `runner` reads `flag`, or `None` where it does not know it.
 pub fn arity(runner: Runner, flag: &str) -> Option<Arity> {
-    row_of(flag).and_then(|r| match runner {
-        Runner::Cargo => r.cargo,
-        Runner::Nextest => r.nextest,
+    row_of(flag).and_then(|r| {
+        match runner {
+            Runner::Cargo => r.cargo,
+            Runner::Nextest => r.nextest,
+        }
     })
 }
 
@@ -197,10 +204,14 @@ pub fn takes_a_value(runner: Runner, flag: &str) -> bool {
 /// A word that is no flag of the table is `None`.
 pub fn flag_of(word: &str) -> Option<(&'static Row, bool)> {
     if let Some(long) = word.strip_prefix("--") {
-        let name = long.split_once('=').map_or(word, |(n, _)| &word[..2 + n.len()]);
+        let name = long
+            .split_once('=')
+            .map_or(word, |(n, _)| &word[.. 2 + n.len()]);
         return row_of(name).map(|r| (r, name.len() != word.len()));
     }
-    let short = word.get(..2).filter(|s| s.starts_with('-') && s.len() == 2)?;
+    let short = word
+        .get(.. 2)
+        .filter(|s| s.starts_with('-') && s.len() == 2)?;
     let row = row_of(short)?;
     let valued = [row.cargo, row.nextest]
         .iter()
@@ -237,11 +248,11 @@ pub fn units(words: &[String]) -> Vec<&[String]> {
     let mut i = 0;
     while i < words.len() {
         if words[i] == "--" {
-            out.push(&words[i..]);
+            out.push(&words[i ..]);
             break;
         }
         let w = width(words, i);
-        out.push(&words[i..i + w]);
+        out.push(&words[i .. i + w]);
         i += w;
     }
     out
@@ -262,8 +273,8 @@ pub struct ForCargo {
 pub fn for_cargo(words: &[String]) -> ForCargo {
     let mut out = ForCargo::default();
     for unit in units(words) {
-        let nextest_only = flag_of(&unit[0])
-            .is_some_and(|(row, _)| row.cargo.is_none() && row.nextest.is_some());
+        let nextest_only =
+            flag_of(&unit[0]).is_some_and(|(row, _)| row.cargo.is_none() && row.nextest.is_some());
         if nextest_only {
             out.left_out.push(unit.join(" "));
         } else {
@@ -295,13 +306,17 @@ pub fn for_listing(words: &[String]) -> Vec<String> {
 /// verb's to decide.
 pub fn says_when_to_stop(runner: Runner, words: &[String]) -> bool {
     let end = words.iter().position(|w| w == "--").unwrap_or(words.len());
-    words[..end].iter().any(|w| match runner {
-        Runner::Cargo => w == "--no-fail-fast",
-        Runner::Nextest => {
-            matches!(w.as_str(), "--no-fail-fast" | "--nff" | "--fail-fast" | "--ff")
-                || w == "--max-fail"
-                || w.starts_with("--max-fail=")
-        },
+    words[.. end].iter().any(|w| {
+        match runner {
+            Runner::Cargo => w == "--no-fail-fast",
+            Runner::Nextest => {
+                matches!(
+                    w.as_str(),
+                    "--no-fail-fast" | "--nff" | "--fail-fast" | "--ff"
+                ) || w == "--max-fail"
+                    || w.starts_with("--max-fail=")
+            },
+        }
     })
 }
 

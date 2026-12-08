@@ -217,10 +217,15 @@ fn a_file_moved_out_of_a_member_lists_the_member_it_left() {
             .args(args)
             .output()
             .unwrap();
-        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        assert!(
+            out.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
     };
     run(&["init", "-q"]);
-    let body = "pub fn a() -> u32 {\n    let x = 1;\n    let y = 2;\n    x + y\n}\n\npub fn b() {}\n";
+    let body =
+        "pub fn a() -> u32 {\n    let x = 1;\n    let y = 2;\n    x + y\n}\n\npub fn b() {}\n";
     std::fs::create_dir_all(root.join("mock/crates/app/src")).unwrap();
     std::fs::create_dir_all(root.join("mock/crates/core/src")).unwrap();
     std::fs::write(root.join("mock/crates/app/src/x.rs"), body).unwrap();
@@ -229,8 +234,14 @@ fn a_file_moved_out_of_a_member_lists_the_member_it_left() {
     run(&["mv", "mock/crates/app/src/x.rs", "mock/crates/core/src/x.rs"]);
     // the control: git does read this as a rename
     let status = git(root, &["diff", "--cached", "--name-status", "-M", "HEAD"]).unwrap();
-    assert!(String::from_utf8_lossy(&status).starts_with("R100"), "not a rename");
+    assert!(
+        String::from_utf8_lossy(&status).starts_with("R100"),
+        "not a rename"
+    );
     let mut got = staged_changes(root, "mock/test-history");
     got.sort();
-    assert_eq!(got, changed(&["mock/crates/app/src/x.rs", "mock/crates/core/src/x.rs"]));
+    assert_eq!(
+        got,
+        changed(&["mock/crates/app/src/x.rs", "mock/crates/core/src/x.rs"])
+    );
 }

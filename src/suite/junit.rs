@@ -134,7 +134,7 @@ pub fn work_lines(xml: &str, marker: &str) -> Vec<Work> {
             .into_iter()
             .chain(body.rfind("</rerunFailure>"))
             .max()
-            .map_or(body, |at| &body[at..]);
+            .map_or(body, |at| &body[at ..]);
         let found = own.rfind("<system-err>").map(|s| {
             let err = &own[s + "<system-err>".len() ..];
             unescape(&err[.. err.find("</system-err>").unwrap_or(err.len())])
@@ -142,7 +142,10 @@ pub fn work_lines(xml: &str, marker: &str) -> Vec<Work> {
         let last = found.as_deref().and_then(|err| {
             // The last line carrying the marker stands; if it is malformed the
             // test has no count, rather than an older line's.
-            let line = err.lines().rev().find(|l| l.split_whitespace().next() == Some(marker))?;
+            let line = err
+                .lines()
+                .rev()
+                .find(|l| l.split_whitespace().next() == Some(marker))?;
             let mut w = line.split_whitespace().skip(1);
             let unit = w.next()?.to_string();
             let n = w.next()?.parse().ok()?;
@@ -151,7 +154,12 @@ pub fn work_lines(xml: &str, marker: &str) -> Vec<Work> {
         if let (Some((unit, n)), Some(name), Some(binary)) =
             (last, attr(tag, "name"), attr(tag, "classname"))
         {
-            out.push(Work { binary, name, unit, n });
+            out.push(Work {
+                binary,
+                name,
+                unit,
+                n,
+            });
         }
         rest = &rest[tag_end ..];
     }
@@ -253,7 +261,11 @@ PROJ-WORK beings 7 &amp; more</system-err>
     /// the sample is recorded with plain seconds.
     #[test]
     fn a_work_line_that_is_not_a_number_loses_the_count_and_never_the_timing() {
-        assert!(work_lines(WORKED, "PROJ-WORK").iter().all(|w| w.name != "bad_count"));
+        assert!(
+            work_lines(WORKED, "PROJ-WORK")
+                .iter()
+                .all(|w| w.name != "bad_count")
+        );
         let cases = parse(WORKED);
         let bad = cases.iter().find(|c| c.name == "bad_count").unwrap();
         assert_eq!(bad.secs, 0.5);

@@ -53,23 +53,23 @@ use super::units::{self, Facts, Index, Layout};
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Fingerprints {
     /// Each member's own inputs, as one digest.
-    pub own:     BTreeMap<String, String>,
+    pub own:       BTreeMap<String, String>,
     /// Each member's inputs less its integration tests' own files: what its
     /// library and every binary of it are built from, and what a dependent sees.
-    pub shared:  BTreeMap<String, String>,
+    pub shared:    BTreeMap<String, String>,
     /// Each member's fingerprint: its own, its closure's shared and the
     /// workspace's.
-    pub full:    BTreeMap<String, String>,
+    pub full:      BTreeMap<String, String>,
     /// Each integration-test binary's fingerprint, by binary id.
-    pub bins:    BTreeMap<String, String>,
+    pub bins:      BTreeMap<String, String>,
     /// The fingerprint of whatever a member builds that is not an integration
     /// test: its library's unit tests, its binaries and its examples.
-    pub base:    BTreeMap<String, String>,
+    pub base:      BTreeMap<String, String>,
     /// The paths outside each member that its sources name, relative to the
     /// repository root, for the report.
-    pub reaches: BTreeMap<String, Vec<PathBuf>>,
+    pub reaches:   BTreeMap<String, Vec<PathBuf>>,
     /// How each member's files divide into test binaries, for the report.
-    pub layouts: BTreeMap<String, Layout>,
+    pub layouts:   BTreeMap<String, Layout>,
     /// The Rust files under each member's `tests/` that no binary claims.
     pub unclaimed: BTreeMap<String, Vec<PathBuf>>,
 }
@@ -118,7 +118,9 @@ pub fn compute(
         for name in WORKSPACE_INPUTS {
             let p = base.join(name);
             if p.is_file() {
-                let lock = (*name == "Cargo.lock").then(|| std::fs::read_to_string(&p).ok()).flatten();
+                let lock = (*name == "Cargo.lock")
+                    .then(|| std::fs::read_to_string(&p).ok())
+                    .flatten();
                 salt.input(&format!("{label}/{name}"), hashes.of_absolute(&p), lock);
             }
         }

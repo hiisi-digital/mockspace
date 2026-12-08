@@ -101,7 +101,10 @@ pub fn spool(spool: &Path, rows: &[TestSample]) -> std::io::Result<Option<PathBu
     std::fs::create_dir_all(dir)?;
     let tmp = path.with_extension("ndjson.tmp");
     let written = (|| {
-        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)?;
         for r in rows {
             serde_json::to_writer(&mut f, r).map_err(std::io::Error::other)?;
             f.write_all(b"\n")?;
@@ -122,7 +125,9 @@ pub fn run_id(ts: u64) -> String {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.subsec_nanos());
-    let cwd = std::env::current_dir().map(|p| p.display().to_string()).unwrap_or_default();
+    let cwd = std::env::current_dir()
+        .map(|p| p.display().to_string())
+        .unwrap_or_default();
     let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     run_id_from(ts, nanos, std::process::id(), &cwd, n)
 }
@@ -157,9 +162,11 @@ pub fn test_threads(passed: &[String], env: Option<&str>, cpus: u64) -> u64 {
     while let Some(a) = it.next() {
         let value = match a.as_str() {
             "-j" | "--jobs" | "--test-threads" => it.next().map(String::as_str),
-            _ => ["--test-threads=", "--jobs=", "-j=", "-j"]
-                .iter()
-                .find_map(|p| a.strip_prefix(p)),
+            _ => {
+                ["--test-threads=", "--jobs=", "-j=", "-j"]
+                    .iter()
+                    .find_map(|p| a.strip_prefix(p))
+            },
         };
         if let Some(n) = value.and_then(count) {
             return n;
@@ -190,7 +197,7 @@ pub struct Run<'a> {
 pub fn record_run(run: &Run<'_>, cases: &[Case], work_marker: &str) {
     let env = mockspace_bench_harness::env::collect_run_env();
     let id = run_id(env.timestamp);
-        let facts = RunFacts {
+    let facts = RunFacts {
         env:            &env,
         run:            &id,
         commit:         run.commit,

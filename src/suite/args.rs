@@ -10,38 +10,38 @@ use super::select::Mode;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Invocation {
-    pub mode:      Mode,
-    pub cache:     bool,
+    pub mode:       Mode,
+    pub cache:      bool,
     /// `cargo test` as before, without nextest, selection or cache.
-    pub plain:     bool,
+    pub plain:      bool,
     /// Packages named with `-p`; empty means the default members.
-    pub packages:  Vec<String>,
+    pub packages:   Vec<String>,
     /// `--workspace` or `--all`: every member rather than the default ones.
-    pub workspace: bool,
-    pub exclude:   Vec<String>,
+    pub workspace:  bool,
+    pub exclude:    Vec<String>,
     /// A filterset the caller passed with `-E`.
-    pub filter:    Option<String>,
+    pub filter:     Option<String>,
     /// Every other cargo or nextest argument, passed through as written, except
     /// that the profile is always `--cargo-profile <name>`: the four spellings of
     /// it (`--profile <p>`, `--profile=<p>`, `--cargo-profile <p>` and
     /// `--cargo-profile=<p>`) are one word, so a run's flavour, its build and
     /// the command given to nextest read one thing.
-    pub passed:    Vec<String>,
+    pub passed:     Vec<String>,
     /// The flag the profile was written as, where one was: `--profile` or
     /// `--cargo-profile`. The plan says it, so a caller who meant nextest's own
     /// profile is told where to write it.
     pub profile_as: Option<String>,
     /// Whatever followed `--`, for the test binaries.
-    pub test_args: Vec<String>,
+    pub test_args:  Vec<String>,
     /// Which crates the caller asked to be built with symbols.
-    pub debug:     DebugAsk,
+    pub debug:      DebugAsk,
     /// `--benches`: run the benches tree whether or not its inputs moved, and
     /// beside a `-p`.
-    pub benches:   bool,
+    pub benches:    bool,
     /// `--read-only`: select and run as the verb does and write no record that another run
     /// selects by, push none, start no maker tool; what is written goes under the target
     /// directory, where the readiness report reads it.
-    pub read_only: bool,
+    pub read_only:  bool,
 }
 
 /// `--debug`, `--debug=<crate,...>` and `--no-debug`.
@@ -160,19 +160,19 @@ fn valued(unit: &[String]) -> Option<(&'static str, Option<String>)> {
 
 pub fn parse(args: &[&str]) -> Invocation {
     let mut inv = Invocation {
-        mode:      Mode::Changed,
-        cache:     true,
-        plain:     false,
-        packages:  Vec::new(),
-        workspace: false,
-        exclude:   Vec::new(),
-        filter:    None,
-        passed:    Vec::new(),
+        mode:       Mode::Changed,
+        cache:      true,
+        plain:      false,
+        packages:   Vec::new(),
+        workspace:  false,
+        exclude:    Vec::new(),
+        filter:     None,
+        passed:     Vec::new(),
         profile_as: None,
-        test_args: Vec::new(),
-        debug:     DebugAsk::default(),
-        benches:   false,
-        read_only: false,
+        test_args:  Vec::new(),
+        debug:      DebugAsk::default(),
+        benches:    false,
+        read_only:  false,
     };
     // The words as the table splits them: each flag with the value it takes, and the words from a
     // bare `--` on, which are the test binaries'.
@@ -351,11 +351,24 @@ mod tests {
             assert_eq!(i.profile_as.as_deref(), Some(as_written), "{spelling:?}");
         }
         let i = parse(&["--features", "a", "--profile", "x", "--release"]);
-        assert_eq!(i.passed, vec!["--features", "a", "--cargo-profile", "x", "--release"]);
+        assert_eq!(i.passed, vec![
+            "--features",
+            "a",
+            "--cargo-profile",
+            "x",
+            "--release"
+        ]);
         assert_eq!(parse(&["--profile"]).passed, vec!["--profile"]);
         let i = parse(&["--", "--profile", "x"]);
-        assert_eq!((i.passed.is_empty(), i.test_args, i.profile_as), (true, vec!["--profile".to_string(), "x".to_string()], None));
-        assert_eq!(parse(&["-P", "ci"]).passed, vec!["-P", "ci"], "nextest's own profile is not the cargo one");
+        assert_eq!(
+            (i.passed.is_empty(), i.test_args, i.profile_as),
+            (true, vec!["--profile".to_string(), "x".to_string()], None)
+        );
+        assert_eq!(
+            parse(&["-P", "ci"]).passed,
+            vec!["-P", "ci"],
+            "nextest's own profile is not the cargo one"
+        );
     }
 
     #[test]
@@ -474,7 +487,10 @@ mod tests {
     /// never a word of the verb's own.
     #[test]
     fn the_words_of_the_verb_are_split_by_the_table() {
-        for line in [&["-p=foo"][..], &["-pfoo"], &["--package=foo"], &["-p", "foo"], &["--package", "foo"]] {
+        for line in [&["-p=foo"][..], &["-pfoo"], &["--package=foo"], &["-p", "foo"], &[
+            "--package",
+            "foo",
+        ]] {
             assert_eq!(parse(line).packages, ["foo"], "{line:?}");
         }
         assert_eq!(parse(&["--exclude=x"]).exclude, ["x"]);

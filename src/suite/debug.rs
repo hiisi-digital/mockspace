@@ -478,12 +478,7 @@ pub fn inspect(
             &["dev", "test"],
             &set_in_env,
         )));
-        symbols.pinned = pinned_packages(
-            &dirs,
-            manifest,
-            &["dev", "test"],
-            members,
-        );
+        symbols.pinned = pinned_packages(&dirs, manifest, &["dev", "test"], members);
         if passes_own_debug(passed) {
             out.push(
                 "note: a `--config` passed on the command line sets debug info and comes after \
