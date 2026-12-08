@@ -85,7 +85,7 @@ fn input_times(root: &Path, patterns: &[&str]) -> Vec<SystemTime> {
 
 /// Runs each maker of the pack that runs ahead and is stale, before the checks. Returns the failing exit code of the
 /// first that fails, since a check reading what it did not make would report on nothing.
-pub(crate) fn run(cfg: &Config, pack: &LintPack) -> Result<(), ExitCode> {
+pub(crate) fn run(cfg: &Config, pack: &LintPack) -> Result<(), MakerFailed> {
     for tool in &pack.tools {
         let Purpose::Make {
             writes,
@@ -108,10 +108,32 @@ pub(crate) fn run(cfg: &Config, pack: &LintPack) -> Result<(), ExitCode> {
         );
         let code = super::tool::run(cfg, pack, tool.name(), &[], false);
         if code != ExitCode::SUCCESS {
-            return Err(code);
+            return Err(MakerFailed {
+                tool: tool.name(),
+                code,
+            });
         }
     }
     Ok(())
+}
+
+/// The first maker that failed: its name, and the code its own run ended with, which it has
+/// already said the error of.
+pub(crate) struct MakerFailed {
+    pub tool: &'static str,
+    pub code: ExitCode,
+}
+
+impl MakerFailed {
+    /// What `mock test` ends with: no tree started, so it is a run that could not run, whatever
+    /// code the tool ended with, and the line says which tool stopped it.
+    pub(crate) fn ends_the_test_verb(&self) -> ExitCode {
+        eprintln!(
+            "--- mock test could not run: the maker `{}` failed before any tree started, with the error above ---",
+            self.tool
+        );
+        crate::suite::exit::code(crate::suite::exit::COULD_NOT_RUN)
+    }
 }
 
 #[cfg(test)]

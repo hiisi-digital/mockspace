@@ -15,8 +15,9 @@ pub const PASSED: u8 = 0;
 pub const FAILED: u8 = 1;
 /// There is no tree to test.
 pub const NOTHING_TO_TEST: u8 = 3;
-/// The verb could not run: the lint pack would not build, a word was refused before anything
-/// started, or a file a run needs could not be written.
+/// The verb could not run: the lint pack would not build, a maker tool failed before any tree
+/// started, a word was refused before anything started, or a file a run needs could not be
+/// written.
 pub const COULD_NOT_RUN: u8 = 4;
 
 /// The code as an exit status.

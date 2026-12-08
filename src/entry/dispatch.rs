@@ -972,9 +972,9 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
                 let test_args = subcommand_args(&args, "test");
                 // A read-only run starts no maker tool: it regenerates nothing in the tree.
                 if !test_args.contains(&"--read-only")
-                    && let Err(code) = super::make_first::run(&cfg, pack)
+                    && let Err(failed) = super::make_first::run(&cfg, pack)
                 {
-                    return code;
+                    return failed.ends_the_test_verb();
                 }
                 return super::test::run(&cfg, loaded.as_ref().and_then(|l| l.copy.as_deref()), &test_args);
             },
@@ -1107,8 +1107,8 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
     }
 
     // A maker whose products git ignores runs before the lints that read them, when a product is missing or stale.
-    if let Err(code) = make_first::run(&cfg, pack) {
-        return code;
+    if let Err(failed) = make_first::run(&cfg, pack) {
+        return failed.code;
     }
 
     // --scope restricts linting to specific crates
