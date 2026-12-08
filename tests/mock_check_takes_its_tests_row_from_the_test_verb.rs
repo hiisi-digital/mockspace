@@ -607,7 +607,13 @@ fn a_tree_whose_cargo_cannot_be_started_ends_the_test_verb_with_four() {
         .output()
         .is_ok_and(|o| o.status.success());
     if !has_nextest {
-        eprintln!("cargo-nextest is not installed, so the case of the members under it is not run");
+        // Written to the process's own standard error and not through `eprintln!`, which the
+        // test harness captures and drops for a test that passes.
+        use std::io::Write;
+        let _ = writeln!(
+            std::io::stderr().lock(),
+            "cargo nextest is not installed here, so the case of the members under it is not run"
+        );
         return;
     }
     let members = tmp.path().join("m");
