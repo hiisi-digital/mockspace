@@ -41,7 +41,14 @@ fn nothing_but_a_cdylib_artifact_answers() {
 
 #[test]
 fn the_build_is_given_where_things_are_and_nothing_that_changes_what_it_makes() {
-    for kept in ["PATH", "HOME", "CARGO_HOME", "RUSTUP_TOOLCHAIN", "CARGO_TARGET_DIR", "CARGO_NET_OFFLINE"] {
+    for kept in [
+        "PATH",
+        "HOME",
+        "CARGO_HOME",
+        "RUSTUP_TOOLCHAIN",
+        "CARGO_TARGET_DIR",
+        "CARGO_NET_OFFLINE",
+    ] {
         assert!(keeps_env(kept), "{kept}");
     }
     for dropped in [
@@ -60,6 +67,18 @@ fn the_build_is_given_where_things_are_and_nothing_that_changes_what_it_makes() 
     }
 }
 
+/// A build limit reaches the build of the lint library: the variable itself, and the two places
+/// cargo's own configuration (`build.jobs`) is found from.
+#[test]
+fn the_environment_the_library_build_keeps_holds_the_build_limit() {
+    for kept in ["CARGO_BUILD_JOBS", "CARGO_HOME", "HOME"] {
+        assert!(keeps_env(kept), "{kept}");
+    }
+    // The control: a build variable that changes what is made is not kept, so the list is not
+    // one that keeps every name that begins `CARGO_BUILD`.
+    assert!(!keeps_env("CARGO_BUILD_TARGET"));
+}
+
 fn artifact(package_id: &str, kind: &str, fresh: bool) -> String {
     format!(
         r#"{{"reason":"compiler-artifact","package_id":"{package_id}","target":{{"kind":["{kind}"],"name":"t"}},"filenames":["/t/release/deps/t-1"],"fresh":{fresh}}}"#
@@ -73,9 +92,21 @@ fn a_unit_runs_in_the_tree_when_it_is_a_build_script_or_macro_and_its_package_is
     assert!(unit("path+file:///r/tools/t#t@0.0.0", "proc-macro").runs_in_tree());
     assert!(unit("t 0.0.0 (path+file:///r/tools/t)", "custom-build").runs_in_tree());
     assert!(!unit("path+file:///r/tools/t#t@0.0.0", "lib").runs_in_tree());
-    assert!(!unit("registry+https://github.com/rust-lang/crates.io-index#t@1.0.0", "custom-build").runs_in_tree());
-    assert_eq!(unit("path+file:///r/tools/t#t@0.0.0", "proc-macro").kind, UnitKind::ProcMacro);
-    assert_eq!(unit("path+file:///r/tools/t#t@0.0.0", "custom-build").kind, UnitKind::BuildScript);
+    assert!(
+        !unit(
+            "registry+https://github.com/rust-lang/crates.io-index#t@1.0.0",
+            "custom-build"
+        )
+        .runs_in_tree()
+    );
+    assert_eq!(
+        unit("path+file:///r/tools/t#t@0.0.0", "proc-macro").kind,
+        UnitKind::ProcMacro
+    );
+    assert_eq!(
+        unit("path+file:///r/tools/t#t@0.0.0", "custom-build").kind,
+        UnitKind::BuildScript
+    );
     assert!(unit("registry+x#t@1.0.0", "lib").fresh);
     assert!(artifact_unit(r#"{"reason":"build-script-executed"}"#).is_none());
 }
@@ -143,8 +174,14 @@ fn the_digest_keeps_the_last_lines_and_no_blank_ones() {
     let report = digest.report();
     let last = TAIL_LINES + 4;
     assert!(report.ends_with(&format!("line {last}")), "{report}");
-    assert!(report.contains(&format!("line {}", last + 1 - TAIL_LINES)), "{report}");
-    assert!(!report.contains(&format!("line {}", last - TAIL_LINES)), "{report}");
+    assert!(
+        report.contains(&format!("line {}", last + 1 - TAIL_LINES)),
+        "{report}"
+    );
+    assert!(
+        !report.contains(&format!("line {}", last - TAIL_LINES)),
+        "{report}"
+    );
     assert!(!report.contains('\x1b'), "{report}");
     assert_eq!(report.lines().count(), TAIL_LINES + 1, "{report}");
 }
@@ -161,7 +198,8 @@ fn two_copies_are_found_only_where_both_lines_were_printed() {
         digest.report().contains(TWO_COPIES_FOUND)
     };
     let mismatch = "\x1b[1m\x1b[38;5;9merror[E0308]\x1b[0m: mismatched types";
-    let pack = "  = note: `LintPack` and `LintPack` have similar names, but are actually distinct types";
+    let pack =
+        "  = note: `LintPack` and `LintPack` have similar names, but are actually distinct types";
     assert!(found(&[mismatch, pack]));
     assert!(!found(&[mismatch]), "the mismatch alone is not two copies");
     assert!(!found(&[pack]), "the type alone is not two copies");
@@ -198,7 +236,10 @@ fn a_failed_build_reports_what_cargo_wrote() {
         "the error names nothing cargo said: {err}"
     );
     // the control: nothing here is two copies of anything, and the report must not say so
-    assert!(!err.contains("E0308"), "the report claims a cause cargo did not print: {err}");
+    assert!(
+        !err.contains("E0308"),
+        "the report claims a cause cargo did not print: {err}"
+    );
 }
 
 /// `--color always` reaches cargo only where the output it relays goes to a

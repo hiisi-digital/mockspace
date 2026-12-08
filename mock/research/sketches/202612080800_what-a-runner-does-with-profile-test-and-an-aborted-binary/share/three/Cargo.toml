@@ -1,0 +1,15 @@
+[workspace]
+
+[package]
+name = "share-three"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+fnv = "=1.0.7"
+
+# The control: a setting that differs, so the dependency is a different build and
+# the probe can be seen to report one.
+[profile.dev]
+codegen-units = 8

@@ -1,0 +1,13 @@
+warning: unused config key `build.fingerprint` in `.cargo/config.toml`
+   Compiling shapes-fixture v0.0.0 (shapes)
+    Finished `test` profile [unoptimized] target(s) in 0.14s
+     Running tests/c_three.rs (target/debug/deps/c_three-abe428f09eaf0527)
+
+running 3 tests
+test one_first_passes ... ok
+error: test failed, to rerun pass `--test c_three`
+
+Caused by:
+  process didn't exit successfully: `target/debug/deps/c_three-abe428f09eaf0527` (signal: 6, SIGABRT: process abort signal)
+error: 1 target failed:
+    `--test c_three`

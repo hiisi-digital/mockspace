@@ -14,8 +14,9 @@
 //!
 //! A key directory is one crate, written by whichever worktree runs, so every
 //! run takes the directory's lock for the write, the build and the load. The
-//! worktree that wrote it last is recorded as its owner, and `mock test` uses
-//! that to test only a crate that is still its own.
+//! worktree that wrote it last is recorded as its owner, for the reaper and no
+//! more: a test run reads the copy its own load wrote in the hold
+//! (`custom_lints::copy`), never this crate.
 //!
 //! A new key appears whenever a pack tip or the lint-rules revision moves, and
 //! the old one is never used again, so [`reap`] removes the key directories
@@ -45,10 +46,8 @@ pub(crate) use key::{
 pub(crate) use lock::lock_dir;
 pub(crate) use reap::reap;
 pub(crate) use record::{
-    Generated,
     ScopedPlan,
     duplicates_for_run,
-    generated_dir_of,
     plan_scoped,
     record_duplicates,
     record_owner,
@@ -58,7 +57,6 @@ pub(crate) use record::{
 const LOCK: &str = ".lock";
 const OWNER: &str = ".owner";
 const USED: &str = ".used";
-const POINTER: &str = "shared-dir";
 
 /// How long a key directory may go unused before [`reap`] removes it.
 ///

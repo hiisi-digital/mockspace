@@ -359,8 +359,8 @@ fn a_gone_members_unreadable_file_goes_too() {
 
 fn red(at: &str, names: &[&str]) -> Red {
     Red {
-        at:    at.to_string(),
-        names: names.iter().map(|n| n.to_string()).collect(),
+        at:     at.to_string(),
+        names:  names.iter().map(|n| n.to_string()).collect(),
         listed: "d".to_string(),
     }
 }
@@ -372,18 +372,31 @@ fn the_red_set_of_a_binary_survives_the_file_and_a_prune() {
     let dir_guard = scratch("red");
     let dir = dir_guard.path().to_path_buf();
     let mut h = History::default();
-    h.flavour_mut("").red.insert("render::b".to_string(), red("fp", &["two"]));
+    h.flavour_mut("")
+        .red
+        .insert("render::b".to_string(), red("fp", &["two"]));
     save(&h, &dir, &["render"]).unwrap();
     let loaded = History::load(&dir);
-    assert_eq!(loaded.flavour("").unwrap().red["render::b"], red("fp", &["two"]));
+    assert_eq!(
+        loaded.flavour("").unwrap().red["render::b"],
+        red("fp", &["two"])
+    );
 
     // Still live and still holding the test: kept. The test gone: the narrowing
     // has nothing to stand on, so it is dropped.
     let mut kept = loaded.clone();
-    kept.prune("", &["render".to_string()], &live(&[("render::b", &["one", "two"])]));
+    kept.prune(
+        "",
+        &["render".to_string()],
+        &live(&[("render::b", &["one", "two"])]),
+    );
     assert!(kept.flavour("").unwrap().red.contains_key("render::b"));
     let mut gone = loaded.clone();
-    gone.prune("", &["render".to_string()], &live(&[("render::b", &["one"])]));
+    gone.prune(
+        "",
+        &["render".to_string()],
+        &live(&[("render::b", &["one"])]),
+    );
     assert!(gone.flavour("").unwrap().red.is_empty());
     let mut other = loaded;
     other.prune("", &["web".to_string()], &live(&[]));
@@ -392,7 +405,10 @@ fn the_red_set_of_a_binary_survives_the_file_and_a_prune() {
     // A file holding none writes no key for it, so a record without one reads
     // as before.
     let mut empty = History::default();
-    empty.flavour_mut("").bins.insert("render".to_string(), "fp".to_string());
+    empty
+        .flavour_mut("")
+        .bins
+        .insert("render".to_string(), "fp".to_string());
     let dir2_guard = scratch("red-none");
     let dir2 = dir2_guard.path().to_path_buf();
     save(&empty, &dir2, &["render"]).unwrap();
@@ -415,7 +431,11 @@ fn an_older_record_gives_no_red_set() {
         )
     };
     std::fs::write(d.join("render.json"), file(PREVIOUS)).unwrap();
-    assert!(History::load(&dir).flavour("").is_none_or(|f| f.red.is_empty()));
+    assert!(
+        History::load(&dir)
+            .flavour("")
+            .is_none_or(|f| f.red.is_empty())
+    );
     std::fs::write(d.join("render.json"), file(VERSION)).unwrap();
     assert_eq!(History::load(&dir).flavour("").unwrap().red.len(), 1);
 }

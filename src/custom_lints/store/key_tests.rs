@@ -191,9 +191,15 @@ fn a_path_packs_own_manifest_is_not_in_the_key() {
     };
     let (pack, packs) = pack_at("pack");
 
-    pins(&pack, r#"{ git = "https://example.invalid/m.git", branch = "dev" }"#);
+    pins(
+        &pack,
+        r#"{ git = "https://example.invalid/m.git", branch = "dev" }"#,
+    );
     let here = at(&packs);
-    pins(&pack, r#"{ git = "https://example.invalid/m.git", rev = "2222222" }"#);
+    pins(
+        &pack,
+        r#"{ git = "https://example.invalid/m.git", rev = "2222222" }"#,
+    );
     assert_eq!(
         here,
         at(&packs),
@@ -201,7 +207,10 @@ fn a_path_packs_own_manifest_is_not_in_the_key() {
     );
 
     let (elsewhere, moved) = pack_at("pack-elsewhere");
-    pins(&elsewhere, r#"{ git = "https://example.invalid/m.git", rev = "2222222" }"#);
+    pins(
+        &elsewhere,
+        r#"{ git = "https://example.invalid/m.git", rev = "2222222" }"#,
+    );
     assert_ne!(
         here,
         at(&moved),

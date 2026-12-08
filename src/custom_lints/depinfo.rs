@@ -65,28 +65,38 @@ impl Roots {
     }
 
     /// The procedural macros of the tree that may be held to their sources.
-    pub(crate) fn allow_macros(&mut self, macros: std::collections::BTreeMap<PathBuf, Vec<PathBuf>>) {
+    pub(crate) fn allow_macros(
+        &mut self,
+        macros: std::collections::BTreeMap<PathBuf, Vec<PathBuf>>,
+    ) {
         self.macros = macros;
     }
 
     /// A directory whose files are named by absolute path, because they are the same in every
     /// tree.
     pub(crate) fn allow_absolute(&mut self, path: &Path) {
-        self.absolute.push(path.canonicalize().unwrap_or_else(|_| path.to_path_buf()));
+        self.absolute
+            .push(path.canonicalize().unwrap_or_else(|_| path.to_path_buf()));
     }
 
     /// Each root as a prefix the compiler is told to write as `/<label>`, shallowest first, so the
     /// deepest root is the last to match and wins. A path a library embeds (`file!()`, a panic
     /// location) then reads the same in every tree.
     pub(crate) fn remaps(&self) -> Vec<(PathBuf, String)> {
-        let mut out: Vec<(PathBuf, String)> =
-            self.named.iter().map(|(label, path)| (path.clone(), format!("/{label}"))).collect();
+        let mut out: Vec<(PathBuf, String)> = self
+            .named
+            .iter()
+            .map(|(label, path)| (path.clone(), format!("/{label}")))
+            .collect();
         out.sort_by_key(|(path, _)| path.components().count());
         out
     }
 
     fn resolve(&self, label: &str) -> Option<&Path> {
-        self.named.iter().find(|(l, _)| l == label).map(|(_, p)| p.as_path())
+        self.named
+            .iter()
+            .find(|(l, _)| l == label)
+            .map(|(_, p)| p.as_path())
     }
 
     fn deepest(&self, file: &Path) -> Option<(&str, &Path)> {
@@ -105,8 +115,12 @@ impl Roots {
             .deepest(file)
             .or_else(|| resolved.as_deref().and_then(|r| self.deepest(r)))
             .map(|(label, root)| {
-                let seen = if file.starts_with(root) { file } else { resolved.as_deref().unwrap_or(file) };
-                format!("{label}{SEPARATOR}{}", slashed(seen.strip_prefix(root).unwrap_or(seen)))
+                let seen =
+                    if file.starts_with(root) { file } else { resolved.as_deref().unwrap_or(file) };
+                format!(
+                    "{label}{SEPARATOR}{}",
+                    slashed(seen.strip_prefix(root).unwrap_or(seen))
+                )
             });
         by_root.or_else(|| {
             let seen = resolved.as_deref().unwrap_or(file);
@@ -141,7 +155,10 @@ pub(crate) struct Dep {
 /// The sources a rustc dep-info document names. Its first rule is `<output>: <sources>`, with a
 /// space in a path written `\ `, and its comment lines are not sources.
 pub(crate) fn sources_of(info: &str) -> Vec<PathBuf> {
-    let Some(rule) = info.lines().find(|l| !l.starts_with('#') && l.contains(": ")) else {
+    let Some(rule) = info
+        .lines()
+        .find(|l| !l.starts_with('#') && l.contains(": "))
+    else {
         return Vec::new();
     };
     let Some((_, list)) = rule.split_once(": ") else {
@@ -174,9 +191,11 @@ pub(crate) fn sources_of(info: &str) -> Vec<PathBuf> {
 fn env_reads(info: &str) -> Vec<(String, Option<String>)> {
     info.lines()
         .filter_map(|l| l.strip_prefix("# env-dep:"))
-        .map(|rest| match rest.split_once('=') {
-            Some((key, value)) => (key.to_string(), Some(value.to_string())),
-            None => (rest.to_string(), None),
+        .map(|rest| {
+            match rest.split_once('=') {
+                Some((key, value)) => (key.to_string(), Some(value.to_string())),
+                None => (rest.to_string(), None),
+            }
         })
         .collect()
 }
@@ -193,7 +212,8 @@ pub(super) fn changed_at(meta: &std::fs::Metadata) -> Option<SystemTime> {
     {
         use std::os::unix::fs::MetadataExt;
         let secs = u64::try_from(meta.ctime()).ok()?;
-        let changed = SystemTime::UNIX_EPOCH + Duration::new(secs, u32::try_from(meta.ctime_nsec()).ok()?);
+        let changed =
+            SystemTime::UNIX_EPOCH + Duration::new(secs, u32::try_from(meta.ctime_nsec()).ok()?);
         return Some(modified.max(changed));
     }
     #[cfg(not(unix))]
@@ -218,19 +238,28 @@ const MANIFEST_KEYS: [&str; 2] = ["CARGO_MANIFEST_DIR", "CARGO_MANIFEST_PATH"];
 /// where cargo reused an earlier build instead (its dep-info is older), the sources are held to
 /// that build's time, so a file changed since cannot pass for one that was built from. `built.units`
 /// are the files cargo reported making, whose dep-info carries the variables each unit read.
-pub(crate) fn record(built: &Built, gen_dir: &Path, roots: &Roots, margin: Duration) -> Option<Vec<Dep>> {
+pub(crate) fn record(
+    built: &Built,
+    gen_dir: &Path,
+    roots: &Roots,
+    margin: Duration,
+) -> Option<Vec<Dep>> {
     let dylib = built.dylib.as_path();
     let units = built.units.as_slice();
     let info = std::fs::read_to_string(info_of(dylib)?).ok()?;
     let own_info = unit_info_of(dylib)?;
-    let own_at = std::fs::metadata(&own_info).and_then(|m| m.modified()).ok()?;
+    let own_at = std::fs::metadata(&own_info)
+        .and_then(|m| m.modified())
+        .ok()?;
     // A build cargo ran wrote the unit's dep-info after it began; one older than that is a file an
     // earlier build left, and the sources are held to the time of the one that made the output.
     if !built.fresh && own_at + SLACK < built.started {
         return None;
     }
     let reference = if built.fresh { own_at } else { built.started };
-    let gen_seen = gen_dir.canonicalize().unwrap_or_else(|_| gen_dir.to_path_buf());
+    let gen_seen = gen_dir
+        .canonicalize()
+        .unwrap_or_else(|_| gen_dir.to_path_buf());
     let outside: Vec<PathBuf> = [Some(gen_dir), dylib.parent().and_then(Path::parent)]
         .into_iter()
         .flatten()
@@ -239,7 +268,10 @@ pub(crate) fn record(built: &Built, gen_dir: &Path, roots: &Roots, margin: Durat
     // Code that runs while building and belongs to the tree writes files no dep-info lists.
     // A procedural macro of the tree is held to its sources when `macro_purity` finds it to reach
     // nothing else, so a repo with derive crates of its own still keeps its library.
-    if units.iter().any(|u| u.runs_in_tree() && !runs_only_what_its_sources_say(u, units, roots, gen_dir)) {
+    if units
+        .iter()
+        .any(|u| u.runs_in_tree() && !runs_only_what_its_sources_say(u, units, roots, gen_dir))
+    {
         return None;
     }
     let mut deps = Vec::new();
@@ -259,14 +291,19 @@ pub(crate) fn record(built: &Built, gen_dir: &Path, roots: &Roots, margin: Durat
             let changed = changed_at(&std::fs::metadata(&file).ok()?)?;
             // A registry crate is as new as the unpack: it is held by the checksum of its `.crate`
             // and bounded by the mark cargo left when it finished unpacking, not by the margin.
-            if changed + margin > reference && !registry.trusts(&seen, changed, reused.then_some(reference), &roots.absolute) {
+            if changed + margin > reference
+                && !registry.trusts(&seen, changed, reused.then_some(reference), &roots.absolute)
+            {
                 return None;
             }
             let name = roots.name(&file)?;
             if name.contains('\n') {
                 return None;
             }
-            deps.push(Dep { name, digest: digest_bytes(&bytes) });
+            deps.push(Dep {
+                name,
+                digest: digest_bytes(&bytes),
+            });
         }
         Some(())
     };
@@ -278,7 +315,11 @@ pub(crate) fn record(built: &Built, gen_dir: &Path, roots: &Roots, margin: Durat
         let path = info_of_unit(unit)?;
         let text = std::fs::read_to_string(&path).ok()?;
         let at = std::fs::metadata(&path).and_then(|m| m.modified()).ok()?;
-        take(&text, if unit.fresh { at } else { built.started }, unit.fresh)?;
+        take(
+            &text,
+            if unit.fresh { at } else { built.started },
+            unit.fresh,
+        )?;
         infos.push(path);
     }
     infos.sort();
@@ -289,7 +330,9 @@ pub(crate) fn record(built: &Built, gen_dir: &Path, roots: &Roots, margin: Durat
             if let (true, Some(value)) = (MANIFEST_KEYS.contains(&key.as_str()), value.as_deref()) {
                 let at = Path::new(value);
                 let at = at.canonicalize().unwrap_or_else(|_| at.to_path_buf());
-                if !at.starts_with(&gen_seen) && !roots.absolute.iter().any(|dir| at.starts_with(dir)) {
+                if !at.starts_with(&gen_seen)
+                    && !roots.absolute.iter().any(|dir| at.starts_with(dir))
+                {
                     return None;
                 }
             }
@@ -307,7 +350,12 @@ pub(crate) fn record(built: &Built, gen_dir: &Path, roots: &Roots, margin: Durat
 /// Whether a unit that runs in the tree may be held to its sources: a procedural macro whose
 /// dependencies and sources `macro_purity` finds to reach nothing but their token input. A build
 /// script never is.
-fn runs_only_what_its_sources_say(unit: &Unit, units: &[Unit], roots: &Roots, gen_dir: &Path) -> bool {
+fn runs_only_what_its_sources_say(
+    unit: &Unit,
+    units: &[Unit],
+    roots: &Roots,
+    gen_dir: &Path,
+) -> bool {
     if unit.kind != UnitKind::ProcMacro {
         return false;
     }
@@ -319,8 +367,10 @@ fn runs_only_what_its_sources_say(unit: &Unit, units: &[Unit], roots: &Roots, ge
     let mut closure_infos = Vec::new();
     for dir in closure {
         // Not the only guard: `macro_closures` already refuses a proc-macro crate in a closure.
-        let of_crate: Vec<&Unit> =
-            units.iter().filter(|u| u.kind == UnitKind::Lib && u.manifest.parent() == Some(dir.as_path())).collect();
+        let of_crate: Vec<&Unit> = units
+            .iter()
+            .filter(|u| u.kind == UnitKind::Lib && u.manifest.parent() == Some(dir.as_path()))
+            .collect();
         if of_crate.is_empty() {
             return false;
         }
@@ -345,7 +395,11 @@ fn unit_info_of(file: &Path) -> Option<PathBuf> {
     let dir = file.parent()?;
     let stem = file.file_stem()?.to_str()?;
     let stem = stem.strip_prefix("lib").unwrap_or(stem);
-    let deps = if dir.file_name().is_some_and(|n| n == "deps") { dir.to_path_buf() } else { dir.join("deps") };
+    let deps = if dir.file_name().is_some_and(|n| n == "deps") {
+        dir.to_path_buf()
+    } else {
+        dir.join("deps")
+    };
     let name = format!("{stem}.d");
     // A build script is compiled into `build/<package>/`, with its dep-info beside it.
     let beside = dir.join(&name);
@@ -370,7 +424,9 @@ pub(crate) fn newer_than_their_units(built: &Built, gen_dir: &Path) -> Vec<PathB
     let mut out = Vec::new();
     for unit in built.units.iter().filter(|u| u.fresh) {
         let Some(path) = info_of_unit(unit) else { continue };
-        let Some(made) = std::fs::metadata(&path).and_then(|m| m.modified()).ok() else { continue };
+        let Some(made) = std::fs::metadata(&path).and_then(|m| m.modified()).ok() else {
+            continue;
+        };
         let Ok(text) = std::fs::read_to_string(&path) else { continue };
         for source in sources_of(&text) {
             let file = if source.is_absolute() { source } else { gen_dir.join(source) };
@@ -379,7 +435,11 @@ pub(crate) fn newer_than_their_units(built: &Built, gen_dir: &Path) -> Vec<PathB
             if super::registry::is_registry_source(&file) {
                 continue;
             }
-            if std::fs::metadata(&file).ok().and_then(|m| changed_at(&m)).is_some_and(|at| at > made) {
+            if std::fs::metadata(&file)
+                .ok()
+                .and_then(|m| changed_at(&m))
+                .is_some_and(|at| at > made)
+            {
                 out.push(file);
             }
         }
@@ -403,16 +463,20 @@ fn build_script_info(file: &Path) -> Option<PathBuf> {
 /// Whether every file is, in this tree, what the library was built from, and every variable the
 /// build was given reads as it did.
 pub(crate) fn hold(deps: &[Dep], roots: &Roots) -> bool {
-    deps.iter().all(|dep| match dep.name.split_once(SEPARATOR) {
-        Some((ENV, key)) if !keeps_env(key) => true,
-        Some((ENV, key)) => {
-            let now = std::env::var_os(key);
-            env_digest(now.as_deref().map(|v| v.as_encoded_bytes())) == dep.digest
-        },
-        _ => roots
-            .locate(&dep.name)
-            .and_then(|path| std::fs::read(path).ok())
-            .is_some_and(|bytes| digest_bytes(&bytes) == dep.digest),
+    deps.iter().all(|dep| {
+        match dep.name.split_once(SEPARATOR) {
+            Some((ENV, key)) if !keeps_env(key) => true,
+            Some((ENV, key)) => {
+                let now = std::env::var_os(key);
+                env_digest(now.as_deref().map(|v| v.as_encoded_bytes())) == dep.digest
+            },
+            _ => {
+                roots
+                    .locate(&dep.name)
+                    .and_then(|path| std::fs::read(path).ok())
+                    .is_some_and(|bytes| digest_bytes(&bytes) == dep.digest)
+            },
+        }
     })
 }
 
@@ -432,7 +496,10 @@ pub(crate) fn decode(text: &str) -> Option<Vec<Dep>> {
     lines
         .map(|line| {
             let (digest, name) = line.split_once(SEPARATOR)?;
-            Some(Dep { name: name.to_string(), digest: digest.to_string() })
+            Some(Dep {
+                name:   name.to_string(),
+                digest: digest.to_string(),
+            })
         })
         .collect()
 }

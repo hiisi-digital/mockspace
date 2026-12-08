@@ -1,0 +1,5 @@
+warning: unused config key `build.fingerprint` in `.cargo/config.toml`
+   Compiling shapes-fixture v0.0.0 (shapes)
+    Finished `test` profile [unoptimized] target(s) in 0.07s
+     Running tests/e_noharness.rs (target/debug/deps/e_noharness-0d11d4aa7d216e4d)
+e_noharness main ran

@@ -25,6 +25,7 @@ mod bench_commit;
 mod bench_disasm;
 pub mod bench_docs;
 mod bench_migrate;
+mod bench_stream;
 pub mod bench_gen;
 mod bench_rev;
 mod bench_variants;

@@ -21,6 +21,12 @@
 //!
 //! So this runs all four, reports them separately, and fails if any fails.
 //!
+//! **The verb ends with one of four codes**, which the readiness report reads and nothing else
+//! does by message: 0 when every tree passed or stands, 1 when a tree failed its tests, 3 when
+//! there is no tree to test and 4 when it could not run at all. `--read-only` runs and selects as
+//! the verb does and writes no record another run selects by; what failed goes to
+//! `crate::suite::read_only`'s file under the target directory.
+//!
 //! **The benches tree is selected like the members.** Compiling every arm is the
 //! one expensive step here, so [`test_benches`] runs it only when its inputs
 //! moved since it last passed, or when asked, with `--benches` or with
@@ -60,9 +66,9 @@ use std::process::ExitCode;
 
 use crate::build_dir::{build_target_dir, may_pass_target_dir as may_share};
 use crate::config::Config;
-use crate::custom_lints::store::{self, Generated};
 use crate::entry::cargo_gate::workspace::{self, Located};
-use crate::entry::test_benches;
+use crate::entry::{test_benches, test_lints, test_route};
+use crate::suite::exit;
 
 /// One tree, its label, and where its manifest lives.
 struct Tree {
@@ -93,16 +99,15 @@ struct Tree {
 /// The command line as every cargo this builds is given it: what `crate::suite`
 /// reads is left out, ahead of a `--` (after it the words are the test
 /// binaries'), and a `--debug=<crate,...>` stands as the `-p` of each crate it
-/// names, since asking for a crate's symbols chooses it.
+/// names, since asking for a crate's symbols chooses it. The words are split by
+/// the table of flags, so a word a valued flag takes is that flag's and is kept.
 fn cargo_args(args: &[&str]) -> Vec<String> {
+    let words: Vec<String> = args.iter().map(|a| a.to_string()).collect();
     let mut out = Vec::new();
-    let mut after_separator = false;
-    for a in args {
-        if after_separator {
-            out.push(a.to_string());
-        } else if *a == "--" {
-            after_separator = true;
-            out.push(a.to_string());
+    for unit in crate::suite::flags::units(&words) {
+        let a = unit[0].as_str();
+        if a == "--" || unit.len() > 1 {
+            out.extend(unit.iter().cloned());
         } else if let Some(list) = a.strip_prefix("--debug=") {
             for n in list.split(',').map(str::trim).filter(|n| !n.is_empty()) {
                 out.push("-p".to_string());
@@ -115,8 +120,13 @@ fn cargo_args(args: &[&str]) -> Vec<String> {
     out
 }
 
-pub fn run(cfg: &Config, args: &[&str]) -> ExitCode {
+/// Run the tests of every tree. `copy` is the copy of the generated lint crate the load of this very
+/// run wrote (`custom_lints::copy`), or `None` where it wrote none.
+pub fn run(cfg: &Config, copy: Option<&Path>, args: &[&str]) -> ExitCode {
     let inv = crate::suite::args::parse(args);
+    if inv.read_only {
+        crate::suite::read_only::start(cfg);
+    }
     let owned = cargo_args(args);
     let args: Vec<&str> = owned.iter().map(String::as_str).collect();
     let args = args.as_slice();
@@ -215,39 +225,14 @@ pub fn run(cfg: &Config, args: &[&str]) -> ExitCode {
         println!("\nbenches : not run ({})", why.describe());
     }
 
-    // The generated lint crate, which exists only after something generates it.
-    // Not generated here: generating is the lint path's job and doing it from
-    // the test path would mean two places that know how.
-    //
-    // It is shared by every worktree of the repo at the same revs, and the last
-    // run to write it points it at its own sources, so it is tested only while
-    // it is still this worktree's. When another worktree has rewritten it the run
-    // fails rather than leaving the tree out: a green `mock test` that skipped
-    // the lints is indistinguishable from one that ran them.
-    let lints_gen = match lints_tree_for(store::generated_dir_of(&cfg.mock_dir)) {
-        Ok(Some(dir)) => {
-            trees.push(Tree {
-                what:     "lints",
-                dir:      dir.clone(),
-                because:  "generated outside the worktree, its own workspace, never a member",
-                own_root: true,
-                members:  false,
-                packages: Vec::new(),
-            });
-            Some(dir)
-        },
-        Ok(None) => {
-            eprintln!(
-                "note: the lint crate has not been generated for this worktree, so \
-                 `mock/lints/*.rs` tests are not in this run. `mock check` generates it."
-            );
-            None
-        },
-        Err(why) => {
-            eprintln!("mock test: {why}");
-            return ExitCode::FAILURE;
-        },
-    };
+    // The copy of the generated lint crate this run's own load wrote, in the hold of the key
+    // directory's lock. The shared crate is written by every run of every worktree, so it is never
+    // read here; a run that wrote no copy (no lint file, or an engine started without the
+    // launcher's dependency) says so and tests its other trees.
+    match lints_tree(copy) {
+        Some(tree) => trees.push(tree),
+        None => eprintln!("{}", test_lints::no_copy_note()),
+    }
 
     if !orphaned.is_empty() {
         eprintln!(
@@ -271,9 +256,36 @@ pub fn run(cfg: &Config, args: &[&str]) -> ExitCode {
     // in its place would run the root package of a manifest that is also one, and end green with
     // the members unrun, so the tree is left out and the run says so.
     let before = trees.len();
-    trees.retain(|t| !(t.members && every_member_excluded(&t.packages, &inv.packages, &inv.exclude)));
+    trees.retain(|t| {
+        !(t.members && every_member_excluded(&t.packages, &inv.packages, &inv.exclude))
+    });
     if trees.len() != before {
         eprintln!("mock test: every member was excluded and nothing of the members was run");
+    }
+
+    // A word only nextest reads goes to a nextest run and to no `cargo test`, which refuses
+    // it. Where no tree of the run is under nextest there is nowhere for it to go, and the run
+    // is refused before anything starts.
+    let words: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+    let nextest_words = test_route::nextest_only_words(&inv);
+    if !nextest_words.is_empty() {
+        let why = if inv.plain {
+            Some("`--plain` runs every tree under cargo test")
+        } else if !trees.iter().any(|t| t.members) {
+            Some("the run has no members tree")
+        } else if !crate::suite::nextest::installed(&cfg.mock_dir) {
+            Some("cargo-nextest is not installed")
+        } else {
+            None
+        };
+        if let Some(why) = why {
+            eprintln!(
+                "mock test: {} is read only by cargo-nextest, and no tree of this run is under it \
+                 ({why}), so nothing was run",
+                nextest_words.join(", ")
+            );
+            return exit::code(exit::COULD_NOT_RUN);
+        }
     }
 
     // A benches tree left out because it passed at these inputs is not an empty
@@ -287,10 +299,19 @@ pub fn run(cfg: &Config, args: &[&str]) -> ExitCode {
             "mock test: no tree to test under {}",
             cfg.mock_dir.display()
         );
-        return ExitCode::FAILURE;
+        return exit::code(exit::NOTHING_TO_TEST);
     }
 
     let mut failed = Vec::new();
+    // A tree the run could not start is not a tree that failed its tests: the verb then ends
+    // with the code for a run that could not run.
+    let mut could_not_run = false;
+    let fail = |failed: &mut Vec<String>, what: &str, dir: &Path| {
+        if inv.read_only {
+            crate::suite::read_only::add_tree(cfg, what, dir);
+        }
+        failed.push(format!("{what} at {}", dir.display()));
+    };
     // Counted rather than derived from `trees`, because the benches tree is
     // run below and is deliberately not in it. Reporting `trees.len()` said
     // `7 tree(s) green` on a run that tested eight, and `1 of 0` where the
@@ -308,8 +329,11 @@ pub fn run(cfg: &Config, args: &[&str]) -> ExitCode {
         if t.members
             && let Some(code) = crate::suite::run(cfg, &inv)
         {
-            if code != ExitCode::SUCCESS {
-                failed.push(format!("{} at {}", t.what, t.dir.display()));
+            if code == exit::code(exit::COULD_NOT_RUN) {
+                could_not_run = true;
+                fail(&mut failed, t.what, &t.dir);
+            } else if code != ExitCode::SUCCESS {
+                fail(&mut failed, t.what, &t.dir);
             }
             continue;
         }
@@ -319,40 +343,53 @@ pub fn run(cfg: &Config, args: &[&str]) -> ExitCode {
                 Ok(c) => c,
                 Err(e) => {
                     eprintln!("mock test: {e}");
-                    failed.push(format!("{} at {}", t.what, t.dir.display()));
+                    could_not_run = true;
+                    fail(&mut failed, t.what, &t.dir);
                     continue;
                 },
             }
         } else {
             None
         };
-        let named = with_members_named(&t.packages, &inv.packages, &inv.exclude, args);
+        // Under plain cargo the tree is given what cargo reads, and says what it was not.
+        let given = test_route::plain(&t.dir, t.members, &words);
+        for note in &given.notes {
+            println!("    ({note})");
+        }
+        let given: Vec<&str> = given.words.iter().map(String::as_str).collect();
+        let named = with_members_named(&t.packages, &inv.packages, &inv.exclude, &given);
         let named: Vec<&str> = named.iter().map(String::as_str).collect();
-        let ok = plain_command(
-            &t.dir,
-            redirect_for(t, shared.as_ref()),
-            cargo_config.as_deref(),
-            &named,
-        )
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false);
-        if ok && t.members {
-            crate::suite::plain_passed(cfg, &inv);
+        let ended = if t.what == test_lints::WHAT {
+            test_lints::run_copy(
+                &t.dir,
+                redirect_for(t, shared.as_ref()),
+                &named,
+                &mut std::io::stderr(),
+            )
+        } else {
+            how_it_ran(
+                plain_command(
+                    &t.dir,
+                    redirect_for(t, shared.as_ref()),
+                    cargo_config.as_deref(),
+                    &named,
+                )
+                .status(),
+                &t.dir,
+            )
+        };
+        match ended {
+            Ran::Passed => {
+                if t.members {
+                    crate::suite::plain_passed(cfg, &inv);
+                }
+            },
+            Ran::Failed => fail(&mut failed, t.what, &t.dir),
+            Ran::NotStarted => {
+                could_not_run = true;
+                fail(&mut failed, t.what, &t.dir);
+            },
         }
-        if !ok {
-            failed.push(format!("{} at {}", t.what, t.dir.display()));
-        }
-    }
-
-    // The lock is not held while the lints tree runs, since that would stop every
-    // peer's lint run for as long as the tests take. So whether a peer rewrote the
-    // crate under the run is asked afterwards, and the run is not green if one did.
-    if let Some(dir) = &lints_gen
-        && rewritten_during(dir, &store::generated_dir_of(&cfg.mock_dir))
-    {
-        eprintln!("mock test: {}", lint_crate_rewritten(dir));
-        failed.push(format!("lints at {}", dir.display()));
     }
 
     // Last, since building the members writes the workspace lockfile, which is
@@ -363,11 +400,25 @@ pub fn run(cfg: &Config, args: &[&str]) -> ExitCode {
         let before = test_benches::digest(&cfg.repo_root, &cfg.mock_dir, &bench_dir);
         println!("\n=== benches : {} ===", bench_dir.display());
         println!("    (compiled per arm with generated manifests, never a member)");
-        if crate::bench::cmd(cfg, &["test"]) != ExitCode::SUCCESS {
-            failed.push(format!("benches at {}", bench_dir.display()));
-        } else {
+        // `--release` and a profile the tree knows reach it, and nothing else of the line.
+        let given = test_route::bench(&bench_dir, &words);
+        for note in &given.notes {
+            println!("    ({note})");
+        }
+        let bench_args: Vec<&str> = given.words.iter().map(String::as_str).collect();
+        // A bench crate whose cargo could not be started is a tree that could not be started.
+        let ended = crate::bench::test_tree(cfg, &bench_args);
+        if ended == Ran::NotStarted {
+            could_not_run = true;
+        }
+        if ended != Ran::Passed {
+            fail(&mut failed, "benches", &bench_dir);
+        } else if !inv.read_only {
             let after = test_benches::digest(&cfg.repo_root, &cfg.mock_dir, &bench_dir);
-            if test_benches::recordable(before.as_deref(), after.as_deref())
+            // A pass in a profile of the caller's is not a pass of the benches as a bare run
+            // builds them, so it is not recorded as one.
+            if given.words.is_empty()
+                && test_benches::recordable(before.as_deref(), after.as_deref())
                 && let Some(d) = after
             {
                 test_benches::record_green(&cfg.mock_dir, &d);
@@ -387,7 +438,35 @@ pub fn run(cfg: &Config, args: &[&str]) -> ExitCode {
             "{}",
             test_benches::failure_summary(failed.len(), ran, skipped_benches)
         );
-        ExitCode::FAILURE
+        exit::code(if could_not_run { exit::COULD_NOT_RUN } else { exit::FAILED })
+    }
+}
+
+/// How a tree's `cargo test` ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Ran {
+    /// It ran and passed.
+    Passed,
+    /// It ran, and a test or the build failed.
+    Failed,
+    /// It never started, and the error of the start was said.
+    NotStarted,
+}
+
+/// Reads a tree's `cargo test` from what starting it gave. Where the start itself failed, the
+/// error is the start's and no test ran, so the tree could not be started; every status cargo
+/// ended with is a run.
+pub(crate) fn how_it_ran(status: std::io::Result<std::process::ExitStatus>, dir: &Path) -> Ran {
+    match status {
+        Ok(s) if s.success() => Ran::Passed,
+        Ok(_) => Ran::Failed,
+        Err(e) => {
+            eprintln!(
+                "mock test: cargo could not be started in {}: {e}",
+                dir.display()
+            );
+            Ran::NotStarted
+        },
     }
 }
 
@@ -448,7 +527,7 @@ fn with_members_named(
 /// come before `args`, so a `--` the caller passed still separates cargo's
 /// flags from the test binary's, and a `--config` of theirs comes later and
 /// wins.
-fn plain_command(
+pub(super) fn plain_command(
     dir: &Path,
     target_dir: Option<&PathBuf>,
     cargo_config: Option<&Path>,
@@ -460,6 +539,13 @@ fn plain_command(
     }
     if let Some(c) = cargo_config {
         cmd.arg("--config").arg(c);
+    }
+    // A failed binary does not stop the ones after it, as under nextest, unless the caller gave
+    // the word themselves: cargo refuses it twice. Before the caller's words, so a `--` of theirs
+    // still separates cargo's flags from the test binaries'.
+    let given = args.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+    if !crate::suite::flags::says_when_to_stop(crate::suite::flags::Runner::Cargo, &given) {
+        cmd.arg("--no-fail-fast");
     }
     cmd.args(args);
     cmd
@@ -598,17 +684,19 @@ fn members_tree(cfg: &Config) -> Option<Vec<String>> {
                 Some(Vec::new())
             }
         },
-        Located::Within(ws) => match crate::suite::graph::Graph::read(&cfg.mock_dir) {
-            Ok(graph) if graph.members.is_empty() => None,
-            Ok(graph) => Some(graph.members),
-            Err(e) if crate::entry::cargo_gate::diagnostic_is_no_members(&e) => None,
-            Err(e) => {
-                eprintln!(
-                    "note: {e}; the members of {} are run as cargo reads them",
-                    ws.display()
-                );
-                Some(Vec::new())
-            },
+        Located::Within(ws) => {
+            match crate::suite::graph::Graph::read(&cfg.mock_dir) {
+                Ok(graph) if graph.members.is_empty() => None,
+                Ok(graph) => Some(graph.members),
+                Err(e) if crate::entry::cargo_gate::diagnostic_is_no_members(&e) => None,
+                Err(e) => {
+                    eprintln!(
+                        "note: {e}; the members of {} are run as cargo reads them",
+                        ws.display()
+                    );
+                    Some(Vec::new())
+                },
+            }
         },
         Located::Outside(ws) => {
             eprintln!(
@@ -636,42 +724,16 @@ fn same_file(a: &Path, b: &Path) -> bool {
 #[path = "test_tests.rs"]
 mod tests;
 
-/// The lints tree this worktree may test, given where the shared crate stands.
-///
-/// `Ok(None)` is a crate never generated here, which is a note and not a
-/// failure. A crate another worktree has rewritten is an error: leaving the
-/// tree out would report green for a run that tested nothing of this worktree's
-/// lints.
-fn lints_tree_for(state: Generated) -> Result<Option<PathBuf>, String> {
-    match state {
-        Generated::Yours(dir) => Ok(Some(dir)),
-        Generated::Absent => Ok(None),
-        Generated::Taken {
-            dir,
-            owner,
-        } => Err(lint_crate_taken(&dir, &owner)),
-    }
-}
-
-fn lint_crate_taken(dir: &Path, owner: &str) -> String {
-    format!(
-        "the lint crate at {} was last written by {owner}, so it holds that worktree's lints \
-         and not this one's. Testing it would test theirs. Run `mock check` here to write it \
-         again, then run this again.",
-        dir.display()
-    )
-}
-
-/// Whether the crate at `dir` has stopped being this worktree's since the run began.
-fn rewritten_during(dir: &Path, now: &Generated) -> bool {
-    !matches!(now, Generated::Yours(d) if d == dir)
-}
-
-fn lint_crate_rewritten(dir: &Path) -> String {
-    format!(
-        "another worktree rewrote the lint crate at {} while its tests ran, so the result is \
-         not of this worktree's lints. Run `mock check` here to write it again, then run this \
-         again.",
-        dir.display()
-    )
+/// The lints tree of the copy this run wrote, or `None` where it wrote none.
+fn lints_tree(copy: Option<&Path>) -> Option<Tree> {
+    copy.map(|dir| {
+        Tree {
+            what:     test_lints::WHAT,
+            dir:      dir.to_path_buf(),
+            because:  test_lints::BECAUSE,
+            own_root: true,
+            members:  false,
+            packages: Vec::new(),
+        }
+    })
 }

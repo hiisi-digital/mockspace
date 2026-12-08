@@ -1,0 +1,14 @@
+[workspace]
+
+[package]
+name = "shapes-fixture"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# A test target with no libtest harness, which prints neither `running N tests`
+# nor `test result:`.
+[[test]]
+name = "e_noharness"
+path = "tests/e_noharness.rs"
+harness = false

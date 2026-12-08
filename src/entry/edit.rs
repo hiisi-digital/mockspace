@@ -26,21 +26,21 @@ use crate::config::Config;
 /// What to ask, of which edit.
 pub(crate) struct Request<'a> {
     /// The per-crate lint to ask.
-    pub lint:    &'a str,
+    pub lint:      &'a str,
     /// The file the edit lands in, absolute.
-    pub file:    &'a Path,
+    pub file:      &'a Path,
     /// Text that replaces `replacing` in the file, or the file's whole new text
     /// when `replacing` is `None`.
-    pub text:    String,
+    pub text:      String,
     /// The text an edit takes out, for the editing tools; absent for a write.
     pub replacing: Option<String>,
     /// Whether every occurrence of `replacing` goes, not only the first.
-    pub all:     bool,
+    pub all:       bool,
     /// A sequence of replacements (old, new, every occurrence) for a multi-edit tool, applied
     /// in order; when non-empty it is the edit and `replacing`, `text` and `all` are unused.
-    pub edits:   Vec<(String, String, bool)>,
+    pub edits:     Vec<(String, String, bool)>,
     /// Which gate's severities decide what blocks.
-    pub mode:    LintMode,
+    pub mode:      LintMode,
 }
 
 /// `old` replaced by `new` in `now`, or `None` when the tool would refuse the edit: `old`
@@ -150,7 +150,10 @@ fn gate_directories(src_dirs: &[std::path::PathBuf]) -> Vec<GateDir> {
             out.push((real, root.to_path_buf()));
         }
         let Ok(read) = std::fs::read_dir(root) else { continue };
-        for entry in read.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())) {
+        for entry in read
+            .flatten()
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        {
             if let Ok(real) = entry.path().canonicalize() {
                 out.push((real, entry.path()));
             }
@@ -169,7 +172,10 @@ fn gate_directories(src_dirs: &[std::path::PathBuf]) -> Vec<GateDir> {
 /// the path that exists is resolved, the rest is appended as spelled, since the file or its
 /// directories may be what the edit creates. A path that reaches none of the gate's
 /// directories comes back as it was.
-fn through_directory_links(path: &Path, src_dirs: &[std::path::PathBuf]) -> Vec<std::path::PathBuf> {
+fn through_directory_links(
+    path: &Path,
+    src_dirs: &[std::path::PathBuf],
+) -> Vec<std::path::PathBuf> {
     let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
         return vec![path.to_path_buf()];
     };
@@ -178,12 +184,14 @@ fn through_directory_links(path: &Path, src_dirs: &[std::path::PathBuf]) -> Vec<
     let real = loop {
         match probe.canonicalize() {
             Ok(real) => break real,
-            Err(_) => match (probe.parent(), probe.file_name()) {
-                (Some(up), Some(last)) => {
-                    rest.push(last.to_os_string());
-                    probe = up;
-                },
-                _ => return vec![path.to_path_buf()],
+            Err(_) => {
+                match (probe.parent(), probe.file_name()) {
+                    (Some(up), Some(last)) => {
+                        rest.push(last.to_os_string());
+                        probe = up;
+                    },
+                    _ => return vec![path.to_path_buf()],
+                }
             },
         }
     };
@@ -201,7 +209,11 @@ fn through_directory_links(path: &Path, src_dirs: &[std::path::PathBuf]) -> Vec<
     // file at every place it is linked.
     if rest.is_empty() {
         if let Ok(real_file) = path.canonicalize() {
-            places.extend(gate.iter().filter(|(r, p)| *r == real_file && p.is_file()).map(|(_, p)| p.clone()));
+            places.extend(
+                gate.iter()
+                    .filter(|(r, p)| *r == real_file && p.is_file())
+                    .map(|(_, p)| p.clone()),
+            );
         }
     }
     if places.is_empty() { vec![path.to_path_buf()] } else { places }
@@ -222,7 +234,10 @@ pub(crate) fn run(cfg: &Config, pack: &LintPack, req: &Request) -> ExitCode {
 /// lexically here, and a relative one is refused. A file reached through a link to a
 /// source directory is taken to the real directory, so both sides of the comparison are
 /// real paths.
-fn places_of(cfg: &Config, req: &Request) -> Option<(Vec<std::path::PathBuf>, Vec<std::path::PathBuf>)> {
+fn places_of(
+    cfg: &Config,
+    req: &Request,
+) -> Option<(Vec<std::path::PathBuf>, Vec<std::path::PathBuf>)> {
     let Some(file) = normalised(req.file) else {
         eprintln!(
             "mock check-edit: `{}` is not an absolute path, so no crate of this repository can be told from it.",
@@ -250,8 +265,14 @@ fn phase_gate_exit(cfg: &Config, req: &Request) -> u8 {
     let Some((src_dirs, places)) = places_of(cfg, req) else {
         return 2;
     };
-    let mock_dir = cfg.mock_dir.canonicalize().unwrap_or_else(|_| cfg.mock_dir.clone());
-    let repo_root = cfg.repo_root.canonicalize().unwrap_or_else(|_| cfg.repo_root.clone());
+    let mock_dir = cfg
+        .mock_dir
+        .canonicalize()
+        .unwrap_or_else(|_| cfg.mock_dir.clone());
+    let repo_root = cfg
+        .repo_root
+        .canonicalize()
+        .unwrap_or_else(|_| cfg.repo_root.clone());
     // One reading for the edit, so every place of it asks the repository once.
     let reading = mockspace_lint_rules::Reading::new(&repo_root);
     let view = reading.view();
@@ -272,7 +293,9 @@ fn phase_gate_exit(cfg: &Config, req: &Request) -> u8 {
             return 2;
         };
         let rel = rel.to_string_lossy().replace('\\', "/");
-        if !mockspace_lint_rules::changelist_required::admits_edit(&view, &mock_dir, &src_dirs, &rel, &text) {
+        if !mockspace_lint_rules::changelist_required::admits_edit(
+            &view, &mock_dir, &src_dirs, &rel, &text,
+        ) {
             eprintln!(
                 "`{rel}` would declare items, and source waits for the IMPL phase. Outside it a \
                  source file may carry only comments, module docs and inner attributes, which is \
@@ -286,7 +309,11 @@ fn phase_gate_exit(cfg: &Config, req: &Request) -> u8 {
 
 /// The status `run` exits with.
 fn exit_of(cfg: &Config, pack: &LintPack, req: &Request) -> u8 {
-    if req.lint == mockspace_lint_rules::Lint::name(&mockspace_lint_rules::changelist_required::ChangelistRequired) {
+    if req.lint
+        == mockspace_lint_rules::Lint::name(
+            &mockspace_lint_rules::changelist_required::ChangelistRequired,
+        )
+    {
         return phase_gate_exit(cfg, req);
     }
     let builtins = mockspace_lint_rules::all_lints();
@@ -295,7 +322,12 @@ fn exit_of(cfg: &Config, pack: &LintPack, req: &Request) -> u8 {
             .iter()
             .find(|l| l.name() == n)
             .map(|l| l.per_file())
-            .or_else(|| pack.crate_lints.iter().find(|l| l.name() == n).map(|l| l.per_file()))
+            .or_else(|| {
+                pack.crate_lints
+                    .iter()
+                    .find(|l| l.name() == n)
+                    .map(|l| l.per_file())
+            })
     };
     match named(req.lint) {
         None => {
@@ -320,7 +352,10 @@ fn exit_of(cfg: &Config, pack: &LintPack, req: &Request) -> u8 {
         return 2;
     };
 
-    let repo_root = cfg.repo_root.canonicalize().unwrap_or_else(|_| cfg.repo_root.clone());
+    let repo_root = cfg
+        .repo_root
+        .canonicalize()
+        .unwrap_or_else(|_| cfg.repo_root.clone());
 
     let crates = crate::parse::discover_crates_in(&src_dirs, &cfg.crate_prefix);
     // The gate lints a file once in every crate that reaches it, so the edit is refused when
@@ -348,7 +383,10 @@ fn exit_of(cfg: &Config, pack: &LintPack, req: &Request) -> u8 {
             // In no crate of this repository, so no lint here is about it.
             continue;
         };
-        for e in found.iter().filter(|e| e.severity.effective(req.mode) == Level::Error) {
+        for e in found
+            .iter()
+            .filter(|e| e.severity.effective(req.mode) == Level::Error)
+        {
             eprintln!("{e}");
             blocked = true;
         }
@@ -375,16 +413,25 @@ mod tests {
     #[test]
     fn a_write_is_the_text_itself() {
         let r = req("new", None, false);
-        assert_eq!(after(&r, || panic!("a write reads no file")).as_deref(), Some("new"));
+        assert_eq!(
+            after(&r, || panic!("a write reads no file")).as_deref(),
+            Some("new")
+        );
     }
 
     #[test]
     fn an_edit_replaces_the_first_occurrence_unless_all() {
         let disk = || Some("a b a".to_string());
-        assert_eq!(after(&req("X", Some("b"), false), disk).as_deref(), Some("a X a"));
+        assert_eq!(
+            after(&req("X", Some("b"), false), disk).as_deref(),
+            Some("a X a")
+        );
         // Ambiguous without `all`, as the tool itself refuses it.
         assert_eq!(after(&req("X", Some("a"), false), disk), None);
-        assert_eq!(after(&req("X", Some("a"), true), disk).as_deref(), Some("X b X"));
+        assert_eq!(
+            after(&req("X", Some("a"), true), disk).as_deref(),
+            Some("X b X")
+        );
     }
 
     #[test]
@@ -408,7 +455,10 @@ mod tests {
 
     #[test]
     fn an_edit_naming_text_the_file_lacks_has_no_after() {
-        assert_eq!(after(&req("X", Some("zzz"), false), || Some("a".into())), None);
+        assert_eq!(
+            after(&req("X", Some("zzz"), false), || Some("a".into())),
+            None
+        );
         assert_eq!(after(&req("X", Some("a"), false), || None), None);
         assert_eq!(after(&req("X", Some(""), false), || Some("a".into())), None);
     }

@@ -32,6 +32,7 @@ use mockspace_bench_harness::tree as bench_tree;
 
 use crate::bench_arms::{aligned, build_arm, run_rev_of};
 use crate::config::Config;
+use crate::entry::Ran;
 use crate::{bench_builds, bench_gen, bench_migrate, bench_rev, bench_variants};
 
 /// Splits one subcommand's argv into positional names and flags to
@@ -97,6 +98,72 @@ fn split_positional_and_flags<'a>(
     (positional, flags)
 }
 
+/// Splits the words of `mock bench test` into crate names and the flags given to
+/// cargo, by the one table of the flags of `cargo test` and `cargo nextest run`
+/// (`suite::flags`): a flag that takes a value takes the next word as it, as
+/// cargo reads it, the attached forms (`-j2`, `-pfoo`, `--test=x`) are one word,
+/// and a flag whose value is optional takes the next word only where it is not
+/// itself a flag. From a bare `--` on, every word is the test binaries'.
+fn split_cargo_words<'a>(args: &[&'a str]) -> (Vec<&'a str>, Vec<&'a str>) {
+    let owned: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+    let mut positional = Vec::new();
+    let mut flags = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == "--" {
+            flags.extend_from_slice(&args[i ..]);
+            break;
+        }
+        if args[i].starts_with('-') {
+            let w = crate::suite::flags::width(&owned, i);
+            flags.extend_from_slice(&args[i .. i + w]);
+            i += w;
+        } else {
+            positional.push(args[i]);
+            i += 1;
+        }
+    }
+    (positional, flags)
+}
+
+/// The `cargo test` of one bench crate: its manifest, the shared target directory where there
+/// is one, the caller's words, started in the crate's directory. It removes nothing from the
+/// environment, so a build limit set there (`CARGO_BUILD_JOBS`) or in cargo's configuration
+/// reaches it.
+fn bench_crate_test_command(
+    manifest: &Path,
+    target_dir: Option<&Path>,
+    extra: &[&str],
+    dir: &Path,
+) -> Command {
+    let mut cmd = Command::new("cargo");
+    cmd.arg("test").arg("--manifest-path").arg(manifest);
+    if let Some(dir) = target_dir {
+        cmd.arg("--target-dir").arg(dir);
+    }
+    cmd.args(extra);
+    cmd.current_dir(dir);
+    cmd
+}
+
+/// Runs `cargo test` with standard output and standard error on one pipe, so the
+/// text comes back in the order cargo and the test binaries wrote it, and says
+/// how it ended. The command holds the write ends until it is dropped, which is
+/// what lets the read end see the end of the stream.
+fn run_on_one_pipe(mut cmd: Command) -> std::io::Result<(std::process::ExitStatus, String)> {
+    use std::io::Read as _;
+    let (mut reader, writer) = std::io::pipe()?;
+    cmd.stdin(std::process::Stdio::null())
+        .stdout(writer.try_clone()?)
+        .stderr(writer);
+    let mut child = cmd.spawn()?;
+    drop(cmd);
+    let mut bytes = Vec::new();
+    reader.read_to_end(&mut bytes)?;
+    let status = child.wait()?;
+    Ok((status, String::from_utf8_lossy(&bytes).into_owned()))
+}
+
 /// One `mock bench` subcommand: its name and what runs it with the arguments
 /// after the name.
 type Subcommand = (&'static str, fn(&Config, &[&str]) -> ExitCode);
@@ -142,7 +209,12 @@ pub(crate) const HELP: &str = concat!(
     "  init     scaffold mock/benches/ in this consumer\n",
     "  run      build the arms and the generated driver, run the harness\n",
     "  report   render report.md for any run that has none\n",
-    "  test     run cargo test in every crate under the bench tree\n",
+    "  test     run cargo test in every crate under the bench tree:\n",
+    "           mock bench test [<crate> ...] [<cargo test flags>]\n",
+    "           a flag that takes a value takes the next word as it, and every\n",
+    "           cargo test is given --no-fail-fast unless you gave it; a binary\n",
+    "           that aborts, exits midway or ends with no `test result:` line is\n",
+    "           a failed binary, named, and its unreported tests count as aborted\n",
     "  list     list benches, sizes, and variants from bench.toml\n",
     "  add      scaffold a new variant crate: mock bench add <name>\n",
     "  disasm   write one function of one arm as a results artifact:\n",
@@ -266,10 +338,10 @@ fn describe_cargo_profile(extra: &[&str]) -> String {
     if cargo_args.iter().any(|e| *e == "--release" || *e == "-r") {
         return "cargo test --release, profile: release".to_string();
     }
-    if let Some(p) = cargo_args.iter().position(|e| *e == "--profile") {
-        if let Some(name) = cargo_args.get(p + 1) {
-            return format!("cargo test --profile {name}, profile: {name}");
-        }
+    if let Some(p) = cargo_args.iter().position(|e| *e == "--profile")
+        && let Some(name) = cargo_args.get(p + 1)
+    {
+        return format!("cargo test --profile {name}, profile: {name}");
     }
     if let Some(named) = cargo_args.iter().find_map(|e| e.strip_prefix("--profile=")) {
         return format!("cargo test --profile={named}, profile: {named}");
@@ -302,25 +374,51 @@ fn describe_cargo_profile(extra: &[&str]) -> String {
 /// refused, because that is indistinguishable from the driver-only
 /// invocation this command exists to replace.
 fn cmd_test(cfg: &Config, args: &[&str]) -> ExitCode {
+    match test_tree(cfg, args) {
+        Ran::Passed => ExitCode::SUCCESS,
+        Ran::Failed | Ran::NotStarted => ExitCode::FAILURE,
+    }
+}
+
+/// How the bench tree's tests ended, as `cmd_test` runs them: `mock test` reads a cargo that
+/// could not be started apart from a crate that failed, and `mock bench test` ends 1 on either.
+pub(crate) fn test_tree(cfg: &Config, args: &[&str]) -> Ran {
     let bench_dir = cfg.mock_dir.join("benches");
     if !bench_dir.exists() {
         eprintln!(
             "error: {} does not exist. Run `mock bench init` first.",
             bench_dir.display()
         );
-        return ExitCode::FAILURE;
+        return Ran::Failed;
     }
-    if let Err(code) = refuse_custom_runners(cfg, &bench_dir) {
-        return code;
+    if refuse_custom_runners(cfg, &bench_dir).is_err() {
+        return Ran::Failed;
     }
 
-    // `--profile <name>` takes its following token as its value, per
-    // split_positional_and_flags: without this, `mock bench test --profile
-    // bench` sent "bench" to the crate-name filter (matching nothing, or
-    // matching something the caller never named) instead of leaving it
-    // attached to `--profile`, the same class of bug `cmd_run` had with
-    // `--seed`.
-    let (filters, extra) = split_positional_and_flags(args, &["--profile"]);
+    // A flag that takes a value takes the next word as it, wherever it stands,
+    // by the one table of the flags of `cargo test`: without this `mock bench
+    // test --profile bench` sent "bench" to the crate-name filter, matching
+    // nothing or something the caller never named, and `--test <name>` left
+    // `--test` bare for cargo to refuse. Words only nextest reads are left out of
+    // a `cargo test` and named, as `mock test` does for its own.
+    let (filters, flags) = split_cargo_words(args);
+    let flags: Vec<String> = flags.iter().map(|f| f.to_string()).collect();
+    let routed = crate::suite::flags::for_cargo(&flags);
+    if !routed.left_out.is_empty() {
+        eprintln!(
+            "note: left out of cargo test, which does not read it: {}",
+            routed.left_out.join(", ")
+        );
+    }
+    let mut extra: Vec<&str> = routed.kept.iter().map(String::as_str).collect();
+    // A failed binary does not stop the ones after it, unless the caller gave
+    // the word themselves: cargo refuses it twice. Before the test binaries' own
+    // words, which follow a `--`.
+    if !crate::suite::flags::says_when_to_stop(crate::suite::flags::Runner::Cargo, &routed.kept) {
+        let at = extra.iter().position(|a| *a == "--").unwrap_or(extra.len());
+        extra.insert(at, "--no-fail-fast");
+    }
+    let extra = extra;
     let mut manifests = find_crate_manifests(&bench_dir);
 
     // The generated-driver shape has no committed manifest for an arm
@@ -345,7 +443,7 @@ fn cmd_test(cfg: &Config, args: &[&str]) -> ExitCode {
                         "error: generating a manifest for {}/arms/{}: {e}",
                         arm.bench, arm.arm
                     );
-                    return ExitCode::FAILURE;
+                    return Ran::Failed;
                 },
             };
             let gen_dir = bench_gen::arm_gen_dir(&cfg.mock_dir, arm);
@@ -354,7 +452,7 @@ fn cmd_test(cfg: &Config, args: &[&str]) -> ExitCode {
                     "error: generating a manifest for {}/arms/{}: {e}",
                     arm.bench, arm.arm
                 );
-                return ExitCode::FAILURE;
+                return Ran::Failed;
             }
             manifests.push(gen_dir.join("Cargo.toml"));
         }
@@ -371,7 +469,7 @@ fn cmd_test(cfg: &Config, args: &[&str]) -> ExitCode {
             "error: no Cargo.toml found under {}. There is nothing for `mock bench test` to run.",
             bench_dir.display()
         );
-        return ExitCode::FAILURE;
+        return Ran::Failed;
     }
 
     // A name that selects nothing is refused rather than ignored. The first
@@ -408,7 +506,7 @@ fn cmd_test(cfg: &Config, args: &[&str]) -> ExitCode {
                 filters,
                 available.join(", ")
             );
-            return ExitCode::FAILURE;
+            return Ran::Failed;
         }
         selected
     };
@@ -416,6 +514,7 @@ fn cmd_test(cfg: &Config, args: &[&str]) -> ExitCode {
     let mut total_passed = 0u64;
     let mut total_failed = 0u64;
     let mut total_ignored = 0u64;
+    let mut total_aborted = 0u64;
     let mut crates_with_tests = 0usize;
     let mut crates_failed: Vec<PathBuf> = Vec::new();
 
@@ -454,40 +553,54 @@ fn cmd_test(cfg: &Config, args: &[&str]) -> ExitCode {
         // regardless of buffering.
         eprintln!("running {rel}...");
 
-        let mut cmd = Command::new("cargo");
-        cmd.arg("test").arg("--manifest-path").arg(manifest);
-        if let Some(dir) = &target_dir {
-            cmd.arg("--target-dir").arg(dir);
-        }
-        for e in &extra {
-            cmd.arg(e);
-        }
-        let output = match cmd.current_dir(dir).output() {
+        let cmd = bench_crate_test_command(manifest, target_dir.as_deref(), &extra, dir);
+        // The start's own error is no run of the crate: no test ran, and the tree could not be
+        // started. A cargo that starts and then ends non-zero is a run, read below.
+        let (status, text) = match run_on_one_pipe(cmd) {
             Ok(o) => o,
             Err(e) => {
-                eprintln!("error: failed to run cargo test in {}: {e}", dir.display());
-                return ExitCode::FAILURE;
+                eprintln!(
+                    "error: cargo could not be started in {}: {e}",
+                    dir.display()
+                );
+                return Ran::NotStarted;
             },
         };
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let (passed, failed, ignored) = parse_test_result_lines(&stdout);
+        let read = crate::bench_stream::read(&text);
+        let (passed, failed, ignored, aborted) =
+            (read.passed, read.failed, read.ignored, read.aborted);
         total_passed += passed;
         total_failed += failed;
         total_ignored += ignored;
-        if passed > 0 || failed > 0 || ignored > 0 {
+        total_aborted += aborted;
+        if read.carries_tests() {
             crates_with_tests += 1;
         }
-        if output.status.success() {
-            println!("ok    {rel}  {passed} passed, {failed} failed, {ignored} ignored");
+        // A crate fails where a binary of it failed, whatever cargo's own exit
+        // says (a binary that ends the process with code 0 leaves cargo green),
+        // or where cargo fails in a way no section shows.
+        let counts =
+            format!("{passed} passed, {failed} failed, {ignored} ignored, {aborted} aborted");
+        if status.success() && read.binaries.is_empty() {
+            println!("ok    {rel}  {counts}");
         } else {
-            println!("FAIL  {rel}  {passed} passed, {failed} failed, {ignored} ignored");
-            crates_failed.push(manifest.clone());
-            if !stdout.trim().is_empty() {
-                eprintln!("{stdout}");
+            // Cargo's own status is said where it failed, which is all there is to say of a
+            // build that does not compile and no section shows.
+            let cargo = if status.success() {
+                String::new()
+            } else {
+                format!("  (cargo test ended with {status})")
+            };
+            println!("FAIL  {rel}  {counts}{cargo}");
+            for b in &read.binaries {
+                println!(
+                    "      failed binary {}: {}, {} test(s) aborted",
+                    b.target, b.ended, b.aborted
+                );
             }
-            if !stderr.trim().is_empty() {
-                eprintln!("{stderr}");
+            crates_failed.push(manifest.clone());
+            if !text.trim().is_empty() {
+                eprintln!("{text}");
             }
         }
     }
@@ -498,7 +611,7 @@ fn cmd_test(cfg: &Config, args: &[&str]) -> ExitCode {
     // handed only the number cannot tell which was run, and a panel in this
     // workspace retired a true figure on exactly that ambiguity.
     println!(
-        "\n{} crates, {crates_with_tests} carrying tests, {total_passed} passed, {total_failed} failed, {total_ignored} ignored  [{}]",
+        "\n{} crates, {crates_with_tests} carrying tests, {total_passed} passed, {total_failed} failed, {total_ignored} ignored, {total_aborted} aborted  [{}]",
         manifests.len(),
         describe_cargo_profile(&extra)
     );
@@ -509,7 +622,7 @@ fn cmd_test(cfg: &Config, args: &[&str]) -> ExitCode {
             crates_failed.len(),
             manifests.len()
         );
-        return ExitCode::FAILURE;
+        return Ran::Failed;
     }
 
     if crates_with_tests == 0 {
@@ -517,10 +630,10 @@ fn cmd_test(cfg: &Config, args: &[&str]) -> ExitCode {
             "error: {} crates were found and built, and none of them carries a single test. Either the tree genuinely has no test coverage, in which case this is the honest answer `cargo test` at the tree root was hiding, or the discovery above missed something; either way this is not a state to report as a pass.",
             manifests.len()
         );
-        return ExitCode::FAILURE;
+        return Ran::Failed;
     }
 
-    ExitCode::SUCCESS
+    Ran::Passed
 }
 
 /// The `--target-dir` `mock bench test` passes every crate it builds: the mock
@@ -605,7 +718,7 @@ fn find_crate_manifests(dir: &Path) -> Vec<PathBuf> {
 /// text rather than `--format json` because the unstable json output would
 /// add a nightly-only dependency this command does not otherwise need, and
 /// the line format is `cargo`'s own stable, documented summary line.
-fn parse_test_result_lines(stdout: &str) -> (u64, u64, u64) {
+pub(crate) fn parse_test_result_lines(stdout: &str) -> (u64, u64, u64) {
     let mut passed = 0u64;
     let mut failed = 0u64;
     let mut ignored = 0u64;
@@ -716,7 +829,12 @@ fn build_variants(bench_dir: &Path, names: &[&str], profile: &[String]) -> Resul
         }
         for b in plan.builds_of(&dir) {
             eprintln!("  building variant {}...", path.display());
-            cargo_build_at(&manifest, &format!("variant {}", path.display()), profile, b.target_dir.as_deref())?;
+            cargo_build_at(
+                &manifest,
+                &format!("variant {}", path.display()),
+                profile,
+                b.target_dir.as_deref(),
+            )?;
         }
     }
     Ok(())
@@ -787,7 +905,11 @@ fn profile_env_value<'a>(flags: impl IntoIterator<Item = &'a str>) -> String {
 /// One function so the profile cannot be passed on one build and forgotten
 /// on another, and so a test can assert the flags are present without
 /// spawning cargo.
-fn build_argv(manifest: &Path, profile: &[String], target_dir: Option<&Path>) -> Vec<std::ffi::OsString> {
+fn build_argv(
+    manifest: &Path,
+    profile: &[String],
+    target_dir: Option<&Path>,
+) -> Vec<std::ffi::OsString> {
     let mut argv: Vec<std::ffi::OsString> =
         ["build", "--release", "--message-format=json-render-diagnostics"]
             .iter()
@@ -921,17 +1043,17 @@ fn run_generated(
             .copied()
             .filter(|n| plan.manifest.nested.get(*n).is_none() && !n.contains('/'))
             .collect();
-        if names.is_empty() || !root_names.is_empty() {
-            if let Err(e) = build_variants(bench_dir, &root_names, &profile) {
-                eprintln!("error: {e}");
-                return ExitCode::FAILURE;
-            }
+        if (names.is_empty() || !root_names.is_empty())
+            && let Err(e) = build_variants(bench_dir, &root_names, &profile)
+        {
+            eprintln!("error: {e}");
+            return ExitCode::FAILURE;
         }
         for member in &plan.flat_members {
-            if let Some(w) = &wanted {
-                if !w.iter().any(|n| n == member) {
-                    continue;
-                }
+            if let Some(w) = &wanted
+                && !w.iter().any(|n| n == member)
+            {
+                continue;
             }
             if let Err(e) = build_variants(&bench_dir.join(member), &[], &profile) {
                 eprintln!("error: {e}");
@@ -948,13 +1070,15 @@ fn run_generated(
             .canonicalize()
             .unwrap_or_else(|_| hooks_lib.clone())
     });
-    let cargo_toml = match bench_gen::driver_cargo_toml(&dep, &plan.support, &bench_gen::driver_name(bench_dir)) {
-        Ok(t) => t,
-        Err(e) => {
-            eprintln!("error: {e}");
-            return ExitCode::FAILURE;
-        },
-    };
+    let cargo_toml =
+        match bench_gen::driver_cargo_toml(&dep, &plan.support, &bench_gen::driver_name(bench_dir))
+        {
+            Ok(t) => t,
+            Err(e) => {
+                eprintln!("error: {e}");
+                return ExitCode::FAILURE;
+            },
+        };
     let main_rs = match bench_gen::driver_main_source(&plan.manifest, hooks_lib.as_deref()) {
         Ok(m) => m,
         Err(e) => {
@@ -1003,7 +1127,9 @@ fn run_generated(
         mockspace_bench_harness::harness::BUILD_PROFILE_ENV,
         profile_env_value(profile.iter().map(String::as_str)),
     );
-    if let Some(commit) = crate::bench_commit::commit_marked(&cfg.repo_root, &cfg.mock_dir, bench_dir) {
+    if let Some(commit) =
+        crate::bench_commit::commit_marked(&cfg.repo_root, &cfg.mock_dir, bench_dir)
+    {
         cmd.env(crate::bench_commit::COMMIT_ENV, commit);
     }
     for n in names {
@@ -1489,6 +1615,40 @@ mod tests {
 
     use super::*;
 
+    /// A build limit set in the environment or in cargo's configuration reaches the cargo a
+    /// bench crate is tested with: the command changes no variable of the environment it is
+    /// given, so `CARGO_BUILD_JOBS` and the configuration `CARGO_HOME` and `HOME` lead to stay.
+    #[test]
+    fn the_cargo_a_bench_crate_is_tested_with_keeps_the_build_limit() {
+        let cmd = bench_crate_test_command(
+            Path::new("/w/arms/a/Cargo.toml"),
+            Some(Path::new("/w/target/mockspace-test")),
+            &["--no-fail-fast", "--", "--nocapture"],
+            Path::new("/w/arms/a"),
+        );
+        assert_eq!(cmd.get_program(), "cargo");
+        assert_eq!(
+            cmd.get_envs().count(),
+            0,
+            "no variable is set or removed: {:?}",
+            cmd.get_envs().collect::<Vec<_>>()
+        );
+        let args: Vec<_> = cmd
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(args, [
+            "test",
+            "--manifest-path",
+            "/w/arms/a/Cargo.toml",
+            "--target-dir",
+            "/w/target/mockspace-test",
+            "--no-fail-fast",
+            "--",
+            "--nocapture"
+        ]);
+    }
+
     /// The bench crates build into the target directory the machine chose, and
     /// into the mock directory's own `target/` only where nothing chose, the one
     /// `mock bench run` builds in. A second build tree is several gigabytes on a
@@ -1776,7 +1936,10 @@ mod tests {
         std::fs::create_dir_all(bench_dir.join("hash/arms/fnv/src")).unwrap();
         std::fs::write(bench_dir.join("hash/arms/fnv/src/lib.rs"), "#![no_std]\n").unwrap();
         let cfg = Config::from_dir(&root);
-        assert!(refuse_custom_runners(&cfg, &bench_dir).is_ok(), "the control: a tree the generated driver runs");
+        assert!(
+            refuse_custom_runners(&cfg, &bench_dir).is_ok(),
+            "the control: a tree the generated driver runs"
+        );
 
         std::fs::write(
             bench_dir.join("Cargo.toml"),
@@ -1784,7 +1947,10 @@ mod tests {
         )
         .unwrap();
         std::fs::write(bench_dir.join("src/main.rs"), "fn main() {}\n").unwrap();
-        assert!(refuse_custom_runners(&cfg, &bench_dir).is_err(), "a root driver crate");
+        assert!(
+            refuse_custom_runners(&cfg, &bench_dir).is_err(),
+            "a root driver crate"
+        );
         std::fs::remove_dir_all(&root).ok();
     }
 
@@ -1843,6 +2009,75 @@ mod tests {
         let (pos, flags) = split_positional_and_flags(&["--seed"], &["--seed"]);
         assert!(pos.is_empty());
         assert_eq!(flags, vec!["--seed"]);
+    }
+
+    /// Over every flag of the table that takes a value, written as two words, as
+    /// one with `=` and, for a short one, attached, the value stays with its flag
+    /// and no crate is named by it. A name beside it is still a name.
+    #[test]
+    fn a_value_flags_value_is_never_a_crate_name() {
+        use crate::suite::flags::{Arity, Runner, TABLE, arity};
+        let mut checked = 0;
+        for row in TABLE {
+            let Some(a) = arity(Runner::Cargo, row.flag) else { continue };
+            if a == Arity::Bare {
+                continue;
+            }
+            checked += 1;
+            let flag = row.flag;
+            let (pos, flags) = split_cargo_words(&[flag, "value", "some-crate"]);
+            assert_eq!(flags, vec![flag, "value"], "{flag} value");
+            assert_eq!(
+                pos,
+                vec!["some-crate"],
+                "{flag} value: only the crate is a name"
+            );
+            let eq = format!("{flag}=value");
+            let (pos, flags) = split_cargo_words(&[eq.as_str(), "some-crate"]);
+            assert_eq!(
+                (pos, flags),
+                (vec!["some-crate"], vec![eq.as_str()]),
+                "{eq}"
+            );
+            if !flag.starts_with("--") {
+                for attached in [format!("{flag}value"), format!("{flag}=2")] {
+                    let (pos, flags) = split_cargo_words(&[attached.as_str(), "some-crate"]);
+                    assert_eq!(
+                        (pos, flags),
+                        (vec!["some-crate"], vec![attached.as_str()]),
+                        "{attached}"
+                    );
+                }
+            }
+        }
+        assert!(
+            checked > 15,
+            "the table has the flags of cargo that take a value: {checked}"
+        );
+        // A flag whose value is optional: the word after it is its value where it
+        // is not a flag, and where none follows, or a flag does, it stands alone
+        // and cargo's own refusal of a bare one reaches the caller.
+        let (pos, flags) = split_cargo_words(&["--test", "b_after", "crate-name"]);
+        assert_eq!(
+            (pos, flags),
+            (vec!["crate-name"], vec!["--test", "b_after"])
+        );
+        let (pos, flags) = split_cargo_words(&["--test", "--no-fail-fast", "crate-name"]);
+        assert_eq!(
+            (pos, flags),
+            (vec!["crate-name"], vec!["--test", "--no-fail-fast"])
+        );
+        let (pos, flags) = split_cargo_words(&["crate-name", "--test"]);
+        assert_eq!((pos, flags), (vec!["crate-name"], vec!["--test"]));
+        // After `--` every word is the test binaries'.
+        let (pos, flags) = split_cargo_words(&["crate-name", "--", "--test", "x", "y"]);
+        assert_eq!(
+            (pos, flags),
+            (vec!["crate-name"], vec!["--", "--test", "x", "y"])
+        );
+        // `-j` is two meanings, both valued.
+        let (pos, flags) = split_cargo_words(&["-j", "4", "crate-name"]);
+        assert_eq!((pos, flags), (vec!["crate-name"], vec!["-j", "4"]));
     }
 
     /// Everything after a bare `--` is a flag argument (libtest's own
@@ -2124,10 +2359,11 @@ mod tests {
     /// and never reached a command.
     #[test]
     fn the_build_argv_carries_the_profile_and_the_json_format() {
-        let argv: Vec<String> = build_argv(Path::new("/x/Cargo.toml"), &profile_args_for(None), None)
-            .iter()
-            .map(|a| a.to_string_lossy().into_owned())
-            .collect();
+        let argv: Vec<String> =
+            build_argv(Path::new("/x/Cargo.toml"), &profile_args_for(None), None)
+                .iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
         for expected in [
             "profile.release.opt-level=3",
             "profile.release.lto=\"fat\"",
@@ -2201,10 +2437,11 @@ mod tests {
     /// must not be reported as present, or the assertion is vacuous.
     #[test]
     fn the_build_argv_does_not_carry_a_profile_setting_we_never_pass() {
-        let argv: Vec<String> = build_argv(Path::new("/x/Cargo.toml"), &profile_args_for(None), None)
-            .iter()
-            .map(|a| a.to_string_lossy().into_owned())
-            .collect();
+        let argv: Vec<String> =
+            build_argv(Path::new("/x/Cargo.toml"), &profile_args_for(None), None)
+                .iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
         assert!(!argv.iter().any(|a| a.contains("panic=abort")));
     }
 

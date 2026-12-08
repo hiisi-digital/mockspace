@@ -250,7 +250,11 @@ fn generated(mock_dir: &Path, bench_dir: &Path) -> Vec<Generated> {
             });
         }
     }
-    if let Ok(text) = crate::bench_gen::driver_cargo_toml(&dep, &plan.support, &crate::bench_gen::driver_name(bench_dir)) {
+    if let Ok(text) = crate::bench_gen::driver_cargo_toml(
+        &dep,
+        &plan.support,
+        &crate::bench_gen::driver_name(bench_dir),
+    ) {
         out.push(Generated {
             dir: Some(crate::bench_gen::driver_gen_dir(mock_dir)),
             label: "generated/driver/Cargo.toml".to_string(),

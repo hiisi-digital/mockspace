@@ -1,0 +1,13 @@
+[workspace]
+
+[package]
+name = "share-two"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+fnv = "=1.0.7"
+
+[profile.dev]
+codegen-units = 7

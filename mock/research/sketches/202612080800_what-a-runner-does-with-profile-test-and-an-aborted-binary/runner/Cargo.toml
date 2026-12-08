@@ -1,0 +1,13 @@
+[workspace]
+
+[package]
+name = "runner-fixture"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# A profile of the consumer's own, which cargo knows by name and nextest knows
+# nothing of.
+[profile.dev-nda]
+inherits = "dev"
+debug = false

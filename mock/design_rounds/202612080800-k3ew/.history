@@ -1,0 +1,50 @@
+47c42b6 chore: lock src changelist 202612080800-k3ew
+20be5e3 docs: say the conditions the bench change folds into chains
+ca4f327 test: say where nextest is absent past the harness capture
+483e505 docs: bring the source changelist to the moved trees and codes
+6f7a02d test: read what the lints tree says of a copy with no lock
+ecc58af test: hold the members whose nextest cannot be started
+7cd24d6 chore: format the suite's modules by the repository's config
+3bca4ea fix: name the code of no matching member where the codes are named
+514fddc chore: format the entry modules by the repository's config
+cc642d8 fix: tell a bench crate whose cargo cannot start from a failed one
+9763af0 test: hold a bench tree whose cargo cannot be started
+186cb0b chore: format the lint crate's modules by the repository's config
+198a766 fix: remove every git variable from what the report starts
+6935ed7 test: hold that no variable of the git family reaches the report
+ca39160 docs: bring the source changelist to the tree of the test verbs
+fbbb1ed fix: name the code of no matching member and show the absent nextest
+3a7283d fix: split the test verb's words by the table and read one read-only
+c3ba6fa test: hold that the test verb's own words are split by the table
+52e7ded docs: bring the help and the lint copy's message to the lint crate copy
+895a109 test: make the tests of the copy, the row and the build limit fail
+73a00b3 test: hold the benches record in the test of the tree left as found
+b41bc7e fix: end mock test with four where a tree's cargo cannot be started
+70b0d04 test: hold that a tree whose cargo cannot start ends mock test in four
+d6db5db fix: end mock test with four where a maker tool fails before the trees
+ac3409e test: hold that a failing maker tool ends mock test with four
+2d3408c fix: keep the caller's git connection in the report's verb
+dda6505 test: hold that the caller's git connection reaches the report's verb
+4062fd8 fix: empty the file of failures before the tests row starts the verb
+6beb735 test: hold that the tests row names no earlier report's failures
+1408cb0 test: scrub the ambient environment in the new end-to-end files
+b4e4b5b docs: say the codes, the read-only mode and the report row in help
+2ff196e test: cover the tests row of the report and the codes of mock test
+ee5f643 feat: end mock test with four codes and add its read-only mode
+7c7bee4 docs: bring the source changelist to the flags and stream reader
+6a9b347 feat: route the flags of mock test to the trees that read them
+881458e feat: read mock bench test as one stream and count aborted binaries
+5350828 feat: add the table of test flags and read the profile as cargo's
+fceb996 test: cover the flags and aborted binaries of the test verbs
+99b89bb research: add the findings of the peer and one-pipe probes
+effa7e4 docs: reword a readiness topic sentence that named a ticket
+7700a05 feat: test the worktree's own copy of the lint crate, locked
+0bf597b test: cover the lint crate copy a test run reads
+50dadd4 test: hold a test run open while a peer worktree writes lints
+79c325d docs: state what the second sketch showed in the source changelist
+63846d3 research: probe a peer rewriting the lint crate and one-pipe shapes
+65e73f1 docs: add the source changelist of the test and check round
+e4edd5a chore: lock doc changelist 202612080800-k3ew
+b3514f8 docs: revise the design of the test verbs and the report
+9eafc9f chore: unlock doc changelist 202612080800-k3ew
+b637786 research: probe unfinished binaries and shared dependencies

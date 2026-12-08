@@ -1,0 +1,11 @@
+$ (cd mock/research/sketches/202612080800_what-a-runner-does-with-profile-test-and-an-aborted-binary/shapes && env SKETCH_EXIT=0 cargo nextest run --offline --no-fail-fast --test d_exits)
+--- stdout ---
+--- stderr ---
+    Finished `test` profile [unoptimized] target(s) in 0.01s
+────────────
+ Nextest run ID 847530c5-f4f0-4ea4-b27b-463dd46fb152 with nextest profile: default
+    Starting 1 test across 1 binary
+        PASS [   0.005s] (1/1) shapes-fixture::d_exits exits_with_the_code_asked_for
+────────────
+     Summary [   0.007s] 1 test run: 1 passed, 0 skipped
+exit=0

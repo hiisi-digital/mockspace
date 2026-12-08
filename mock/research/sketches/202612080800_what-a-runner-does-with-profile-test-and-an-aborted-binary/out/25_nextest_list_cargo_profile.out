@@ -1,0 +1,6 @@
+$ (cd runner && cargo nextest list --offline --cargo-profile dev-nda)
+    Finished `dev-nda` profile [unoptimized] target(s) in 0.01s
+runner-fixture::a_aborts aborts_when_asked
+runner-fixture::b_passes passes
+runner-fixture::b_passes passes_again
+exit=0

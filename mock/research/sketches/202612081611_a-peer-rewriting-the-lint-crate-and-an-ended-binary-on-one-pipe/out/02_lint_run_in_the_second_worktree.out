@@ -1,0 +1,19 @@
+$ (cd fixture-second && cargo mock --lint-only)
+   Compiling mockspace-lints-c6132db07df44d54 v0.0.0 (target/mockspace-lints/c6132db07df44d54)
+    Finished `release` profile [optimized] target(s) in 0.13s
+--- cargo check skipped (lint-only mode) ---
+--- parsing crates ---
+--- running lints ---
+--- registry ---
+  generated 2 schema files
+  0 rows across 0 namespaces
+
+--- lint warnings (1) ---
+  [no-empty-crate] m1:1: [warn] crate `m1` has no type, trait, function, or macro definitions: populate it or remove it from the workspace
+  all lints passed
+--- lint-only mode, skipping generation ---
+exit=0
+key directory owner: scratch/fixture-second/mock/.
+lint files its src/lib.rs names:
+path = "scratch/fixture-second/mock/./lints/probe_check.rs"
+copy of the crate in the worktree: duplicate-tools shared-dir 

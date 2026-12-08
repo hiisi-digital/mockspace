@@ -1,0 +1,7 @@
+$ grep -n '\[<' out/80_cargo_test_help.out
+27:  -p, --package [<SPEC>]  Package to run tests for
+35:      --bin [<NAME>]      Test only the specified binary
+37:      --example [<NAME>]  Test only the specified example
+39:      --test [<NAME>]     Test only the specified test target
+41:      --bench [<NAME>]    Test only the specified bench target
+54:      --target [<TRIPLE>]       Build for the target triple

@@ -1,0 +1,15 @@
+$ (cd mock/research/sketches/202612080800_what-a-runner-does-with-profile-test-and-an-aborted-binary/shapes && env SKETCH_EXIT=3 cargo test --offline --no-fail-fast --test d_exits)
+--- stdout ---
+
+running 1 test
+--- stderr ---
+    Finished `test` profile [unoptimized] target(s) in 0.01s
+     Running tests/d_exits.rs (target/debug/deps/d_exits-5d7736f092388264)
+error: test failed, to rerun pass `--test d_exits`
+
+Caused by:
+  process didn't exit successfully: `target/debug/deps/d_exits-5d7736f092388264` (exit status: 3)
+note: test exited abnormally; to see the full output pass --no-capture to the harness.
+error: 1 target failed:
+    `--test d_exits`
+exit=101

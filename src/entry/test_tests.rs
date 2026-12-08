@@ -221,13 +221,14 @@ fn a_plain_run_gets_the_generated_config_before_the_callers_flags() {
         "/t",
         "--config",
         "/w/mock/target/state/cargo.toml",
+        "--no-fail-fast",
         "--config",
         "x=1",
         "--",
         "--nocapture"
     ]);
     let without = argv(&plain_command(Path::new("."), None, None, &["--release"]));
-    assert_eq!(without, ["test", "--release"]);
+    assert_eq!(without, ["test", "--no-fail-fast", "--release"]);
 }
 
 fn words(a: &[&str]) -> Vec<String> {
@@ -242,6 +243,24 @@ fn the_flags_the_suite_reads_are_not_passed_to_cargo() {
         words(&["--full", "--debug", "--no-debug", "--features", "x", "--plain"]),
         ["--features", "x"]
     );
+}
+
+/// A word a valued flag of the table takes is that flag's value, so cargo is given it, and a word
+/// after `--` is the test binaries', so they are given it: the verb reads neither as its own.
+#[test]
+fn a_value_and_a_word_after_the_separator_are_not_the_verbs() {
+    assert_eq!(words(&["--features", "--plain", "--full"]), [
+        "--features",
+        "--plain"
+    ]);
+    assert_eq!(words(&["--target-dir", "--read-only"]), [
+        "--target-dir",
+        "--read-only"
+    ]);
+    assert_eq!(words(&["--read-only", "--", "--read-only"]), [
+        "--",
+        "--read-only"
+    ]);
 }
 
 /// Asking for a crate's symbols chooses it, which cargo is told as `-p`: a
@@ -267,52 +286,153 @@ fn the_words_after_the_separator_are_left_alone() {
     );
 }
 
-// --- the generated lint crate, which another worktree can rewrite --------------
+// --- the copy of the generated lint crate, which this run's own load wrote -------
 
 #[test]
-fn a_lint_crate_this_worktree_wrote_is_a_tree_to_test() {
-    let dir = PathBuf::from("/store/0123456789abcdef");
-    assert_eq!(lints_tree_for(Generated::Yours(dir.clone())), Ok(Some(dir)));
-}
-
-#[test]
-fn a_lint_crate_never_written_here_is_a_note_and_not_a_failure() {
-    assert_eq!(lints_tree_for(Generated::Absent), Ok(None));
-}
-
-/// The case this exists for. Leaving the tree out would exit 0 having tested
-/// nothing of this worktree's lints, so it is an error that says whose they are
-/// and what to run.
-#[test]
-fn a_lint_crate_another_worktree_rewrote_fails_the_run_and_says_whose_it_holds() {
-    let err = lints_tree_for(Generated::Taken {
-        dir:   PathBuf::from("/store/0123456789abcdef"),
-        owner: "/work/other/mock".to_string(),
-    })
-    .unwrap_err();
-    assert!(err.contains("/work/other/mock"), "{err}");
-    assert!(err.contains("/store/0123456789abcdef"), "{err}");
-    assert!(err.contains("mock check"), "{err}");
-}
-
-#[test]
-fn a_crate_rewritten_during_the_run_is_noticed_and_one_left_alone_is_not() {
-    let dir = PathBuf::from("/store/0123456789abcdef");
+fn a_copy_this_worktree_wrote_is_a_tree_to_test() {
+    let dir = PathBuf::from("/work/mock/target/mockspace-lints/crate");
+    let tree = lints_tree(Some(&dir)).expect("a copy is a tree");
+    assert_eq!(tree.dir, dir);
+    assert_eq!(tree.what, "lints");
+    // its own cargo root, so it is built into the shared target directory and is no member
+    assert!(tree.own_root);
+    assert!(!tree.members);
+    assert!(tree.packages.is_empty());
     assert!(
-        !rewritten_during(&dir, &Generated::Yours(dir.clone())),
-        "the control"
+        redirect_for(&tree, Some(&PathBuf::from("/shared"))).is_some(),
+        "the copy joins the shared target directory of the trees that are their own root"
     );
-    assert!(rewritten_during(&dir, &Generated::Taken {
-        dir:   dir.clone(),
-        owner: "/work/other/mock".to_string(),
-    }));
-    // removed under the run, which is no longer this worktree's either
-    assert!(rewritten_during(&dir, &Generated::Absent));
-    // and pointing at another key altogether
-    assert!(rewritten_during(
-        &dir,
-        &Generated::Yours(PathBuf::from("/store/other"))
-    ));
+}
+
+#[test]
+fn a_worktree_with_no_copy_says_so_and_tests_its_other_trees() {
+    assert!(
+        lints_tree(None).is_none(),
+        "no copy, no lints tree and no failure"
+    );
+    let note = test_lints::no_copy_note();
+    assert!(note.contains("wrote no copy"), "{note}");
+    assert!(note.contains("tests are not in this run"), "{note}");
+    assert!(note.contains("launcher"), "{note}");
+}
+
+fn args_of(cmd: &std::process::Command) -> Vec<String> {
+    cmd.get_args()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect()
+}
+
+#[test]
+fn the_copy_is_tested_with_the_locked_flag() {
+    let dir = PathBuf::from("/work/mock/target/mockspace-lints/crate");
+    let shared = PathBuf::from("/shared");
+    let at = |words: &[String], what: &str| {
+        words
+            .iter()
+            .position(|w| w == what)
+            .unwrap_or_else(|| panic!("no `{what}` in {words:?}"))
+    };
+
+    let plain = args_of(&test_lints::lints_command(&dir, Some(&shared), &[
+        "--release",
+    ]));
+    assert!(at(&plain, "test") < at(&plain, "--locked"), "{plain:?}");
+    assert!(
+        at(&plain, "--locked") < at(&plain, "--release"),
+        "{plain:?}"
+    );
+    assert!(
+        at(&plain, "--target-dir") < at(&plain, "--locked"),
+        "{plain:?}"
+    );
+
+    // the words after a `--` stay the test binaries', so the flag is ahead of it
+    let split = args_of(&test_lints::lints_command(&dir, None, &[
+        "--",
+        "--nocapture",
+    ]));
+    assert!(at(&split, "--locked") < at(&split, "--"), "{split:?}");
+
+    // given once is once
+    let twice = args_of(&test_lints::lints_command(&dir, None, &["--locked"]));
+    assert_eq!(
+        twice.iter().filter(|w| *w == "--locked").count(),
+        1,
+        "{twice:?}"
+    );
+    // but a `--locked` after the separator is a test binary's word, and the flag is still added
+    let after = args_of(&test_lints::lints_command(&dir, None, &["--", "--locked"]));
+    assert_eq!(
+        after.iter().filter(|w| *w == "--locked").count(),
+        2,
+        "{after:?}"
+    );
+}
+
+/// Every `cargo test` the verb starts is given `--no-fail-fast` once, ahead of a
+/// `--` of the caller's, and not at all where the caller gave it: cargo refuses it
+/// twice. A `--no-fail-fast` after the separator is a test binary's word, and the
+/// verb's is still given. The lints tree is one of the commands, since it is run
+/// through the same function.
+#[test]
+fn every_cargo_test_the_verb_starts_is_given_no_fail_fast_once() {
+    let dir = PathBuf::from("/work/mock/tools/x");
+    let count = |args: &[&str]| {
+        let cmd = args_of(&plain_command(&dir, None, None, args));
+        let n = cmd.iter().filter(|w| *w == "--no-fail-fast").count();
+        (n, cmd)
+    };
+    let (n, cmd) = count(&[]);
+    assert_eq!(n, 1, "{cmd:?}");
+    let (n, cmd) = count(&["--release"]);
+    assert_eq!(n, 1, "{cmd:?}");
+    let (n, cmd) = count(&["--no-fail-fast", "--release"]);
+    assert_eq!(n, 1, "the caller's own is the only one: {cmd:?}");
+    let (n, cmd) = count(&["--", "--no-fail-fast"]);
+    assert_eq!(n, 2, "after the separator it is a test binary's: {cmd:?}");
+    let at = |cmd: &[String], w: &str| cmd.iter().position(|a| a == w).unwrap();
+    assert!(
+        at(&cmd, "--no-fail-fast") < at(&cmd, "--"),
+        "the verb's is ahead of the separator: {cmd:?}"
+    );
+    let lints = args_of(&test_lints::lints_command(&dir, None, &["--release"]));
+    assert_eq!(
+        lints.iter().filter(|w| *w == "--no-fail-fast").count(),
+        1,
+        "{lints:?}"
+    );
+}
+
+#[test]
+fn a_copy_with_no_lock_is_a_failed_tree_and_not_a_run_of_cargo() {
+    let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+    // It says so, naming the copy and the flag it cannot be held to.
+    let why = test_lints::untestable(tmp.path()).expect("a copy with no lock is untestable");
+    assert!(
+        why.contains("no Cargo.lock") && why.contains("--locked"),
+        "{why}"
+    );
+    assert!(why.contains(&tmp.path().display().to_string()), "{why}");
+    std::fs::write(tmp.path().join("Cargo.lock"), "").unwrap();
+    assert_eq!(
+        test_lints::untestable(tmp.path()),
+        None,
+        "the control: a copy with a lock"
+    );
+    // No cargo is started for it: a copy whose directory is gone has no lock either, and a cargo
+    // started there would fail to start, which is a tree that could not be started. The run says
+    // why, naming the copy, on what it was given to say it on.
+    let gone = tmp.path().join("gone");
+    let mut said = Vec::new();
+    assert_eq!(
+        test_lints::run_copy(&gone, None, &[], &mut said),
+        test_lints::Ran::Failed
+    );
+    let said = String::from_utf8(said).unwrap();
+    assert!(
+        said.contains("no Cargo.lock") && said.contains(&gone.display().to_string()),
+        "the run says why: {said:?}"
+    );
 }
 
 fn names(list: &[&str]) -> Vec<String> {
@@ -323,13 +443,18 @@ fn names(list: &[&str]) -> Vec<String> {
 /// own, which would have chosen the root package or every member.
 #[test]
 fn a_bare_run_names_the_members_and_drops_the_workspace_selection() {
-    let got = with_members_named(
-        &names(&["a", "b", "c"]),
-        &[],
-        &names(&["b"]),
-        &["--workspace", "--exclude", "b", "--release", "--", "--workspace"],
+    let got = with_members_named(&names(&["a", "b", "c"]), &[], &names(&["b"]), &[
+        "--workspace",
+        "--exclude",
+        "b",
+        "--release",
+        "--",
+        "--workspace",
+    ]);
+    assert_eq!(
+        got,
+        names(&["-p", "a", "-p", "c", "--release", "--", "--workspace"])
     );
-    assert_eq!(got, names(&["-p", "a", "-p", "c", "--release", "--", "--workspace"]));
     let got = with_members_named(&names(&["a"]), &[], &[], &["--all", "--exclude=x", "--lib"]);
     assert_eq!(got, names(&["-p", "a", "--lib"]));
 }
@@ -340,11 +465,19 @@ fn a_bare_run_names_the_members_and_drops_the_workspace_selection() {
 fn every_member_excluded_is_true_only_where_the_list_is_all_excluded() {
     let members = names(&["a", "b"]);
     assert!(every_member_excluded(&members, &[], &names(&["a", "b"])));
-    assert!(every_member_excluded(&members, &[], &names(&["b", "c", "a"])));
+    assert!(every_member_excluded(
+        &members,
+        &[],
+        &names(&["b", "c", "a"])
+    ));
     assert!(!every_member_excluded(&members, &[], &names(&["a"])));
     assert!(!every_member_excluded(&members, &[], &[]));
     assert!(!every_member_excluded(&[], &[], &names(&["a"])));
-    assert!(!every_member_excluded(&members, &names(&["a"]), &names(&["a", "b"])));
+    assert!(!every_member_excluded(
+        &members,
+        &names(&["a"]),
+        &names(&["a", "b"])
+    ));
 }
 
 /// A run that names a package chose, and a tree with nothing to name has no list to give.

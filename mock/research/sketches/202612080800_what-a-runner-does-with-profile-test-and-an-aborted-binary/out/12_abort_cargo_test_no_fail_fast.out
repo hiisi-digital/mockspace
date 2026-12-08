@@ -1,0 +1,32 @@
+$ (cd runner && env SKETCH_ABORT=1 cargo test --offline --no-fail-fast)
+    Finished `test` profile [unoptimized] target(s) in 0.00s
+     Running unittests src/lib.rs (target/debug/deps/runner_fixture-ac49a3a0f3e17855)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/a_aborts.rs (target/debug/deps/a_aborts-09df7f301181bd59)
+
+running 1 test
+error: test failed, to rerun pass `--test a_aborts`
+
+Caused by:
+  process didn't exit successfully: `target/debug/deps/a_aborts-09df7f301181bd59` (signal: 6, SIGABRT: process abort signal)
+     Running tests/b_passes.rs (target/debug/deps/b_passes-82014bfc259b20c5)
+
+running 2 tests
+test passes ... ok
+test passes_again ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests runner_fixture
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: 1 target failed:
+    `--test a_aborts`
+exit=101

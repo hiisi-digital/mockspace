@@ -39,7 +39,11 @@ pub fn run(cfg: &Config, args: &[String]) -> ExitCode {
     if !unknown.is_empty() {
         eprintln!(
             "mock test-units: no member named {}; the members are {}",
-            unknown.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", "),
+            unknown
+                .iter()
+                .map(|s| s.as_str())
+                .collect::<Vec<_>>()
+                .join(", "),
             graph.members.join(", ")
         );
         return ExitCode::FAILURE;

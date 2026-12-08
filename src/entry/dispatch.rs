@@ -20,6 +20,31 @@ fn pack_is_empty(pack: &LintPack) -> bool {
         && pack.tools.is_empty()
 }
 
+/// The code a run ends with where the lint pack would not build. The test verb ends with the
+/// code of a verb that could not run, which the readiness report reads; every other verb keeps
+/// the failure it has, since the git hooks and scripts read what those end with.
+fn could_not_load_the_pack(args: &[String]) -> ExitCode {
+    pack_failure_code(
+        first_positional(args),
+        args.iter().any(|a| a == "--lint-only"),
+    )
+}
+
+/// Whether `mock test` runs the maker tools ahead of its trees: every run but a read-only one,
+/// which regenerates nothing in the tree. Read by the verb's one reader of its words, so a
+/// `--read-only` after `--` or taken as a flag's value is not the verb's.
+fn runs_the_makers(test_args: &[&str]) -> bool {
+    !crate::suite::args::parse(test_args).read_only
+}
+
+fn pack_failure_code(verb: Option<&str>, lint_only: bool) -> ExitCode {
+    if verb == Some("test") && !lint_only {
+        crate::suite::exit::code(crate::suite::exit::COULD_NOT_RUN)
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
 /// The value following `flag` in `args`, if present.
 fn arg_value(args: &[String], flag: &str) -> Option<String> {
     args.iter()
@@ -488,7 +513,7 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
                     Err(e) if !is_recovery_command(&args) => {
                         eprintln!();
                         eprintln!("BLOCKED: {}", explain_lint_load_failure(&cfg, &e));
-                        return ExitCode::FAILURE;
+                        return could_not_load_the_pack(&args);
                     },
                     Err(e) => {
                         eprintln!("mock: custom lints unavailable: {e}");
@@ -955,10 +980,16 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
             },
             "test" => {
                 let test_args = subcommand_args(&args, "test");
-                if let Err(code) = super::make_first::run(&cfg, pack) {
-                    return code;
+                if runs_the_makers(&test_args)
+                    && let Err(failed) = super::make_first::run(&cfg, pack)
+                {
+                    return failed.ends_the_test_verb();
                 }
-                return super::test::run(&cfg, &test_args);
+                return super::test::run(
+                    &cfg,
+                    loaded.as_ref().and_then(|l| l.copy.as_deref()),
+                    &test_args,
+                );
             },
             "panel" => {
                 let panel_args = subcommand_args(&args, "panel");
@@ -1089,8 +1120,8 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
     }
 
     // A maker whose products git ignores runs before the lints that read them, when a product is missing or stale.
-    if let Err(code) = make_first::run(&cfg, pack) {
-        return code;
+    if let Err(failed) = make_first::run(&cfg, pack) {
+        return failed.code;
     }
 
     // --scope restricts linting to specific crates
@@ -1212,7 +1243,10 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
         // the repository asked it to.
         if mode == LintMode::Commit && cfg.test.commit_runs() {
             eprintln!("--- mock test --cheap ---");
-            if super::test::run(&cfg, &["--cheap"]) != ExitCode::SUCCESS {
+            if super::test::run(&cfg, loaded.as_ref().and_then(|l| l.copy.as_deref()), &[
+                "--cheap",
+            ]) != ExitCode::SUCCESS
+            {
                 if cfg.test.commit_blocks() {
                     eprintln!(
                         "BLOCKED: the tests failed. `cargo mock test` reruns what failed; \
@@ -1833,6 +1867,39 @@ mod tests {
     }
 
     #[test]
+    fn a_read_only_run_starts_no_maker_and_only_the_verbs_own_word_makes_one() {
+        assert!(!runs_the_makers(&["--read-only"]));
+        assert!(!runs_the_makers(&["--release", "--read-only", "--", "x"]));
+        // A word after `--` is the test binaries', and a value is its flag's.
+        assert!(runs_the_makers(&["--", "--read-only"]));
+        assert!(runs_the_makers(&["--target-dir", "--read-only"]));
+        assert!(runs_the_makers(&[]));
+    }
+
+    #[test]
+    fn a_pack_that_will_not_build_ends_the_test_verb_with_four_and_no_other_verb() {
+        let four = crate::suite::exit::code(crate::suite::exit::COULD_NOT_RUN);
+        assert_eq!(
+            could_not_load_the_pack(&args(&["--dir", "mock", "test", "--cheap"])),
+            four
+        );
+        for other in [
+            &["--dir", "mock", "check"][..],
+            &["--lint-only", "--commit"],
+            &["--lint-only", "--strict"],
+            &["--dir", "mock", "bench", "test"],
+            &["--dir", "mock", "ticket-add", "x"],
+            &[],
+        ] {
+            assert_eq!(
+                could_not_load_the_pack(&args(other)),
+                ExitCode::FAILURE,
+                "{other:?}"
+            );
+        }
+    }
+
+    #[test]
     fn gating_commands_are_not_recovery_commands() {
         // These lint, so a pack that will not build must block them. This is
         // the half that regressed: every one of these ran to a reported pass
@@ -1918,9 +1985,13 @@ mod tests {
                       Caused by:\n    failed to receive HTTP 200 response: got 401";
         let msg = explain_lint_load_failure(&cfg, &report);
 
-        assert!(!msg.contains("E0308"), "a cause nobody printed is listed: {msg}");
         assert!(
-            msg.trim_end().ends_with("failed to receive HTTP 200 response: got 401"),
+            !msg.contains("E0308"),
+            "a cause nobody printed is listed: {msg}"
+        );
+        assert!(
+            msg.trim_end()
+                .ends_with("failed to receive HTTP 200 response: got 401"),
             "the message does not end with what the build reported: {msg}"
         );
     }
@@ -1937,14 +2008,21 @@ mod tests {
         );
         let msg = explain_lint_load_failure(&cfg, &report);
 
-        assert!(msg.contains("E0308"), "a cause cargo printed is not listed: {msg}");
-        assert!(msg.contains("[patch]"), "the patch that prevents it is not named: {msg}");
+        assert!(
+            msg.contains("E0308"),
+            "a cause cargo printed is not listed: {msg}"
+        );
+        assert!(
+            msg.contains("[patch]"),
+            "the patch that prevents it is not named: {msg}"
+        );
         assert!(
             !msg.to_lowercase().contains("running again"),
             "running again is offered as a fix: {msg}"
         );
         assert!(
-            msg.trim_end().ends_with(crate::custom_lints::TWO_COPIES_FOUND),
+            msg.trim_end()
+                .ends_with(crate::custom_lints::TWO_COPIES_FOUND),
             "the message does not end with what the build reported: {msg}"
         );
     }

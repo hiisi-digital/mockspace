@@ -1,0 +1,6 @@
+$ (cd b && cargo build)
+    Updating git repository `file://<scratch>/dep`
+     Locking 1 package to latest Rust 1.98.0-nightly compatible version
+   Compiling probe-b v0.0.0 (<scratch>/b)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.15s
+exit=0

@@ -10,26 +10,38 @@ use super::select::Mode;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Invocation {
-    pub mode:      Mode,
-    pub cache:     bool,
+    pub mode:       Mode,
+    pub cache:      bool,
     /// `cargo test` as before, without nextest, selection or cache.
-    pub plain:     bool,
+    pub plain:      bool,
     /// Packages named with `-p`; empty means the default members.
-    pub packages:  Vec<String>,
+    pub packages:   Vec<String>,
     /// `--workspace` or `--all`: every member rather than the default ones.
-    pub workspace: bool,
-    pub exclude:   Vec<String>,
+    pub workspace:  bool,
+    pub exclude:    Vec<String>,
     /// A filterset the caller passed with `-E`.
-    pub filter:    Option<String>,
-    /// Every other cargo or nextest argument, passed through as written.
-    pub passed:    Vec<String>,
+    pub filter:     Option<String>,
+    /// Every other cargo or nextest argument, passed through as written, except
+    /// that the profile is always `--cargo-profile <name>`: the four spellings of
+    /// it (`--profile <p>`, `--profile=<p>`, `--cargo-profile <p>` and
+    /// `--cargo-profile=<p>`) are one word, so a run's flavour, its build and
+    /// the command given to nextest read one thing.
+    pub passed:     Vec<String>,
+    /// The flag the profile was written as, where one was: `--profile` or
+    /// `--cargo-profile`. The plan says it, so a caller who meant nextest's own
+    /// profile is told where to write it.
+    pub profile_as: Option<String>,
     /// Whatever followed `--`, for the test binaries.
-    pub test_args: Vec<String>,
+    pub test_args:  Vec<String>,
     /// Which crates the caller asked to be built with symbols.
-    pub debug:     DebugAsk,
+    pub debug:      DebugAsk,
     /// `--benches`: run the benches tree whether or not its inputs moved, and
     /// beside a `-p`.
-    pub benches:   bool,
+    pub benches:    bool,
+    /// `--read-only`: select and run as the verb does and write no record that another run
+    /// selects by, push none, start no maker tool; what is written goes under the target
+    /// directory, where the readiness report reads it.
+    pub read_only:  bool,
 }
 
 /// `--debug`, `--debug=<crate,...>` and `--no-debug`.
@@ -58,7 +70,14 @@ impl DebugAsk {
 pub fn is_own_flag(a: &str) -> bool {
     matches!(
         a,
-        "--full" | "--cheap" | "--no-cache" | "--plain" | "--debug" | "--no-debug" | "--benches"
+        "--full"
+            | "--cheap"
+            | "--no-cache"
+            | "--plain"
+            | "--debug"
+            | "--no-debug"
+            | "--benches"
+            | "--read-only"
     ) || a.starts_with("--debug=")
 }
 
@@ -118,41 +137,77 @@ impl Invocation {
     }
 }
 
+/// The flag of a unit the table splits, where it is one that takes a value, with its value as the
+/// table reads it: attached (`--package=x`, `-px`, `-p=x`) or the next word, and `None` where an
+/// optional value was left out.
+fn valued(unit: &[String]) -> Option<(&'static str, Option<String>)> {
+    use super::flags::{Arity, flag_of};
+    let (row, attached) = flag_of(&unit[0])?;
+    let takes = [row.cargo, row.nextest]
+        .iter()
+        .any(|a| matches!(a, Some(Arity::Value | Arity::Optional)));
+    if !takes {
+        return None;
+    }
+    let value = if attached {
+        let rest = &unit[0][row.flag.len() ..];
+        Some(rest.strip_prefix('=').unwrap_or(rest).to_string())
+    } else {
+        unit.get(1).cloned()
+    };
+    Some((row.flag, value))
+}
+
 pub fn parse(args: &[&str]) -> Invocation {
     let mut inv = Invocation {
-        mode:      Mode::Changed,
-        cache:     true,
-        plain:     false,
-        packages:  Vec::new(),
-        workspace: false,
-        exclude:   Vec::new(),
-        filter:    None,
-        passed:    Vec::new(),
-        test_args: Vec::new(),
-        debug:     DebugAsk::default(),
-        benches:   false,
+        mode:       Mode::Changed,
+        cache:      true,
+        plain:      false,
+        packages:   Vec::new(),
+        workspace:  false,
+        exclude:    Vec::new(),
+        filter:     None,
+        passed:     Vec::new(),
+        profile_as: None,
+        test_args:  Vec::new(),
+        debug:      DebugAsk::default(),
+        benches:    false,
+        read_only:  false,
     };
-    let mut it = args.iter().copied();
-    while let Some(a) = it.next() {
-        if a == "--" {
-            inv.test_args = it.by_ref().map(str::to_string).collect();
+    // The words as the table splits them: each flag with the value it takes, and the words from a
+    // bare `--` on, which are the test binaries'.
+    let words: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+    for unit in super::flags::units(&words) {
+        if unit[0] == "--" {
+            inv.test_args = unit[1 ..].to_vec();
             break;
         }
-        // The value of a flag written as two words, or as `--flag=value`.
-        let mut value = |long: &str, short: Option<&str>| -> Option<String> {
-            if a == long || Some(a) == short {
-                return it.next().map(str::to_string);
+        let a = unit[0].as_str();
+        if let Some((row, value)) = valued(unit) {
+            match (row, value) {
+                ("--package" | "-p", Some(p)) => inv.packages.push(p),
+                ("--exclude", Some(x)) => inv.exclude.push(x),
+                ("--filterset" | "-E", Some(e)) => {
+                    inv.filter = Some(match inv.filter.take() {
+                        Some(prev) => format!("({prev}) | ({e})"),
+                        None => e,
+                    });
+                },
+                ("--profile" | "--cargo-profile", Some(p)) => {
+                    inv.profile_as.get_or_insert_with(|| row.to_string());
+                    inv.passed.extend(["--cargo-profile".to_string(), p]);
+                },
+                _ => inv.passed.extend(unit.iter().cloned()),
             }
-            a.strip_prefix(long)
-                .and_then(|r| r.strip_prefix('='))
-                .map(str::to_string)
-        };
+            continue;
+        }
         match a {
             "--full" => inv.mode = Mode::Full,
             "--cheap" => inv.mode = Mode::Cheap,
             "--no-cache" => inv.cache = false,
             "--plain" => inv.plain = true,
             "--benches" => inv.benches = true,
+            "--read-only" => inv.read_only = true,
             "--debug" => {
                 inv.debug.bare = true;
                 inv.debug.off = false;
@@ -168,19 +223,8 @@ pub fn parse(args: &[&str]) -> Invocation {
                         inv.packages.push(n.to_string());
                     }
                     inv.debug.off = false;
-                } else if let Some(p) = value("--package", Some("-p")) {
-                    inv.packages.push(p);
-                } else if let Some(p) = a.strip_prefix("-p").filter(|p| !p.is_empty()) {
-                    inv.packages.push(p.to_string());
-                } else if let Some(x) = value("--exclude", None) {
-                    inv.exclude.push(x);
-                } else if let Some(e) = value("--filterset", Some("-E")) {
-                    inv.filter = Some(match inv.filter.take() {
-                        Some(prev) => format!("({prev}) | ({e})"),
-                        None => e,
-                    });
                 } else {
-                    inv.passed.push(a.to_string());
+                    inv.passed.extend(unit.iter().cloned());
                 }
             },
         }
@@ -291,6 +335,42 @@ mod tests {
         assert!(parse(&["--run-ignored", "all"]).narrowed());
     }
 
+    /// Every spelling of the profile is kept as the one word, and the flag it was
+    /// written as is remembered; a `--profile` with nothing after it is left to the
+    /// runner to refuse, and the words after `--` are the test binaries'.
+    #[test]
+    fn the_profile_is_kept_as_one_word_whatever_it_was_written_as() {
+        for (spelling, as_written) in [
+            (&["--profile", "x"][..], "--profile"),
+            (&["--profile=x"], "--profile"),
+            (&["--cargo-profile", "x"], "--cargo-profile"),
+            (&["--cargo-profile=x"], "--cargo-profile"),
+        ] {
+            let i = parse(spelling);
+            assert_eq!(i.passed, vec!["--cargo-profile", "x"], "{spelling:?}");
+            assert_eq!(i.profile_as.as_deref(), Some(as_written), "{spelling:?}");
+        }
+        let i = parse(&["--features", "a", "--profile", "x", "--release"]);
+        assert_eq!(i.passed, vec![
+            "--features",
+            "a",
+            "--cargo-profile",
+            "x",
+            "--release"
+        ]);
+        assert_eq!(parse(&["--profile"]).passed, vec!["--profile"]);
+        let i = parse(&["--", "--profile", "x"]);
+        assert_eq!(
+            (i.passed.is_empty(), i.test_args, i.profile_as),
+            (true, vec!["--profile".to_string(), "x".to_string()], None)
+        );
+        assert_eq!(
+            parse(&["-P", "ci"]).passed,
+            vec!["-P", "ci"],
+            "nextest's own profile is not the cargo one"
+        );
+    }
+
     #[test]
     fn cheap_and_plain_are_modes_of_their_own() {
         assert_eq!(parse(&["--cheap"]).mode, Mode::Cheap);
@@ -394,6 +474,47 @@ mod tests {
     }
 
     #[test]
+    fn read_only_is_read_here_and_never_reaches_a_runner() {
+        assert!(parse(&["--read-only"]).read_only);
+        assert!(!parse(&["--plain"]).read_only);
+        assert!(parse(&["--read-only"]).passed.is_empty());
+        // After the separator it is a test binary's.
+        assert!(!parse(&["--", "--read-only"]).read_only);
+    }
+
+    /// The verb's words are split as the table splits them: an attached value with `=` is the
+    /// flag's value as the table reads it, and a word a valued flag takes is that flag's value and
+    /// never a word of the verb's own.
+    #[test]
+    fn the_words_of_the_verb_are_split_by_the_table() {
+        for line in [&["-p=foo"][..], &["-pfoo"], &["--package=foo"], &["-p", "foo"], &[
+            "--package",
+            "foo",
+        ]] {
+            assert_eq!(parse(line).packages, ["foo"], "{line:?}");
+        }
+        assert_eq!(parse(&["--exclude=x"]).exclude, ["x"]);
+        assert_eq!(parse(&["-E=test(a)"]).filter.as_deref(), Some("test(a)"));
+        let i = parse(&["--profile=ci"]);
+        assert_eq!(i.passed, ["--cargo-profile", "ci"]);
+        // A word a valued flag takes is its value, whatever it looks like.
+        let i = parse(&["--features", "--full"]);
+        assert_eq!(i.mode, Mode::Changed);
+        assert_eq!(i.passed, ["--features", "--full"]);
+        let i = parse(&["--target-dir", "--read-only"]);
+        assert!(!i.read_only);
+        assert_eq!(i.passed, ["--target-dir", "--read-only"]);
+        // The control: the same words where no flag takes them are the verb's.
+        assert_eq!(parse(&["--full"]).mode, Mode::Full);
+        assert!(parse(&["--release", "--read-only"]).read_only);
+        // An optional value followed by a flag is left to its flag, so cargo's own refusal reaches
+        // the caller, and the flag after it is read.
+        let i = parse(&["-p", "--read-only"]);
+        assert!(i.packages.is_empty() && i.read_only);
+        assert_eq!(i.passed, ["-p"]);
+    }
+
+    #[test]
     fn the_flags_read_here_are_the_flags_that_are_not_cargos() {
         for f in [
             "--full",
@@ -403,6 +524,7 @@ mod tests {
             "--debug",
             "--no-debug",
             "--benches",
+            "--read-only",
             "--debug=a",
         ] {
             assert!(is_own_flag(f), "{f}");

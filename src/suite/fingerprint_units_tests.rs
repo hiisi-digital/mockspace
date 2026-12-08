@@ -642,7 +642,10 @@ fn the_layout_report_names_each_binary_the_wide_one_and_a_file_nobody_claims() {
         assert!(text.contains(want), "{want} missing:\n{text}");
     }
     let envy = text.lines().find(|l| l.starts_with("  envy: ")).unwrap();
-    assert!(envy.contains("wide"), "envy reads env!, so it is wide:\n{text}");
+    assert!(
+        envy.contains("wide"),
+        "envy reads env!, so it is wide:\n{text}"
+    );
     // The control: a binary that reads nothing ambient is not called wide.
     let one = text.lines().find(|l| l.starts_with("  one: ")).unwrap();
     assert!(!one.contains("wide"), "one is narrow:\n{text}");
@@ -651,5 +654,8 @@ fn the_layout_report_names_each_binary_the_wide_one_and_a_file_nobody_claims() {
         "the loose helper is reported:\n{text}"
     );
     // The control: a module a binary declares is claimed, never reported.
-    assert!(!text.contains("common/mod.rs"), "common is declared by two:\n{text}");
+    assert!(
+        !text.contains("common/mod.rs"),
+        "common is declared by two:\n{text}"
+    );
 }

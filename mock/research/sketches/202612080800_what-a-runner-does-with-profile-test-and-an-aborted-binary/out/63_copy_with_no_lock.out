@@ -1,0 +1,7 @@
+$ (cd d && cargo build)
+    Updating git repository `file://<scratch>/dep`
+     Locking 1 package to latest Rust 1.98.0-nightly compatible version
+   Compiling depx v0.0.0 (file://<scratch>/dep?branch=main#ff7738a0)
+   Compiling probe-d v0.0.0 (<scratch>/d)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.14s
+exit=0

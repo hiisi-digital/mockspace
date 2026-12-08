@@ -1,0 +1,17 @@
+$ (cd mock/research/sketches/202612080800_what-a-runner-does-with-profile-test-and-an-aborted-binary/shapes && env SKETCH_SHAPE=abort cargo test --offline --no-fail-fast --test c_three -- -Z unstable-options --format json)
+--- stdout ---
+{ "type": "suite", "event": "started", "test_count": 3 }
+{ "type": "test", "event": "started", "name": "one_first_passes" }
+{ "type": "test", "event": "started", "name": "three_last_passes_slowly" }
+{ "type": "test", "event": "started", "name": "two_middle_aborts_when_asked" }
+{ "type": "test", "name": "one_first_passes", "event": "ok" }
+--- stderr ---
+    Finished `test` profile [unoptimized] target(s) in 0.02s
+     Running tests/c_three.rs (target/debug/deps/c_three-abe428f09eaf0527)
+error: test failed, to rerun pass `--test c_three`
+
+Caused by:
+  process didn't exit successfully: `target/debug/deps/c_three-abe428f09eaf0527 -Z unstable-options --format json` (signal: 6, SIGABRT: process abort signal)
+error: 1 target failed:
+    `--test c_three`
+exit=101

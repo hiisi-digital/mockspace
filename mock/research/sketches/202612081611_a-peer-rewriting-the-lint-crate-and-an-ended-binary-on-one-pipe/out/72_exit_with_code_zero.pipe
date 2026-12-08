@@ -1,0 +1,6 @@
+warning: unused config key `build.fingerprint` in `.cargo/config.toml`
+   Compiling shapes-fixture v0.0.0 (shapes)
+    Finished `test` profile [unoptimized] target(s) in 0.08s
+     Running tests/d_exits.rs (target/debug/deps/d_exits-5d7736f092388264)
+
+running 1 test

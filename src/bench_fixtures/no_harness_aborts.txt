@@ -1,0 +1,10 @@
+warning: unused config key `build.fingerprint` in `.cargo/config.toml`
+    Finished `test` profile [unoptimized] target(s) in 0.00s
+     Running tests/e_noharness.rs (target/debug/deps/e_noharness-0d11d4aa7d216e4d)
+e_noharness main ran
+error: test failed, to rerun pass `--test e_noharness`
+
+Caused by:
+  process didn't exit successfully: `target/debug/deps/e_noharness-0d11d4aa7d216e4d` (signal: 6, SIGABRT: process abort signal)
+error: 1 target failed:
+    `--test e_noharness`

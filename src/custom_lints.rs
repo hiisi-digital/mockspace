@@ -15,10 +15,12 @@
 //!   path keyed by the repo's identity and the revs it builds against, so
 //!   every worktree of one repo at the same revs is the same cargo package and
 //!   shares its dependency builds. The store is under `CARGO_TARGET_DIR` when
-//!   one is set and under `$XDG_CACHE_HOME/mockspace/lints` otherwise. Only
-//!   `<mock>/target/mockspace-lints/shared-dir` stays in the worktree,
-//!   pointing at it. `mock clean` leaves the store alone; the engine removes
-//!   the builds nothing can come back to;
+//!   one is set and under `$XDG_CACHE_HOME/mockspace/lints` otherwise. The key
+//!   directory is shared and every run that loads the lints writes it, so the
+//!   tests of a worktree's lints run on a copy of its own, written in the hold
+//!   of the key directory's lock at `<mock>/target/mockspace-lints/crate/`
+//!   (`copy`). `mock clean` leaves the store alone; the engine removes the
+//!   builds nothing can come back to;
 //! - `[lint-crates]` pack dependencies resolve through cargo's normal global
 //!   cache and link in;
 //! - the cdylib exports one `extern "C"` collector that hands back the boxed
@@ -59,6 +61,7 @@ use crate::config::Config;
 mod build;
 mod built;
 mod collector;
+pub(crate) mod copy;
 mod depinfo;
 mod identity;
 mod key_dir;
@@ -86,6 +89,9 @@ const COLLECT_SYMBOL: &[u8] = b"__mockspace_collect_lints";
 /// order (the field order matters: `pack` must drop before `_lib`).
 pub struct LoadedLints {
     pub pack: LintPack,
+    /// The directory of the copy of the generated crate this load wrote for the test run
+    /// (`copy`), or `None` where it wrote none: a run of one tool, or a repo with no lint file.
+    pub copy: Option<PathBuf>,
     _lib:     libloading::Library,
 }
 
@@ -240,7 +246,7 @@ fn build_and_load(
         &crate::pack_pin::ls_remote_head,
     )?;
     let gen_dir = key_dir.dir.clone();
-    store::record_owner(&gen_dir, &cfg.mock_dir, scope)?;
+    store::record_owner(&gen_dir, &cfg.mock_dir)?;
     store::touch_used(&gen_dir)?;
     #[cfg(test)]
     store::knobs::pause_between_write_and_build(&gen_dir);
@@ -288,13 +294,20 @@ fn build_and_load(
     // the engine uses, so the `Lint`/`CrossCrateLint` vtable layout matches.
     // The returned boxes borrow their vtables from `lib`, so `lib` is stored
     // in `LoadedLints` and outlives them.
-    let loaded = built.and_then(|dylib| unsafe { collect(&dylib, identity) }.map(Some));
+    let mut loaded = built.and_then(|dylib| unsafe { collect(&dylib, identity) }.map(Some));
     // Every whole build leaves the names its packs and local tools register twice, which a run of one tool
     // cannot ask for without building the packs.
     if scope.is_none()
         && let Ok(Some(l)) = &loaded
     {
         store::record_duplicates(&cfg.mock_dir, &duplicate_tool_names(&l.pack.tools))?;
+    }
+    // A whole run with lint files leaves a copy of the crate for the test run, written here in the
+    // hold, so what it holds is the crate this run wrote and no peer's write can come between.
+    if copy::wanted(scope, &content.lint_files)
+        && let Ok(Some(l)) = &mut loaded
+    {
+        l.copy = copy::write_copy(&gen_dir, &cfg.mock_dir)?;
     }
     // Released only once the library is mapped. The mapping outlives a later
     // rebuild by another worktree, and holding the lock for the whole lint run
@@ -508,6 +521,7 @@ unsafe fn collect(dylib: &Path, identity: Option<String>) -> Result<LoadedLints,
         });
     Ok(LoadedLints {
         pack,
+        copy: None,
         _lib: lib,
     })
 }

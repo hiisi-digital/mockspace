@@ -1,0 +1,6 @@
+$ (cd e && cargo build)
+     Locking 1 package to latest Rust 1.98.0-nightly compatible version
+   Compiling depx v0.0.0 (<scratch>/pathdep)
+   Compiling probe-e v0.0.0 (<scratch>/e)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.06s
+exit=0

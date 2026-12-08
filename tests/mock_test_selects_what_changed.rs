@@ -795,6 +795,181 @@ fn a_run_narrowed_to_one_target_leaves_the_others_owed() {
     );
 }
 
+/// One member, `base`, and one tool crate that is its own cargo root, `tool1`,
+/// both of which read the opt level they were built at from a build script.
+/// The workspace manifest declares the profile `fast` (opt level 1) and the tool
+/// crate's own manifest declares what `tool_tail` adds. The member's test holds
+/// `member_opt` and the tool's `tool_test` as its body.
+fn profile_fixture(root: &Path, member_opt: &str, tool_tail: &str, tool_test: &str) {
+    write(
+        &root.join("mockspace.toml"),
+        "project_name = \"fixture\"\nmock_dir = \"mock\"\n",
+    );
+    write(&root.join(".gitignore"), "target/\n");
+    write(
+        &root.join("mock/Cargo.toml"),
+        "[workspace]\nresolver = \"2\"\nmembers = [\"crates/base\"]\n\n[profile.fast]\ninherits = \"dev\"\nopt-level = 1\n",
+    );
+    let build = "fn main() { println!(\"cargo:rustc-env=BUILT_AT={}\", std::env::var(\"OPT_LEVEL\").unwrap()); }\n";
+    let pkg = |name: &str, head: &str, tail: &str| {
+        format!(
+            "{head}[package]\nname = \"{name}\"\nversion = \"0.0.0\"\nedition = \"2021\"\npublish = false\n{tail}"
+        )
+    };
+    write(&root.join("mock/crates/base/Cargo.toml"), &pkg("base", "", ""));
+    write(&root.join("mock/crates/base/build.rs"), build);
+    write(
+        &root.join("mock/crates/base/src/lib.rs"),
+        &format!("#[test]\nfn built_as_asked() {{ assert_eq!(env!(\"BUILT_AT\"), \"{member_opt}\"); }}\n"),
+    );
+    write(
+        &root.join("mock/tools/tool1/Cargo.toml"),
+        &pkg("tool1", "[workspace]\n\n", tool_tail),
+    );
+    write(&root.join("mock/tools/tool1/build.rs"), build);
+    write(
+        &root.join("mock/tools/tool1/src/lib.rs"),
+        &format!("#[test]\nfn built_as_asked() {{ {tool_test} }}\n"),
+    );
+    let ok = Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(root)
+        .status()
+        .unwrap()
+        .success();
+    assert!(ok, "git init");
+}
+
+/// Every path under the fixture's test history, as one string.
+fn history_paths(root: &Path) -> String {
+    fn walk(p: &Path, out: &mut String) {
+        for e in fs::read_dir(p).into_iter().flatten().flatten() {
+            let path = e.path();
+            out.push_str(&path.to_string_lossy());
+            out.push('\n');
+            if path.is_dir() {
+                walk(&path, out);
+            }
+        }
+    }
+    let mut s = String::new();
+    walk(&root.join("mock/test-history"), &mut s);
+    s
+}
+
+/// `--profile` is cargo's profile under nextest too: the member builds in the
+/// profile the root manifest declares, and the run is recorded under that
+/// profile's flavour, however the profile was written.
+#[test]
+fn a_cargo_profile_given_as_profile_is_built_under_nextest() {
+    if !nextest_here() {
+        eprintln!("cargo-nextest is not installed; the nextest path is not exercised here");
+        return;
+    }
+    let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+    let root = tmp.path();
+    profile_fixture(root, "1", "", "");
+    let (ok, t) = mock(root, &["--profile", "fast", "-p", "base"]);
+    assert!(ok, "`--profile fast` is cargo's profile under nextest:\n{t}");
+    assert!(
+        t.contains("fast, cargo's") && t.contains("--cargo-profile"),
+        "the plan says which flag the profile was given as and read as:\n{t}"
+    );
+    let paths = history_paths(root);
+    assert!(paths.contains("cargo-profile-fast"), "recorded under the profile's flavour:\n{paths}");
+    // The three other spellings are the same flavour, so what stands is read.
+    for spelling in [&["--profile=fast"][..], &["--cargo-profile", "fast"], &["--cargo-profile=fast"]] {
+        let mut args = spelling.to_vec();
+        args.extend(["-p", "base"]);
+        let (ok, t) = mock(root, &args);
+        assert!(
+            ok && t.contains("nothing to run"),
+            "{spelling:?} reads the record the first spelling made:\n{t}"
+        );
+    }
+}
+
+/// A named profile is the workspace manifest's. It reaches a tool crate that is
+/// its own cargo root only where that crate's manifest or a cargo configuration
+/// above it declares the profile, and `--profile release` is cargo's own and
+/// reaches every tree. Run under `--plain` and, where nextest is here, under it.
+#[test]
+fn a_named_profile_reaches_only_the_trees_that_declare_it() {
+    let mut modes: Vec<&[&str]> = vec![&["--plain"]];
+    if nextest_here() {
+        modes.push(&[]);
+    }
+    for mode in modes {
+        let run = |root: &Path, profile: &str| {
+            let mut args = mode.to_vec();
+            args.extend(["--profile", profile]);
+            mock(root, &args)
+        };
+        // Declared by the workspace manifest and nowhere else: the members are
+        // built in it, the tool crate runs in its own test profile and says so.
+        let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+        profile_fixture(tmp.path(), "1", "", "assert_eq!(env!(\"BUILT_AT\"), \"0\");");
+        let (ok, t) = run(tmp.path(), "fast");
+        assert!(ok, "{mode:?}: the profile the workspace declares:\n{t}");
+        assert!(
+            t.contains("profile fast not declared here"),
+            "{mode:?}: the tool tree says it was not given the profile:\n{t}"
+        );
+        // Declared by the tool crate's own manifest: the tool is built in it.
+        let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+        profile_fixture(
+            tmp.path(),
+            "1",
+            "\n[profile.fast]\ninherits = \"dev\"\nopt-level = 3\n",
+            "assert_eq!(env!(\"BUILT_AT\"), \"3\");",
+        );
+        let (ok, t) = run(tmp.path(), "fast");
+        assert!(ok, "{mode:?}: the tool crate declares it:\n{t}");
+        assert!(!t.contains("profile fast not declared here"), "{mode:?}:\n{t}");
+        // Declared only by a cargo configuration file above the tool crate.
+        let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+        profile_fixture(tmp.path(), "2", "", "assert_eq!(env!(\"BUILT_AT\"), \"2\");");
+        write(
+            &tmp.path().join("mock/.cargo/config.toml"),
+            "[profile.fromconfig]\ninherits = \"dev\"\nopt-level = 2\n",
+        );
+        let (ok, t) = run(tmp.path(), "fromconfig");
+        assert!(ok, "{mode:?}: a configuration file declares it:\n{t}");
+        // One of cargo's own: `release` is declared in no manifest and reaches
+        // the tool crate, which is built without debug assertions.
+        let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+        profile_fixture(tmp.path(), "3", "", "assert!(!cfg!(debug_assertions));");
+        let (ok, t) = run(tmp.path(), "release");
+        assert!(ok, "{mode:?}: `--profile release` reaches the tool tree:\n{t}");
+    }
+}
+
+/// A word only nextest reads goes to the nextest run and to no `cargo test`: the
+/// tool tree is left without it and the run says which word it left out. Where
+/// no tree is under nextest the word is refused before anything runs.
+#[test]
+fn a_word_only_nextest_reads_reaches_no_plain_cargo_test() {
+    let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+    profile_fixture(tmp.path(), "0", "", "assert_eq!(env!(\"BUILT_AT\"), \"0\");");
+    let (ok, t) = mock(tmp.path(), &["--plain", "--retries", "1"]);
+    assert!(!ok, "under --plain no tree is under nextest:\n{t}");
+    assert!(t.contains("--retries"), "the refusal names the word:\n{t}");
+    assert!(
+        !t.contains("=== "),
+        "refused before any tree started:\n{t}"
+    );
+    if !nextest_here() {
+        eprintln!("cargo-nextest is not installed; the nextest half is not exercised here");
+        return;
+    }
+    let (ok, t) = mock(tmp.path(), &["--retries", "1"]);
+    assert!(ok, "the members under nextest and the tool tree under cargo test:\n{t}");
+    assert!(
+        t.contains("left out") && t.contains("--retries"),
+        "the tool tree says which word it left out:\n{t}"
+    );
+}
+
 /// Takes the machine's git environment out of this process before `main`.
 #[path = "common/ambient.rs"]
 mod ambient;

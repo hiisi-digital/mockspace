@@ -1,0 +1,3 @@
+$ (cd runner && cargo nextest run --offline --profile dev-nda)
+error: profile `dev-nda` not found (known profiles: default, default-miri)
+exit=96

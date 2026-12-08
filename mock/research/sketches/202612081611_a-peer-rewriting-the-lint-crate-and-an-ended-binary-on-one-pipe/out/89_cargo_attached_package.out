@@ -1,0 +1,10 @@
+$ (cd shapes && cargo test --offline --no-run -pshapes-fixture)
+--- stdout ---
+--- stderr ---
+warning: unused config key `build.fingerprint` in `.cargo/config.toml`
+    Finished `test` profile [unoptimized] target(s) in 0.01s
+  Executable unittests src/lib.rs (target/debug/deps/shapes_fixture-ffe57e4eb6d36df8)
+  Executable tests/c_three.rs (target/debug/deps/c_three-abe428f09eaf0527)
+  Executable tests/d_exits.rs (target/debug/deps/d_exits-5d7736f092388264)
+  Executable tests/e_noharness.rs (target/debug/deps/e_noharness-0d11d4aa7d216e4d)
+exit=0

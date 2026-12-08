@@ -1,0 +1,24 @@
+$ (cd shapes && env SKETCH_SHAPE=abort cargo nextest run --offline --no-fail-fast --test c_three --test d_exits)
+--- stdout ---
+--- stderr ---
+warning: unused config key `build.fingerprint` in `.cargo/config.toml`
+warning: unused config key `build.fingerprint` in `.cargo/config.toml`
+    Finished `test` profile [unoptimized] target(s) in 0.03s
+────────────
+ Nextest run ID 62640332-2cde-4e92-833b-0b3e80ecc483 with nextest profile: default
+    Starting 4 tests across 2 binaries
+        PASS [   0.020s] (1/4) shapes-fixture::c_three one_first_passes
+        PASS [   0.025s] (2/4) shapes-fixture::d_exits exits_with_the_code_asked_for
+     SIGABRT [   0.317s] (3/4) shapes-fixture::c_three two_middle_aborts_when_asked
+  stdout ───
+
+    running 1 test
+
+    (test aborted with signal 6: SIGABRT)
+
+        PASS [   1.536s] (4/4) shapes-fixture::c_three three_last_passes_slowly
+────────────
+     Summary [   1.538s] 4 tests run: 3 passed, 1 failed, 0 skipped
+     SIGABRT [   0.317s] (3/4) shapes-fixture::c_three two_middle_aborts_when_asked
+error: test run failed
+exit=100

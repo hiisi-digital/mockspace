@@ -56,6 +56,16 @@ pub fn plan_text(
         "\n=== members : nextest, {mode}{flavour}{} ===",
         if inv.cache { "" } else { ", cache off" }
     );
+    // Cargo and nextest both read `--profile` and mean different things by it, so
+    // the run says which one it took, and where nextest's own is written.
+    if let Some(written) = &inv.profile_as {
+        let _ = writeln!(
+            t,
+            "    profile  {}, cargo's (written {written}), given to nextest as --cargo-profile; \
+             nextest's own profile is -P or NEXTEST_PROFILE",
+            super::nextest::build_profile(&inv.passed)
+        );
+    }
     for (name, why) in &p.run {
         let why = match why {
             Why::Asked => "asked for".to_string(),
@@ -200,7 +210,7 @@ mod tests {
     #[test]
     fn the_plan_says_why_each_member_runs() {
         let p = Plan {
-            run:     vec![
+            run:          vec![
                 ("mesh".to_string(), Why::Moved(vec!["mesh".to_string()])),
                 (
                     "web".to_string(),
@@ -208,15 +218,15 @@ mod tests {
                 ),
                 ("new".to_string(), Why::NeverGreen),
             ],
-            settled: vec!["tool".to_string()],
-            heavy:   vec![("render".to_string(), "drawn".to_string())],
-            skip:    vec![Skip {
+            settled:      vec!["tool".to_string()],
+            heavy:        vec![("render".to_string(), "drawn".to_string())],
+            skip:         vec![Skip {
                 binary: "render".to_string(),
                 name:   "drawn".to_string(),
                 why:    SkipWhy::Cached,
             }],
-            reuse:   vec!["mesh::it".to_string(), "mesh::gait".to_string()],
-            rerun:   Default::default(),
+            reuse:        vec!["mesh::it".to_string(), "mesh::gait".to_string()],
+            rerun:        Default::default(),
             rerun_listed: Default::default(),
         };
         let t = plan_text(

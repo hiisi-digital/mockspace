@@ -217,7 +217,9 @@ fn a_complete_run_leaves_green_what_passed_and_nothing_deferred() {
     // `tool` has no tests at all, and passes vacuously. The listing is what the
     // report covers, so every binary here ran whole.
     let listing = live(&[("mesh", &["t"]), ("render", &["t"]), ("web::it", &["t"])]);
-    assert_eq!(greens(&p, &cases, true, Some(&listing)), vec!["mesh", "render", "tool"]);
+    assert_eq!(greens(&p, &cases, true, Some(&listing)), vec![
+        "mesh", "render", "tool"
+    ]);
     assert!(
         greens(&p, &cases, false, None).is_empty(),
         "an incomplete run leaves nothing green"
@@ -228,7 +230,9 @@ fn a_complete_run_leaves_green_what_passed_and_nothing_deferred() {
         name:   "drawn".to_string(),
         why:    SkipWhy::Deferred,
     });
-    assert_eq!(greens(&p, &cases, true, Some(&listing)), vec!["mesh", "tool"]);
+    assert_eq!(greens(&p, &cases, true, Some(&listing)), vec![
+        "mesh", "tool"
+    ]);
 }
 
 fn live(entries: &[(&str, &[&str])]) -> crate::suite::live::Live {
@@ -260,7 +264,11 @@ fn a_heavy_test_whose_binary_is_gone_is_neither_planned_nor_skipped() {
         (p.skip[0].binary.as_str(), p.skip[0].name.as_str()),
         ("render", "drawn")
     );
-    let cfg = crate::suite::nextest::tool_config(&Default::default(), &p.heavy, std::path::Path::new("junit.xml"));
+    let cfg = crate::suite::nextest::tool_config(
+        &Default::default(),
+        &p.heavy,
+        std::path::Path::new("junit.xml"),
+    );
     assert!(!cfg.contains("figure_preview"), "{cfg}");
     let filter = crate::suite::nextest::filterset(None, &p.skip, &[], &Default::default()).unwrap();
     assert!(!filter.contains("figure_preview"), "{filter}");

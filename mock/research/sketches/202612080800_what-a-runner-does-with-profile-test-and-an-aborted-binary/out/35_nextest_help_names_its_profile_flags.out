@@ -1,0 +1,14 @@
+$ (cd runner && bash -c cargo nextest run --help | grep -i -- "profile")
+      --cargo-profile <NAME>
+          Build artifacts with the specified Cargo profile
+          Ignore the default filter configured in the profile.
+          profile. This flag disables that behavior.
+          from profile]
+          Number of retries for failing tests [default: from profile].
+          Whether to treat flaky tests as passing or failing [default: from profile].
+  -P, --profile <PROFILE>
+          The nextest profile to use.
+          Nextest's configuration supports multiple profiles, which can be used to set up different
+          one for CI.) This option selects the profile to use.
+          [env: NEXTEST_PROFILE=]
+exit=0

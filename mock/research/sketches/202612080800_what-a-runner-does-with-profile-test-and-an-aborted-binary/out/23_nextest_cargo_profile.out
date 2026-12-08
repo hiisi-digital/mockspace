@@ -1,0 +1,12 @@
+$ (cd runner && cargo nextest run --offline --cargo-profile dev-nda)
+   Compiling runner-fixture v0.0.0 (mock/research/sketches/202612080800_what-a-runner-does-with-profile-test-and-an-aborted-binary/runner)
+    Finished `dev-nda` profile [unoptimized] target(s) in 0.11s
+────────────
+ Nextest run ID 39211af4-5349-4c08-aade-b639adc52ddb with nextest profile: default
+    Starting 3 tests across 3 binaries
+        PASS [   0.004s] (1/3) runner-fixture::b_passes passes
+        PASS [   0.005s] (2/3) runner-fixture::a_aborts aborts_when_asked
+        PASS [   0.005s] (3/3) runner-fixture::b_passes passes_again
+────────────
+     Summary [   0.006s] 3 tests run: 3 passed, 0 skipped
+exit=0

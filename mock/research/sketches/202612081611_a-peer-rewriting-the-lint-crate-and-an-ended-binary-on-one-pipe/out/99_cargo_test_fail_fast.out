@@ -1,0 +1,12 @@
+$ (cd shapes && cargo test --offline --no-run --fail-fast)
+--- stdout ---
+--- stderr ---
+error: unexpected argument '--fail-fast' found
+
+  tip: a similar argument exists: '--no-fail-fast'
+  tip: to pass '--fail-fast' as a value, use '-- --fail-fast'
+
+Usage: cargo test --offline --no-run --no-fail-fast [TESTNAME] [-- [ARGS]...]
+
+For more information, try '--help'.
+exit=1

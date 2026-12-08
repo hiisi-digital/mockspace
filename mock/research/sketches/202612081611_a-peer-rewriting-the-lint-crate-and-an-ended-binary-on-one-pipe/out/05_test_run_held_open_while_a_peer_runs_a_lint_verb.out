@@ -1,0 +1,82 @@
+$ (cd fixture && SKETCH_HOLD_DIR=<dir> cargo mock test --full)   [held open; meanwhile: a lint run in the second worktree]
+the member test said it started: yes
+mock: pointed core.hooksPath at ~/.config/mockspace/hooks-v3
+--- cargo check skipped (lint-only mode) ---
+--- parsing crates ---
+--- running lints ---
+--- registry ---
+  0 rows across 0 namespaces
+
+--- lint warnings (1) ---
+  [no-empty-crate] m1:1: [warn] crate `m1` has no type, trait, function, or macro definitions: populate it or remove it from the workspace
+  all lints passed
+--- lint-only mode, skipping generation ---
+the second worktree's lint run: exit=0
+--- the held test run's output ---
+mock: pointed core.hooksPath at ~/.config/mockspace/hooks-v3
+--- gate: registered with git-shook, which took core.hooksPath ---
+
+=== workspace members : scratch/fixture/mock/. ===
+    (reached by a plain cargo test)
+    Finished `test` profile [unoptimized] target(s) in 0.01s
+
+=== members : nextest, full ===
+    run      probe-m1: asked for
+    debug    no crate needs symbols; every crate is built without debug info
+    Finished `test` profile [unoptimized] target(s) in 0.00s
+────────────
+ Nextest run ID 71c6c4e3-be9a-48e8-930f-79423e8fa77d with nextest profile: default
+    Starting 1 test across 2 binaries
+        PASS [   1.207s] (1/1) probe-m1::hold holds_until_released
+────────────
+     Summary [   1.208s] 1 test run: 1 passed, 0 skipped
+
+mock test: 1 test(s) in 1 binary(ies) ran, 1s of test time, 0 at or over 10s; slowest:
+         1.2s  probe-m1::hold holds_until_released
+
+=== lints : target/mockspace-lints/c6132db07df44d54 ===
+    (generated outside the worktree, its own workspace, never a member)
+   Compiling mockspace-lints-c6132db07df44d54 v0.0.0 (target/mockspace-lints/c6132db07df44d54)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.13s
+     Running unittests src/lib.rs (target/debug/deps/mockspace_lints_c6132db07df44d54-1f2d288fd9b82a15)
+
+running 1 test
+test probe_check::the_lint_file_of_the_second_worktree_fails ... FAILED
+
+failures:
+
+---- probe_check::the_lint_file_of_the_second_worktree_fails stdout ----
+
+thread 'probe_check::the_lint_file_of_the_second_worktree_fails' (18159) panicked at scratch/fixture-second/mock/./lints/probe_check.rs:5:5:
+the failing test of the second worktree
+stack backtrace:
+   0: __rustc::rust_begin_unwind
+             at /rustc/57d06900fd7d9ee06d3a7f323bb77f17ab3cfaf8/library/std/src/panicking.rs:689:5
+   1: core::panicking::panic_fmt
+             at /rustc/57d06900fd7d9ee06d3a7f323bb77f17ab3cfaf8/library/core/src/panicking.rs:80:14
+   2: mockspace_lints_c6132db07df44d54::probe_check::the_lint_file_of_the_second_worktree_fails
+             at scratch/fixture-second/mock/./lints/probe_check.rs:5:5
+   3: mockspace_lints_c6132db07df44d54::probe_check::the_lint_file_of_the_second_worktree_fails::{closure#0}
+             at scratch/fixture-second/mock/./lints/probe_check.rs:4:48
+   4: <mockspace_lints_c6132db07df44d54::probe_check::the_lint_file_of_the_second_worktree_fails::{closure#0} as core::ops::function::FnOnce<()>>::call_once
+             at ~/.rustup/toolchains/nightly-2026-05-28-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ops/function.rs:250:5
+   5: <fn() -> core::result::Result<(), alloc::string::String> as core::ops::function::FnOnce<()>>::call_once
+             at /rustc/57d06900fd7d9ee06d3a7f323bb77f17ab3cfaf8/library/core/src/ops/function.rs:250:5
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+
+failures:
+    probe_check::the_lint_file_of_the_second_worktree_fails
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+error: test failed, to rerun pass `--lib`
+mock test: another worktree rewrote the lint crate at target/mockspace-lints/c6132db07df44d54 while its tests ran, so the result is not of this worktree's lints. Run `mock check` here to write it again, then run this again.
+
+mock test: FAILED lints at target/mockspace-lints/c6132db07df44d54
+mock test: FAILED lints at target/mockspace-lints/c6132db07df44d54
+mock test: 2 of 2 tree(s) failed
+exit=1
+key directory owner: scratch/fixture-second/mock/.
+lint files its src/lib.rs names:
+path = "scratch/fixture-second/mock/./lints/probe_check.rs"

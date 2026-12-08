@@ -136,20 +136,24 @@ pub(crate) fn digest_tree(root: &Path) -> std::io::Result<String> {
     let mut h = Sha256::new();
     // A package whose own manifest git does not track is not tracked at all (a pack drafted before
     // its first `git add`), and its manifest is the one file no dep-info lists: it is read whole.
-    let tracked = tracked_files(root).filter(|t| t.contains("Cargo.toml")).map(|mut t| {
-        // Cargo finds a build script at the package root by itself: no manifest and no earlier
-        // build's dep-info names a new one, so it counts before it is added. Any other untracked
-        // file is a file nobody has said belongs to the package.
-        if root.join("build.rs").is_file() {
-            t.insert("build.rs".to_string());
-        }
-        t
-    });
+    let tracked = tracked_files(root)
+        .filter(|t| t.contains("Cargo.toml"))
+        .map(|mut t| {
+            // Cargo finds a build script at the package root by itself: no manifest and no earlier
+            // build's dep-info names a new one, so it counts before it is added. Any other untracked
+            // file is a file nobody has said belongs to the package.
+            if root.join("build.rs").is_file() {
+                t.insert("build.rs".to_string());
+            }
+            t
+        });
     walk(root, root, &mut h, tracked.as_ref())?;
     // A tracked file that is gone from the disk is a change to the package and is hashed as one.
     if let Some(tracked) = &tracked {
-        let mut gone: Vec<&String> =
-            tracked.iter().filter(|rel| std::fs::symlink_metadata(root.join(rel.as_str())).is_err()).collect();
+        let mut gone: Vec<&String> = tracked
+            .iter()
+            .filter(|rel| std::fs::symlink_metadata(root.join(rel.as_str())).is_err())
+            .collect();
         gone.sort();
         for rel in gone {
             field(&mut h, b"gone");
@@ -171,7 +175,11 @@ fn walk(
         let path = entry.path();
         let name = entry.file_name();
         let meta = std::fs::symlink_metadata(&path)?;
-        let rel = path.strip_prefix(root).unwrap_or(&path).to_string_lossy().replace('\\', "/");
+        let rel = path
+            .strip_prefix(root)
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .replace('\\', "/");
         if meta.is_dir() {
             // Build output at the package root only: a module may be called `target` below it.
             if (dir == root && name == "target") || name == ".git" {
@@ -208,7 +216,10 @@ pub(crate) fn members_from_metadata(
     generated_manifest: &Path,
 ) -> Result<Vec<Member>, String> {
     let bad = |what: &str| format!("cargo metadata has no {what}");
-    let packages = json.get("packages").and_then(|p| p.as_array()).ok_or_else(|| bad("packages"))?;
+    let packages = json
+        .get("packages")
+        .and_then(|p| p.as_array())
+        .ok_or_else(|| bad("packages"))?;
     let nodes = json
         .pointer("/resolve/nodes")
         .and_then(|p| p.as_array())
@@ -226,13 +237,20 @@ pub(crate) fn members_from_metadata(
             .find(|n| n.get("id").and_then(|v| v.as_str()) == Some(id))
             .and_then(|n| n.get("features"))
             .and_then(|f| f.as_array())
-            .map(|f| f.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+            .map(|f| {
+                f.iter()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect()
+            })
             .unwrap_or_default();
         features.sort();
         let source = text("source").map(str::to_string);
         let content = match (&source, manifest.parent()) {
             (None, Some(root)) => {
-                Some(digest_tree(root).map_err(|e| format!("could not read {}: {e}", root.display()))?)
+                Some(
+                    digest_tree(root)
+                        .map_err(|e| format!("could not read {}: {e}", root.display()))?,
+                )
             },
             _ => None,
         };
@@ -250,13 +268,22 @@ pub(crate) fn members_from_metadata(
 /// What a run of `program args` prints, or `None` when it cannot be run or fails. Run where the
 /// build runs, so a `rust-toolchain.toml` there answers the same.
 fn output_of(program: &str, args: &[&str]) -> Option<Vec<u8>> {
-    let out = Command::new(program).args(args).env("LC_ALL", "C").output().ok()?;
+    let out = Command::new(program)
+        .args(args)
+        .env("LC_ALL", "C")
+        .output()
+        .ok()?;
     out.status.success().then_some(out.stdout)
 }
 
 /// [`output_of`] run in `dir`.
 fn output_of_in(dir: &Path, program: &str, args: &[&str]) -> Option<Vec<u8>> {
-    let out = Command::new(program).args(args).current_dir(dir).env("LC_ALL", "C").output().ok()?;
+    let out = Command::new(program)
+        .args(args)
+        .current_dir(dir)
+        .env("LC_ALL", "C")
+        .output()
+        .ok()?;
     out.status.success().then_some(out.stdout)
 }
 
@@ -287,7 +314,11 @@ pub(crate) fn config_digest(working_dir: &Path, cargo_home: &Path) -> String {
 /// The generated crate is left out, as in [`members_from_metadata`].
 pub(crate) fn path_roots(json: &serde_json::Value, generated_manifest: &Path) -> Roots {
     let mut roots = Roots::default();
-    let packages = json.get("packages").and_then(|p| p.as_array()).into_iter().flatten();
+    let packages = json
+        .get("packages")
+        .and_then(|p| p.as_array())
+        .into_iter()
+        .flatten();
     for pkg in packages {
         let text = |key: &str| pkg.get(key).and_then(|v| v.as_str());
         let (Some(manifest), Some(name), Some(version)) =
@@ -333,10 +364,13 @@ pub(crate) struct Tree<'a> {
 /// by, or `None` where any of it cannot be read.
 pub(crate) fn collect_inputs(tree: &Tree) -> Option<(Inputs, Roots)> {
     let toolchain = String::from_utf8(output_of("rustc", &["-vV"])?).ok()?;
-    let meta = output_of(
-        "cargo",
-        &["metadata", "--format-version", "1", "--manifest-path", tree.generated_manifest.to_str()?],
-    )?;
+    let meta = output_of("cargo", &[
+        "metadata",
+        "--format-version",
+        "1",
+        "--manifest-path",
+        tree.generated_manifest.to_str()?,
+    ])?;
     let json: serde_json::Value = serde_json::from_slice(&meta).ok()?;
     let members = members_from_metadata(&json, tree.generated_manifest).ok()?;
     let mut roots = path_roots(&json, tree.generated_manifest);
@@ -364,7 +398,10 @@ pub(crate) fn collect_inputs(tree: &Tree) -> Option<(Inputs, Roots)> {
 /// which is never wrong and only fails to be shared.
 pub(crate) fn of_generated_crate(tree: &Tree) -> Option<Identity> {
     let (inputs, roots) = collect_inputs(tree)?;
-    Some(Identity { key: digest_inputs(&inputs), roots })
+    Some(Identity {
+        key: digest_inputs(&inputs),
+        roots,
+    })
 }
 
 #[cfg(test)]

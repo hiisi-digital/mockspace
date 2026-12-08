@@ -1,0 +1,47 @@
+$ (cd fixture && cargo mock --lint-only)
+mock: pointed core.hooksPath at ~/.config/mockspace/hooks-v3
+   Compiling find-msvc-tools v0.1.17
+   Compiling serde_core v1.0.229
+   Compiling shlex v2.0.1
+   Compiling tree-sitter-language v0.1.9
+   Compiling cc v1.13.0
+   Compiling serde v1.0.229
+   Compiling memchr v2.8.4
+   Compiling regex-syntax v0.8.12
+   Compiling aho-corasick v1.1.5
+   Compiling hashbrown v0.17.2
+   Compiling equivalent v1.0.3
+   Compiling indexmap v2.14.2
+   Compiling regex-automata v0.4.19
+   Compiling serde_spanned v0.6.9
+   Compiling toml_datetime v0.6.11
+   Compiling tree-sitter v0.24.7
+   Compiling tree-sitter-rust v0.23.3
+   Compiling winnow v0.7.15
+   Compiling toml_edit v0.22.27
+   Compiling regex v1.13.2
+   Compiling streaming-iterator v0.1.9
+   Compiling letkajenkka v0.0.1-rc.1
+   Compiling mockspace-refnames v0.1.0 (cargo-home/git/checkouts/mockspace-725094cc58de1ed7/03e78a9/mock/crates/mockspace-refnames)
+   Compiling toml v0.8.23
+   Compiling mockspace-bench-layout v0.0.0 (cargo-home/git/checkouts/mockspace-725094cc58de1ed7/03e78a9/bench-layout)
+   Compiling mockspace-verdicts v0.0.0 (cargo-home/git/checkouts/mockspace-725094cc58de1ed7/03e78a9/verdicts)
+   Compiling mockspace-lint-rules v0.0.0 (cargo-home/git/checkouts/mockspace-725094cc58de1ed7/03e78a9/lint-rules)
+   Compiling mockspace-lints-c6132db07df44d54 v0.0.0 (target/mockspace-lints/c6132db07df44d54)
+    Finished `release` profile [optimized] target(s) in 35.84s
+--- cargo check skipped (lint-only mode) ---
+--- parsing crates ---
+--- running lints ---
+--- registry ---
+  generated 2 schema files
+  0 rows across 0 namespaces
+
+--- lint warnings (1) ---
+  [no-empty-crate] m1:1: [warn] crate `m1` has no type, trait, function, or macro definitions: populate it or remove it from the workspace
+  all lints passed
+--- lint-only mode, skipping generation ---
+exit=0
+key directory owner: scratch/fixture/mock/.
+lint files its src/lib.rs names:
+path = "scratch/fixture/mock/./lints/probe_check.rs"
+copy of the crate in the worktree: duplicate-tools shared-dir 

@@ -39,25 +39,57 @@ pub(crate) fn skips_the_lock(dir: &Path) -> bool {
 
 type Hook = std::sync::Arc<dyn Fn() + Send + Sync>;
 
-static HOOKS: Mutex<Vec<(PathBuf, Hook)>> = Mutex::new(Vec::new());
+/// Hooks of one point of a load, each for the crate directories under its own directory.
+struct Hooks(Mutex<Vec<(PathBuf, Hook)>>);
+
+impl Hooks {
+    const fn new() -> Self {
+        Self(Mutex::new(Vec::new()))
+    }
+
+    fn add(&self, under: &Path, hook: impl Fn() + Send + Sync + 'static) {
+        self.0
+            .lock()
+            .unwrap()
+            .push((under.to_path_buf(), std::sync::Arc::new(hook)));
+    }
+
+    fn run(&self, dir: &Path) {
+        let hooks: Vec<Hook> = self
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(under, _)| dir.starts_with(under))
+            .map(|(_, h)| h.clone())
+            .collect();
+        for hook in hooks {
+            hook();
+        }
+    }
+}
+
+static AFTER_IDENTITY: Hooks = Hooks::new();
+static AT_COPY: Hooks = Hooks::new();
 
 /// For every crate directory under `under`: run `hook` once the identity is computed and
 /// before the build starts, which is where an edit lands in the window the identity left open.
 pub(crate) fn after_identity(under: &Path, hook: impl Fn() + Send + Sync + 'static) {
-    HOOKS.lock().unwrap().push((under.to_path_buf(), std::sync::Arc::new(hook)));
+    AFTER_IDENTITY.add(under, hook);
 }
 
 pub(crate) fn run_after_identity(dir: &Path) {
-    let hooks: Vec<Hook> = HOOKS
-        .lock()
-        .unwrap()
-        .iter()
-        .filter(|(under, _)| dir.starts_with(under))
-        .map(|(_, h)| h.clone())
-        .collect();
-    for hook in hooks {
-        hook();
-    }
+    AFTER_IDENTITY.run(dir);
+}
+
+/// For every crate directory under `under`: run `hook` where a load writes its copy, so a case can
+/// ask what holds the key directory at that point.
+pub(crate) fn at_copy(under: &Path, hook: impl Fn() + Send + Sync + 'static) {
+    AT_COPY.add(under, hook);
+}
+
+pub(crate) fn run_at_copy(dir: &Path) {
+    AT_COPY.run(dir);
 }
 
 static BUILDS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
@@ -69,7 +101,12 @@ pub(crate) fn note_build(dir: &Path) {
 
 /// How many builds ran for crates under `base`, so a case can show that a load built nothing.
 pub(crate) fn builds_under(base: &Path) -> usize {
-    BUILDS.lock().unwrap().iter().filter(|d| d.starts_with(base)).count()
+    BUILDS
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|d| d.starts_with(base))
+        .count()
 }
 
 type FileHook = Box<dyn Fn(&Path)>;

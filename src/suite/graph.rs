@@ -287,11 +287,27 @@ mod tests {
 
     #[test]
     fn a_root_that_is_a_package_is_narrowed_to_the_members_under_mock() {
-        let g = Graph::from_metadata(&rooted("/w")).unwrap().within(Path::new("/w/mock"));
-        assert_eq!(g.members, vec!["m"], "the root package and the launcher are not the mock's");
-        assert_eq!(g.default_members, vec!["m"], "the root package alone is not the default");
-        assert!(g.packages.contains_key("l"), "a package outside the members tree stays an edge target");
-        assert_eq!(g.manifest(Path::new("/w/mock")), PathBuf::from("/w/Cargo.toml"));
+        let g = Graph::from_metadata(&rooted("/w"))
+            .unwrap()
+            .within(Path::new("/w/mock"));
+        assert_eq!(
+            g.members,
+            vec!["m"],
+            "the root package and the launcher are not the mock's"
+        );
+        assert_eq!(
+            g.default_members,
+            vec!["m"],
+            "the root package alone is not the default"
+        );
+        assert!(
+            g.packages.contains_key("l"),
+            "a package outside the members tree stays an edge target"
+        );
+        assert_eq!(
+            g.manifest(Path::new("/w/mock")),
+            PathBuf::from("/w/Cargo.toml")
+        );
     }
 
     #[test]
@@ -308,7 +324,10 @@ mod tests {
         let json = rooted("/w").replace(r#","workspace_root":"/w""#, "");
         let whole = Graph::from_metadata(&json).unwrap();
         assert_eq!(whole.clone().within(Path::new("/w/mock")), whole);
-        assert_eq!(whole.manifest(Path::new("/w/mock")), PathBuf::from("/w/mock/Cargo.toml"));
+        assert_eq!(
+            whole.manifest(Path::new("/w/mock")),
+            PathBuf::from("/w/mock/Cargo.toml")
+        );
     }
 
     #[test]

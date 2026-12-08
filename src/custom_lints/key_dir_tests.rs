@@ -108,7 +108,10 @@ fn a_moved_revision_builds_against_no_lock_from_the_revision_before() {
         "the control: the run before leaves a lock"
     );
 
-    let second = commit_dep(&tmp.path().join("dep"), "pub fn old() {}\npub fn new() {}\n");
+    let second = commit_dep(
+        &tmp.path().join("dep"),
+        "pub fn old() {}\npub fn new() {}\n",
+    );
     let next = KeyDir::write(&base, &cfg, &content, &after, None, &no_remote).unwrap();
     let resolved = resolved_source(tmp.path(), &next.dir, "dep");
     assert!(
@@ -154,7 +157,10 @@ fn a_moved_revision_still_starts_from_the_branch_pin_of_the_consumers_lock() {
         "the control: the revision before resolves the branch at the consumer's pin: {pinned}"
     );
 
-    let second = commit_dep(&tmp.path().join("dep"), "pub fn old() {}\npub fn new() {}\n");
+    let second = commit_dep(
+        &tmp.path().join("dep"),
+        "pub fn old() {}\npub fn new() {}\n",
+    );
     let next = KeyDir::write(&base, &cfg, &content, &after, None, &no_remote).unwrap();
     assert_ne!(
         next.dir, planted,

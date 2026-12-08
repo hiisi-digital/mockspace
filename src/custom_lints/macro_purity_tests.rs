@@ -16,17 +16,50 @@ fn a_derive_that_names_only_pure_modules_and_its_own_dependencies_is_pure() {
 
 #[test]
 fn a_path_into_a_module_that_reaches_outside_the_program_is_refused_wherever_it_stands() {
-    for module in ["fs", "env", "path", "io", "process", "net", "os", "thread", "time", "ffi", "sync", "alloc_error"] {
+    for module in [
+        "fs",
+        "env",
+        "path",
+        "io",
+        "process",
+        "net",
+        "os",
+        "thread",
+        "time",
+        "ffi",
+        "sync",
+        "alloc_error",
+    ] {
         for root in ["std", "core", "alloc", "r#std", "r#core"] {
             if module == "alloc" {
                 continue;
             }
-            assert!(refused(&format!("fn f() {{ {root}::{module}::x(); }}")), "{root}::{module} in an expression");
-            assert!(refused(&format!("fn f() {{ ::{root}::{module}::x(); }}")), "::{root}::{module}");
-            assert!(refused(&format!("use {root}::{module};")), "use {root}::{module}");
-            assert!(refused(&format!("use {root}::{module}::x;")), "use {root}::{module}::x");
-            assert!(refused(&format!("fn f(_: {root}::{module}::T) {{}}")), "{root}::{module} in a type");
-            assert!(refused(&format!("fn f() {{ let _ = <T as {root}::{module}::Tr>::x; }}")), "in a qualified path");
+            assert!(
+                refused(&format!("fn f() {{ {root}::{module}::x(); }}")),
+                "{root}::{module} in an expression"
+            );
+            assert!(
+                refused(&format!("fn f() {{ ::{root}::{module}::x(); }}")),
+                "::{root}::{module}"
+            );
+            assert!(
+                refused(&format!("use {root}::{module};")),
+                "use {root}::{module}"
+            );
+            assert!(
+                refused(&format!("use {root}::{module}::x;")),
+                "use {root}::{module}::x"
+            );
+            assert!(
+                refused(&format!("fn f(_: {root}::{module}::T) {{}}")),
+                "{root}::{module} in a type"
+            );
+            assert!(
+                refused(&format!(
+                    "fn f() {{ let _ = <T as {root}::{module}::Tr>::x; }}"
+                )),
+                "in a qualified path"
+            );
         }
     }
 }
@@ -57,7 +90,9 @@ fn an_alias_or_a_list_or_a_glob_of_a_refused_module_is_refused() {
 
 #[test]
 fn a_glob_or_alias_of_a_pure_module_is_not_refused() {
-    assert!(source_is_pure("use std::collections::*; use std::fmt as f; use std::{vec, iter::Iterator};"));
+    assert!(source_is_pure(
+        "use std::collections::*; use std::fmt as f; use std::{vec, iter::Iterator};"
+    ));
 }
 
 #[test]
@@ -75,10 +110,28 @@ fn a_refused_path_inside_the_arguments_of_a_macro_that_is_not_a_quoting_one_is_r
 
 #[test]
 fn the_body_of_a_quoting_macro_is_generated_code_and_not_read() {
-    for name in ["quote", "::quote::quote", "quote::quote", "quote::quote_spanned", "syn::parse_quote", "::syn::parse_quote", "syn::parse_quote_spanned", "quote_spanned", "parse_quote", "parse_quote_spanned"] {
-        assert!(source_is_pure(&format!("fn g() {{ let _ = {name}! {{ std::fs::read(\"x\") }}; }}")), "{name}");
+    for name in [
+        "quote",
+        "::quote::quote",
+        "quote::quote",
+        "quote::quote_spanned",
+        "syn::parse_quote",
+        "::syn::parse_quote",
+        "syn::parse_quote_spanned",
+        "quote_spanned",
+        "parse_quote",
+        "parse_quote_spanned",
+    ] {
+        assert!(
+            source_is_pure(&format!(
+                "fn g() {{ let _ = {name}! {{ std::fs::read(\"x\") }}; }}"
+            )),
+            "{name}"
+        );
     }
-    assert!(refused("fn g() { let _ = std::fs::read(\"x\"); let _ = quote! { 1 }; }"));
+    assert!(refused(
+        "fn g() { let _ = std::fs::read(\"x\"); let _ = quote! { 1 }; }"
+    ));
 }
 
 #[test]
@@ -97,7 +150,9 @@ fn a_macro_that_only_has_the_name_of_a_quoting_one_is_not_exempt() {
     ] {
         assert!(refused(source), "{source}");
     }
-    assert!(source_is_pure("use quote::quote; use syn::{parse_quote, parse_quote_spanned}; use quote::quote_spanned;"));
+    assert!(source_is_pure(
+        "use quote::quote; use syn::{parse_quote, parse_quote_spanned}; use quote::quote_spanned;"
+    ));
 }
 
 #[test]
@@ -156,7 +211,10 @@ const REGISTRY: &str = "registry+https://github.com/rust-lang/crates.io-index";
 #[test]
 fn a_macro_whose_closure_stays_in_the_allowlist_lists_the_crates_of_the_tree_in_it() {
     let got = macro_closures(&metadata(serde_json::Value::Null, "quote", REGISTRY));
-    assert_eq!(got.get(Path::new("/r/derive")).map(Vec::as_slice), Some([PathBuf::from("/r/helper")].as_slice()));
+    assert_eq!(
+        got.get(Path::new("/r/derive")).map(Vec::as_slice),
+        Some([PathBuf::from("/r/helper")].as_slice())
+    );
 }
 
 #[test]
@@ -168,14 +226,23 @@ fn a_dependency_outside_the_allowlist_anywhere_in_the_closure_leaves_the_macro_w
         ("quote", "path+file:///elsewhere"),
     ] {
         let got = macro_closures(&metadata(serde_json::Value::Null, name, source));
-        assert!(!got.contains_key(Path::new("/r/derive")), "{name} from {source}");
+        assert!(
+            !got.contains_key(Path::new("/r/derive")),
+            "{name} from {source}"
+        );
     }
 }
 
 #[test]
 fn a_dependency_only_a_build_or_a_test_needs_is_not_in_the_closure() {
-    assert!(macro_closures(&metadata("dev".into(), "serde_json", REGISTRY)).contains_key(Path::new("/r/derive")));
-    assert!(macro_closures(&metadata("build".into(), "serde_json", REGISTRY)).contains_key(Path::new("/r/derive")));
+    assert!(
+        macro_closures(&metadata("dev".into(), "serde_json", REGISTRY))
+            .contains_key(Path::new("/r/derive"))
+    );
+    assert!(
+        macro_closures(&metadata("build".into(), "serde_json", REGISTRY))
+            .contains_key(Path::new("/r/derive"))
+    );
 }
 
 #[test]
@@ -199,7 +266,11 @@ fn info(sources: &[&Path]) -> String {
 fn a_macro_is_held_when_its_sources_and_those_of_the_crates_of_the_tree_it_uses_are_pure() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     let own = written(&tmp.path().join("derive"), "lib.rs", "pub fn f() {}");
-    let helper = written(&tmp.path().join("helper").join("src"), "lib.rs", "pub fn h() {}");
+    let helper = written(
+        &tmp.path().join("helper").join("src"),
+        "lib.rs",
+        "pub fn h() {}",
+    );
     assert!(held(&info(&[&own]), tmp.path(), &[info(&[&helper])]));
 }
 
@@ -207,20 +278,44 @@ fn a_macro_is_held_when_its_sources_and_those_of_the_crates_of_the_tree_it_uses_
 fn a_macro_is_not_held_when_a_crate_of_the_tree_it_uses_can_read_a_file() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     let own = written(&tmp.path().join("derive"), "lib.rs", "pub fn f() {}");
-    let helper = written(&tmp.path().join("helper").join("src"), "lib.rs", "pub fn h() {}");
-    let deep = written(&tmp.path().join("helper").join("src").join("deep"), "io.rs", "fn r() { std::fs::read(\"Cargo.toml\"); }");
-    assert!(!held(&info(&[&own]), tmp.path(), &[info(&[&helper, &deep])]));
+    let helper = written(
+        &tmp.path().join("helper").join("src"),
+        "lib.rs",
+        "pub fn h() {}",
+    );
+    let deep = written(
+        &tmp.path().join("helper").join("src").join("deep"),
+        "io.rs",
+        "fn r() { std::fs::read(\"Cargo.toml\"); }",
+    );
+    assert!(!held(&info(&[&own]), tmp.path(), &[info(&[
+        &helper, &deep
+    ])]));
 }
 
 fn a_macro_is_not_held_without_sources_or_with_one_it_cannot_read() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
-    assert!(!held("derive.d:\n", tmp.path(), &[]), "an empty source list");
+    assert!(
+        !held("derive.d:\n", tmp.path(), &[]),
+        "an empty source list"
+    );
     assert!(!held("", tmp.path(), &[]), "an empty dep-info");
     let gone = tmp.path().join("gone.rs");
-    assert!(!held(&info(&[&gone]), tmp.path(), &[]), "a source that is not there");
+    assert!(
+        !held(&info(&[&gone]), tmp.path(), &[]),
+        "a source that is not there"
+    );
     let own = written(tmp.path(), "lib.rs", "pub fn f() {}");
-    assert!(!held(&info(&[&own]), tmp.path(), &[info(&[&tmp.path().join("no-such-crate.rs")])]), "a source of a crate of the tree that is not there");
-    assert!(!held(&info(&[&own]), tmp.path(), &["lib0.rlib:\n".to_string()]), "a crate of the tree that lists no source");
+    assert!(
+        !held(&info(&[&own]), tmp.path(), &[info(&[&tmp
+            .path()
+            .join("no-such-crate.rs")])]),
+        "a source of a crate of the tree that is not there"
+    );
+    assert!(
+        !held(&info(&[&own]), tmp.path(), &["lib0.rlib:\n".to_string()]),
+        "a crate of the tree that lists no source"
+    );
 }
 
 #[test]
@@ -228,7 +323,11 @@ fn a_relative_source_is_read_against_the_directory_the_build_ran_in() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     written(&tmp.path().join("rel"), "lib.rs", "pub fn f() {}");
     assert!(held("derive.d: rel/lib.rs\n", tmp.path(), &[]));
-    written(&tmp.path().join("bad"), "lib.rs", "fn f() { std::env::var(\"X\"); }");
+    written(
+        &tmp.path().join("bad"),
+        "lib.rs",
+        "fn f() { std::env::var(\"X\"); }",
+    );
     assert!(!held("derive.d: bad/lib.rs\n", tmp.path(), &[]));
 }
 
@@ -245,22 +344,40 @@ fn a_raw_identifier_for_a_root_or_a_module_does_not_hide_it() {
     ] {
         assert!(refused(source), "{source}");
     }
-    assert!(source_is_pure("use std::r#vec::Vec; fn f() -> r#std::string::String { r#std::string::String::new() }"));
+    assert!(source_is_pure(
+        "use std::r#vec::Vec; fn f() -> r#std::string::String { r#std::string::String::new() }"
+    ));
 }
 
 #[test]
 fn a_registry_other_than_the_crates_io_index_is_not_the_allowlisted_crate() {
     let sparse = "sparse+https://index.crates.io/";
-    assert!(macro_closures(&metadata(serde_json::Value::Null, "quote", sparse)).contains_key(Path::new("/r/derive")));
-    for other in ["registry+https://evil.invalid/index", "sparse+https://evil.invalid/", "registry+https://github.com/rust-lang/crates.io-index-evil"] {
-        assert!(!macro_closures(&metadata(serde_json::Value::Null, "quote", other)).contains_key(Path::new("/r/derive")), "{other}");
+    assert!(
+        macro_closures(&metadata(serde_json::Value::Null, "quote", sparse))
+            .contains_key(Path::new("/r/derive"))
+    );
+    for other in [
+        "registry+https://evil.invalid/index",
+        "sparse+https://evil.invalid/",
+        "registry+https://github.com/rust-lang/crates.io-index-evil",
+    ] {
+        assert!(
+            !macro_closures(&metadata(serde_json::Value::Null, "quote", other))
+                .contains_key(Path::new("/r/derive")),
+            "{other}"
+        );
     }
 }
 
 #[test]
 fn a_proc_macro_crate_of_the_tree_in_the_closure_leaves_the_macro_with_no_entry() {
     let mut json = metadata(serde_json::Value::Null, "quote", REGISTRY);
-    let helper = json["packages"].as_array_mut().unwrap().iter_mut().find(|p| p["name"] == "helper").unwrap();
+    let helper = json["packages"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|p| p["name"] == "helper")
+        .unwrap();
     helper["targets"] = serde_json::json!([{"kind": ["proc-macro"]}]);
     assert!(!macro_closures(&json).contains_key(Path::new("/r/derive")));
 }

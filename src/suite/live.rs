@@ -51,70 +51,19 @@ pub fn digest(tests: &BTreeSet<String>) -> String {
         h.update(t.as_bytes());
         h.update([0]);
     }
-    h.finalize().iter().take(8).map(|b| format!("{b:02x}")).collect()
+    h.finalize()
+        .iter()
+        .take(8)
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
-/// Flags that choose what is built or listed, and take no value.
-const BUILD_BARE: &[&str] = &[
-    "--all-features",
-    "--no-default-features",
-    "--release",
-    "-r",
-    "--locked",
-    "--offline",
-    "--frozen",
-    "--lib",
-    "--bins",
-    "--tests",
-    "--examples",
-    "--benches",
-    "--all-targets",
-];
-
-/// Flags that choose what is built or listed, and take a value.
-const BUILD_VALUED: &[&str] = &[
-    "--features",
-    "-F",
-    "-Z",
-    "--cargo-profile",
-    "--target",
-    "--target-dir",
-    "--manifest-path",
-    "--config",
-    "--bin",
-    "--test",
-    "--example",
-    "--bench",
-];
-
-/// The short flags among those, which clap also reads with the value attached,
-/// as `-Ffoo`.
-const BUILD_ATTACHED: &[&str] = &["-F", "-Z"];
-
 /// The part of what the caller passed that `nextest list` accepts: the build
-/// and selection flags. The flags that only shape a run (`--no-capture`,
-/// `--retries`, `-j`, `--no-fail-fast`, `--failure-output`, `--status-level`)
-/// make it exit 2, so they stay out and are not listed one by one.
+/// and selection flags, which the table of flags marks. The flags that only
+/// shape a run (`--no-capture`, `--retries`, `-j`, `--no-fail-fast`,
+/// `--failure-output`, `--status-level`) make it exit 2, so they stay out.
 pub fn list_args(passed: &[String]) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut it = passed.iter();
-    while let Some(a) = it.next() {
-        if BUILD_BARE.contains(&a.as_str()) {
-            out.push(a.clone());
-        } else if BUILD_VALUED.contains(&a.as_str()) {
-            out.push(a.clone());
-            out.extend(it.next().cloned());
-        } else if a
-            .split_once('=')
-            .is_some_and(|(flag, _)| BUILD_VALUED.contains(&flag))
-            || BUILD_ATTACHED
-                .iter()
-                .any(|f| a.strip_prefix(f).is_some_and(|v| !v.is_empty()))
-        {
-            out.push(a.clone());
-        }
-    }
-    out
+    super::flags::for_listing(passed)
 }
 
 /// The arguments `nextest list` gets after its subcommand: the packages, the
@@ -245,14 +194,33 @@ mod tests {
     /// `=`, and for the short flags the value attached.
     #[test]
     fn every_separated_and_attached_form_of_a_valued_flag_is_listed() {
-        for long in BUILD_VALUED.iter().filter(|f| f.starts_with("--")) {
+        use super::super::flags::{Arity, Runner, TABLE, arity};
+        let valued_and_listed = |r: &&super::super::flags::Row| {
+            r.lists && matches!(arity(Runner::Nextest, r.flag), Some(Arity::Value))
+        };
+        for long in TABLE
+            .iter()
+            .filter(valued_and_listed)
+            .map(|r| r.flag)
+            .filter(|f| f.starts_with("--"))
+        {
             let sep = words(&format!("{long} v"));
             assert_eq!(list_args(&sep), sep, "{long} v");
             let eq = words(&format!("{long}=v"));
             assert_eq!(list_args(&eq), eq, "{long}=v");
         }
         // The values that have bitten: a list, and one holding an `=` of its own.
-        for short in BUILD_ATTACHED {
+        let shorts: Vec<&str> = TABLE
+            .iter()
+            .filter(valued_and_listed)
+            .map(|r| r.flag)
+            .filter(|f| !f.starts_with("--"))
+            .collect();
+        assert!(
+            shorts.contains(&"-F") && shorts.contains(&"-Z"),
+            "{shorts:?}"
+        );
+        for short in shorts {
             for value in ["v", "build-std=core,alloc", "foo=bar"] {
                 for form in [
                     format!("{short} {value}"),
@@ -276,7 +244,9 @@ mod tests {
         );
         assert_eq!(
             args,
-            words("-p a -p b --config /w/mock/target/state/cargo.toml --config x=1 --release --tests")
+            words(
+                "-p a -p b --config /w/mock/target/state/cargo.toml --config x=1 --release --tests"
+            )
         );
         assert_eq!(
             list_command_args(&words("a"), &words("--release"), None),

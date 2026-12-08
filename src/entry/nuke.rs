@@ -451,7 +451,11 @@ pub(crate) fn apply(plan: &NukePlan, cfg: &Config) -> ExitCode {
             }
         }
 
-        let stub = mockspace_lint_rules::changelist_required::nuke_stub(&c.name, c.is_proc, &cfg.nuke_marker);
+        let stub = mockspace_lint_rules::changelist_required::nuke_stub(
+            &c.name,
+            c.is_proc,
+            &cfg.nuke_marker,
+        );
         if c.stub.exists() {
             nuked_files += 1;
         }

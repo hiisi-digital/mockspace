@@ -1,0 +1,15 @@
+$ (cd mock/research/sketches/202612080800_what-a-runner-does-with-profile-test-and-an-aborted-binary/shapes && env SKETCH_SHAPE=abort cargo test --offline --no-fail-fast --test c_three)
+--- stdout ---
+
+running 3 tests
+test one_first_passes ... ok
+--- stderr ---
+    Finished `test` profile [unoptimized] target(s) in 0.01s
+     Running tests/c_three.rs (target/debug/deps/c_three-abe428f09eaf0527)
+error: test failed, to rerun pass `--test c_three`
+
+Caused by:
+  process didn't exit successfully: `target/debug/deps/c_three-abe428f09eaf0527` (signal: 6, SIGABRT: process abort signal)
+error: 1 target failed:
+    `--test c_three`
+exit=101

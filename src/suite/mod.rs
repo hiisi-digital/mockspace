@@ -30,23 +30,26 @@
 pub mod args;
 mod cargo_config;
 pub mod debug;
+pub mod exit;
 pub mod failed;
 pub mod fingerprint;
+pub mod flags;
 pub mod graph;
 pub mod history;
 pub mod history_guard;
 pub mod history_merge;
 pub mod history_store;
 pub mod junit;
+pub mod layout_report;
 pub mod live;
 pub mod lock;
 pub mod nextest;
+pub mod read_only;
 mod report;
 pub mod select;
 pub mod settings;
 pub mod timings;
 pub mod units;
-pub mod layout_report;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -88,13 +91,13 @@ pub fn run(cfg: &Config, inv: &Invocation) -> Option<ExitCode> {
     let candidates = candidates(&graph, inv);
     if candidates.is_empty() {
         eprintln!("mock test: no member matches the packages asked for");
-        return Some(ExitCode::FAILURE);
+        return Some(exit::code(exit::NO_MEMBER_MATCHES));
     }
 
     let cargo_config_text = opt_level_config(
         cfg,
         Some(&graph.members),
-        &nextest::build_profile(&inv.passed, "--cargo-profile"),
+        &nextest::build_profile(&inv.passed),
     );
 
     // A fingerprint that cannot be taken, outside git for one, runs everything:
@@ -132,7 +135,7 @@ pub fn run(cfg: &Config, inv: &Invocation) -> Option<ExitCode> {
     let state = crate::build_dir::ensure_under_target(&cfg.mock_dir, &["mockspace-test-state"]);
     let run_members: Vec<String> = plan.run.iter().map(|(n, _)| n.clone()).collect();
     let mut failed = failed::Failed::load(&state);
-    let profile = nextest::build_profile(&inv.passed, "--cargo-profile");
+    let profile = nextest::build_profile(&inv.passed);
     let mut symbols = debug::decide(&cfg.test, &debug::Basis {
         ask:      &inv.debug,
         packages: &inv.packages,
@@ -158,7 +161,7 @@ pub fn run(cfg: &Config, inv: &Invocation) -> Option<ExitCode> {
                     Ok(path) => Some(path),
                     Err(e) => {
                         eprintln!("mock test: {e}");
-                        return Some(ExitCode::FAILURE);
+                        return Some(exit::code(exit::COULD_NOT_RUN));
                     },
                 }
             },
@@ -205,7 +208,7 @@ pub fn run(cfg: &Config, inv: &Invocation) -> Option<ExitCode> {
         nextest::tool_config(&cfg.test, &plan.heavy, &junit),
     ) {
         eprintln!("mock test: could not write {}: {e}", tool_config.display());
-        return Some(ExitCode::FAILURE);
+        return Some(exit::code(exit::COULD_NOT_RUN));
     }
     // A report left by an earlier run must not be read as this one's.
     let _ = std::fs::remove_file(&junit);
@@ -225,6 +228,15 @@ pub fn run(cfg: &Config, inv: &Invocation) -> Option<ExitCode> {
         test_args:    &inv.test_args,
     })
     .status();
+    // A runner that could not be started ran no test: the members could not be started, and no
+    // record of a run is kept.
+    if let Err(e) = &status {
+        eprintln!(
+            "mock test: cargo nextest could not be started in {}: {e}",
+            cfg.mock_dir.display()
+        );
+        return Some(exit::code(exit::COULD_NOT_RUN));
+    }
     let code = status.as_ref().ok().and_then(|s| s.code());
 
     let report = std::fs::read_to_string(&junit).unwrap_or_default();
@@ -232,14 +244,14 @@ pub fn run(cfg: &Config, inv: &Invocation) -> Option<ExitCode> {
     // Every test of the run is timed and spooled, whatever the plan did with it.
     timings::record_run(
         &timings::Run {
-            state:       &state,
-            flavour:     &flavour,
-            profile:     &profile,
-            passed:      &inv.passed,
-            report:      &report,
+            state: &state,
+            flavour: &flavour,
+            profile: &profile,
+            passed: &inv.passed,
+            report: &report,
             load_before,
             threads_env: threads_env.as_deref(),
-            commit:      &commit,
+            commit: &commit,
             fingerprint: fp.as_ref(),
         },
         &cases,
@@ -253,7 +265,13 @@ pub fn run(cfg: &Config, inv: &Invocation) -> Option<ExitCode> {
         &cases,
         nextest::ran_to_the_end(code) && !inv.narrowed(),
     );
-    if let Err(e) = failed.save(&state) {
+    // A read-only run keeps no record another run selects by: what failed is listed in the
+    // report's own file and `failed.json` stays as it was.
+    if inv.read_only {
+        for c in cases.iter().filter(|c| c.outcome == junit::Outcome::Fail) {
+            read_only::add_test(cfg, &c.binary, &c.name);
+        }
+    } else if let Err(e) = failed.save(&state) {
         eprintln!("note: could not keep which members failed: {e}");
     }
     if cases.is_empty() && code != Some(0) {
@@ -295,6 +313,7 @@ pub fn run(cfg: &Config, inv: &Invocation) -> Option<ExitCode> {
             }
         }
         if let Some(store) = &history_store
+            && !inv.read_only
             && let Err(e) = history.keep(
                 cfg,
                 store.as_ref(),
@@ -335,7 +354,7 @@ pub fn run(cfg: &Config, inv: &Invocation) -> Option<ExitCode> {
 pub fn plain_cargo_config(cfg: &Config, inv: &Invocation) -> Result<Option<PathBuf>, String> {
     let graph = graph::Graph::read(&cfg.mock_dir).ok();
     let members = graph.as_ref().map(|g| g.members.as_slice());
-    let profile = nextest::build_profile(&inv.passed, "--profile");
+    let profile = nextest::build_profile(&inv.passed);
     let state = crate::build_dir::ensure_under_target(&cfg.mock_dir, &["mockspace-test-state"]);
     note_unknown_opt_levels(cfg, members);
     let mut symbols = debug::decide(&cfg.test, &debug::Basis {
@@ -369,7 +388,7 @@ pub fn plain_cargo_config(cfg: &Config, inv: &Invocation) -> Result<Option<PathB
 /// members it ran come off it. A run narrowed to some tests passed no member
 /// whole, and a plain run that failed says nothing of which one.
 pub fn plain_passed(cfg: &Config, inv: &Invocation) {
-    if inv.narrowed() {
+    if inv.narrowed() || inv.read_only {
         return;
     }
     let Ok(graph) = graph::Graph::read(&cfg.mock_dir) else {
