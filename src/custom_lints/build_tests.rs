@@ -60,6 +60,18 @@ fn the_build_is_given_where_things_are_and_nothing_that_changes_what_it_makes() 
     }
 }
 
+/// A build limit reaches the build of the lint library: the variable itself, and the two places
+/// cargo's own configuration (`build.jobs`) is found from.
+#[test]
+fn the_environment_the_library_build_keeps_holds_the_build_limit() {
+    for kept in ["CARGO_BUILD_JOBS", "CARGO_HOME", "HOME"] {
+        assert!(keeps_env(kept), "{kept}");
+    }
+    // The control: a build variable that changes what is made is not kept, so the list is not
+    // one that keeps every name that begins `CARGO_BUILD`.
+    assert!(!keeps_env("CARGO_BUILD_TARGET"));
+}
+
 fn artifact(package_id: &str, kind: &str, fresh: bool) -> String {
     format!(
         r#"{{"reason":"compiler-artifact","package_id":"{package_id}","target":{{"kind":["{kind}"],"name":"t"}},"filenames":["/t/release/deps/t-1"],"fresh":{fresh}}}"#

@@ -64,6 +64,7 @@ use crate::entry::cargo_gate::workspace::{self, Located};
 use crate::entry::test_benches;
 use crate::entry::test_lints;
 use crate::entry::test_route;
+use crate::suite::exit;
 
 /// One tree, its label, and where its manifest lives.
 struct Tree {
@@ -120,6 +121,9 @@ fn cargo_args(args: &[&str]) -> Vec<String> {
 /// run wrote (`custom_lints::copy`), or `None` where it wrote none.
 pub fn run(cfg: &Config, copy: Option<&Path>, args: &[&str]) -> ExitCode {
     let inv = crate::suite::args::parse(args);
+    if inv.read_only {
+        crate::suite::read_only::start(cfg);
+    }
     let owned = cargo_args(args);
     let args: Vec<&str> = owned.iter().map(String::as_str).collect();
     let args = args.as_slice();
@@ -275,7 +279,7 @@ pub fn run(cfg: &Config, copy: Option<&Path>, args: &[&str]) -> ExitCode {
                  ({why}), so nothing was run",
                 nextest_words.join(", ")
             );
-            return ExitCode::FAILURE;
+            return exit::code(exit::COULD_NOT_RUN);
         }
     }
 
@@ -290,10 +294,19 @@ pub fn run(cfg: &Config, copy: Option<&Path>, args: &[&str]) -> ExitCode {
             "mock test: no tree to test under {}",
             cfg.mock_dir.display()
         );
-        return ExitCode::FAILURE;
+        return exit::code(exit::NOTHING_TO_TEST);
     }
 
     let mut failed = Vec::new();
+    // A tree the run could not start is not a tree that failed its tests: the verb then ends
+    // with the code for a run that could not run.
+    let mut could_not_run = false;
+    let fail = |failed: &mut Vec<String>, what: &str, dir: &Path| {
+        if inv.read_only {
+            crate::suite::read_only::add_tree(cfg, what, dir);
+        }
+        failed.push(format!("{what} at {}", dir.display()));
+    };
     // Counted rather than derived from `trees`, because the benches tree is
     // run below and is deliberately not in it. Reporting `trees.len()` said
     // `7 tree(s) green` on a run that tested eight, and `1 of 0` where the
@@ -311,8 +324,11 @@ pub fn run(cfg: &Config, copy: Option<&Path>, args: &[&str]) -> ExitCode {
         if t.members
             && let Some(code) = crate::suite::run(cfg, &inv)
         {
-            if code != ExitCode::SUCCESS {
-                failed.push(format!("{} at {}", t.what, t.dir.display()));
+            if code == exit::code(exit::COULD_NOT_RUN) {
+                could_not_run = true;
+                fail(&mut failed, t.what, &t.dir);
+            } else if code != ExitCode::SUCCESS {
+                fail(&mut failed, t.what, &t.dir);
             }
             continue;
         }
@@ -322,7 +338,8 @@ pub fn run(cfg: &Config, copy: Option<&Path>, args: &[&str]) -> ExitCode {
                 Ok(c) => c,
                 Err(e) => {
                     eprintln!("mock test: {e}");
-                    failed.push(format!("{} at {}", t.what, t.dir.display()));
+                    could_not_run = true;
+                    fail(&mut failed, t.what, &t.dir);
                     continue;
                 },
             }
@@ -354,7 +371,7 @@ pub fn run(cfg: &Config, copy: Option<&Path>, args: &[&str]) -> ExitCode {
             crate::suite::plain_passed(cfg, &inv);
         }
         if !ok {
-            failed.push(format!("{} at {}", t.what, t.dir.display()));
+            fail(&mut failed, t.what, &t.dir);
         }
     }
 
@@ -374,8 +391,8 @@ pub fn run(cfg: &Config, copy: Option<&Path>, args: &[&str]) -> ExitCode {
         let mut bench_args: Vec<&str> = vec!["test"];
         bench_args.extend(given.words.iter().map(String::as_str));
         if crate::bench::cmd(cfg, &bench_args) != ExitCode::SUCCESS {
-            failed.push(format!("benches at {}", bench_dir.display()));
-        } else {
+            fail(&mut failed, "benches", &bench_dir);
+        } else if !inv.read_only {
             let after = test_benches::digest(&cfg.repo_root, &cfg.mock_dir, &bench_dir);
             // A pass in a profile of the caller's is not a pass of the benches as a bare run
             // builds them, so it is not recorded as one.
@@ -400,7 +417,7 @@ pub fn run(cfg: &Config, copy: Option<&Path>, args: &[&str]) -> ExitCode {
             "{}",
             test_benches::failure_summary(failed.len(), ran, skipped_benches)
         );
-        ExitCode::FAILURE
+        exit::code(if could_not_run { exit::COULD_NOT_RUN } else { exit::FAILED })
     }
 }
 

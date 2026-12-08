@@ -125,6 +125,26 @@ fn split_cargo_words<'a>(args: &[&'a str]) -> (Vec<&'a str>, Vec<&'a str>) {
     (positional, flags)
 }
 
+/// The `cargo test` of one bench crate: its manifest, the shared target directory where there
+/// is one, the caller's words, started in the crate's directory. It removes nothing from the
+/// environment, so a build limit set there (`CARGO_BUILD_JOBS`) or in cargo's configuration
+/// reaches it.
+fn bench_crate_test_command(
+    manifest: &Path,
+    target_dir: Option<&Path>,
+    extra: &[&str],
+    dir: &Path,
+) -> Command {
+    let mut cmd = Command::new("cargo");
+    cmd.arg("test").arg("--manifest-path").arg(manifest);
+    if let Some(dir) = target_dir {
+        cmd.arg("--target-dir").arg(dir);
+    }
+    cmd.args(extra);
+    cmd.current_dir(dir);
+    cmd
+}
+
 /// Runs `cargo test` with standard output and standard error on one pipe, so the
 /// text comes back in the order cargo and the test binaries wrote it, and says
 /// how it ended. The command holds the write ends until it is dropped, which is
@@ -523,15 +543,7 @@ fn cmd_test(cfg: &Config, args: &[&str]) -> ExitCode {
         // regardless of buffering.
         eprintln!("running {rel}...");
 
-        let mut cmd = Command::new("cargo");
-        cmd.arg("test").arg("--manifest-path").arg(manifest);
-        if let Some(dir) = &target_dir {
-            cmd.arg("--target-dir").arg(dir);
-        }
-        for e in &extra {
-            cmd.arg(e);
-        }
-        cmd.current_dir(dir);
+        let cmd = bench_crate_test_command(manifest, target_dir.as_deref(), &extra, dir);
         let (status, text) = match run_on_one_pipe(cmd) {
             Ok(o) => o,
             Err(e) => {
@@ -1565,6 +1577,35 @@ mod tests {
     use std::ffi::OsStr;
 
     use super::*;
+
+    /// A build limit set in the environment or in cargo's configuration reaches the cargo a
+    /// bench crate is tested with: the command changes no variable of the environment it is
+    /// given, so `CARGO_BUILD_JOBS` and the configuration `CARGO_HOME` and `HOME` lead to stay.
+    #[test]
+    fn the_cargo_a_bench_crate_is_tested_with_keeps_the_build_limit() {
+        let cmd = bench_crate_test_command(
+            Path::new("/w/arms/a/Cargo.toml"),
+            Some(Path::new("/w/target/mockspace-test")),
+            &["--no-fail-fast", "--", "--nocapture"],
+            Path::new("/w/arms/a"),
+        );
+        assert_eq!(cmd.get_program(), "cargo");
+        assert_eq!(cmd.get_envs().count(), 0, "no variable is set or removed: {:?}", cmd.get_envs().collect::<Vec<_>>());
+        let args: Vec<_> = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+        assert_eq!(
+            args,
+            [
+                "test",
+                "--manifest-path",
+                "/w/arms/a/Cargo.toml",
+                "--target-dir",
+                "/w/target/mockspace-test",
+                "--no-fail-fast",
+                "--",
+                "--nocapture"
+            ]
+        );
+    }
 
     /// The bench crates build into the target directory the machine chose, and
     /// into the mock directory's own `target/` only where nothing chose, the one

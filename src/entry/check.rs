@@ -260,34 +260,14 @@ pub(crate) fn cmd_check(cfg: &Config) -> ExitCode {
         },
     }
 
-    // --- cargo test ---
-    // Tests in this repo exercise the designed API surface. If the CL
-    // promises functionality and tests assert it, missing impl fails here.
-    let test_out = cargo_gate::cargo(&cfg.mock_dir, &["test"]).output();
-    match test_out {
-        Ok(o) if o.status.success() => print_row("tests", CheckResult::Pass, "cargo test green"),
-        Ok(o)
-            if memberless
-                && cargo_gate::diagnostic_is_no_members(&String::from_utf8_lossy(&o.stderr)) =>
-        {
-            print_row("tests", CheckResult::Warn, "no workspace members yet");
-        },
-        Ok(_) => {
-            print_row(
-                "tests",
-                CheckResult::Fail,
-                "cargo test failed; run `cargo test` in mock/ for details",
-            );
-            any_fail = true;
-        },
-        Err(e) => {
-            print_row(
-                "tests",
-                CheckResult::Fail,
-                &format!("could not run cargo test: {e}"),
-            );
-            any_fail = true;
-        },
+    // --- tests ---
+    // The verdict of `mock test --read-only`, run as this engine's own executable: one decider
+    // of what runs, and the report leaves the tree as its git row found it. Its outcome is the
+    // verb's exit code, never a line of its text.
+    let (result, lines) = super::check_tests_row::row(cfg);
+    print_row("tests", result, &lines.join("\n               "));
+    if result == CheckResult::Fail {
+        any_fail = true;
     }
 
     // --- mockspace lint pipeline (strict) ---

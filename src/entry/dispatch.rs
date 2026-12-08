@@ -20,6 +20,21 @@ fn pack_is_empty(pack: &LintPack) -> bool {
         && pack.tools.is_empty()
 }
 
+/// The code a run ends with where the lint pack would not build. The test verb ends with the
+/// code of a verb that could not run, which the readiness report reads; every other verb keeps
+/// the failure it has, since the git hooks and scripts read what those end with.
+fn could_not_load_the_pack(args: &[String]) -> ExitCode {
+    pack_failure_code(first_positional(args), args.iter().any(|a| a == "--lint-only"))
+}
+
+fn pack_failure_code(verb: Option<&str>, lint_only: bool) -> ExitCode {
+    if verb == Some("test") && !lint_only {
+        crate::suite::exit::code(crate::suite::exit::COULD_NOT_RUN)
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
 /// The value following `flag` in `args`, if present.
 fn arg_value(args: &[String], flag: &str) -> Option<String> {
     args.iter()
@@ -488,7 +503,7 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
                     Err(e) if !is_recovery_command(&args) => {
                         eprintln!();
                         eprintln!("BLOCKED: {}", explain_lint_load_failure(&cfg, &e));
-                        return ExitCode::FAILURE;
+                        return could_not_load_the_pack(&args);
                     },
                     Err(e) => {
                         eprintln!("mock: custom lints unavailable: {e}");
@@ -955,7 +970,10 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
             },
             "test" => {
                 let test_args = subcommand_args(&args, "test");
-                if let Err(code) = super::make_first::run(&cfg, pack) {
+                // A read-only run starts no maker tool: it regenerates nothing in the tree.
+                if !test_args.contains(&"--read-only")
+                    && let Err(code) = super::make_first::run(&cfg, pack)
+                {
                     return code;
                 }
                 return super::test::run(&cfg, loaded.as_ref().and_then(|l| l.copy.as_deref()), &test_args);
@@ -1832,6 +1850,22 @@ mod tests {
         std::iter::once("mock".to_string())
             .chain(rest.iter().map(|s| s.to_string()))
             .collect()
+    }
+
+    #[test]
+    fn a_pack_that_will_not_build_ends_the_test_verb_with_four_and_no_other_verb() {
+        let four = crate::suite::exit::code(crate::suite::exit::COULD_NOT_RUN);
+        assert_eq!(could_not_load_the_pack(&args(&["--dir", "mock", "test", "--cheap"])), four);
+        for other in [
+            &["--dir", "mock", "check"][..],
+            &["--lint-only", "--commit"],
+            &["--lint-only", "--strict"],
+            &["--dir", "mock", "bench", "test"],
+            &["--dir", "mock", "ticket-add", "x"],
+            &[],
+        ] {
+            assert_eq!(could_not_load_the_pack(&args(other)), ExitCode::FAILURE, "{other:?}");
+        }
     }
 
     #[test]

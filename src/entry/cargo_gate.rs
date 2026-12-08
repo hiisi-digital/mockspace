@@ -191,6 +191,21 @@ pub(crate) fn cargo(mock_dir: &Path, args: &[&str]) -> Command {
 mod tests {
     use super::*;
 
+    /// The cargo every verb starts takes the three toolchain variables out of its environment
+    /// and no other, so a build limit in the environment reaches it.
+    #[test]
+    fn the_cargo_every_verb_starts_removes_only_the_toolchain_variables() {
+        let cmd = cargo(Path::new("/w/mock"), &["test"]);
+        let mut removed: Vec<String> = Vec::new();
+        for (k, v) in cmd.get_envs() {
+            assert!(v.is_none(), "{k:?} is set, not removed");
+            removed.push(k.to_string_lossy().into_owned());
+        }
+        removed.sort();
+        assert_eq!(removed, ["RUSTC", "RUSTDOC", "RUSTUP_TOOLCHAIN"]);
+        assert_eq!(cmd.get_current_dir(), Some(Path::new("/w/mock")));
+    }
+
     fn manifest(tmp: &Path, contents: &str) {
         std::fs::write(tmp.join("Cargo.toml"), contents).unwrap();
     }

@@ -38,6 +38,10 @@ pub struct Invocation {
     /// `--benches`: run the benches tree whether or not its inputs moved, and
     /// beside a `-p`.
     pub benches:   bool,
+    /// `--read-only`: select and run as the verb does and write no record that another run
+    /// selects by, push none, start no maker tool; what is written goes under the target
+    /// directory, where the readiness report reads it.
+    pub read_only: bool,
 }
 
 /// `--debug`, `--debug=<crate,...>` and `--no-debug`.
@@ -66,7 +70,14 @@ impl DebugAsk {
 pub fn is_own_flag(a: &str) -> bool {
     matches!(
         a,
-        "--full" | "--cheap" | "--no-cache" | "--plain" | "--debug" | "--no-debug" | "--benches"
+        "--full"
+            | "--cheap"
+            | "--no-cache"
+            | "--plain"
+            | "--debug"
+            | "--no-debug"
+            | "--benches"
+            | "--read-only"
     ) || a.starts_with("--debug=")
 }
 
@@ -140,6 +151,7 @@ pub fn parse(args: &[&str]) -> Invocation {
         test_args: Vec::new(),
         debug:     DebugAsk::default(),
         benches:   false,
+        read_only: false,
     };
     let mut it = args.iter().copied();
     while let Some(a) = it.next() {
@@ -162,6 +174,7 @@ pub fn parse(args: &[&str]) -> Invocation {
             "--no-cache" => inv.cache = false,
             "--plain" => inv.plain = true,
             "--benches" => inv.benches = true,
+            "--read-only" => inv.read_only = true,
             "--debug" => {
                 inv.debug.bare = true;
                 inv.debug.off = false;
@@ -432,6 +445,15 @@ mod tests {
     }
 
     #[test]
+    fn read_only_is_read_here_and_never_reaches_a_runner() {
+        assert!(parse(&["--read-only"]).read_only);
+        assert!(!parse(&["--plain"]).read_only);
+        assert!(parse(&["--read-only"]).passed.is_empty());
+        // After the separator it is a test binary's.
+        assert!(!parse(&["--", "--read-only"]).read_only);
+    }
+
+    #[test]
     fn the_flags_read_here_are_the_flags_that_are_not_cargos() {
         for f in [
             "--full",
@@ -441,6 +463,7 @@ mod tests {
             "--debug",
             "--no-debug",
             "--benches",
+            "--read-only",
             "--debug=a",
         ] {
             assert!(is_own_flag(f), "{f}");

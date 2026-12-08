@@ -30,6 +30,7 @@
 pub mod args;
 mod cargo_config;
 pub mod debug;
+pub mod exit;
 pub mod failed;
 pub mod fingerprint;
 pub mod flags;
@@ -42,6 +43,7 @@ pub mod junit;
 pub mod live;
 pub mod lock;
 pub mod nextest;
+pub mod read_only;
 mod report;
 pub mod select;
 pub mod settings;
@@ -89,7 +91,7 @@ pub fn run(cfg: &Config, inv: &Invocation) -> Option<ExitCode> {
     let candidates = candidates(&graph, inv);
     if candidates.is_empty() {
         eprintln!("mock test: no member matches the packages asked for");
-        return Some(ExitCode::FAILURE);
+        return Some(exit::code(exit::NOTHING_TO_TEST));
     }
 
     let cargo_config_text = opt_level_config(
@@ -159,7 +161,7 @@ pub fn run(cfg: &Config, inv: &Invocation) -> Option<ExitCode> {
                     Ok(path) => Some(path),
                     Err(e) => {
                         eprintln!("mock test: {e}");
-                        return Some(ExitCode::FAILURE);
+                        return Some(exit::code(exit::COULD_NOT_RUN));
                     },
                 }
             },
@@ -206,7 +208,7 @@ pub fn run(cfg: &Config, inv: &Invocation) -> Option<ExitCode> {
         nextest::tool_config(&cfg.test, &plan.heavy, &junit),
     ) {
         eprintln!("mock test: could not write {}: {e}", tool_config.display());
-        return Some(ExitCode::FAILURE);
+        return Some(exit::code(exit::COULD_NOT_RUN));
     }
     // A report left by an earlier run must not be read as this one's.
     let _ = std::fs::remove_file(&junit);
@@ -254,7 +256,13 @@ pub fn run(cfg: &Config, inv: &Invocation) -> Option<ExitCode> {
         &cases,
         nextest::ran_to_the_end(code) && !inv.narrowed(),
     );
-    if let Err(e) = failed.save(&state) {
+    // A read-only run keeps no record another run selects by: what failed is listed in the
+    // report's own file and `failed.json` stays as it was.
+    if inv.read_only {
+        for c in cases.iter().filter(|c| c.outcome == junit::Outcome::Fail) {
+            read_only::add_test(cfg, &c.binary, &c.name);
+        }
+    } else if let Err(e) = failed.save(&state) {
         eprintln!("note: could not keep which members failed: {e}");
     }
     if cases.is_empty() && code != Some(0) {
@@ -296,6 +304,7 @@ pub fn run(cfg: &Config, inv: &Invocation) -> Option<ExitCode> {
             }
         }
         if let Some(store) = &history_store
+            && !inv.read_only
             && let Err(e) = history.keep(
                 cfg,
                 store.as_ref(),
@@ -370,7 +379,7 @@ pub fn plain_cargo_config(cfg: &Config, inv: &Invocation) -> Result<Option<PathB
 /// members it ran come off it. A run narrowed to some tests passed no member
 /// whole, and a plain run that failed says nothing of which one.
 pub fn plain_passed(cfg: &Config, inv: &Invocation) {
-    if inv.narrowed() {
+    if inv.narrowed() || inv.read_only {
         return;
     }
     let Ok(graph) = graph::Graph::read(&cfg.mock_dir) else {

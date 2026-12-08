@@ -61,6 +61,7 @@ mod tool;
 mod tool_writes;
 pub(crate) use resolve::*;
 mod check;
+mod check_tests_row;
 pub(crate) use check::*;
 mod env;
 pub(crate) use env::*;
