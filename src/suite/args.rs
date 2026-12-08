@@ -453,6 +453,35 @@ mod tests {
         assert!(!parse(&["--", "--read-only"]).read_only);
     }
 
+    /// The verb's words are split as the table splits them: an attached value with `=` is the
+    /// flag's value as the table reads it, and a word a valued flag takes is that flag's value and
+    /// never a word of the verb's own.
+    #[test]
+    fn the_words_of_the_verb_are_split_by_the_table() {
+        for line in [&["-p=foo"][..], &["-pfoo"], &["--package=foo"], &["-p", "foo"], &["--package", "foo"]] {
+            assert_eq!(parse(line).packages, ["foo"], "{line:?}");
+        }
+        assert_eq!(parse(&["--exclude=x"]).exclude, ["x"]);
+        assert_eq!(parse(&["-E=test(a)"]).filter.as_deref(), Some("test(a)"));
+        let i = parse(&["--profile=ci"]);
+        assert_eq!(i.passed, ["--cargo-profile", "ci"]);
+        // A word a valued flag takes is its value, whatever it looks like.
+        let i = parse(&["--features", "--full"]);
+        assert_eq!(i.mode, Mode::Changed);
+        assert_eq!(i.passed, ["--features", "--full"]);
+        let i = parse(&["--target-dir", "--read-only"]);
+        assert!(!i.read_only);
+        assert_eq!(i.passed, ["--target-dir", "--read-only"]);
+        // The control: the same words where no flag takes them are the verb's.
+        assert_eq!(parse(&["--full"]).mode, Mode::Full);
+        assert!(parse(&["--release", "--read-only"]).read_only);
+        // An optional value followed by a flag is left to its flag, so cargo's own refusal reaches
+        // the caller, and the flag after it is read.
+        let i = parse(&["-p", "--read-only"]);
+        assert!(i.packages.is_empty() && i.read_only);
+        assert_eq!(i.passed, ["-p"]);
+    }
+
     #[test]
     fn the_flags_read_here_are_the_flags_that_are_not_cargos() {
         for f in [

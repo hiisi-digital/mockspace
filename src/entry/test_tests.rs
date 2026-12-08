@@ -245,6 +245,15 @@ fn the_flags_the_suite_reads_are_not_passed_to_cargo() {
     );
 }
 
+/// A word a valued flag of the table takes is that flag's value, so cargo is given it, and a word
+/// after `--` is the test binaries', so they are given it: the verb reads neither as its own.
+#[test]
+fn a_value_and_a_word_after_the_separator_are_not_the_verbs() {
+    assert_eq!(words(&["--features", "--plain", "--full"]), ["--features", "--plain"]);
+    assert_eq!(words(&["--target-dir", "--read-only"]), ["--target-dir", "--read-only"]);
+    assert_eq!(words(&["--read-only", "--", "--read-only"]), ["--", "--read-only"]);
+}
+
 /// Asking for a crate's symbols chooses it, which cargo is told as `-p`: a
 /// plain `cargo test` given neither would run every member.
 #[test]
