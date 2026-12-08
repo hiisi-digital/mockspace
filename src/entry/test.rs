@@ -60,9 +60,9 @@ use std::process::ExitCode;
 
 use crate::build_dir::{build_target_dir, may_pass_target_dir as may_share};
 use crate::config::Config;
-use crate::custom_lints::store::{self, Generated};
 use crate::entry::cargo_gate::workspace::{self, Located};
 use crate::entry::test_benches;
+use crate::entry::test_lints;
 
 /// One tree, its label, and where its manifest lives.
 struct Tree {
@@ -115,7 +115,9 @@ fn cargo_args(args: &[&str]) -> Vec<String> {
     out
 }
 
-pub fn run(cfg: &Config, args: &[&str]) -> ExitCode {
+/// Run the tests of every tree. `copy` is the copy of the generated lint crate the load of this very
+/// run wrote (`custom_lints::copy`), or `None` where it wrote none.
+pub fn run(cfg: &Config, copy: Option<&Path>, args: &[&str]) -> ExitCode {
     let inv = crate::suite::args::parse(args);
     let owned = cargo_args(args);
     let args: Vec<&str> = owned.iter().map(String::as_str).collect();
@@ -215,39 +217,14 @@ pub fn run(cfg: &Config, args: &[&str]) -> ExitCode {
         println!("\nbenches : not run ({})", why.describe());
     }
 
-    // The generated lint crate, which exists only after something generates it.
-    // Not generated here: generating is the lint path's job and doing it from
-    // the test path would mean two places that know how.
-    //
-    // It is shared by every worktree of the repo at the same revs, and the last
-    // run to write it points it at its own sources, so it is tested only while
-    // it is still this worktree's. When another worktree has rewritten it the run
-    // fails rather than leaving the tree out: a green `mock test` that skipped
-    // the lints is indistinguishable from one that ran them.
-    let lints_gen = match lints_tree_for(store::generated_dir_of(&cfg.mock_dir)) {
-        Ok(Some(dir)) => {
-            trees.push(Tree {
-                what:     "lints",
-                dir:      dir.clone(),
-                because:  "generated outside the worktree, its own workspace, never a member",
-                own_root: true,
-                members:  false,
-                packages: Vec::new(),
-            });
-            Some(dir)
-        },
-        Ok(None) => {
-            eprintln!(
-                "note: the lint crate has not been generated for this worktree, so \
-                 `mock/lints/*.rs` tests are not in this run. `mock check` generates it."
-            );
-            None
-        },
-        Err(why) => {
-            eprintln!("mock test: {why}");
-            return ExitCode::FAILURE;
-        },
-    };
+    // The copy of the generated lint crate this run's own load wrote, in the hold of the key
+    // directory's lock. The shared crate is written by every run of every worktree, so it is never
+    // read here; a run that wrote no copy (no lint file, or an engine started without the
+    // launcher's dependency) says so and tests its other trees.
+    match lints_tree(copy) {
+        Some(tree) => trees.push(tree),
+        None => eprintln!("{}", test_lints::no_copy_note()),
+    }
 
     if !orphaned.is_empty() {
         eprintln!(
@@ -328,31 +305,25 @@ pub fn run(cfg: &Config, args: &[&str]) -> ExitCode {
         };
         let named = with_members_named(&t.packages, &inv.packages, &inv.exclude, args);
         let named: Vec<&str> = named.iter().map(String::as_str).collect();
-        let ok = plain_command(
-            &t.dir,
-            redirect_for(t, shared.as_ref()),
-            cargo_config.as_deref(),
-            &named,
-        )
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false);
+        let ok = if t.what == test_lints::WHAT {
+            test_lints::run_copy(&t.dir, redirect_for(t, shared.as_ref()), &named)
+        } else {
+            plain_command(
+                &t.dir,
+                redirect_for(t, shared.as_ref()),
+                cargo_config.as_deref(),
+                &named,
+            )
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+        };
         if ok && t.members {
             crate::suite::plain_passed(cfg, &inv);
         }
         if !ok {
             failed.push(format!("{} at {}", t.what, t.dir.display()));
         }
-    }
-
-    // The lock is not held while the lints tree runs, since that would stop every
-    // peer's lint run for as long as the tests take. So whether a peer rewrote the
-    // crate under the run is asked afterwards, and the run is not green if one did.
-    if let Some(dir) = &lints_gen
-        && rewritten_during(dir, &store::generated_dir_of(&cfg.mock_dir))
-    {
-        eprintln!("mock test: {}", lint_crate_rewritten(dir));
-        failed.push(format!("lints at {}", dir.display()));
     }
 
     // Last, since building the members writes the workspace lockfile, which is
@@ -448,7 +419,7 @@ fn with_members_named(
 /// come before `args`, so a `--` the caller passed still separates cargo's
 /// flags from the test binary's, and a `--config` of theirs comes later and
 /// wins.
-fn plain_command(
+pub(super) fn plain_command(
     dir: &Path,
     target_dir: Option<&PathBuf>,
     cargo_config: Option<&Path>,
@@ -636,42 +607,17 @@ fn same_file(a: &Path, b: &Path) -> bool {
 #[path = "test_tests.rs"]
 mod tests;
 
-/// The lints tree this worktree may test, given where the shared crate stands.
-///
-/// `Ok(None)` is a crate never generated here, which is a note and not a
-/// failure. A crate another worktree has rewritten is an error: leaving the
-/// tree out would report green for a run that tested nothing of this worktree's
-/// lints.
-fn lints_tree_for(state: Generated) -> Result<Option<PathBuf>, String> {
-    match state {
-        Generated::Yours(dir) => Ok(Some(dir)),
-        Generated::Absent => Ok(None),
-        Generated::Taken {
-            dir,
-            owner,
-        } => Err(lint_crate_taken(&dir, &owner)),
-    }
-}
 
-fn lint_crate_taken(dir: &Path, owner: &str) -> String {
-    format!(
-        "the lint crate at {} was last written by {owner}, so it holds that worktree's lints \
-         and not this one's. Testing it would test theirs. Run `mock check` here to write it \
-         again, then run this again.",
-        dir.display()
-    )
-}
-
-/// Whether the crate at `dir` has stopped being this worktree's since the run began.
-fn rewritten_during(dir: &Path, now: &Generated) -> bool {
-    !matches!(now, Generated::Yours(d) if d == dir)
-}
-
-fn lint_crate_rewritten(dir: &Path) -> String {
-    format!(
-        "another worktree rewrote the lint crate at {} while its tests ran, so the result is \
-         not of this worktree's lints. Run `mock check` here to write it again, then run this \
-         again.",
-        dir.display()
-    )
+/// The lints tree of the copy this run wrote, or `None` where it wrote none.
+fn lints_tree(copy: Option<&Path>) -> Option<Tree> {
+    copy.map(|dir| {
+        Tree {
+            what:     test_lints::WHAT,
+            dir:      dir.to_path_buf(),
+            because:  test_lints::BECAUSE,
+            own_root: true,
+            members:  false,
+            packages: Vec::new(),
+        }
+    })
 }

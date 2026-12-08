@@ -958,7 +958,7 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
                 if let Err(code) = super::make_first::run(&cfg, pack) {
                     return code;
                 }
-                return super::test::run(&cfg, &test_args);
+                return super::test::run(&cfg, loaded.as_ref().and_then(|l| l.copy.as_deref()), &test_args);
             },
             "panel" => {
                 let panel_args = subcommand_args(&args, "panel");
@@ -1212,7 +1212,9 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
         // the repository asked it to.
         if mode == LintMode::Commit && cfg.test.commit_runs() {
             eprintln!("--- mock test --cheap ---");
-            if super::test::run(&cfg, &["--cheap"]) != ExitCode::SUCCESS {
+            if super::test::run(&cfg, loaded.as_ref().and_then(|l| l.copy.as_deref()), &["--cheap"])
+                != ExitCode::SUCCESS
+            {
                 if cfg.test.commit_blocks() {
                     eprintln!(
                         "BLOCKED: the tests failed. `cargo mock test` reruns what failed; \
