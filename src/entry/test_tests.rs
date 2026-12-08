@@ -249,9 +249,18 @@ fn the_flags_the_suite_reads_are_not_passed_to_cargo() {
 /// after `--` is the test binaries', so they are given it: the verb reads neither as its own.
 #[test]
 fn a_value_and_a_word_after_the_separator_are_not_the_verbs() {
-    assert_eq!(words(&["--features", "--plain", "--full"]), ["--features", "--plain"]);
-    assert_eq!(words(&["--target-dir", "--read-only"]), ["--target-dir", "--read-only"]);
-    assert_eq!(words(&["--read-only", "--", "--read-only"]), ["--", "--read-only"]);
+    assert_eq!(words(&["--features", "--plain", "--full"]), [
+        "--features",
+        "--plain"
+    ]);
+    assert_eq!(words(&["--target-dir", "--read-only"]), [
+        "--target-dir",
+        "--read-only"
+    ]);
+    assert_eq!(words(&["--read-only", "--", "--read-only"]), [
+        "--",
+        "--read-only"
+    ]);
 }
 
 /// Asking for a crate's symbols chooses it, which cargo is told as `-p`: a
@@ -399,14 +408,24 @@ fn a_copy_with_no_lock_is_a_failed_tree_and_not_a_run_of_cargo() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     // It says so, naming the copy and the flag it cannot be held to.
     let why = test_lints::untestable(tmp.path()).expect("a copy with no lock is untestable");
-    assert!(why.contains("no Cargo.lock") && why.contains("--locked"), "{why}");
+    assert!(
+        why.contains("no Cargo.lock") && why.contains("--locked"),
+        "{why}"
+    );
     assert!(why.contains(&tmp.path().display().to_string()), "{why}");
     std::fs::write(tmp.path().join("Cargo.lock"), "").unwrap();
-    assert_eq!(test_lints::untestable(tmp.path()), None, "the control: a copy with a lock");
+    assert_eq!(
+        test_lints::untestable(tmp.path()),
+        None,
+        "the control: a copy with a lock"
+    );
     // No cargo is started for it: a copy whose directory is gone has no lock either, and a cargo
     // started there would fail to start, which is a tree that could not be started.
     let gone = tmp.path().join("gone");
-    assert_eq!(test_lints::run_copy(&gone, None, &[]), test_lints::Ran::Failed);
+    assert_eq!(
+        test_lints::run_copy(&gone, None, &[]),
+        test_lints::Ran::Failed
+    );
 }
 
 fn names(list: &[&str]) -> Vec<String> {

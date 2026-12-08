@@ -24,7 +24,10 @@ fn pack_is_empty(pack: &LintPack) -> bool {
 /// code of a verb that could not run, which the readiness report reads; every other verb keeps
 /// the failure it has, since the git hooks and scripts read what those end with.
 fn could_not_load_the_pack(args: &[String]) -> ExitCode {
-    pack_failure_code(first_positional(args), args.iter().any(|a| a == "--lint-only"))
+    pack_failure_code(
+        first_positional(args),
+        args.iter().any(|a| a == "--lint-only"),
+    )
 }
 
 /// Whether `mock test` runs the maker tools ahead of its trees: every run but a read-only one,
@@ -982,7 +985,11 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
                 {
                     return failed.ends_the_test_verb();
                 }
-                return super::test::run(&cfg, loaded.as_ref().and_then(|l| l.copy.as_deref()), &test_args);
+                return super::test::run(
+                    &cfg,
+                    loaded.as_ref().and_then(|l| l.copy.as_deref()),
+                    &test_args,
+                );
             },
             "panel" => {
                 let panel_args = subcommand_args(&args, "panel");
@@ -1236,8 +1243,9 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
         // the repository asked it to.
         if mode == LintMode::Commit && cfg.test.commit_runs() {
             eprintln!("--- mock test --cheap ---");
-            if super::test::run(&cfg, loaded.as_ref().and_then(|l| l.copy.as_deref()), &["--cheap"])
-                != ExitCode::SUCCESS
+            if super::test::run(&cfg, loaded.as_ref().and_then(|l| l.copy.as_deref()), &[
+                "--cheap",
+            ]) != ExitCode::SUCCESS
             {
                 if cfg.test.commit_blocks() {
                     eprintln!(
@@ -1871,7 +1879,10 @@ mod tests {
     #[test]
     fn a_pack_that_will_not_build_ends_the_test_verb_with_four_and_no_other_verb() {
         let four = crate::suite::exit::code(crate::suite::exit::COULD_NOT_RUN);
-        assert_eq!(could_not_load_the_pack(&args(&["--dir", "mock", "test", "--cheap"])), four);
+        assert_eq!(
+            could_not_load_the_pack(&args(&["--dir", "mock", "test", "--cheap"])),
+            four
+        );
         for other in [
             &["--dir", "mock", "check"][..],
             &["--lint-only", "--commit"],
@@ -1880,7 +1891,11 @@ mod tests {
             &["--dir", "mock", "ticket-add", "x"],
             &[],
         ] {
-            assert_eq!(could_not_load_the_pack(&args(other)), ExitCode::FAILURE, "{other:?}");
+            assert_eq!(
+                could_not_load_the_pack(&args(other)),
+                ExitCode::FAILURE,
+                "{other:?}"
+            );
         }
     }
 
@@ -1970,9 +1985,13 @@ mod tests {
                       Caused by:\n    failed to receive HTTP 200 response: got 401";
         let msg = explain_lint_load_failure(&cfg, &report);
 
-        assert!(!msg.contains("E0308"), "a cause nobody printed is listed: {msg}");
         assert!(
-            msg.trim_end().ends_with("failed to receive HTTP 200 response: got 401"),
+            !msg.contains("E0308"),
+            "a cause nobody printed is listed: {msg}"
+        );
+        assert!(
+            msg.trim_end()
+                .ends_with("failed to receive HTTP 200 response: got 401"),
             "the message does not end with what the build reported: {msg}"
         );
     }
@@ -1989,14 +2008,21 @@ mod tests {
         );
         let msg = explain_lint_load_failure(&cfg, &report);
 
-        assert!(msg.contains("E0308"), "a cause cargo printed is not listed: {msg}");
-        assert!(msg.contains("[patch]"), "the patch that prevents it is not named: {msg}");
+        assert!(
+            msg.contains("E0308"),
+            "a cause cargo printed is not listed: {msg}"
+        );
+        assert!(
+            msg.contains("[patch]"),
+            "the patch that prevents it is not named: {msg}"
+        );
         assert!(
             !msg.to_lowercase().contains("running again"),
             "running again is offered as a fix: {msg}"
         );
         assert!(
-            msg.trim_end().ends_with(crate::custom_lints::TWO_COPIES_FOUND),
+            msg.trim_end()
+                .ends_with(crate::custom_lints::TWO_COPIES_FOUND),
             "the message does not end with what the build reported: {msg}"
         );
     }

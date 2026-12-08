@@ -75,12 +75,19 @@ fn the_closing_line_says_what_was_read_and_claims_no_verdict() {
     // report. The count has to be in the line and the verdict word out of it.
     let line = read_message("canon", 42);
     assert!(line.contains("canon"), "{line:?}");
-    assert!(line.contains("42"), "the count is the one thing it knows: {line:?}");
+    assert!(
+        line.contains("42"),
+        "the count is the one thing it knows: {line:?}"
+    );
     assert!(
         !line.to_lowercase().contains("clean"),
         "a closing line must not pass a verdict: {line:?}"
     );
-    assert_ne!(line, read_message("canon", 43), "the count must show in the line");
+    assert_ne!(
+        line,
+        read_message("canon", 43),
+        "the count must show in the line"
+    );
 }
 
 #[test]

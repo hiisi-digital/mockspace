@@ -130,9 +130,9 @@ pub(crate) fn plain(dir: &Path, members: bool, words: &[String]) -> Given {
         if members || declares(dir, &p) {
             given.words.extend(["--profile".to_string(), p]);
         } else {
-            given
-                .notes
-                .push(format!("profile {p} not declared here; this tree runs in its own test profile"));
+            given.notes.push(format!(
+                "profile {p} not declared here; this tree runs in its own test profile"
+            ));
         }
     }
     given.words.extend(after.iter().cloned());
@@ -166,9 +166,9 @@ pub(crate) fn bench(dir: &Path, words: &[String]) -> Given {
         if declares(dir, &p) {
             given.words.extend(["--profile".to_string(), p]);
         } else {
-            given
-                .notes
-                .push(format!("profile {p} not declared here; this tree runs in its own test profile"));
+            given.notes.push(format!(
+                "profile {p} not declared here; this tree runs in its own test profile"
+            ));
         }
     }
     given

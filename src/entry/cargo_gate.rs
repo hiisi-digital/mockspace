@@ -55,14 +55,17 @@ fn wildcard_matches(pattern: &str, name: &str) -> bool {
     fn go(p: &[char], n: &[char]) -> bool {
         match p.split_first() {
             None => n.is_empty(),
-            Some(('*', rest)) => (0..=n.len()).any(|i| go(rest, &n[i..])),
+            Some(('*', rest)) => (0 ..= n.len()).any(|i| go(rest, &n[i ..])),
             Some((c, rest)) => {
                 n.split_first()
                     .is_some_and(|(m, more)| (*c == '?' || c == m) && go(rest, more))
             },
         }
     }
-    go(&pattern.chars().collect::<Vec<_>>(), &name.chars().collect::<Vec<_>>())
+    go(
+        &pattern.chars().collect::<Vec<_>>(),
+        &name.chars().collect::<Vec<_>>(),
+    )
 }
 
 /// Whether a `members` entry names no member once `exclude` is applied: either the entry is
@@ -95,7 +98,9 @@ fn is_a_member_entry_matching_nothing(mock_dir: &Path, member: &str, exclude: &[
 /// A manifest path with a leading `./` and trailing `/` removed, so `./crates/foo/` and
 /// `crates/foo` compare equal.
 fn normalise_path(path: &str) -> String {
-    path.trim_start_matches("./").trim_end_matches('/').to_string()
+    path.trim_start_matches("./")
+        .trim_end_matches('/')
+        .to_string()
 }
 
 /// A character class, which `wildcard_matches` does not read.
@@ -135,13 +140,19 @@ pub(crate) fn is_memberless_virtual_workspace(mock_dir: &Path) -> bool {
     let exclude: Vec<String> = workspace
         .get("exclude")
         .and_then(|e| e.as_array())
-        .map(|list| list.iter().filter_map(|x| x.as_str()).map(normalise_path).collect())
+        .map(|list| {
+            list.iter()
+                .filter_map(|x| x.as_str())
+                .map(normalise_path)
+                .collect()
+        })
         .unwrap_or_default();
     match workspace.get("members") {
         Some(members) => {
             members.as_array().is_some_and(|list| {
                 list.iter().all(|m| {
-                    m.as_str().is_some_and(|m| is_a_member_entry_matching_nothing(mock_dir, m, &exclude))
+                    m.as_str()
+                        .is_some_and(|m| is_a_member_entry_matching_nothing(mock_dir, m, &exclude))
                 })
             })
         },
@@ -395,7 +406,10 @@ mod tests {
         // alone says forgive; the manifest half's quantifier over every member is what
         // refuses here
         let tmp = mockspace_manifest::scratch::tempdir().unwrap();
-        manifest(tmp.path(), "[workspace]\nmembers = [\"crates/*\", \"tools/real\"]\n");
+        manifest(
+            tmp.path(),
+            "[workspace]\nmembers = [\"crates/*\", \"tools/real\"]\n",
+        );
         std::fs::create_dir_all(tmp.path().join("crates")).unwrap();
         assert!(!is_memberless_virtual_workspace(tmp.path()));
         assert!(!forgives_failure(tmp.path(), &["check"]));
@@ -404,7 +418,10 @@ mod tests {
     #[test]
     fn two_globs_that_both_match_nothing_are_forgiven() {
         let tmp = mockspace_manifest::scratch::tempdir().unwrap();
-        manifest(tmp.path(), "[workspace]\nmembers = [\"crates/*\", \"tools/*\"]\n");
+        manifest(
+            tmp.path(),
+            "[workspace]\nmembers = [\"crates/*\", \"tools/*\"]\n",
+        );
         std::fs::create_dir_all(tmp.path().join("crates")).unwrap();
         std::fs::create_dir_all(tmp.path().join("tools")).unwrap();
         assert!(forgives_failure(tmp.path(), &["check"]));

@@ -31,7 +31,10 @@ fn same(a: &Path, b: &Path) -> bool {
 fn a_workspace_in_the_mock_directory_is_that_manifest() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     let root = tmp.path();
-    write(&root.join("mock/Cargo.toml"), &workspace("[\"crates/one\"]", "[]"));
+    write(
+        &root.join("mock/Cargo.toml"),
+        &workspace("[\"crates/one\"]", "[]"),
+    );
     package(&root.join("mock/crates/one"), "ws-here-one");
     let Located::Within(m) = locate(&root.join("mock"), root) else {
         panic!("not found");
@@ -43,7 +46,10 @@ fn a_workspace_in_the_mock_directory_is_that_manifest() {
 fn a_workspace_above_the_mock_directory_is_that_manifest() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     let root = tmp.path();
-    write(&root.join("Cargo.toml"), &workspace("[\"mock/crates/*\"]", "[]"));
+    write(
+        &root.join("Cargo.toml"),
+        &workspace("[\"mock/crates/*\"]", "[]"),
+    );
     package(&root.join("mock/crates/one"), "ws-above-one");
     let Located::Within(m) = locate(&root.join("mock"), root) else {
         panic!("not found");
@@ -56,7 +62,10 @@ fn a_workspace_outside_the_repository_is_named_and_not_taken() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     let over = tmp.path();
     let root = over.join("repo");
-    write(&over.join("Cargo.toml"), &workspace("[\"repo/mock/crates/*\"]", "[]"));
+    write(
+        &over.join("Cargo.toml"),
+        &workspace("[\"repo/mock/crates/*\"]", "[]"),
+    );
     package(&root.join("mock/crates/one"), "ws-outside-one");
     let found = locate(&root.join("mock"), &root);
     assert!(
@@ -81,14 +90,20 @@ fn a_manifest_in_the_mock_directory_that_does_not_load_is_still_the_answer() {
     let root = tmp.path();
     write(&root.join("mock/Cargo.toml"), "[workspace\n");
     let found = locate(&root.join("mock"), root);
-    assert!(matches!(&found, Located::Within(m) if same(m, &root.join("mock/Cargo.toml"))), "{found:?}");
+    assert!(
+        matches!(&found, Located::Within(m) if same(m, &root.join("mock/Cargo.toml"))),
+        "{found:?}"
+    );
 }
 
 #[test]
 fn a_crate_that_is_a_member_is_not_refused() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     let root = tmp.path();
-    write(&root.join("Cargo.toml"), &workspace("[\"mock/tools/*\"]", "[]"));
+    write(
+        &root.join("Cargo.toml"),
+        &workspace("[\"mock/tools/*\"]", "[]"),
+    );
     package(&root.join("mock/tools/glob-member"), "refuse-glob-member");
     assert!(!refuses_where_it_sits(&root.join("mock/tools/glob-member")));
 }
@@ -113,7 +128,10 @@ fn a_crate_the_workspace_leaves_out_is_refused() {
     let root = tmp.path();
     write(
         &root.join("Cargo.toml"),
-        &format!("# \"mock/tools/left-out\"\n{}", workspace("[\"mock/crates/*\"]", "[]")),
+        &format!(
+            "# \"mock/tools/left-out\"\n{}",
+            workspace("[\"mock/crates/*\"]", "[]")
+        ),
     );
     package(&root.join("mock/crates/beside"), "refuse-beside");
     package(&root.join("mock/tools/left-out"), "refuse-left-out");

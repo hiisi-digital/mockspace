@@ -46,10 +46,19 @@ fn a_profile_is_declared_where_cargo_knows_it_in_that_tree() {
     let own = root.join("mock/tools/own");
     let member = root.join("mock/tools/member");
     for builtin in ["dev", "release", "test", "bench"] {
-        assert!(declares(&own, builtin), "{builtin} is cargo's own, in every tree");
+        assert!(
+            declares(&own, builtin),
+            "{builtin} is cargo's own, in every tree"
+        );
     }
-    assert!(!declares(&own, "fast"), "a cargo root does not read the manifest above it");
-    assert!(declares(&member, "fast"), "a member reads the workspace's profiles");
+    assert!(
+        !declares(&own, "fast"),
+        "a cargo root does not read the manifest above it"
+    );
+    assert!(
+        declares(&member, "fast"),
+        "a member reads the workspace's profiles"
+    );
     assert!(declares(&root.join("mock"), "fast"));
     assert!(!declares(&own, "nowhere") && !declares(&member, "nowhere"));
     // A profile of the tree's own manifest.
@@ -60,7 +69,10 @@ fn a_profile_is_declared_where_cargo_knows_it_in_that_tree() {
     assert!(declares(&own, "mine"));
     // A configuration file above the tree, and the same name given in text only.
     assert!(!declares(&own, "fromconfig"));
-    write(&root.join("mock/.cargo/config.toml"), "[profile.fromconfig]\nopt-level = 2\n");
+    write(
+        &root.join("mock/.cargo/config.toml"),
+        "[profile.fromconfig]\nopt-level = 2\n",
+    );
     assert!(declares(&own, "fromconfig"));
     assert!(declares(&member, "fromconfig"));
     // Parsed and not searched: the word in a comment or a string declares nothing.
@@ -80,23 +92,35 @@ fn a_tree_under_plain_cargo_test_is_given_only_what_it_reads_and_says_the_rest()
     trees(root);
     let own = root.join("mock/tools/own");
     // The members' tree takes the profile as the workspace's own.
-    let g = plain(&root.join("mock"), true, &words("--features x --cargo-profile fast --retries 2"));
+    let g = plain(
+        &root.join("mock"),
+        true,
+        &words("--features x --cargo-profile fast --retries 2"),
+    );
     assert_eq!(g.words, words("--features x --profile fast"));
-    assert_eq!(g.notes, vec!["left out of cargo test, which does not read it: --retries 2"]);
+    assert_eq!(g.notes, vec![
+        "left out of cargo test, which does not read it: --retries 2"
+    ]);
     // A tool tree that is its own root does not know it, and says so.
     let g = plain(&own, false, &words("--profile=fast --release"));
     assert_eq!(g.words, words("--release"));
-    assert_eq!(
-        g.notes,
-        vec!["profile fast not declared here; this tree runs in its own test profile"]
-    );
+    assert_eq!(g.notes, vec![
+        "profile fast not declared here; this tree runs in its own test profile"
+    ]);
     // One of cargo's own reaches every tree, `--release` too.
     let g = plain(&own, false, &words("--profile release -r"));
     assert_eq!(g.words, words("-r --profile release"));
     assert!(g.notes.is_empty(), "{:?}", g.notes);
     // The test binaries' words are theirs and are never read or moved.
-    let g = plain(&own, false, &words("--profile release -- --retries 2 --profile x"));
-    assert_eq!(g.words, words("--profile release -- --retries 2 --profile x"));
+    let g = plain(
+        &own,
+        false,
+        &words("--profile release -- --retries 2 --profile x"),
+    );
+    assert_eq!(
+        g.words,
+        words("--profile release -- --retries 2 --profile x")
+    );
     assert!(g.notes.is_empty());
 }
 

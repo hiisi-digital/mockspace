@@ -56,9 +56,14 @@ pub(crate) fn refuses_where_it_sits(crate_dir: &Path) -> bool {
 
 /// `cargo locate-project --workspace` from `dir`: the manifest, or what cargo wrote to stderr.
 fn workspace_manifest(dir: &Path) -> Result<PathBuf, String> {
-    let out = cargo(dir, &["locate-project", "--workspace", "--message-format", "plain"])
-        .output()
-        .map_err(|e| format!("could not run cargo locate-project: {e}"))?;
+    let out = cargo(dir, &[
+        "locate-project",
+        "--workspace",
+        "--message-format",
+        "plain",
+    ])
+    .output()
+    .map_err(|e| format!("could not run cargo locate-project: {e}"))?;
     if !out.status.success() {
         return Err(String::from_utf8_lossy(&out.stderr).into_owned());
     }

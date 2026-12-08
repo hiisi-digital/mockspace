@@ -22,10 +22,10 @@
 /// every build of the engine. A stamp that no longer matches only draws the picture again.
 #[must_use]
 pub(super) fn stamp_of(dot: &str, picture: &[u8]) -> String {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut hash: u64 = 0xCBF2_9CE4_8422_2325;
     for byte in picture {
         hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01B3);
     }
     format!("{hash:016x}\n{dot}")
 }
@@ -53,7 +53,11 @@ mod tests {
 
     #[test]
     fn an_unchanged_graph_with_the_picture_it_was_drawn_as_is_not_drawn_again() {
-        assert!(picture_is_current(Some(&stamp_of(DOT, PICTURE)), DOT, Some(PICTURE)));
+        assert!(picture_is_current(
+            Some(&stamp_of(DOT, PICTURE)),
+            DOT,
+            Some(PICTURE)
+        ));
     }
 
     /// The controls: each way the picture is not current must draw it, or the arm above would
@@ -61,7 +65,11 @@ mod tests {
     #[test]
     fn a_changed_graph_is_drawn_again() {
         let stamp = stamp_of(DOT, PICTURE);
-        assert!(!picture_is_current(Some(&stamp), "digraph{a->b;b->c}", Some(PICTURE)));
+        assert!(!picture_is_current(
+            Some(&stamp),
+            "digraph{a->b;b->c}",
+            Some(PICTURE)
+        ));
     }
 
     /// A header that differs is a different DOT text, the one place the text carries something
@@ -69,7 +77,11 @@ mod tests {
     #[test]
     fn a_changed_header_over_the_same_graph_is_drawn_again() {
         let stamp = stamp_of("// v1\ndigraph{a}", PICTURE);
-        assert!(!picture_is_current(Some(&stamp), "// v2\ndigraph{a}", Some(PICTURE)));
+        assert!(!picture_is_current(
+            Some(&stamp),
+            "// v2\ndigraph{a}",
+            Some(PICTURE)
+        ));
     }
 
     /// A merge or a checkout put another branch's picture in place while the stamp, in the
@@ -77,7 +89,11 @@ mod tests {
     #[test]
     fn a_picture_replaced_behind_the_stamp_is_drawn_again() {
         let stamp = stamp_of(DOT, PICTURE);
-        assert!(!picture_is_current(Some(&stamp), DOT, Some(b"png-of-another-graph")));
+        assert!(!picture_is_current(
+            Some(&stamp),
+            DOT,
+            Some(b"png-of-another-graph")
+        ));
     }
 
     #[test]
@@ -87,7 +103,11 @@ mod tests {
 
     #[test]
     fn a_missing_picture_is_drawn_even_with_a_matching_stamp() {
-        assert!(!picture_is_current(Some(&stamp_of(DOT, PICTURE)), DOT, None));
+        assert!(!picture_is_current(
+            Some(&stamp_of(DOT, PICTURE)),
+            DOT,
+            None
+        ));
     }
 
     #[test]
