@@ -1,0 +1,13 @@
+$ (cd mock/research/sketches/202612080800_what-a-runner-does-with-profile-test-and-an-aborted-binary/shapes && env SKETCH_SHAPE=abort-noharness cargo test --offline --no-fail-fast --test e_noharness)
+--- stdout ---
+e_noharness main ran
+--- stderr ---
+    Finished `test` profile [unoptimized] target(s) in 0.12s
+     Running tests/e_noharness.rs (target/debug/deps/e_noharness-0d11d4aa7d216e4d)
+error: test failed, to rerun pass `--test e_noharness`
+
+Caused by:
+  process didn't exit successfully: `target/debug/deps/e_noharness-0d11d4aa7d216e4d` (signal: 6, SIGABRT: process abort signal)
+error: 1 target failed:
+    `--test e_noharness`
+exit=101

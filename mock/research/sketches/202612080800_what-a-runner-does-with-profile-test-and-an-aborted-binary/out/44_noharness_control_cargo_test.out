@@ -1,0 +1,7 @@
+$ (cd mock/research/sketches/202612080800_what-a-runner-does-with-profile-test-and-an-aborted-binary/shapes && env cargo test --offline --no-fail-fast --test e_noharness)
+--- stdout ---
+e_noharness main ran
+--- stderr ---
+    Finished `test` profile [unoptimized] target(s) in 0.01s
+     Running tests/e_noharness.rs (target/debug/deps/e_noharness-0d11d4aa7d216e4d)
+exit=0

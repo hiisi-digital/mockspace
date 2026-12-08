@@ -1,5 +1,5 @@
 $ (cd runner && cargo nextest run --offline --cargo-profile dev-nda)
-   Compiling runner-fixture v0.0.0 (/home/user/.worktrees/check-mockspace/mock/research/sketches/202612080800_what-a-runner-does-with-profile-test-and-an-aborted-binary/runner)
+   Compiling runner-fixture v0.0.0 (mock/research/sketches/202612080800_what-a-runner-does-with-profile-test-and-an-aborted-binary/runner)
     Finished `dev-nda` profile [unoptimized] target(s) in 0.11s
 ────────────
  Nextest run ID 39211af4-5349-4c08-aade-b639adc52ddb with nextest profile: default

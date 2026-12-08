@@ -1,0 +1,9 @@
+$ (cd mock/research/sketches/202612080800_what-a-runner-does-with-profile-test-and-an-aborted-binary/shapes && env cargo nextest run --offline --no-fail-fast --no-fail-fast --test c_three)
+--- stdout ---
+--- stderr ---
+error: the argument '--no-fail-fast' cannot be used multiple times
+
+Usage: cargo nextest run [OPTIONS] [FILTERS]... [-- <FILTERS_AND_ARGS>...]
+
+For more information, try '--help'.
+exit=2

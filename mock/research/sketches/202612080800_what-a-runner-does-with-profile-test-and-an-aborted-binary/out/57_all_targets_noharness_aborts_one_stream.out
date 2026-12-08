@@ -1,0 +1,39 @@
+$ (cd mock/research/sketches/202612080800_what-a-runner-does-with-profile-test-and-an-aborted-binary/shapes && env SKETCH_SHAPE=abort-noharness cargo test --offline --no-fail-fast 2>&1)
+    Finished `test` profile [unoptimized] target(s) in 0.01s
+     Running unittests src/lib.rs (target/debug/deps/shapes_fixture-ffe57e4eb6d36df8)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/c_three.rs (target/debug/deps/c_three-abe428f09eaf0527)
+
+running 3 tests
+test one_first_passes ... ok
+test two_middle_aborts_when_asked ... ok
+test three_last_passes_slowly ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.50s
+
+     Running tests/d_exits.rs (target/debug/deps/d_exits-5d7736f092388264)
+
+running 1 test
+test exits_with_the_code_asked_for ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/e_noharness.rs (target/debug/deps/e_noharness-0d11d4aa7d216e4d)
+e_noharness main ran
+error: test failed, to rerun pass `--test e_noharness`
+
+Caused by:
+  process didn't exit successfully: `target/debug/deps/e_noharness-0d11d4aa7d216e4d` (signal: 6, SIGABRT: process abort signal)
+   Doc-tests shapes_fixture
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: 1 target failed:
+    `--test e_noharness`
+exit=101

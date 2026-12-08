@@ -1,0 +1,15 @@
+$ (cd mock/research/sketches/202612080800_what-a-runner-does-with-profile-test-and-an-aborted-binary/shapes && env SKETCH_SHAPE=abort-noharness cargo nextest run --offline --no-fail-fast --test e_noharness)
+--- stdout ---
+--- stderr ---
+    Finished `test` profile [unoptimized] target(s) in 0.03s
+error: creating test list failed
+
+Caused by:
+  for `shapes-fixture::e_noharness`, command `target/debug/deps/e_noharness-0d11d4aa7d216e4d --list --format terse` aborted with signal 6 (SIGABRT)
+  --- stdout:
+  e_noharness main ran
+
+  --- stderr:
+
+  ---
+exit=104

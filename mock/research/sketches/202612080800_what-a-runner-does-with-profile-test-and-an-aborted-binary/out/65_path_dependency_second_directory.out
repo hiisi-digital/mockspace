@@ -1,0 +1,5 @@
+$ (cd f && cargo build)
+     Locking 1 package to latest Rust 1.98.0-nightly compatible version
+   Compiling probe-f v0.0.0 (<scratch>/f)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.04s
+exit=0

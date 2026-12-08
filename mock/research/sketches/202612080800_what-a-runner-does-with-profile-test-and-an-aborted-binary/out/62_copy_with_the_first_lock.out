@@ -1,0 +1,4 @@
+$ (cd c && cargo build)
+   Compiling probe-c v0.0.0 (<scratch>/c)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.22s
+exit=0

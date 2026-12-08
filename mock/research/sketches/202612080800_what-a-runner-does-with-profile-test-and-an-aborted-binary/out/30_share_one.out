@@ -1,6 +1,6 @@
 $ (cd share/one && cargo build --offline)
      Locking 1 package to latest Rust 1.98.0-nightly compatible version
    Compiling fnv v1.0.7
-   Compiling share-one v0.0.0 (/home/user/.worktrees/check-mockspace/mock/research/sketches/202612080800_what-a-runner-does-with-profile-test-and-an-aborted-binary/share/one)
+   Compiling share-one v0.0.0 (mock/research/sketches/202612080800_what-a-runner-does-with-profile-test-and-an-aborted-binary/share/one)
     Finished `dev` profile [unoptimized] target(s) in 0.07s
 exit=0
