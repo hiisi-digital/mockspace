@@ -84,3 +84,82 @@ The bench's first run, `20261206T075414Z-3313406-dirty`, was one run made from s
 The check through the warm index costs more than the check from nothing at every point: 1.7 to 11 times. What it adds is the open of the store, which reads every kept record of the repository whole, three `git ls-files` processes for the ids, and an entry decoded from the TOML it is kept as for every source, which costs more than the carrier's read of the source it stands for. The difference falls as a share as the registry grows, and the run says nothing of a registry larger than 10000 rows. A run made just before it, `20261206T091638Z-a13030d-dirty`, is dirty because files the formatter of the commit gate rewrote, in crates the arms build, stood unstaged in the work tree; it stays beside it and shows the same order, 1.5 ms against 10.8 ms at 100 rows and 121.5 ms against 250.4 ms at 10000.
 
 What the bench decided for this work: of the clause "a check rereads only the sources changed since its last verdict", the index meets it and does not pay for it, so the engine does not take it. A check through the warm index costs more than the check from nothing at every size the run measured, and no run of the engine hands the index a keeper: a run loads its registry from nothing, once, where the trunk loads it twice in a full run, and a query reads each file at most once, where the trunk reads every file again for each round of its fixed point. The index stays in the registry crate, derived, held equal to a rebuild by its law and kept by content, for a caller with a keeper of its own. Before a run of the engine takes it, a bench has to show the warm check at or below the check from nothing at every point, with the costs this note only explains measured by arms of their own: the open of the store already made, a cold load through the index with its confirmation, and the lints' own open with the index's entries in the store.
+
+## The measurement of the parts
+
+This section reports what `mock/benches/registry-cold/` measured of the parts, and chooses nothing. It is one run of the bench, `20261209T003825Z-bcdb739`, under `mock/benches/results/registry-cold/registry-cold_n<point>/linux-x86_64-c4-container-intel/`, made from a clean tree, profile `opt-level=3, lto="fat", codegen-units=1`, three passes of five runs a point, fourteen arms in one run so every arm of a point shares its moment. A figure is the median of the function under test, with its 95% bootstrap interval, in milliseconds. The machine was shared with other work: the one minute load average the harness recorded was 3.48 at 100 rows, 2.73 at 1000, 15.16 at 3000, 8.52 at 10000 and 9.66 at 30000, on 4 cpus. The spreads below are the intervals, and an arm the harness did not flag had a coefficient of variation under 20%.
+
+### What each arm times
+
+The harness calls an arm once a sample and runs its setup untimed every call, so an arm makes the inputs of its part in the setup and times the part alone.
+
+- `registry_check`, unchanged: the config read, the registry loaded from nothing, its view and the check, with no index.
+- `cold_part_config`: the config read, its declarations folded into kinds, and the stores of the registry made.
+- `cold_part_read`: every file listed and read.
+- `cold_part_parse`: the text of every file carried into raw rows, under the place the loader gives it.
+- `cold_part_gather`: each carried read cloned as the loader hands it over, typed against the kinds and gathered.
+- `cold_part_close`: the rules over the whole set.
+- `cold_part_view`: the text of every row.
+- `cold_part_check`: the check over the closed registry and its view.
+- `index_part_sources`: the files listed and the id git's index vouches for each asked, as a load through the index begins.
+- `registry_index_warm`, unchanged: the store opened inside the timed run, the load through the warmed index, the view and the check.
+- `index_warm_open`: the same load, view and check over a store opened and warmed in the setup, as a run of the lints has it.
+- `index_cold`: the store emptied in the setup; the timed run opens it, lists the sources with their ids, reads every one, carries and gathers them, has git confirm the bytes, keeps the entries, then closes and checks.
+- `lint_open_index`: the open of the store alone, with the registry's index in it.
+- `lint_open_bare`: the same open over a store with nothing in it.
+
+Each arm gives 1 where its part gave what it should: the rows of the world and no refusal, the files and bytes of the world, the ids of every file. The arms that run the check also give 1 only where the check finds a planted fault in a registry of their own, so a check that finds nothing fails them. `registry_check` and `registry_index_warm` were left as written and have no such control: a check that found nothing would pass them, since the generated world holds no fault. The arms that read from the index give 1 only where the load read no source; `index_cold` also gives 1 only where its first load read every source and a load after it read none, and `lint_open_bare` only where a load through the store read every source. `cold_part_*` arms drop what their part gave after the timed part, and the whole check drops it inside, so the parts do not hold the drops.
+
+### The cold check in parts
+
+The share is the part's median over `registry_check`'s median at the same point.
+
+| rows | whole | config | read | parse | gather | close | view | check | sum of parts |
+|---|---|---|---|---|---|---|---|---|---|
+| 100 | 1.68 [1.43, 1.83] | 0.33 (19.8%) | 0.05 (3.2%) | 0.24 (14.2%) | 0.28 (16.8%) | 0.02 (1.1%) | 0.09 (5.5%) | 0.53 (31.7%) | 1.55 (92%) |
+| 1000 | 11.67 [11.42, 12.06] | 0.29 (2.5%) | 0.13 (1.1%) | 2.69 (23.1%) | 3.21 (27.5%) | 0.30 (2.6%) | 0.72 (6.2%) | 3.35 (28.7%) | 10.69 (92%) |
+| 3000 | 34.91 [29.11, 38.38] | 0.81 (2.3%) | 0.45 (1.3%) | 8.64 (24.7%) | 9.39 (26.9%) | 1.22 (3.5%) | 2.93 (8.4%) | 10.06 (28.8%) | 33.49 (96%) |
+| 10000 | 130.31 [109.51, 142.41] | 0.31 (0.2%) | 1.03 (0.8%) | 28.73 (22.0%) | 37.93 (29.1%) | 5.36 (4.1%) | 11.41 (8.8%) | 43.51 (33.4%) | 128.28 (98%) |
+| 30000 | 501.72 [462.44, 521.84] | 0.38 (0.1%) | 4.07 (0.8%) | 99.09 (19.7%) | 128.81 (25.7%) | 15.21 (3.0%) | 58.75 (11.7%) | 154.27 (30.7%) | 460.57 (92%) |
+
+The parts sum to 92% to 98% of the whole. What is in the whole and in none of the parts: the scan of each file's headers the loader makes, the map of the bytes it keeps, and the drops. The intervals of the parts are in the run directories' reports; the wide ones are `cold_part_gather` at 100 rows (cv 276%), `cold_part_parse` at 30000 (cv 91%) and `cold_part_view` at 30000 (cv 95%, interval 41.7 to 145.0).
+
+### The warm loads against the cold check
+
+Medians in milliseconds, with the 95% interval, and the ratio to `registry_check`. Every warm arm is above the cold one at every point, and no interval of a warm arm reaches the cold arm's.
+
+| rows | `registry_check` | `registry_index_warm` | `index_warm_open` | `index_cold` |
+|---|---|---|---|---|
+| 100 | 1.68 | 10.01 [9.75, 11.96], 5.95x | 9.98 [9.62, 10.80], 5.93x | 14.10 [13.18, 14.65], 8.39x |
+| 1000 | 11.67 | 33.85 [30.92, 36.64], 2.90x | 31.12 [30.27, 33.10], 2.67x | 36.82 [35.87, 39.42], 3.16x |
+| 3000 | 34.91 | 82.93 [75.19, 88.73], 2.38x | 83.91 [80.75, 88.31], 2.40x | 92.30 [89.42, 96.86], 2.64x |
+| 10000 | 130.31 | 296.55 [281.05, 303.11], 2.28x | 284.14 [282.06, 297.56], 2.18x | 323.33 [311.46, 329.09], 2.48x |
+| 30000 | 501.72 | 1290.07 [997.70, 1812.97], 2.57x | 983.38 [866.61, 1054.08], 1.96x | 1197.11 [956.17, 1315.71], 2.39x |
+
+The ratio falls from 5.9 at 100 rows to 2.0 at 30000 for the warm load over an open store, and the run says nothing of a registry larger than 30000 rows. At 30000 rows the interval of `registry_index_warm` is wide and overlaps that of `index_warm_open`, so the two do not separate there.
+
+### The listing and the open of the store
+
+| rows | `index_part_sources` | `lint_open_index` | `lint_open_bare` | largest pack kept, bytes |
+|---|---|---|---|---|
+| 100 | 7.77 [6.87, 8.35] | 0.167 [0.163, 0.208] | 0.070 [0.061, 0.078] | 43278 |
+| 1000 | 7.30 [6.41, 7.61] | 1.03 [0.87, 1.07] | 0.076 [0.061, 0.102] | 435886 |
+| 3000 | 8.73 [8.53, 9.33] | 3.80 [1.72, 4.01] | 0.078 [0.070, 0.107] | 1317940 |
+| 10000 | 13.73 [11.75, 37.97] | 5.27 [5.06, 5.50] | 0.084 [0.071, 0.107] | 4415466 |
+| 30000 | 41.54 [33.86, 63.24] | 17.95 [17.66, 19.78] | 0.130 [0.118, 0.136] | 13352660 |
+
+At 100 rows the listing is 7.8 of the 10.0 ms of the warm load over an open store. The open of the store with the registry's index in it grows from 0.17 ms at 100 rows to 18 ms at 30000, about 1.4 ms per 1000 rows at the top; the same open over an empty store costs 0.07 to 0.13 ms at every point. The store in this bench holds only the registry's entries, so the open of a store that also holds the saved verdicts of the lints is not measured, nor how big such a store is.
+
+### What is derived and not measured
+
+Taking `index_part_sources` and the config, close, view and check parts out of `index_warm_open` leaves what the load does with the kept entries (replay, decode of their text, the clone into the gather): 1.2 ms at 100 rows, 19.2 at 1000, 60.2 at 3000, 209.8 at 10000 and 713.2 at 30000. Against the read, parse and gather parts of the cold check at the same points (0.57, 6.03, 18.48, 67.68, 231.97) that is 2.1, 3.2, 3.3, 3.1 and 3.1 times. This is a subtraction of medians of separate arms, made in separate processes, not a part of its own.
+
+`index_cold` less `registry_check` is what a first run through the index adds: 12.4, 25.2, 57.4, 193.0 and 695.4 ms at the five points. Of it the listing is 7.8, 7.3, 8.7, 13.7 and 41.5 ms; the rest is the confirmation by git and the writing of the entries, which no arm times apart.
+
+Not measured, and what it would need:
+
+- The confirmation by git alone, the replay and decode of entries alone, and the scan of headers: each is a private function of the registry crate, so an arm needs it made public or a timing seam in the load.
+- An index that is stale, with some of the sources changed since it was written, so a load reads some and takes the rest from the index: the arm needs a world that edits a chosen share of its files and restages them in the setup.
+- The open of a store that also holds the saved verdicts of the lints, at the size a lint run keeps: the arm needs that store's size at a real repository.
+- A run of the engine, since no run of the engine hands the index a keeper: the arms drive the registry crate's load and check, and the store's source compiled into the world, as the bench did before.
+- A registry above 30000 rows. The largest point was decided by the run's length (one run of the five points took 2196 s on the shared machine) and by what the load of the machine allowed; the disk carried it, the worlds of one run taking about 2 GB of scratch space.

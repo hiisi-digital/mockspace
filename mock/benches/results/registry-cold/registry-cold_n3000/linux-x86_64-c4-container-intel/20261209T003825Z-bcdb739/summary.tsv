@@ -1,0 +1,15 @@
+# schema_v1	timestamp	git_commit	benchmark	variant	n	mode	median_ns	ci_lo_ns	ci_hi_ns
+1796777629	bcdb739	registry-cold_n3000	cold_part_check	3000	warm	10055274.0	10055274.0	10670314.2
+1796777629	bcdb739	registry-cold_n3000	cold_part_close	3000	warm	1218974.2	1218974.2	1319299.4
+1796777629	bcdb739	registry-cold_n3000	cold_part_config	3000	warm	808461.1	808461.1	829537.2
+1796777629	bcdb739	registry-cold_n3000	cold_part_gather	3000	warm	9392548.6	9392548.6	9743120.8
+1796777629	bcdb739	registry-cold_n3000	cold_part_parse	3000	warm	8637822.7	8637822.7	8824637.5
+1796777629	bcdb739	registry-cold_n3000	cold_part_read	3000	warm	446884.0	446884.0	501406.0
+1796777629	bcdb739	registry-cold_n3000	cold_part_view	3000	warm	2930686.9	2930686.9	3014059.5
+1796777629	bcdb739	registry-cold_n3000	index_cold	3000	warm	92302353.4	92302353.4	96858598.3
+1796777629	bcdb739	registry-cold_n3000	index_part_sources	3000	warm	8730074.8	8730074.8	9167461.0
+1796777629	bcdb739	registry-cold_n3000	index_warm_open	3000	warm	83909681.1	83909681.1	88305560.2
+1796777629	bcdb739	registry-cold_n3000	lint_open_bare	3000	warm	78001.4	78001.4	106835.1
+1796777629	bcdb739	registry-cold_n3000	lint_open_index	3000	warm	3801411.2	3801411.2	4013730.8
+1796777629	bcdb739	registry-cold_n3000	registry_check	3000	warm	34912884.2	34912884.2	38382677.6
+1796777629	bcdb739	registry-cold_n3000	registry_index_warm	3000	warm	82925671.2	82925671.2	87131594.4
