@@ -146,6 +146,8 @@ for d in "$root"/.*/ "$root"/*/; do
     [ -d "$d" ] || continue
     base=$(basename "$d")
     case "$base" in .|..|.git|target|node_modules) continue ;; esac
+    # a repository of its own below this one is governed by its own config and hooks
+    [ -e "${d}.git" ] && continue
     if [ -f "${d}mockspace.toml" ]; then
         cfgcount=$((cfgcount + 1)); cfglist="${cfglist}  ${d}mockspace.toml
 "
@@ -665,6 +667,45 @@ mod tests {
         std::fs::write(&stale, format!("#!/bin/sh\n{MANAGED_MARKER} v2 fp:0000000000000000\n")).unwrap();
         install_durable_hooks(dir.path(), 3);
         assert!(std::fs::read_to_string(&stale).unwrap().contains("durable gate (pre-push)"));
+    }
+
+    /// Runs the discovery text over `root` and prints what it resolved, or `chained` where the
+    /// repository governed nothing and `ms_chain` ran, or what it refused with.
+    fn discovered(root: &std::path::Path) -> String {
+        let script = format!(
+            "ms_chain() {{ echo chained; exit 0; }}\n{DISCOVERY}\necho \"cfg=${{cfg#\"$root\"/}}\"\n"
+        );
+        let file = root.join("discover.sh");
+        std::fs::write(&file, script).unwrap();
+        let out = std::process::Command::new("bash")
+            .arg(&file)
+            .env("MOCK_ROOT", root)
+            .current_dir(root)
+            .output()
+            .unwrap();
+        let _ = std::fs::remove_file(&file);
+        format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)).trim().to_string()
+    }
+
+    // Mutation: drop the line that passes over a subdirectory holding a `.git`; a repository's own
+    // policy then governs the repository around it.
+    #[test]
+    fn discovery_stops_at_a_nested_repository() {
+        let tmp = crate::scratch::tempdir().unwrap();
+        let root = tmp.path();
+        let nested = root.join("member");
+        std::fs::create_dir_all(nested.join(".git")).unwrap();
+        std::fs::write(nested.join("mockspace.toml"), "").unwrap();
+        assert_eq!(discovered(root), "chained", "a repository below the root governs nothing here");
+
+        // and beside the root's own config it is not a second one
+        std::fs::write(root.join("mockspace.toml"), "").unwrap();
+        assert_eq!(discovered(root), "cfg=mockspace.toml");
+
+        // control: a plain subdirectory with a config is still found where the root has none
+        std::fs::remove_file(root.join("mockspace.toml")).unwrap();
+        std::fs::remove_dir_all(nested.join(".git")).unwrap();
+        assert_eq!(discovered(root), "cfg=member/mockspace.toml");
     }
 
     #[test]
