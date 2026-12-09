@@ -75,11 +75,22 @@ pub fn verbose() -> bool {
     std::env::var(VERBOSE_VAR).is_ok_and(|v| !v.is_empty() && v != "0")
 }
 
+/// The file the hook named for this run's findings, if it named one.
+pub fn findings_file() -> Option<PathBuf> {
+    std::env::var_os(FINDINGS_VAR).filter(|p| !p.is_empty()).map(PathBuf::from)
+}
+
 /// Append `findings` to the file the hook named, if it named one. A write that fails is dropped:
 /// the raw output holds the same findings.
 pub fn record(findings: &[Finding]) {
-    let Ok(path) = std::env::var(FINDINGS_VAR) else { return };
-    if path.is_empty() || findings.is_empty() {
+    if let Some(path) = findings_file() {
+        record_at(&path, findings);
+    }
+}
+
+/// Append `findings` to the file at `path`. A write that fails is dropped.
+pub fn record_at(path: &Path, findings: &[Finding]) {
+    if findings.is_empty() {
         return;
     }
     let mut text = String::new();

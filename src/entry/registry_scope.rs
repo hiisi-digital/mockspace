@@ -140,8 +140,19 @@ pub(crate) fn report(
     findings: impl IntoIterator<Item = RegistryFinding>,
     changed: &Changed,
 ) -> (usize, usize) {
+    report_into(findings, changed, crate::gate_report::findings_file().as_deref())
+}
+
+/// [`report`], recording into `sink`, the findings file a hook named, where there is one.
+pub(crate) fn report_into(
+    findings: impl IntoIterator<Item = RegistryFinding>,
+    changed: &Changed,
+    sink: Option<&Path>,
+) -> (usize, usize) {
     let findings: Vec<RegistryFinding> = findings.into_iter().collect();
-    crate::gate_report::record(&gate_findings(&findings, changed));
+    if let Some(file) = sink {
+        crate::gate_report::record_at(file, &gate_findings(&findings, changed));
+    }
     let (mut gated, mut demoted) = (0, 0);
     for f in &findings {
         let level = verdict(f, changed);
