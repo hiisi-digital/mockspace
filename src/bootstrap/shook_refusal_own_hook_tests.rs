@@ -157,13 +157,13 @@ fn a_refused_commit_never_reaches_an_own_hook_that_arrived_after_git_shook_adopt
 // Catalogued: the locked sentence is that a refusal never ends in the repository's own hook. Where
 // git-shook holds the key, the own hook it adopted is its first entry, `00-existing`, which sorts
 // ahead of the gate's `00-mockspace`, so it runs before the gate is asked and the log is not empty.
-// The order of the entries stands as it was; the assertion is what the sentence says. Run it on
+// The gate's entry name, and so the order, stands as it was; the assertion is what the sentence says. Run it on
 // request, with the real git-shook: `cargo test --lib -- --ignored refused_commit`.
 #[test]
 #[ignore = "catalogue: where git-shook holds the key, the repository's own hook it adopted is its \
-            first entry and sorts ahead of the gate's entry, so it runs on a commit the gate then \
-            refuses. Closing it needs the own hook to run after the gate there, which is an \
-            order of git-shook's entries this gate does not set."]
+            entry 00-existing, which sorts before the gate's entry 00-mockspace, so the own hook \
+            runs on a commit the gate then refuses. The gate chose its entry's name, and renaming \
+            it is left to a further round."]
 fn a_refused_commit_never_reaches_the_repositorys_own_hook_where_git_shook_holds_the_key() {
     assert!(have_shook(), "this arm needs the real git shook on the path");
     let c = Gated::new(Held::ByShook { own_before_adoption: true });
