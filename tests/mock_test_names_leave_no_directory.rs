@@ -30,11 +30,15 @@ fn write(p: &Path, s: &str) {
     fs::write(p, s).unwrap();
 }
 
-/// `base` holds two tests and `solo` one, with the long name. A run naming every test of a
-/// member took the member for a whole pass and wrote its record under the names.
+/// `base` holds two tests the runs name and one they do not, and `solo` one, with the long name.
+/// A run naming every test of a member took the member for a whole pass and wrote its record
+/// under the names.
 fn fixture(root: &Path) {
     common::git_init(root);
-    write(&root.join("mockspace.toml"), "project_name = \"fixture\"\nmock_dir = \"mock\"\n");
+    write(
+        &root.join("mockspace.toml"),
+        "project_name = \"fixture\"\nmock_dir = \"mock\"\n",
+    );
     write(&root.join(".gitignore"), "target/\n");
     write(
         &root.join("mock/Cargo.toml"),
@@ -50,11 +54,14 @@ fn fixture(root: &Path) {
         &root.join("mock/crates/base/src/lib.rs"),
         &format!(
             "pub fn four() -> u32 {{ 4 }}\n#[test]\nfn quick_base() {{ assert_eq!(four(), 4); }}\n\
-             #[test]\nfn quick_two() {{}}\n"
+             #[test]\nfn quick_two() {{}}\n#[test]\nfn quick_unnamed() {{}}\n"
         ),
     );
     write(&root.join("mock/crates/solo/Cargo.toml"), &pkg("solo"));
-    write(&root.join("mock/crates/solo/src/lib.rs"), &format!("#[test]\nfn {LONG}() {{}}\n"));
+    write(
+        &root.join("mock/crates/solo/src/lib.rs"),
+        &format!("#[test]\nfn {LONG}() {{}}\n"),
+    );
 }
 
 fn mock(root: &Path, args: &[&str]) -> (bool, String) {
@@ -70,7 +77,11 @@ fn mock(root: &Path, args: &[&str]) -> (bool, String) {
         .env("CARGO_BUILD_JOBS", "2")
         .output()
         .unwrap();
-    let text = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&o.stdout),
+        String::from_utf8_lossy(&o.stderr)
+    );
     (o.status.success(), text)
 }
 
@@ -84,7 +95,11 @@ fn nextest_here() -> bool {
 /// The directories under the history, by name.
 fn flavours(root: &Path) -> Vec<String> {
     let mut out: Vec<String> = fs::read_dir(root.join("mock/test-history"))
-        .map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect())
+        .map(|d| {
+            d.flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
         .unwrap_or_default();
     out.sort();
     out
@@ -105,16 +120,31 @@ fn a_run_naming_tests_leaves_nothing_in_the_tree() {
     assert!(ok, "the first run:\n{text}");
     common::git_in_dir(root, &["add", "-A"]);
     common::git_in_dir(root, &["commit", "-q", "-m", "chore: start"]);
-    assert_eq!(flavours(root), ["default"], "the control: one record, the run's own");
-    assert_eq!(common::git_in_dir(root, &["status", "--porcelain"]), "", "starts clean");
+    assert_eq!(
+        flavours(root),
+        ["default"],
+        "the control: one record, the run's own"
+    );
+    assert_eq!(
+        common::git_in_dir(root, &["status", "--porcelain"]),
+        "",
+        "starts clean"
+    );
 
     // Names after a pass that stands: the member is the record's, as it is for a filter after
     // `--`, and nothing runs. The names were a flavour of their own before, with no record, so
     // the member ran again and a directory was written for it.
     let (ok, text) = mock(root, &["-p", "base", "quick_base", "quick_two"]);
     assert!(ok, "the run naming two tests:\n{text}");
-    assert!(text.contains("nothing to run"), "the member ran for a flavour of the names:\n{text}");
-    assert_eq!(flavours(root), ["default"], "a directory was made for the names");
+    assert!(
+        text.contains("nothing to run"),
+        "the member ran for a flavour of the names:\n{text}"
+    );
+    assert_eq!(
+        flavours(root),
+        ["default"],
+        "a directory was made for the names"
+    );
     assert_eq!(
         common::git_in_dir(root, &["status", "--porcelain"]),
         "",
@@ -128,18 +158,35 @@ fn a_run_naming_tests_leaves_nothing_in_the_tree() {
         text.contains("quick_base") && text.contains("quick_two"),
         "the control: both named tests ran, so the names reached the runner:\n{text}"
     );
-    assert_eq!(flavours(root), ["default"], "a directory was made for the names");
+    // A run that dropped the names would run the member whole, and this test with it.
+    // Mutation: pass no names to the runner.
+    assert!(
+        !text.contains("quick_unnamed"),
+        "a test no name asked for ran, so the names did not reach the runner:\n{text}"
+    );
+    assert_eq!(
+        flavours(root),
+        ["default"],
+        "a directory was made for the names"
+    );
     assert_eq!(common::git_in_dir(root, &["status", "--porcelain"]), "");
 
     // A name no file name could hold as a directory: nothing is lost for it.
     let (ok, text) = mock(root, &["--full", "-p", "solo", LONG]);
     assert!(ok, "the run naming the long test:\n{text}");
-    assert!(text.contains(LONG), "the control: the long test ran:\n{text}");
+    assert!(
+        text.contains(LONG),
+        "the control: the long test ran:\n{text}"
+    );
     assert!(
         !text.contains("could not keep this run's history"),
         "the run could not keep its record:\n{text}"
     );
-    assert_eq!(flavours(root), ["default"], "a directory was made for the long name");
+    assert_eq!(
+        flavours(root),
+        ["default"],
+        "a directory was made for the long name"
+    );
     assert_eq!(common::git_in_dir(root, &["status", "--porcelain"]), "");
 }
 

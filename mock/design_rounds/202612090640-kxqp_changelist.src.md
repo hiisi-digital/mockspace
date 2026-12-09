@@ -44,10 +44,9 @@ A word of `passed` that is no flag and no flag's value is a test name filter, re
 
 Tests, in the unit tests of `args.rs`:
 - `a_test_name_is_no_part_of_the_flavour`: runs with names, with one name and with a name beside a feature flag have the flavour of the same run without them. Fails today.
-- `a_test_name_narrows_and_filters`: a bare name makes `filtered()` and `narrowed()` true, and a value of a flag does not (`--features editor`, `--cargo-profile release`, `-j 4`). The first fails today; the second holds today and is the control.
-- `a_flag_value_is_not_taken_for_a_name`: every spelling of the profile and a partition leave no name.
+- `a_test_name_narrows_and_filters`: a bare name makes `filtered()` and `narrowed()` true, and a value of a flag does not, whichever way the flag is written (`--features editor`, `--cargo-profile release` and `--cargo-profile=release`, `--profile release` and `--profile=release`, `-j 4`, `--partition count:1/2` and `--partition=hash:3/4`). The first fails today; the second holds today and is the control.
 
-And in `tests/mock_test_names_leave_no_directory.rs`, over a repository the test makes, with the verb run as the executable runs it where nextest is installed (the test says so and passes where it is not): a first run is committed; then a run naming both tests of one member, first without `--full` and then with it, leaves `git status --porcelain` empty and no directory beside `default/`, and the first of them runs nothing, as a run with a filter after `--` does; a run naming the only test of another member, a name longer than a file name allows, leaves the same and prints no "could not keep" note. It fails today, with the member run again and a directory named for the names, and where the long name is concerned with the note.
+And in `tests/mock_test_names_leave_no_directory.rs`, over a repository the test makes, with the verb run as the executable runs it where nextest is installed (the test says so and passes where it is not): a first run is committed; then a run naming both of two tests of one member, which holds a third that no run names, first without `--full` and then with it, leaves `git status --porcelain` empty and no directory beside `default/`, and the first of them runs nothing, as a run with a filter after `--` does, while the second runs the two and not the third; a run naming the only test of another member, a name longer than a file name allows, leaves the same and prints no "could not keep" note. It fails today, with the member run again and a directory named for the names, and where the long name is concerned with the note.
 
 ## CHANGE: `src/bootstrap/shook.rs`, `test_shook_dir`
 
@@ -55,7 +54,8 @@ The helper is the name search in a pure function, `shook_dir_in(named, path)`, o
 
 Tests, in `shook_tests.rs`:
 - `a_script_is_found_in_the_named_directory_and_on_the_path`: a directory the test makes with a `git-shook` file, offered as the name, then as a `PATH` entry; found both times. Holds today.
-- `no_directory_is_searched_but_the_two_it_is_given`: with no name and a `PATH` that has no script, `shook_dir_in` answers `None`, whatever the machine holds. Fails today on a machine that holds a copy at the fixed directory; shown to fail on any machine by a mutant that puts a fixed directory back into the search.
+- `the_named_directory_is_taken_before_the_path`: a directory with a script offered as the name and another as the only `PATH` entry; the named one is the answer. Fails under a mutant that puts the entries of the `PATH` before the name, on any machine.
+- `no_directory_is_searched_but_the_two_it_is_given`: with no name and a `PATH` that has no script, `shook_dir_in` answers `None`. Fails today on a machine that holds a copy at the fixed directory, and holds on one that does not: a fixed directory cannot be made inside a temporary one, so a mutant that puts one back into the search is not shown to fail on every machine.
 
 ## What the round leaves out
 

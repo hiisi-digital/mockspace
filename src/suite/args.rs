@@ -341,10 +341,19 @@ mod tests {
         assert_eq!(parse(&["one", "two::three"]).flavour(), plain);
         let features = parse(&["--features", "editor"]).flavour();
         assert_eq!(parse(&["--features", "editor", "one"]).flavour(), features);
-        assert_eq!(parse(&["one", "--features", "editor", "two"]).flavour(), features);
-        assert_ne!(features, plain, "control: a features run keeps a flavour of its own");
+        assert_eq!(
+            parse(&["one", "--features", "editor", "two"]).flavour(),
+            features
+        );
+        assert_ne!(
+            features, plain,
+            "control: a features run keeps a flavour of its own"
+        );
     }
 
+    /// A bare name narrows the run and filters it. The words that carry a value are read by
+    /// the table that splits the line, so the value of a flag, the profile and a partition
+    /// included, whichever way it is written, is never mistaken for a name.
     #[test]
     fn a_test_name_narrows_and_filters() {
         for line in [&["one"][..], &["-p", "x", "one", "two"], &["--features", "editor", "one"]] {
@@ -356,30 +365,17 @@ mod tests {
         for line in [
             &["--features", "editor"][..],
             &["--cargo-profile", "release"],
+            &["--cargo-profile=release"],
+            &["--profile", "release"],
             &["--profile=release"],
             &["-j", "4"],
             &["--partition", "count:1/2", "--release"],
+            &["--partition=hash:3/4"],
         ] {
             let i = parse(line);
             assert!(!i.filtered(), "{line:?} names no test");
         }
         assert!(!parse(&["--features", "editor"]).narrowed());
-    }
-
-    /// The words that carry a value are read by the table that splits the line, so the value
-    /// of the profile and of a partition is never mistaken for a name, whichever way written.
-    #[test]
-    fn a_flag_value_is_not_taken_for_a_name() {
-        for line in [
-            &["--profile", "x"][..],
-            &["--profile=x"],
-            &["--cargo-profile", "x"],
-            &["--cargo-profile=x"],
-            &["--partition", "count:2/3"],
-            &["--partition=hash:3/4"],
-        ] {
-            assert!(!parse(line).filtered(), "{line:?}");
-        }
     }
 
     /// The flavour keeps a features run apart from a plain one, and does not
