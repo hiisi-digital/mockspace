@@ -249,14 +249,42 @@ fn discovery_stops_at_a_nested_repository() {
     assert_eq!(discovered(root), "cfg=member/mockspace.toml");
 }
 
+// Mutation: drop the line that passes over a subdirectory holding a `.git`, in the form a submodule
+// and a linked worktree have, a file.
+#[test]
+fn discovery_stops_at_a_nested_repository_whose_git_is_a_file() {
+    let tmp = crate::scratch::tempdir().unwrap();
+    let root = tmp.path();
+    let nested = root.join("linked");
+    std::fs::create_dir_all(&nested).unwrap();
+    std::fs::write(nested.join(".git"), "gitdir: ../elsewhere\n").unwrap();
+    std::fs::write(nested.join("mockspace.toml"), "").unwrap();
+    assert_eq!(discovered(root), "chained", "a repository below the root governs nothing here");
+
+    // control: the same directory without the file is a plain subdirectory, and its config is found
+    std::fs::remove_file(nested.join(".git")).unwrap();
+    assert_eq!(discovered(root), "cfg=linked/mockspace.toml");
+}
+
+#[test]
+fn install_durable_hooks_says_a_file_it_could_not_read() {
+    let dir = crate::scratch::tempdir().unwrap();
+    // a directory where a hook's file belongs cannot be read as one
+    std::fs::create_dir_all(dir.path().join("pre-commit")).unwrap();
+
+    let actions = install_durable_hooks(dir.path(), 3);
+
+    assert!(
+        actions.iter().any(|a| a.contains("could not read") && a.contains("pre-commit") && a.contains("left as it is")),
+        "it is said: {actions:?}"
+    );
+    assert!(dir.path().join("pre-commit").is_dir(), "and left as it is");
+    // control: the hooks beside it are written
+    assert!(dir.path().join("pre-push").is_file());
+}
+
 #[test]
 fn the_fingerprint_changes_with_the_content() {
     assert_ne!(fingerprint("a"), fingerprint("b"));
     assert_eq!(fingerprint("same"), fingerprint("same"));
 }
-
-// The behaviour of `remove_var` is std's to test; the contract owned here
-// is the *set*: which variables count as repo-location. These pin it
-// without touching the process environment, which the test harness's
-// sibling threads read concurrently (env mutation under the default
-// multi-threaded harness is undefined behaviour).
