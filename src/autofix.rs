@@ -110,16 +110,26 @@ pub fn run(repo_root: &Path, auto_fmt: bool, auto_clippy_fix: bool) -> Vec<Strin
             .collect();
         if !files.is_empty() {
             let mut done = 0usize;
+            let mut refused: Vec<(PathBuf, String)> = Vec::new();
             for (edition, group) in by_edition(&files, repo_root, |p| p.is_file()) {
                 match run_rustfmt(repo_root, &group, edition.as_deref()) {
                     Ok(()) => done += group.len(),
-                    Err(why) => {
-                        actions.push(format!(
-                            "auto_fmt: {} file(s) skipped, rustfmt failed: {why}",
-                            group.len()
-                        ))
+                    Err(these) => {
+                        done += group.len() - these.len();
+                        refused.extend(these);
                     },
                 }
+            }
+            if !refused.is_empty() {
+                let each: Vec<String> = refused
+                    .iter()
+                    .map(|(file, why)| format!("{}: {why}", file.display()))
+                    .collect();
+                actions.push(format!(
+                    "auto_fmt: {} file(s) refused by rustfmt and left as they were: {}",
+                    refused.len(),
+                    each.join("; ")
+                ));
             }
             if done > 0 {
                 actions.push(format!("auto_fmt: rustfmt {done} staged file(s)"));
@@ -265,16 +275,23 @@ fn run_cargo(root: &Path, args: &[&str]) -> bool {
 /// reason. A fixer that fails silently is one nobody fixes: the message was
 /// "rustfmt failed" for as long as it took to notice, and what it had been
 /// saying the whole time named the edition.
-fn run_rustfmt(repo_root: &Path, files: &[PathBuf], edition: Option<&str>) -> Result<(), String> {
-    // Every file is tried, and the first refusal is the one said.
-    let mut first = Ok(());
-    for file in files {
-        let one = format_one(&repo_root.join(file), edition);
-        if first.is_ok() {
-            first = one;
-        }
-    }
-    first
+///
+/// Every file is tried, and each refusal is returned with the file it is about and the first
+/// line of what rustfmt said, in the order the files were given.
+fn run_rustfmt(
+    repo_root: &Path,
+    files: &[PathBuf],
+    edition: Option<&str>,
+) -> Result<(), Vec<(PathBuf, String)>> {
+    let refused: Vec<(PathBuf, String)> = files
+        .iter()
+        .filter_map(|file| {
+            format_one(&repo_root.join(file), edition)
+                .err()
+                .map(|why| (file.clone(), why))
+        })
+        .collect();
+    if refused.is_empty() { Ok(()) } else { Err(refused) }
 }
 
 /// Format one file, and only that file.
@@ -720,12 +737,19 @@ mod tests {
         );
         let files = vec![PathBuf::from("a.rs")];
 
-        let Err(why) = run_rustfmt(&dir, &files, Some("2015")) else {
+        let Err(refused) = run_rustfmt(&dir, &files, Some("2015")) else {
             panic!("rustfmt accepted a let chain at edition 2015");
         };
+        assert_eq!(refused.len(), 1);
+        assert_eq!(
+            refused[0].0,
+            PathBuf::from("a.rs"),
+            "the refusal does not name the file"
+        );
         assert!(
-            why.contains("2024"),
-            "the reason does not name the edition: {why}"
+            refused[0].1.contains("2024"),
+            "the reason does not name the edition: {}",
+            refused[0].1
         );
 
         // The control, and it is what makes the arm above mean something: the
@@ -1032,6 +1056,54 @@ mod tests {
                 .iter()
                 .any(|a| a.contains("part.rs") && a.contains("not formatted")),
             "no action line names the file and says it was not formatted: {actions:?}"
+        );
+    }
+
+    /// Each file is tried alone, so what rustfmt refuses is counted and named by the file and not
+    /// by the group it sat in, and what it did not refuse is counted as formatted.
+    /// Mutation: count the whole edition group as skipped on a refusal, and name no file.
+    #[test]
+    fn a_refused_file_is_counted_and_named_and_the_rest_are_formatted() {
+        let dir = tmp("refused_file_named");
+        git(&dir, &["init", "-q", "-b", "trunk"]);
+        write(
+            &dir,
+            "Cargo.toml",
+            "[package]\nname = \"t\"\nedition = \"2015\"\n",
+        );
+        // A let chain is 2024 and only 2024, so at edition 2015 it is refused.
+        let refused = "fn f(x: Option<u8>) { if let Some(n) = x && n > 0 { } }\n";
+        write(&dir, "refused.rs", refused);
+        write(&dir, "fine.rs", "pub fn  a( )  ->u8{ 1 }\n");
+        write(&dir, "also_fine.rs", "pub fn  b( )  ->u8{ 1 }\n");
+        git(&dir, &["add", "."]);
+
+        let actions = run(&dir, true, false);
+
+        let said = actions.join("\n");
+        assert!(
+            actions
+                .iter()
+                .any(|a| a.contains("1 file(s)") && a.contains("refused.rs")),
+            "no line counts one refusal and names the file: {said}"
+        );
+        assert!(
+            actions
+                .iter()
+                .any(|a| a.contains("rustfmt 2 staged file(s)")),
+            "the files rustfmt did not refuse are not counted as formatted: {said}"
+        );
+        assert!(
+            !said.contains("fine.rs"),
+            "a file that was formatted is named among the refused: {said}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("refused.rs")).unwrap(),
+            refused
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("fine.rs")).unwrap(),
+            "pub fn a() -> u8 {\n    1\n}\n",
         );
     }
 
