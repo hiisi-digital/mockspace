@@ -239,3 +239,7 @@ mod activate_tests;
 #[cfg(test)]
 #[path = "shook_gate_refusal_tests.rs"]
 mod gate_refusal_tests;
+
+#[cfg(test)]
+#[path = "shook_refusal_own_hook_tests.rs"]
+mod refusal_own_hook_tests;
