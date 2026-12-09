@@ -10,10 +10,11 @@
 //! outside the commit changes, so no unrelated file is rewritten and then
 //! blocked by the design-round phase gate.
 //!
-//! - `auto_fmt` runs `rustfmt` directly on the staged `.rs` files (those that
-//!   still exist; a staged deletion is skipped). rustfmt resolves `rustfmt.toml`
-//!   by walking the directory tree upward, so a repo-root config governs `mock/`
-//!   sources too. The edition comes from that config as well, and assumes 2015
+//! - `auto_fmt` runs `rustfmt` on the staged `.rs` files (those that still
+//!   exist; a staged deletion is skipped), each on its own text, so the files a
+//!   staged one declares with `mod` are not formatted with it. rustfmt resolves
+//!   `rustfmt.toml` by walking the directory tree upward from the file's
+//!   directory, so a repo-root config governs `mock/` sources too. The edition comes from that config as well, and assumes 2015
 //!   where no config up the tree declares one, so it is read off each file's own
 //!   package manifest and passed instead, with the files grouped by it. Passing
 //!   it overrides the config, which is what makes the answer the same in a repo
@@ -252,25 +253,61 @@ fn run_cargo(root: &Path, args: &[&str]) -> bool {
 /// "rustfmt failed" for as long as it took to notice, and what it had been
 /// saying the whole time named the edition.
 fn run_rustfmt(repo_root: &Path, files: &[PathBuf], edition: Option<&str>) -> Result<(), String> {
+    // Every file is tried, and the first refusal is the one said.
+    let mut first = Ok(());
+    for file in files {
+        let one = format_one(&repo_root.join(file), edition);
+        if first.is_ok() {
+            first = one;
+        }
+    }
+    first
+}
+
+/// Format one file from its own text, so nothing it declares is touched.
+///
+/// `rustfmt` given a path formats the files that path declares with `mod` as well, so a staged
+/// `mod.rs` or `lib.rs` rewrapped every child module beside it and the commit carried none of
+/// them. Given the text on its standard input it formats that text alone. It runs in the file's
+/// directory, where the configuration is looked for the way it is for the path, and the file is
+/// written only where the text came back different.
+fn format_one(file: &Path, edition: Option<&str>) -> Result<(), String> {
+    use std::io::Write;
+
+    let text = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
     let mut cmd = Command::new("rustfmt");
+    cmd.args(["--emit", "stdout", "--quiet"]);
     if let Some(edition) = edition {
         cmd.arg("--edition").arg(edition);
     }
-    let out = cmd
-        .args(files)
-        .current_dir(repo_root)
-        .output()
+    let mut child = cmd
+        .current_dir(file.parent().unwrap_or(Path::new(".")))
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
         .map_err(|e| e.to_string())?;
-    if out.status.success() {
-        return Ok(());
+    // The text goes in from a thread of its own: the formatter writes as it reads, and a file
+    // larger than a pipe would stop both ends otherwise.
+    let mut stdin = child.stdin.take().ok_or("no standard input")?;
+    let writer = std::thread::spawn(move || stdin.write_all(&text).map(|()| text));
+    let out = child.wait_with_output().map_err(|e| e.to_string())?;
+    let handed = writer.join().map_err(|_| "the text could not be handed over".to_string())?;
+    // A refusal is said before a broken pipe is, since the refusal is why the pipe broke.
+    if !out.status.success() {
+        let why = String::from_utf8_lossy(&out.stderr);
+        return Err(why
+            .lines()
+            .find(|l| !l.trim().is_empty())
+            .unwrap_or("no diagnostic")
+            .trim()
+            .to_string());
     }
-    let why = String::from_utf8_lossy(&out.stderr);
-    Err(why
-        .lines()
-        .find(|l| !l.trim().is_empty())
-        .unwrap_or("no diagnostic")
-        .trim()
-        .to_string())
+    let text = handed.map_err(|e| e.to_string())?;
+    if out.stdout != text {
+        std::fs::write(file, &out.stdout).map_err(|e| format!("{}: {e}", file.display()))?;
+    }
+    Ok(())
 }
 
 /// The staged files grouped by the edition of the package each sits in.
@@ -812,6 +849,45 @@ mod tests {
         let _ = run(&dir, true, false);
 
         assert_eq!(std::fs::read_to_string(dir.join("two.rs")).unwrap(), ugly);
+    }
+
+    /// `rustfmt` given a file formats the files it declares with `mod` as well, and a staged
+    /// library file is not the commit of the module beside it.
+    /// Mutation: give `rustfmt` the file path instead of its text on the standard input.
+    #[test]
+    fn a_staged_file_does_not_format_the_files_it_declares() {
+        let dir = tmp("declared_module_left_alone");
+        let child = "pub fn  b( )  ->u8{ 1 }\n";
+        write(&dir, "lib.rs", "mod child;\npub fn  a( )  ->u8{ 2 }\n");
+        write(&dir, "child.rs", child);
+
+        run_rustfmt(&dir, &[PathBuf::from("lib.rs")], Some("2021")).unwrap();
+
+        assert_eq!(
+            std::fs::read_to_string(dir.join("lib.rs")).unwrap(),
+            "mod child;\npub fn a() -> u8 {\n    2\n}\n",
+            "the control: the file named is formatted"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("child.rs")).unwrap(),
+            child,
+            "the module the file declares was rewritten"
+        );
+    }
+
+    /// A file that is already formatted is not written, so its modification time stays and
+    /// nothing downstream rebuilds for a formatter that changed nothing.
+    #[test]
+    fn a_formatted_file_is_not_written() {
+        let dir = tmp("formatted_file_not_written");
+        write(&dir, "lib.rs", "pub fn a() {}\n");
+        let before = std::fs::metadata(dir.join("lib.rs")).unwrap().modified().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+
+        run_rustfmt(&dir, &[PathBuf::from("lib.rs")], Some("2021")).unwrap();
+
+        let after = std::fs::metadata(dir.join("lib.rs")).unwrap().modified().unwrap();
+        assert_eq!(before, after);
     }
 
     fn tmp(name: &str) -> PathBuf {
