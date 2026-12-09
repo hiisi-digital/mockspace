@@ -214,7 +214,7 @@ fn install_durable_hooks_leaves_a_file_it_did_not_write() {
 /// repository governed nothing and `ms_chain` ran, or what it refused with.
 fn discovered(root: &std::path::Path) -> String {
     let script = format!(
-        "ms_chain() {{ echo chained; exit 0; }}\n{DISCOVERY}\necho \"cfg=${{cfg#\"$root\"/}}\"\n"
+        "ms_hook=pre-commit\nms_chain() {{ echo chained; exit 0; }}\n{DISCOVERY}\necho \"cfg=${{cfg#\"$root\"/}}\"\n"
     );
     let file = root.join("discover.sh");
     std::fs::write(&file, script).unwrap();

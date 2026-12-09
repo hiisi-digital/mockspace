@@ -52,6 +52,7 @@ pub(crate) fn durable_follow_up_hook(name: &str, hook_version: u32) -> String {
 # `mock` run. Delegates to the generated per-repo hook when mockspace is
 # initialised, and never blocks.
 set -u
+ms_hook={name}
 {stdin_capture}
 {chain}
 {DISCOVERY}
