@@ -97,8 +97,12 @@ pub fn run(repo_root: &Path, auto_fmt: bool, auto_clippy_fix: bool) -> Vec<Strin
     // rustfmt ONLY the staged .rs files that still exist on disk,
     // grouped by the edition of the package each belongs to. Bare `rustfmt`
     // assumes 2015 and refuses anything newer, so the edition is not optional.
+    // A file staged in part holds edits the commit does not carry. Formatting it would rewrite
+    // those along with the staged ones, and re-staging it would sweep them in, so the formatter
+    // is not given it.
+    let (safe_to_restage, partially_staged) = partition_restage(&staged, &pre_dirty);
     if auto_fmt {
-        let files: Vec<PathBuf> = staged
+        let files: Vec<PathBuf> = safe_to_restage
             .iter()
             .filter(|p| p.extension().map(|e| e == "rs").unwrap_or(false))
             .filter(|p| repo_root.join(p).is_file())
@@ -126,15 +130,20 @@ pub fn run(repo_root: &Path, auto_fmt: bool, auto_clippy_fix: bool) -> Vec<Strin
     // Re-stage the safe set: staged files (with no pre-existing unstaged edit)
     // the fixers may have rewritten, so the fixed content is what the commit
     // records. Partially-staged files are left as-is to preserve `git add -p`.
-    let (safe_to_restage, partially_staged) = partition_restage(&staged, &pre_dirty);
     let restaged = restage(repo_root, &safe_to_restage);
     if restaged > 0 {
         actions.push(format!("re-staged {restaged} file(s) after fixers"));
     }
     if !partially_staged.is_empty() {
+        let names: Vec<String> = partially_staged
+            .iter()
+            .map(|p| p.display().to_string())
+            .collect();
         actions.push(format!(
-            "auto-fix left {} partially-staged file(s) untouched (re-stage manually if reformatted)",
-            partially_staged.len()
+            "auto-fix: {} partially-staged file(s) not formatted and not re-staged, the commit \
+             records them as staged: {}",
+            partially_staged.len(),
+            names.join(", ")
         ));
     }
     actions
@@ -974,6 +983,55 @@ mod tests {
         assert_eq!(
             std::fs::read_to_string(dir.join("child.rs")).unwrap(),
             broken
+        );
+    }
+
+    /// A file staged in part is not formatted: its working copy holds edits the commit does not
+    /// carry, and a formatter that rewrote it would rewrite those too. The action line names it
+    /// and says what became of it.
+    /// Mutation: leave the partly staged file in the formatter's list.
+    #[test]
+    fn a_partially_staged_file_is_not_formatted() {
+        let dir = tmp("partially_staged_not_formatted");
+        let ugly = "pub fn  a( )  ->u8{ 1 }\n";
+        git(&dir, &["init", "-q", "-b", "trunk"]);
+        write(&dir, "part.rs", "pub fn a() -> u8 {\n    0\n}\n");
+        write(&dir, "whole.rs", "pub fn a() -> u8 {\n    0\n}\n");
+        git(&dir, &["add", "."]);
+        git(&dir, &["commit", "-qm", "base"]);
+        write(&dir, "part.rs", ugly);
+        write(&dir, "whole.rs", ugly);
+        git(&dir, &["add", "."]);
+        let withheld = "pub fn  a( )  ->u8{ 3 }\n";
+        write(&dir, "part.rs", withheld);
+
+        let actions = run(&dir, true, false);
+
+        assert_eq!(
+            std::fs::read_to_string(dir.join("whole.rs")).unwrap(),
+            "pub fn a() -> u8 {\n    1\n}\n",
+            "the control: a file staged whole is formatted"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("part.rs")).unwrap(),
+            withheld,
+            "the working copy of a file staged in part was rewritten"
+        );
+        let staged = Command::new("git")
+            .args(["show", ":part.rs"])
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&staged.stdout),
+            ugly,
+            "its staged content moved"
+        );
+        assert!(
+            actions
+                .iter()
+                .any(|a| a.contains("part.rs") && a.contains("not formatted")),
+            "no action line names the file and says it was not formatted: {actions:?}"
         );
     }
 

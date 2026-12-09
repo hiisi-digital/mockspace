@@ -17,6 +17,13 @@ Tests:
 - `a_declared_module_that_is_missing_does_not_fail_the_file` and `a_declared_module_that_does_not_parse_does_not_fail_the_file`, in the same unit tests: the staged file is formatted and the result is `Ok`, the module as it was. They hold on the form that hands rustfmt the text and fail on a path given without `skip_children`, where the missing module is a refusal.
 - The tests already there for the edition and the refusal's reason keep passing. The tests for the edition and the configuration do not by themselves show that the two forms read the same configuration, since neither names a file by path in a list; the tests above are the ones that do.
 
+## CHANGE: `src/autofix.rs`, `run`
+
+A staged file that also holds an unstaged edit is not given to the formatter, so its working copy is not rewritten and the commit records it as staged. Only the files that are staged whole are formatted and re-staged. The action line names the partly staged files, counts them, and says they were not formatted and not re-staged. Clippy is crate-level and is not changed by this: a partly staged file in a package it rewrites is left to the revert step as before.
+
+Test, in the unit tests of `autofix.rs`:
+- `a_partially_staged_file_is_not_formatted`: a repository the test makes with two committed files, both edited and staged unformatted, one edited again after staging; `run` with the formatter on. The file staged whole is formatted (the control), the partly staged one keeps its working copy and its staged content byte for byte, and an action line names it and says it was not formatted. Fails on the tree as it stood, where the working copy is rewritten.
+
 ## CHANGE: `src/deny.rs`, `run_deny_with`
 
 The function notes whether `Cargo.lock` stands in the root before it runs the check, and removes the file afterwards where it did not stand before and does after, on a pass and on a failure alike. A lockfile that stood is left as the check left it. The removal is the whole of it: no other path is read or written.
