@@ -133,21 +133,49 @@ fn git_paths(repo_root: &Path, args: &[&str], index: Option<PathBuf>) -> Option<
     Some(paths)
 }
 
-/// Prints each finding at the level its verdict gives and returns `(gated, demoted)`.
+/// Prints each finding at the level its verdict gives, records it in the findings file a gate hook
+/// names (so the hook's report names what the registry check refused on), and returns
+/// `(gated, demoted)`.
 pub(crate) fn report(
     findings: impl IntoIterator<Item = RegistryFinding>,
     changed: &Changed,
 ) -> (usize, usize) {
+    let findings: Vec<RegistryFinding> = findings.into_iter().collect();
+    crate::gate_report::record(&gate_findings(&findings, changed));
     let (mut gated, mut demoted) = (0, 0);
-    for f in findings {
-        let level = verdict(&f, changed);
+    for f in &findings {
+        let level = verdict(f, changed);
         match level {
             Verdict::Error => gated += 1,
             Verdict::Warning => demoted += 1,
         }
-        eprintln!("{}", printed(&f, level));
+        eprintln!("{}", printed(f, level));
     }
     (gated, demoted)
+}
+
+/// The records of a gate hook's findings file for `findings`: the severity its verdict gives, the
+/// kind, `<file>:<line>` where it names a file (`-:0` where it does not), and the message.
+pub(crate) fn gate_findings(
+    findings: &[RegistryFinding],
+    changed: &Changed,
+) -> Vec<crate::gate_report::Finding> {
+    findings
+        .iter()
+        .map(|f| crate::gate_report::Finding {
+            severity: match verdict(f, changed) {
+                Verdict::Error => "error",
+                Verdict::Warning => "warn",
+            }
+            .to_string(),
+            kind:     f.kind.to_string(),
+            location: match &f.source {
+                Some(file) => format!("{}:{}", file.display(), f.line.unwrap_or(0)),
+                None => "-:0".to_string(),
+            },
+            message:  f.message.clone(),
+        })
+        .collect()
 }
 
 /// The one printed line of a finding: `  ERROR [kind] file:line: message`, or `warning` for one
