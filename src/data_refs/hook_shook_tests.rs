@@ -51,6 +51,43 @@ fn the_events_the_data_refs_chain_are_the_gates_chain_hooks_alone() {
     }
 }
 
+// The gate's directory is made again where a hand-over is missing from it, and a file of somebody
+// else's there is left as it is and said, as the engine's own run says it. Mutation: drop the
+// actions of the install, as `write` did.
+#[test]
+fn a_durable_hook_file_that_is_not_the_engines_is_said_by_the_data_refs_writer() {
+    let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+    let root = tmp.path();
+    git(root, &["init", "-q"]);
+    let gate = root.join("mockspace").join(format!("hooks-v{}", mockspace_manifest::gate::HOOK_VERSION));
+    std::fs::create_dir_all(&gate).unwrap();
+    git(root, &["config", "--local", "core.hooksPath", &gate.to_string_lossy()]);
+    let foreign = gate.join("pre-commit");
+    std::fs::write(&foreign, "#!/bin/sh\necho somebody else's\n").unwrap();
+    let mut cfg = Config::from_dir(Path::new("/nonexistent-mock-dir"));
+    cfg.repo_root = root.to_path_buf();
+    cfg.mock_dir = root.join("mock");
+
+    let mut said = Vec::new();
+    write_in(plan(&cfg).unwrap(), &mut |l| said.push(l.to_string())).unwrap();
+
+    assert_eq!(std::fs::read_to_string(&foreign).unwrap(), "#!/bin/sh\necho somebody else's\n", "left as it is");
+    assert!(
+        said.iter().any(|l| l.contains("pre-commit") && l.contains("left as it is")),
+        "and said: {said:?}"
+    );
+    assert!(gate.join("reference-transaction").is_file(), "control: the hand-over that was missing is written");
+    assert!(
+        !said.iter().any(|l| l.contains("wrote")),
+        "a file written is not said, as the engine's run does not say it: {said:?}"
+    );
+
+    // control: where nothing is missing a second run writes nothing and says nothing
+    let mut again = Vec::new();
+    write_in(plan(&cfg).unwrap(), &mut |l| again.push(l.to_string())).unwrap();
+    assert!(again.is_empty(), "{again:?}");
+}
+
 /// A clone with two commits, the person's own `post-checkout` in `.git/hooks` appending `PERSON`
 /// to the returned log, and the engine standing in as a program that appends `ENGINE`. The tracked
 /// `shook.toml` is what lets git-shook take the clone.

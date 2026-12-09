@@ -332,8 +332,14 @@ pub(super) fn plan(cfg: &Config) -> Result<Planned, String> {
 }
 
 /// Writes the hooks [`plan`] decided into the repository's own hooks directory, each kept in the
-/// cache first, and makes sure git reaches them.
+/// cache first, and makes sure git reaches them. What the gate's directory could not be given, a
+/// file there that is not the engine's left as it is, is said on stderr.
 pub(super) fn write(planned: Planned) -> Result<(), String> {
+    write_in(planned, &mut |line| eprintln!("data-refs: {line}"))
+}
+
+/// [`write`], with every line it would print handed to `say`.
+pub(super) fn write_in(planned: Planned, say: &mut dyn FnMut(&str)) -> Result<(), String> {
     for Step { m, path, chain, chains } in planned.write {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| format!("creating {}: {e}", parent.display()))?;
@@ -345,7 +351,12 @@ pub(super) fn write(planned: Planned) -> Result<(), String> {
         mockspace_manifest::write_executable(&path, m.text(&planned.engine, chains)).map_err(|e| format!("writing {}: {e}", path.display()))?;
     }
     if let Some(dir) = planned.gate {
-        let _ = mockspace_manifest::gate::install_durable_hooks(&dir, mockspace_manifest::gate::HOOK_VERSION);
+        for action in mockspace_manifest::gate::install_durable_hooks(&dir, mockspace_manifest::gate::HOOK_VERSION) {
+            // the same lines a run of the engine says: what could not be done, never what was written
+            if crate::bootstrap::reports_what_was_not_done(&action) {
+                say(&action);
+            }
+        }
     }
     Ok(())
 }

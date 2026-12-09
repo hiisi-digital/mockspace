@@ -170,7 +170,7 @@ pub fn ensure_gate(
 
 /// Whether a line a hook writer reports is one the run says: what it could not do or left alone,
 /// never what it wrote. A run that finds the hooks current has none of the first kind.
-fn reports_what_was_not_done(action: &str) -> bool {
+pub(crate) fn reports_what_was_not_done(action: &str) -> bool {
     action.contains("left as it is") || action.starts_with("could not ") || action.starts_with("failed to ")
 }
 
