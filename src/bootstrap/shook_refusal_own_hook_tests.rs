@@ -11,8 +11,8 @@
 //!
 //! Where the gate holds the key, the durable hook refuses and runs nothing past its own refusal.
 //! Where git-shook holds it and the gate is one of its entries, the own hook that git-shook kept
-//! as its first entry runs before the gate is asked. The tests that need the real `git shook` say
-//! so when they cannot run rather than passing.
+//! as its first entry runs before the gate is asked. The tests that need the real `git shook` fail,
+//! saying so, where the machine has none.
 
 use std::path::PathBuf;
 use std::process::Output;
@@ -143,10 +143,12 @@ fn a_commit_the_gate_lets_through_ends_in_the_repositorys_own_hook_where_the_gat
 
 #[test]
 fn a_refused_commit_never_reaches_an_own_hook_that_arrived_after_git_shook_adopted_the_clone() {
-    if !have_shook() {
-        eprintln!("SKIPPED: git shook is not on the path");
-        return;
-    }
+    // This arm is the real git-shook's and has no stand-in, since a stand-in runs no hook: where the
+    // machine has none the test fails and says so, and never passes having asserted nothing.
+    assert!(
+        have_shook(),
+        "this arm needs the real git shook, on the path or in GIT_SHOOK_DIR"
+    );
     // git-shook kept no copy of it, so the gate's chain is the only way to it, and a refusal ends
     // short of the chain
     let c = Gated::new(Held::ByShook { own_before_adoption: false });
@@ -165,7 +167,7 @@ fn a_refused_commit_never_reaches_an_own_hook_that_arrived_after_git_shook_adopt
             runs on a commit the gate then refuses. The gate chose its entry's name, and renaming \
             it is left to a further round."]
 fn a_refused_commit_never_reaches_the_repositorys_own_hook_where_git_shook_holds_the_key() {
-    assert!(have_shook(), "this arm needs the real git shook on the path");
+    assert!(have_shook(), "this arm needs the real git shook, on the path or in GIT_SHOOK_DIR");
     let c = Gated::new(Held::ByShook { own_before_adoption: true });
     assert!(
         shook_dir(&c.dir).join("entries/pre-commit/00-existing").is_file(),
