@@ -649,7 +649,11 @@ Every `cargo mock` run regenerates:
 
 ## Git hooks
 
-Mockspace never touches `.git/hooks/`. It generates parallel hooks under `mock/target/hooks/` that source the user's existing `.git/hooks/<name>` first, then run their own validation. Activation is explicit (`cargo mock activate`) and reversible (`cargo mock deactivate`); when deactivated, git falls back to whatever the user already had.
+The gate is a set of hooks kept in a durable directory under the user's config home, keyed by the hook version, so a clean of `target/` does not remove it. Mockspace never touches `.git/hooks/`: every pass through the gate ends in the repository's own hook there, and a refusal never does. Every `cargo mock` run keeps the gate current. A run that finds the hooks current writes nothing and prints nothing, and a verb that only reads, `search`, does not set the gate up. `MOCKSPACE_NO_AUTO_ACTIVATE` keeps a run from touching the clone's configuration, and `cargo mock activate` and `cargo mock deactivate` set the gate up and take it down by hand.
+
+Where git-shook holds the clone's hooks path, the gate is one entry of its dispatcher and the path is left as it is. Elsewhere the gate takes the path and saves the one it found, and `cargo mock deactivate` puts that path back, or leaves none where there was none. A path counts as the gate's own only where it is the durable directory (a `mockspace` directory followed by a `hooks` one) or ends in `target/hooks`; a path that merely contains the word is somebody else's, and so is git-shook's own directory.
+
+A hook file is written over only where it carries the managed marker. A file that does not is left as it is, and the run says so. A refusing hook prints `blocked: <hook>` and the check that failed. Where the repository holds another repository below its root, the gate's search for `mockspace.toml` stops at that directory.
 
 ## Agent template generation (optional)
 
