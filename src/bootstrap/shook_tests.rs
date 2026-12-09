@@ -182,3 +182,40 @@ fn activating_where_shook_holds_the_key_registers_and_leaves_the_key() {
     assert!(!entry.join(NAME).exists());
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// A directory holding a file called `git-shook`, which is all the search asks of one.
+fn with_script() -> tempfile::TempDir {
+    let dir = mockspace_manifest::scratch::tempdir().unwrap();
+    fs::write(dir.path().join("git-shook"), "#!/bin/sh\n").unwrap();
+    dir
+}
+
+#[test]
+fn a_script_is_found_in_the_named_directory_and_on_the_path() {
+    let there = with_script();
+    let elsewhere = mockspace_manifest::scratch::tempdir().unwrap();
+    let path = std::env::join_paths([elsewhere.path(), there.path()]).unwrap();
+
+    assert_eq!(
+        shook_dir_in(Some(there.path().into()), None).as_deref(),
+        Some(there.path()),
+        "the named directory"
+    );
+    assert_eq!(
+        shook_dir_in(None, Some(path)).as_deref(),
+        Some(there.path()),
+        "the second entry of the path, the first having none"
+    );
+}
+
+/// A machine that holds a copy somewhere the search is not told of must not be found
+/// through it: the answer is the same on every machine. Mutation: put a fixed directory
+/// back at the end of the search.
+#[test]
+fn no_directory_is_searched_but_the_two_it_is_given() {
+    let empty = mockspace_manifest::scratch::tempdir().unwrap();
+    let path = std::env::join_paths([empty.path()]).unwrap();
+
+    assert_eq!(shook_dir_in(None, Some(path)), None);
+    assert_eq!(shook_dir_in(None, None), None);
+}
