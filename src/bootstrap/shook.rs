@@ -127,18 +127,25 @@ pub(crate) fn runs(repo_root: &Path, on_path: Option<&Path>) -> bool {
         .is_ok_and(|o| o.status.success())
 }
 
-/// The directory holding the `git-shook` script for a test: `GIT_SHOOK_DIR`, a
-/// `PATH` entry that has it, or the workspace's own copy. `None` where it is
-/// nowhere, and the test then says so and skips.
+/// The directory holding the `git-shook` script for a test: `GIT_SHOOK_DIR`, or a
+/// `PATH` entry that has it. `None` where it is nowhere, and the test then says so
+/// and skips.
 #[cfg(test)]
 pub(crate) fn test_shook_dir() -> Option<PathBuf> {
-    let named = std::env::var_os("GIT_SHOOK_DIR").map(PathBuf::from);
-    let on_path = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect::<Vec<_>>()).unwrap_or_default();
-    named
-        .into_iter()
-        .chain(on_path)
-        .chain([PathBuf::from("/home/user/git-shook")])
-        .find(|d| d.join("git-shook").is_file())
+    shook_dir_in(std::env::var_os("GIT_SHOOK_DIR"), std::env::var_os("PATH"))
+}
+
+/// [`test_shook_dir`] over the two values it reads, so a test can give it others: the
+/// directory a variable names comes first, then the entries of a path in their order. No
+/// other directory is searched, whatever the machine holds.
+#[cfg(test)]
+pub(crate) fn shook_dir_in(
+    named: Option<std::ffi::OsString>,
+    path: Option<std::ffi::OsString>,
+) -> Option<PathBuf> {
+    let named = named.map(PathBuf::from);
+    let on_path = path.map(|p| std::env::split_paths(&p).collect::<Vec<_>>()).unwrap_or_default();
+    named.into_iter().chain(on_path).find(|d| d.join("git-shook").is_file())
 }
 
 /// Write the manifest and have git-shook register it. A registration that

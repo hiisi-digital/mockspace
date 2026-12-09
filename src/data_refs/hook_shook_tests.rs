@@ -144,7 +144,7 @@ fn count(log: &Path, who: &str) -> usize {
 #[test]
 fn a_hook_git_shook_adopted_before_the_data_refs_chained_it_runs_once_per_checkout() {
     let Some(_) = test_shook_dir() else {
-        eprintln!("SKIPPED: the git-shook script is not found (GIT_SHOOK_DIR, the PATH, /home/user/git-shook)");
+        eprintln!("SKIPPED: the git-shook script is not found (GIT_SHOOK_DIR, the PATH)");
         return;
     };
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
@@ -169,7 +169,7 @@ fn a_hook_git_shook_adopted_before_the_data_refs_chained_it_runs_once_per_checko
 #[test]
 fn a_hook_that_arrived_after_the_adoption_still_runs_once_through_the_engines_hook() {
     let Some(_) = test_shook_dir() else {
-        eprintln!("SKIPPED: the git-shook script is not found (GIT_SHOOK_DIR, the PATH, /home/user/git-shook)");
+        eprintln!("SKIPPED: the git-shook script is not found (GIT_SHOOK_DIR, the PATH)");
         return;
     };
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();

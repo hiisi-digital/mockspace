@@ -1,4 +1,3 @@
-
 use super::*;
 use crate::bootstrap::{activate_with, deactivate, is_active};
 
@@ -11,7 +10,11 @@ pub(super) fn git_command() -> Command {
 }
 
 pub(super) fn git(dir: &Path, args: &[&str]) -> String {
-    let out = git_command().args(args).current_dir(dir).output().expect("git");
+    let out = git_command()
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .expect("git");
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
@@ -49,7 +52,10 @@ fn only_gitshooks_own_directory_is_recognised() {
     // spellings that end the same way, or name another clone's, are not ours
     let other_guard = repo("path-other");
     let other = other_guard.path().to_path_buf();
-    let theirs = shook_dir(&other).join("hooks").to_string_lossy().to_string();
+    let theirs = shook_dir(&other)
+        .join("hooks")
+        .to_string_lossy()
+        .to_string();
     for not in [
         ".husky".to_string(),
         "mock/target/hooks".to_string(),
@@ -75,7 +81,12 @@ fn deactivating_while_shook_holds_the_key_never_touches_the_key() {
     git(&dir, &["config", "--local", "core.hooksPath", &key]);
     // the gate has no manifest here, and an earlier activation saved another
     // tool's path: the ordinary restore would write it over git-shook's key
-    git(&dir, &["config", "--local", "mockspace.previousHooksPath", ".husky"]);
+    git(&dir, &[
+        "config",
+        "--local",
+        "mockspace.previousHooksPath",
+        ".husky",
+    ]);
 
     deactivate(&dir).unwrap();
     deactivate(&dir).unwrap();
@@ -101,13 +112,19 @@ fn a_refused_registration_gives_the_manifest_back_as_it_was() {
 
     // none before: none after
     assert!(register_with(&dir, &hooks, Some(&bin)).is_err());
-    assert!(!path.exists(), "a refusal left a manifest where there was none");
+    assert!(
+        !path.exists(),
+        "a refusal left a manifest where there was none"
+    );
 
     // one before: the same text after
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(&path, "name = \"00-mockspace\"\n# old\n").unwrap();
     assert!(register_with(&dir, &hooks, Some(&bin)).is_err());
-    assert_eq!(fs::read_to_string(&path).unwrap(), "name = \"00-mockspace\"\n# old\n");
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "name = \"00-mockspace\"\n# old\n"
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -144,7 +161,10 @@ fn unregistering_removes_the_gate_and_leaves_other_entries() {
     unregister(&dir).unwrap();
     assert!(!has_manifest(&dir));
     assert!(!sd.join("entries/pre-commit").join(NAME).exists());
-    assert!(sd.join("entries/pre-commit/homma").is_file(), "another tool's entry stays");
+    assert!(
+        sd.join("entries/pre-commit/homma").is_file(),
+        "another tool's entry stays"
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -158,7 +178,11 @@ fn activating_where_shook_holds_the_key_registers_and_leaves_the_key() {
     let dir = dir_guard.path().to_path_buf();
     let mock = dir.join("mock");
     fs::create_dir_all(mock.join("target").join("hooks")).unwrap();
-    fs::write(dir.join("shook.toml"), "[hooks.pre-commit]\nrun = [\"true\"]\n").unwrap();
+    fs::write(
+        dir.join("shook.toml"),
+        "[hooks.pre-commit]\nrun = [\"true\"]\n",
+    )
+    .unwrap();
     git(&dir, &["add", "shook.toml"]);
     git(&dir, &["shook", "install", "--yes"]);
     let before = git(&dir, &["config", "--local", "core.hooksPath"]);
@@ -166,7 +190,11 @@ fn activating_where_shook_holds_the_key_registers_and_leaves_the_key() {
 
     activate_with(&dir, &mock, test_shook_dir().as_deref(), &mut |_| {}).unwrap();
 
-    assert_eq!(git(&dir, &["config", "--local", "core.hooksPath"]), before, "the key is git-shook's still");
+    assert_eq!(
+        git(&dir, &["config", "--local", "core.hooksPath"]),
+        before,
+        "the key is git-shook's still"
+    );
     assert!(has_manifest(&dir));
     assert!(is_active(&dir));
     let entry = shook_dir(&dir).join("entries/pre-commit");
@@ -181,4 +209,58 @@ fn activating_where_shook_holds_the_key_registers_and_leaves_the_key() {
     assert_eq!(git(&dir, &["config", "--local", "core.hooksPath"]), before);
     assert!(!entry.join(NAME).exists());
     let _ = fs::remove_dir_all(&dir);
+}
+
+/// A directory holding a file called `git-shook`, which is all the search asks of one.
+fn with_script() -> tempfile::TempDir {
+    let dir = mockspace_manifest::scratch::tempdir().unwrap();
+    fs::write(dir.path().join("git-shook"), "#!/bin/sh\n").unwrap();
+    dir
+}
+
+#[test]
+fn a_script_is_found_in_the_named_directory_and_on_the_path() {
+    let there = with_script();
+    let elsewhere = mockspace_manifest::scratch::tempdir().unwrap();
+    let path = std::env::join_paths([elsewhere.path(), there.path()]).unwrap();
+
+    assert_eq!(
+        shook_dir_in(Some(there.path().into()), None).as_deref(),
+        Some(there.path()),
+        "the named directory"
+    );
+    assert_eq!(
+        shook_dir_in(None, Some(path)).as_deref(),
+        Some(there.path()),
+        "the second entry of the path, the first having none"
+    );
+}
+
+/// The directory the variable names is taken before any entry of the path, whichever of the
+/// two holds a script. Mutation: put the entries of the path before the named directory.
+#[test]
+fn the_named_directory_is_taken_before_the_path() {
+    let named = with_script();
+    let on_path = with_script();
+    let path = std::env::join_paths([on_path.path()]).unwrap();
+
+    assert_eq!(
+        shook_dir_in(Some(named.path().into()), Some(path)).as_deref(),
+        Some(named.path()),
+        "the path was searched before the named directory"
+    );
+}
+
+/// A machine that holds a copy somewhere the search is not told of must not be found
+/// through it. The test holds only where nothing sits at such a place: a mutant that puts a
+/// fixed directory back at the end of the search fails it on a machine that holds a script
+/// there, and not on one that does not, since no fixed directory can be made inside a
+/// temporary one.
+#[test]
+fn no_directory_is_searched_but_the_two_it_is_given() {
+    let empty = mockspace_manifest::scratch::tempdir().unwrap();
+    let path = std::env::join_paths([empty.path()]).unwrap();
+
+    assert_eq!(shook_dir_in(None, Some(path)), None);
+    assert_eq!(shook_dir_in(None, None), None);
 }

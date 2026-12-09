@@ -239,9 +239,12 @@ Install modes (applied when generated content overwrites existing files):
 Before a commit is linted, mockspace can run the repo's own formatter and clippy
 fixer, re-staging the results so the commit lands already-fixed:
 
-- `auto_fmt` (default `true`): runs `rustfmt` over the staged `.rs` files. Uses the
+- `auto_fmt` (default `true`): runs `rustfmt` over the staged `.rs` files, each file
+  on its own text, so a file it declares with `mod` is neither read nor written and a
+  staged `mod.rs` or `lib.rs` does not rewrap its children. Uses the
   repo's own `rustfmt.toml` (rustfmt resolves it by walking the directory tree
-  upward, so one config at the repo root also governs a nested `mock/` workspace),
+  upward from the file's directory, so one config at the repo root also governs a
+  nested `mock/` workspace),
   and the edition each file's own package declares. That last part is passed
   rather than left to rustfmt: it reads the edition from a `rustfmt.toml` in scope
   and assumes 2015 where none up the tree declares one, which refuses anything
@@ -271,10 +274,12 @@ as a boolean is refused at load rather than ignored.
 
 Both are best-effort: a fixer that fails (unparseable source, code that does not yet
 compile) is skipped and never blocks the commit. Files staged partially (`git add -p`)
-are left untouched so a re-stage never sweeps in withheld edits. A fixer may still
-rewrite other files within a changed package (fmt and clippy operate per package, not
-per file); only the staged files are re-staged, so the commit records just those. Set
-either key to `false` to opt out per-repo.
+are left untouched so a re-stage never sweeps in withheld edits. `cargo clippy --fix` may
+rewrite other files within a changed package (it operates per package, not per file); a
+file it rewrote that the commit does not carry, and that held no edit of its own, is put
+back, and only the staged files are re-staged, so the commit records just those. The
+formatter rewrites no file but the staged ones. Set either key to `false` to opt out
+per-repo.
 
 ### Dependency gate (cargo-deny)
 
@@ -303,6 +308,12 @@ run shows the error diagnostics, the summary line cargo-deny writes to stdout, a
 exit status, or the last forty lines of its error output when it failed without an error
 diagnostic.
 
+`cargo deny check` writes a `Cargo.lock` beside a manifest that has none. The gate removes
+a lockfile its check of a root created, one that was not there before the check and is
+there after it, so a push leaves no untracked file behind. A lockfile that stood before is
+left as cargo left it, so a root whose lockfile is tracked is not touched. A repository
+that wants a lockfile for a root commits one.
+
 The generated pre-push hook sends `--deps-unchanged` with the repo-lints scope
 (`--scope infra`) for a push that changes only registry rows, and the dependency gate
 stands down on that flag. The flag is the sender's claim and the engine does not check it,
@@ -328,7 +339,7 @@ Selection:
 - A member runs when its fingerprint moved since its suite last passed. The fingerprint is its own files (what git tracks or would track under its directory, shaders and fixtures included), every path outside it that its sources name as a `../` string literal (an `include_str!` of a content file, a directory joined to `CARGO_MANIFEST_DIR`), the shared inputs of every member compiled into its tests (their libraries, never their `tests/`), the lockfile entries the member reaches through its dependencies (so a bump of one edge reruns that edge's dependents only), the workspace's manifest, toolchain pin and cargo and nextest configuration, and the cargo config `mock test` generates from `[test.opt_level]`. A change to a member's library reaches that member and its dependents only; a change to a workspace input, that table included, reruns every member. A lockfile that does not parse moves every member, and a member the lock does not hold moves with the whole file. Cargo features that one member's dependency turns on for another are seen only through the manifests.
 - Within a member that runs, an integration-test binary runs when its own inputs moved. `tests/<name>.rs` and `tests/<name>/main.rs` are each a binary, built from their own files (the modules they declare, the files their string literals name inside the member, a directory named whole, a `trybuild` glob cut at its first wildcard), what their sources read from outside, the member's library and its dependencies. A binary that passed at unmoved inputs is left out and listed as `reuse`, so a change confined to one `tests/<name>.rs` runs that binary, and a member that failed in one binary reruns only that one. A binary that ran whole and failed in some tests is kept with their names and the listing it had; the next run at the same inputs and listing runs those tests alone, listed as `rerun`, and the rest stand. Whole is judged against `nextest list`, never the exit code: a run that stopped at its first failure, or left a listed test out for any other reason, settles no binary and no member it did not cover, and without a listing a failed run settles nothing. A run with a filter that started no test while the plan left tests out ends in failure and counts what it left out; without a filter, or when the plan left nothing out, it does not. The library's own tests, the binaries and the examples move with the member's shared files. What cannot be placed widens: a file under `tests/` no binary claims, the manifest, the build script and the library move every binary; a binary that reads the environment or `file!()`, declares a module inside a macro or an inline module, or does not parse, is rebuilt on every file any binary claims; a manifest naming a test outside `tests/` narrows nothing. Environment variable values are in no fingerprint, a path built at run time from pieces none of which names it is not seen, and `--full` and `--no-cache` run every binary.
 - A run builds the tests and not the examples. Without a target flag of its own (`--lib`, `--bins`, `--examples`, `--all-targets` and the rest), `mock test` passes `--tests` to nextest and to its listing, so an example is neither built nor linked to run none of its tests; an example declared with `test = true` is still a test. Checking that the examples build is a step of its own.
-- The partitions of one run share a history flavour. `--partition count:n/m` does not change what is compiled, so it is not part of the flavour, and a partition settles no member, binary or failure, as any narrowed run does. The generated nextest config names the heavy tests in several overrides, one binary and a bounded run of its tests each, since nextest refuses one expression naming hundreds.
+- The partitions of one run share a history flavour. `--partition count:n/m` does not change what is compiled, so it is not part of the flavour, and a partition settles no member, binary or failure, as any narrowed run does. A word of the command line that is no flag and no flag's value is a test name filter, as in both runners. It is no part of the flavour either, so a run with names records under the flavour of the run without them and leaves no directory named for them, and it narrows the run as a filter after `--` or an `-E` does. The generated nextest config names the heavy tests in several overrides, one binary and a bounded run of its tests each, since nextest refuses one expression naming hundreds.
 - A test is heavy when its last run took `heavy_after_secs` or more. Heavy tests run `heavy_threads` at a time in nextest's `@tool:mockspace:heavy` group, and a heavy test that passed at its binary's current fingerprint is skipped as cached.
 - Every test is killed after `timeout_secs`, and each run ends with its slowest tests.
 

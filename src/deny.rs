@@ -274,6 +274,12 @@ fn run_deny(root: &Path, config: &Path) -> Result<(), String> {
 /// and both streams are captured, since cargo-deny writes its diagnostics to
 /// stderr and its closing summary line to stdout.
 fn run_deny_with(program: &OsStr, root: &Path, config: &Path) -> Result<(), String> {
+    // `cargo deny check` writes a `Cargo.lock` beside a manifest that has none, and a root
+    // whose lockfile is not committed then holds an untracked file after every push. A lockfile
+    // the check made is removed with the check, on a pass and on a failure alike; one that stood
+    // is left as the check left it.
+    let lock = root.join("Cargo.lock");
+    let stood = lock.symlink_metadata().is_ok();
     let out = Command::new(program)
         .arg("deny")
         .arg("--color")
@@ -283,8 +289,11 @@ fn run_deny_with(program: &OsStr, root: &Path, config: &Path) -> Result<(), Stri
         .arg("check")
         .current_dir(root)
         .stdin(std::process::Stdio::null())
-        .output()
-        .map_err(|e| format!("could not run `cargo deny`: {e}"))?;
+        .output();
+    if !stood {
+        let _ = std::fs::remove_file(&lock);
+    }
+    let out = out.map_err(|e| format!("could not run `cargo deny`: {e}"))?;
     if out.status.success() {
         return Ok(());
     }
@@ -459,6 +468,10 @@ fn rel(repo_root: &Path, path: &Path) -> String {
         .map(|p| p.display().to_string())
         .unwrap_or_else(|| ".".to_string())
 }
+
+#[cfg(test)]
+#[path = "deny_lock_tests.rs"]
+mod lock_tests;
 
 #[cfg(test)]
 mod tests {

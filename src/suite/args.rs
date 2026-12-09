@@ -103,24 +103,31 @@ impl Invocation {
     pub fn flavour(&self) -> String {
         // Which part of the tests a partition runs changes nothing about what is
         // compiled, so every partition of a run is one flavour. Keyed by it, each
-        // `count:n/m` wrote a directory of its own that nothing else read.
+        // `count:n/m` wrote a directory of its own that nothing else read. The same
+        // holds for the names of tests, which narrow a run and compile nothing else:
+        // keyed by them, a run wrote a directory named for its filters.
         let mut words: Vec<&str> = Vec::new();
-        let mut passed = self.passed.iter();
-        while let Some(a) = passed.next() {
-            if a == "--partition" {
-                passed.next();
-            } else if !a.starts_with("--partition=") {
-                words.push(a);
+        for unit in super::flags::units(&self.passed) {
+            let first = unit[0].as_str();
+            if first == "--partition" || first.starts_with("--partition=") || is_a_name(unit) {
+                continue;
             }
+            words.extend(unit.iter().map(String::as_str));
         }
         words.join(" ")
     }
 
-    /// Whether the caller named tests with a filter or test arguments, which a run can
-    /// match none of. A partition or an ignored-test mode narrows too, and an empty
+    /// Whether the caller gave test names: words of `passed` that are no flag and no flag's
+    /// value, which both runners read as filters.
+    fn has_names(&self) -> bool {
+        super::flags::units(&self.passed).into_iter().any(is_a_name)
+    }
+
+    /// Whether the caller named tests with a filter, names or test arguments, which a run
+    /// can match none of. A partition or an ignored-test mode narrows too, and an empty
     /// one of those is an ordinary run, not a filter that missed.
     pub fn filtered(&self) -> bool {
-        self.filter.is_some() || !self.test_args.is_empty()
+        self.filter.is_some() || !self.test_args.is_empty() || self.has_names()
     }
 
     /// Whether the caller narrowed which tests run within a package, so a
@@ -128,6 +135,7 @@ impl Invocation {
     pub fn narrowed(&self) -> bool {
         self.filter.is_some()
             || !self.test_args.is_empty()
+            || self.has_names()
             || self.passed.iter().any(|a| {
                 a.starts_with("--run-ignored")
                     || a.starts_with("--partition")
@@ -135,6 +143,12 @@ impl Invocation {
                     || a == "--include-ignored"
             })
     }
+}
+
+/// Whether a unit the table splits is a test name: a lone word that is no flag. A value stays
+/// with its flag in a unit, so what is left over is what both runners read as a filter.
+fn is_a_name(unit: &[String]) -> bool {
+    !unit[0].starts_with('-')
 }
 
 /// The flag of a unit the table splits, where it is one that takes a value, with its value as the
@@ -315,6 +329,53 @@ mod tests {
         }
         assert_ne!(parse(&["--partition", "count:1/3"]).flavour(), whole);
         assert_eq!(parse(&["--partition", "count:1/3"]).flavour(), "");
+    }
+
+    /// A name filter is a word of the line that is no flag and no flag's value. Naming
+    /// tests changes nothing about what is compiled, so a run with names keeps its record
+    /// where the run without them does, and no directory is named for the names.
+    #[test]
+    fn a_test_name_is_no_part_of_the_flavour() {
+        let plain = parse(&[]).flavour();
+        assert_eq!(parse(&["one"]).flavour(), plain);
+        assert_eq!(parse(&["one", "two::three"]).flavour(), plain);
+        let features = parse(&["--features", "editor"]).flavour();
+        assert_eq!(parse(&["--features", "editor", "one"]).flavour(), features);
+        assert_eq!(
+            parse(&["one", "--features", "editor", "two"]).flavour(),
+            features
+        );
+        assert_ne!(
+            features, plain,
+            "control: a features run keeps a flavour of its own"
+        );
+    }
+
+    /// A bare name narrows the run and filters it. The words that carry a value are read by
+    /// the table that splits the line, so the value of a flag, the profile and a partition
+    /// included, whichever way it is written, is never mistaken for a name.
+    #[test]
+    fn a_test_name_narrows_and_filters() {
+        for line in [&["one"][..], &["-p", "x", "one", "two"], &["--features", "editor", "one"]] {
+            let i = parse(line);
+            assert!(i.filtered(), "{line:?} asks for tests by name");
+            assert!(i.narrowed(), "{line:?} runs part of a package");
+        }
+        // The controls: a value of a flag is no name.
+        for line in [
+            &["--features", "editor"][..],
+            &["--cargo-profile", "release"],
+            &["--cargo-profile=release"],
+            &["--profile", "release"],
+            &["--profile=release"],
+            &["-j", "4"],
+            &["--partition", "count:1/2", "--release"],
+            &["--partition=hash:3/4"],
+        ] {
+            let i = parse(line);
+            assert!(!i.filtered(), "{line:?} names no test");
+        }
+        assert!(!parse(&["--features", "editor"]).narrowed());
     }
 
     /// The flavour keeps a features run apart from a plain one, and does not
