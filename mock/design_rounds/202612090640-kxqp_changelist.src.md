@@ -21,9 +21,10 @@ Tests:
 
 ## CHANGE: `src/autofix.rs`, `run`
 
-A staged file that also holds an unstaged edit is not given to the formatter, so its working copy is not rewritten and the commit records it as staged. Only the files that are staged whole are formatted and re-staged. The action line names the partly staged files, counts them, and says they were not formatted and not re-staged. Clippy is crate-level and is not changed by this: a partly staged file in a package it rewrites is left to the revert step as before.
+A staged file that also holds an unstaged edit is not given to the formatter, so its working copy is not rewritten and the commit records it as staged. Only the files that are staged whole are formatted and re-staged. The action line names the partly staged files, counts them, and says they were not formatted and not re-staged. Clippy is crate-level and rewrites the working copy of a partly staged `.rs` file in a package like any other, and the step that puts back files the commit does not carry puts back only files that were neither staged nor dirty before. So the working bytes of each partly staged `.rs` file are kept before clippy runs and written back after it where clippy changed them. Its working copy and its index are then as they were.
 
-Test, in the unit tests of `autofix.rs`:
+Tests, in the unit tests of `autofix.rs`:
+- `a_partially_staged_file_clippy_would_fix_is_left_as_it_was`: a package the test makes, with a library file and a module file, both committed, both edited to a form clippy rewrites and staged, the library file edited again after staging; `run` with clippy on. The module file is fixed (the control, which shows clippy ran), and the library file keeps its working copy and its staged content byte for byte. Fails on the tree as it stood, where clippy rewrites the working copy.
 - `a_partially_staged_file_is_not_formatted`: a repository the test makes with two committed files, both edited and staged unformatted, one edited again after staging; `run` with the formatter on. The file staged whole is formatted (the control), the partly staged one keeps its working copy and its staged content byte for byte, and an action line names it and says it was not formatted. Fails on the tree as it stood, where the working copy is rewritten.
 
 ## CHANGE: `src/deny.rs`, `run_deny_with`

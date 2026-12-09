@@ -25,7 +25,9 @@
 //!   clippy touched that is not part of the commit and was not already dirty.
 //!   Only the staged files keep their fixes; a pristine sibling clippy happened
 //!   to rewrite is restored. A sibling that was already dirty (the user's own
-//!   in-flight edit) is left alone and surfaced, never clobbered.
+//!   in-flight edit) is left alone and surfaced, never clobbered. A staged `.rs` file that is
+//!   also dirty keeps its working bytes: they are kept before clippy runs and written back
+//!   after it where clippy changed them.
 //!
 //! clippy runs first and rustfmt after it, so a rewrite clippy makes is
 //! formatted before the commit records it.
@@ -74,12 +76,17 @@ pub fn run(repo_root: &Path, auto_fmt: bool, auto_clippy_fix: bool) -> Vec<Strin
 
     // auto_clippy_fix: crate-level, so run per changed package then revert any
     // file clippy touched that is not staged and was not already dirty.
+    let (safe_to_restage, partially_staged) = partition_restage(&staged, &pre_dirty);
     if auto_clippy_fix {
         let pkgs = changed_package_dirs(&staged, repo_root, |p| p.is_file());
+        // clippy rewrites the working copy of a file staged in part as it does any other, and
+        // that copy holds edits the commit does not carry. Its bytes are kept and put back.
+        let kept = keep_working_bytes(repo_root, &partially_staged);
         let mut ran = false;
         for pkg in &pkgs {
             ran |= run_cargo(pkg, &["clippy", "--fix", "--allow-dirty", "--allow-staged"]);
         }
+        put_back_working_bytes(repo_root, &kept);
         if ran {
             let post_dirty: BTreeSet<PathBuf> = git_lines(repo_root, &["diff", "--name-only"])
                 .into_iter()
@@ -100,7 +107,6 @@ pub fn run(repo_root: &Path, auto_fmt: bool, auto_clippy_fix: bool) -> Vec<Strin
     // A file staged in part holds edits the commit does not carry. Formatting it would rewrite
     // those along with the staged ones, and re-staging it would sweep them in, so the formatter
     // is not given it.
-    let (safe_to_restage, partially_staged) = partition_restage(&staged, &pre_dirty);
     if auto_fmt {
         let files: Vec<PathBuf> = safe_to_restage
             .iter()
@@ -157,6 +163,26 @@ pub fn run(repo_root: &Path, auto_fmt: bool, auto_clippy_fix: bool) -> Vec<Strin
         ));
     }
     actions
+}
+
+/// The working bytes of each of these `.rs` files, as they stand now. A file that cannot be read
+/// is not kept, and so is not put back.
+fn keep_working_bytes(repo_root: &Path, files: &[PathBuf]) -> Vec<(PathBuf, Vec<u8>)> {
+    files
+        .iter()
+        .filter(|p| p.extension().is_some_and(|e| e == "rs"))
+        .filter_map(|p| Some((p.clone(), std::fs::read(repo_root.join(p)).ok()?)))
+        .collect()
+}
+
+/// Write each kept file back where its working bytes are no longer the kept ones.
+fn put_back_working_bytes(repo_root: &Path, kept: &[(PathBuf, Vec<u8>)]) {
+    for (file, bytes) in kept {
+        let path = repo_root.join(file);
+        if std::fs::read(&path).ok().as_ref() != Some(bytes) {
+            let _ = std::fs::write(&path, bytes);
+        }
+    }
 }
 
 /// Files a fixer dirtied that are neither part of the commit nor previously
@@ -1057,6 +1083,62 @@ mod tests {
                 .any(|a| a.contains("part.rs") && a.contains("not formatted")),
             "no action line names the file and says it was not formatted: {actions:?}"
         );
+    }
+
+    /// A file staged in part holds edits the commit does not carry, and `cargo clippy --fix`
+    /// rewrites the working copy of every file of the package, that one included. The working
+    /// copy and the index of such a file are as they were after the run, and a file staged whole
+    /// is still fixed, which is what shows clippy ran.
+    /// Mutation: write nothing back after clippy, so the working copy keeps what clippy made of it.
+    #[test]
+    fn a_partially_staged_file_clippy_would_fix_is_left_as_it_was() {
+        let dir = tmp("partially_staged_not_clippy_fixed");
+        let base = "pub fn a() -> u8 {\n    0\n}\n";
+        let staged = "pub fn a() -> u8 {\n    return 1;\n}\n";
+        let withheld = "pub fn a() -> u8 {\n    return 2;\n}\n";
+        git(&dir, &["init", "-q", "-b", "trunk"]);
+        write(
+            &dir,
+            "Cargo.toml",
+            "[package]\nname = \"partly_staged_probe\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n\
+             [lib]\npath = \"src/lib.rs\"\n\n[workspace]\n",
+        );
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        write(&dir, "src/lib.rs", &format!("pub mod whole;\n{base}"));
+        write(&dir, "src/whole.rs", base);
+        git(&dir, &["add", "."]);
+        git(&dir, &["commit", "-qm", "base"]);
+        write(&dir, "src/lib.rs", &format!("pub mod whole;\n{staged}"));
+        write(&dir, "src/whole.rs", staged);
+        git(&dir, &["add", "src/lib.rs", "src/whole.rs"]);
+        let withheld = format!("pub mod whole;\n{withheld}");
+        write(&dir, "src/lib.rs", &withheld);
+        let index_before = Command::new("git")
+            .args(["show", ":src/lib.rs"])
+            .current_dir(&dir)
+            .output()
+            .unwrap()
+            .stdout;
+
+        let _ = run(&dir, false, true);
+
+        assert_eq!(
+            std::fs::read_to_string(dir.join("src/whole.rs")).unwrap(),
+            "pub fn a() -> u8 {\n    1\n}\n",
+            "the control: a file staged whole is fixed, so clippy ran"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("src/lib.rs")).unwrap(),
+            withheld,
+            "the working copy of a file staged in part was rewritten"
+        );
+        let index_after = Command::new("git")
+            .args(["show", ":src/lib.rs"])
+            .current_dir(&dir)
+            .output()
+            .unwrap()
+            .stdout;
+        assert_eq!(index_after, index_before, "its staged content moved");
     }
 
     /// Each file is tried alone, so what rustfmt refuses is counted and named by the file and not
