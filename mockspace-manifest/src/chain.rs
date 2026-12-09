@@ -47,9 +47,10 @@ if [ -d "$gd/shook" ]; then
     fi
     # the engine's hook stands here and chains the person's, which git-shook
     # adopted and runs as an entry: the engine's hook runs, its chained run does not.
-    # Only where the hook that stands here still names the chained one: a hook of
-    # anybody else's that took its place has no chained run to skip
-    if grep -q '^# chains: ' "$own" 2>/dev/null && ms_shook_keeps_chained "$gd" {name}; then
+    # Only where the hook that stands here carries the data refs' exact line naming
+    # the chained one: a hook of anybody else's that took its place has no chained
+    # run to skip
+    if grep -qxF '# chains: {name}.chained' "$own" 2>/dev/null && ms_shook_keeps_chained "$gd" {name}; then
         MOCKSPACE_CHAINED_RAN=1
         export MOCKSPACE_CHAINED_RAN
     fi
@@ -125,5 +126,21 @@ mod tests {
         // control: the engine's hook names the chained one on its `# chains:` line and is told
         let engines = "#!/bin/sh\n# chains: post-checkout.chained\necho \"seen=${MOCKSPACE_CHAINED_RAN:-unset}\" >> 'LOG'\n";
         assert_eq!(seen_by_the_hook_at_the_event(engines), "seen=1");
+    }
+
+    // Mutation: match any line that starts with `# chains: `; a hook that names another file, or
+    // carries the engine's words on a longer line, is then told a chained run already happened.
+    #[test]
+    fn a_chains_line_that_is_not_the_engines_exact_line_is_told_nothing() {
+        for line in [
+            "# chains: post-checkout.other",
+            "# chains: post-checkout.chained and more",
+            "# chains: post-checkout.chainedX",
+            "  # chains: post-checkout.chained",
+            "# chains: pre-commit.chained",
+        ] {
+            let own = format!("#!/bin/sh\n{line}\necho \"seen=${{MOCKSPACE_CHAINED_RAN:-unset}}\" >> 'LOG'\n");
+            assert_eq!(seen_by_the_hook_at_the_event(&own), "seen=unset", "{line:?} is not the engine's line");
+        }
     }
 }
