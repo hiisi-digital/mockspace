@@ -15,7 +15,7 @@
 - Inside a member the unit is the test binary. Each `tests/<name>.rs` and `tests/<name>/main.rs` is built from its own file, the modules it declares, the files its string literals name inside the member, and the member's library and dependencies. A binary that passed at unmoved inputs is left out (`reuse`).
 - Shared, and so moving every binary of the member: the library and its unit tests, the manifest, the build script, and any file under `tests/` no binary claims.
 - Wide, and so rebuilt on every claimed file of the member: a binary that reads the environment (`env!`, `option_env!`, `std::env`) or `file!()`, declares a module inside a macro or an inline module, or does not parse.
-- A filter after `--` or an `-E` runs but records nothing as passed whole.
+- A filter after `--`, a test name or an `-E` runs but records nothing as passed whole.
 
 ## Organising tests so selection works
 
