@@ -416,17 +416,15 @@ pub fn install_durable_hooks(dir: &Path, hook_version: u32) -> Vec<String> {
 /// Taking over another tool's hooks without asking is not this gate's business,
 /// so a path it does not recognise is left alone and reported.
 ///
-/// **What "owns" means, exactly, because it is narrower than the name suggests**:
-/// the path names mockspace, or it ends in `target/hooks`, which is the shape
-/// this gate writes. That second half is a heuristic and not a proof of
-/// ownership. It was `contains("target/hooks")` and is now a suffix test, which
-/// is the difference between matching any path with those characters anywhere in
-/// it and matching a path that ends the way ours do.
+/// Where git-shook's own directory holds the key, nothing is changed and nothing is said.
 ///
-/// So a tool that also ends its hooks path in `target/hooks` would still be
-/// overwritten. Nothing here can rule that out, since git records a path and not
-/// who wrote it; what the suffix test buys is that an unrelated path merely
-/// containing the substring is no longer taken.
+/// **What "owns" means, exactly, because it is narrower than the name suggests**:
+/// the path ends in `mockspace/hooks-v<digits>`, the durable directory in the form
+/// it is written in, or in `target/hooks`, the generated directory. The word
+/// `mockspace` anywhere else in the path, in a clone's own directory name for one,
+/// claims nothing. The second form is a heuristic and not a proof of ownership: a
+/// tool that also ends its hooks path in `target/hooks` would still be overwritten.
+/// Nothing here can rule that out, since git records a path and not who wrote it.
 pub fn activate(repo_root: &Path, dir: &Path) -> Vec<String> {
     let mut actions = Vec::new();
     let current = std::process::Command::new("git")
@@ -474,16 +472,27 @@ mod tests;
 ///
 /// **A heuristic, and the doc on [`activate`] says how far it reaches.** Git
 /// records a path and not who set it, so ownership cannot be proven from the
-/// value; what this does is refuse to claim a path merely because the substring
-/// `target/hooks` appears somewhere inside it.
+/// value; what this does is claim only a path that ends the way the gate's own
+/// directories do, and refuse one that merely holds the words somewhere inside it.
 pub fn is_ours(path: &str) -> bool {
     let p = path.trim().trim_end_matches('/');
     if is_shook_directory(p) {
         return false;
     }
-    let parts: Vec<&str> = p.split('/').collect();
-    let durable = parts.windows(2).any(|w| w[0] == "mockspace" && w[1].starts_with("hooks"));
-    durable || p.ends_with("target/hooks")
+    let mut tail = p.rsplit('/');
+    let (Some(last), Some(above)) = (tail.next(), tail.next()) else {
+        return false;
+    };
+    is_durable_directory_name(above, last) || (above == "target" && last == "hooks")
+}
+
+/// Whether a directory `last` under one named `above` is the durable directory's real form,
+/// `mockspace/hooks-v<digits>`.
+fn is_durable_directory_name(above: &str, last: &str) -> bool {
+    above == "mockspace"
+        && last
+            .strip_prefix("hooks-v")
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// Whether a recorded path is a git-shook dispatcher's directory, `<git dir>/shook/hooks`. A
