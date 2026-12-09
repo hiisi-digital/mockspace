@@ -47,6 +47,28 @@ fn a_generated_hook_leaves_a_file_it_did_not_write() {
     );
 }
 
+// Mutation: drop the branch that says a file could not be read; the place is then written over.
+#[test]
+fn a_generated_hook_says_a_file_it_could_not_read() {
+    let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+    let root = tmp.path();
+    let mock = root.join("mock");
+    fs::create_dir_all(mock.join("crates")).unwrap();
+    generate(root, &mock);
+    // a directory where the hook's file belongs cannot be read as one
+    let place = generated_hooks_dir(&mock).join("pre-commit");
+    fs::remove_file(&place).unwrap();
+    fs::create_dir(&place).unwrap();
+
+    let actions = generate(root, &mock);
+
+    assert!(
+        actions.iter().any(|a| a.contains("could not read") && a.contains("pre-commit") && a.contains("left as it is")),
+        "the run says so: {actions:?}"
+    );
+    assert!(place.is_dir(), "and leaves it");
+}
+
 #[test]
 fn a_generated_hook_that_is_the_engines_own_is_still_rewritten() {
     // The control: the refusal is of what carries no marker, not of every file in the place.
