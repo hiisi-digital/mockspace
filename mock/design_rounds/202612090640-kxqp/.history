@@ -1,0 +1,50 @@
+0b2f295 chore: lock src changelist 202612090640-kxqp
+6a16e47 docs: say the formatter's form holds on the pinned toolchain
+acdfa5a fix: keep a partly staged file's working bytes through clippy
+3bd8164 test: tighten the name, flag value and shook search tests
+cda9e24 fix: count and name the files rustfmt refuses
+9e26945 fix: leave a partially staged file out of the formatter
+012de8c fix: format a staged file by its path so the config applies
+f74c13f docs: add the observed runs and the tests made to the round
+4e273de fix: keep test names out of the history flavour
+65da7ba fix: find git-shook in tests from the variable and the path only
+f4e0464 fix: remove the lockfile a dependency check created
+34867ed fix: format each staged file from its own text
+9bdbc7a docs: write the source changelist of what a run leaves
+1a14a79 chore: lock doc changelist 202612090640-kxqp
+8de16e6 docs: say what the fixers, the deny gate and test names leave
+6a48829 docs: write the doc changelist of what a run leaves
+7a8e6a3 docs: record what a run leaves in the tree as a topic
+c60c46b fix: keep the gate from writing or saying what it need not
+0608439 chore: close design round 202612090243-g8yx
+869defc chore: lock src changelist 202612090243-g8yx
+d49387e docs: say the git-shook arm fails where git-shook is missing
+4ff3434 docs: say what the refusal tests run and what the discovery needs
+35d256e docs: say the code that went in under the changelist commit
+7796a66 test: say in the version test that a version on the trunk has shipped
+b502937 test: fail the git-shook arm where git-shook is missing
+d667966 test: give the ignored arm the reason that is true
+355562a fix: keep a follow-up hook from saying it blocked something
+a597279 docs: bring the hook round changelist and rustdoc to the tree
+1a08532 test: run a refused commit through a real repository in both modes
+6b4e88c test: hold the branch of a generated hook writer that cannot read
+e724fe1 test: run the git-shook arm of the quiet test wherever it is run
+9315626 test: hold the recording of a registry finding in the findings file
+739c963 fix: say the durable hook file the data refs writer leaves
+2913896 fix: take the message check out of the verbs that skip the gate set-up
+e80b79b test: hold a nested git file form and a hook file that cannot be read
+068df83 fix: have every refusal of a durable hook name its hook
+988be22 fix: match the exact chains line the data refs write
+ddf7ef6 fix: claim only the durable directory's real form as the gate's own
+47965b9 fix: key the durable hooks by a new version with the new text
+02de209 docs: amend the source changelist for the second hook reading
+d274a62 refactor: split the durable gate tests into child files
+df7be6d refactor: split the generated hooks module into child files
+23eb944 docs: build the split of the oversize hook files in the changelist
+35835b0 test: hold the pre-push refusal and the events the data refs chain
+589a5d5 fix: record a registry check's findings for the gate report
+871e77a fix: keep a message check from setting the gate up
+01e2b81 fix: say what a run could not do and keep a current run quiet
+5bd2f49 docs: amend the source changelist of the hook round
+03b974e fix: keep a foreign hook file and name the hook on a refusal
+8dbd5dc fix: keep a search from setting the gate up
