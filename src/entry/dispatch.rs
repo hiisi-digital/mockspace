@@ -153,10 +153,12 @@ pub(super) const VALUE_GLOBALS: [&str; 3] = ["--dir", "--scope", "--mockspace-li
 
 /// Whether a call keeps the gate installed and active before it runs. Hook validation
 /// (`--lint-only`) and the explicit `activate` and `deactivate` manage the gate themselves, and
-/// `search` and `check-message` only read, so they write no hook and move no setting of the clone.
+/// `search` only reads, so the engine writes no hook and moves no setting of the clone for it.
+/// The launcher in front of the engine plants the gate before the engine starts, on `search` as
+/// on every verb, and this does not reach that.
 fn sets_the_gate_up(args: &[String]) -> bool {
     !args.iter().any(|a| a == "--lint-only" || a == "activate" || a == "deactivate")
-        && !matches!(first_positional(args), Some("search" | "check-message"))
+        && first_positional(args) != Some("search")
 }
 
 /// The first argument that is neither a flag nor a value-global's value.
@@ -1876,8 +1878,6 @@ mod tests {
     fn a_search_does_not_set_the_gate_up_and_a_check_does() {
         assert!(!sets_the_gate_up(&args(&["search", "a", "word"])));
         assert!(!sets_the_gate_up(&args(&["--dir", "mock", "search", "--rows", "x"])));
-        // a message check reads a message and writes nothing
-        assert!(!sets_the_gate_up(&args(&["check-message", "--domain", "commit-message", "--file", "m"])));
         // the hook validation and the explicit pair manage the gate themselves
         assert!(!sets_the_gate_up(&args(&["--lint-only", "--commit"])));
         assert!(!sets_the_gate_up(&args(&["activate"])));
@@ -1885,6 +1885,9 @@ mod tests {
         // control: anything else, the bare run and a word that only has `search` after it, does
         assert!(sets_the_gate_up(&args(&[])));
         assert!(sets_the_gate_up(&args(&["check"])));
+        // the locked text names `search` alone: a message check builds the lint pack and appends
+        // to the findings file, and is no verb that only reads
+        assert!(sets_the_gate_up(&args(&["check-message", "--domain", "commit-message", "--file", "m"])));
         assert!(sets_the_gate_up(&args(&["tickets", "search"])));
     }
 
