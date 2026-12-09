@@ -31,6 +31,26 @@ fn script(path: &Path, body: String) {
     mockspace_manifest::write_executable(path, body).unwrap();
 }
 
+// The `.chained` copy exists only for the events these hooks manage, and the gate answers for each
+// through the chain hook that asks `ms_shook_keeps_chained`. The chain a gating or follow-up hook
+// ends in (`chain_tail`, and `chain_user_hook` of the generated ones) compares against the event's
+// own hook alone, which holds while no such event is managed here. Mutation: add a managed event
+// that is not one of the gate's chain hooks.
+#[test]
+fn the_events_the_data_refs_chain_are_the_gates_chain_hooks_alone() {
+    use mockspace_manifest::gate::{CHAIN_HOOKS, FOLLOW_UP_HOOKS, HOOK_NAMES};
+
+    assert!(!MANAGED.is_empty(), "control: there are managed events");
+    for managed in &MANAGED {
+        assert!(CHAIN_HOOKS.contains(&managed.event), "{} is chained here and is no chain hook of the gate", managed.event);
+        assert!(
+            !HOOK_NAMES.contains(&managed.event) && !FOLLOW_UP_HOOKS.contains(&managed.event),
+            "{} is a hook whose chain compares against the event's own hook alone",
+            managed.event
+        );
+    }
+}
+
 /// A clone with two commits, the person's own `post-checkout` in `.git/hooks` appending `PERSON`
 /// to the returned log, and the engine standing in as a program that appends `ENGINE`. The tracked
 /// `shook.toml` is what lets git-shook take the clone.

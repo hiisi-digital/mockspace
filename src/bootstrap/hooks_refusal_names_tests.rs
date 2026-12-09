@@ -65,6 +65,31 @@ fn a_commit_message_that_passes_prints_nothing() {
     assert!(said.is_empty(), "a hook with nothing to report prints nothing: {said}");
 }
 
+// Mutation: drop the `blocked: pre-push` line from the refusal of the message scan.
+#[test]
+fn a_push_with_no_launcher_says_which_hook_cannot_run() {
+    let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+    let dir = tmp.path();
+    let bin = dir.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let scan = dir.join("scan.sh");
+    fs::write(&scan, format!("PREPUSH_STDIN=''\n{}", super::message_prepush_scan_body())).unwrap();
+
+    let out = Command::new("bash")
+        .arg(&scan)
+        .current_dir(dir)
+        // only an empty directory and the system's, so a launcher installed on this machine cannot leak in
+        .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+        .output()
+        .unwrap();
+
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{said}");
+    assert!(said.contains("blocked: pre-push"), "{said}");
+    assert!(said.contains("cargo install cargo-mock"), "and how to mend it: {said}");
+    assert!(out.stdout.is_empty(), "nothing goes to stdout: {}", String::from_utf8_lossy(&out.stdout));
+}
+
 #[test]
 fn a_test_history_commit_the_check_refuses_is_refused_by_name() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
