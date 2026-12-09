@@ -47,13 +47,22 @@ pub(crate) fn ensure_generated_hooks(
         let fingerprint = content_fingerprint(&content);
         let fp_line = format!("{MANAGED_MARKER} v{HOOK_VERSION} fp:{fingerprint:016x}");
 
-        // Skip if already up-to-date.
-        if path.exists() {
-            if let Ok(current) = fs::read_to_string(&path) {
-                if current.contains(&fp_line) {
-                    continue;
-                }
-            }
+        // Skip if already up-to-date, and never write over a file that is not the
+        // engine's own: one without the marker is somebody else's.
+        match fs::read_to_string(&path) {
+            Ok(current) if current.contains(&fp_line) => continue,
+            Ok(current) if !current.contains(MANAGED_MARKER) => {
+                actions.push(format!(
+                    "the file at {} is not mockspace's own {hook_name} hook; left as it is",
+                    path.display()
+                ));
+                continue;
+            },
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                actions.push(format!("could not read {}: {e}; left as it is", path.display()));
+                continue;
+            },
+            _ => {},
         }
 
         let final_content = content.replacen(MANAGED_MARKER, &fp_line, 1);
@@ -108,6 +117,12 @@ pub(crate) fn message_commit_msg_body() -> String {
 [ -z "$MSG_FILE" ] && ms_chain "$@"
 [ -f "$MSG_FILE" ] || ms_chain "$@"
 
+# every refusal of this hook names it
+ms_refuse() {
+    echo "blocked: commit-msg" >&2
+    exit 1
+}
+
 launcher=""
 if command -v mock >/dev/null 2>&1; then launcher="mock"
 elif command -v cargo-mock >/dev/null 2>&1; then launcher="cargo-mock"
@@ -115,7 +130,7 @@ fi
 
 if [ -z "$launcher" ]; then
     echo "BLOCKED: the message gate cannot run: no mockspace launcher on PATH. Policy is set in the mock directory's agent/config.toml and enforced by the engine. Install: cargo install cargo-mock" >&2
-    exit 1
+    ms_refuse
 fi
 
 # Who this commit is by, as git will write it into the object. Asked of git and
@@ -126,15 +141,15 @@ fi
 # blocks too, with the reason on one line.
 if ! author_ident="$(git var GIT_AUTHOR_IDENT 2>/dev/null)" || [ -z "$author_ident" ]; then
     echo "BLOCKED: the identity gate cannot run: git could not name the commit's author (git var GIT_AUTHOR_IDENT failed)." >&2
-    exit 1
+    ms_refuse
 fi
 if ! committer_ident="$(git var GIT_COMMITTER_IDENT 2>/dev/null)" || [ -z "$committer_ident" ]; then
     echo "BLOCKED: the identity gate cannot run: git could not name the commit's committer (git var GIT_COMMITTER_IDENT failed)." >&2
-    exit 1
+    ms_refuse
 fi
 
 "$launcher" check-message --domain commit-message --gate commit --file "$MSG_FILE" \
-    --author "$author_ident" --committer "$committer_ident" || exit 1
+    --author "$author_ident" --committer "$committer_ident" || ms_refuse
 "##
     .to_string()
 }
@@ -159,6 +174,7 @@ elif command -v cargo-mock >/dev/null 2>&1; then launcher="cargo-mock"
 fi
 
 if [ -z "$launcher" ]; then
+    echo "blocked: pre-push" >&2
     echo "BLOCKED: the message gate cannot run: no mockspace launcher on PATH. Install: cargo install cargo-mock" >&2
     exit 1
 fi
@@ -371,7 +387,8 @@ fi
 # driver dropped a green is not that case and passes.
 if ! git diff --cached --quiet -- "$MOCK_DIR/test-history" 2>/dev/null; then
     if ! cargo mock check-test-history 2>&1; then
-        echo "BLOCKED: the test-history files in this commit lose a green record they have no reason to."
+        echo "blocked: pre-commit" >&2
+        echo "BLOCKED: the test-history files in this commit lose a green record they have no reason to." >&2
         exit 1
     fi
 fi
