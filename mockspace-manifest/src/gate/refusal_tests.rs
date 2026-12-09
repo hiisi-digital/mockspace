@@ -3,8 +3,9 @@
 // SPDX-License-Identifier: MPL-2.0     https://mozilla.org/MPL/2.0        contact@hiisi.digital
 //--------------------------------------------------------------------------------------------------
 
-//! A durable hook that refuses says which hook it is, as the generated hooks do: a
-//! `blocked: <hook>` line first, and the refusal's own words after it.
+//! A durable gating hook that refuses says which hook it is, as the generated hooks do: a
+//! `blocked: <hook>` line first, and the refusal's own words after it. A follow-up hook refuses
+//! in the same places with the same words and no `blocked:` line, since nothing it does blocks.
 //!
 //! Each test runs the durable script over a directory it makes, with the ceiling of git's search
 //! for a repository set at that directory's parent, so a repository around the temporary directory
@@ -55,15 +56,23 @@ fn work() -> (tempfile::TempDir, std::path::PathBuf) {
     (tmp, work)
 }
 
-/// The hook refused, with a `blocked: <hook>` line of its own ahead of the refusal's `words`.
+/// The hook refused with the refusal's `words`. A gating hook has a `blocked: <hook>` line of its
+/// own ahead of them; a follow-up hook, which git never lets block anything, prints no such line.
 fn refused_by_name(name: &str, out: &Output, words: &str) {
     assert_eq!(out.status.code(), Some(1), "{name} refuses: {}", said(out));
     let err = said(out);
     let lines: Vec<&str> = err.lines().collect();
-    let blocked = lines.iter().position(|l| *l == format!("blocked: {name}")).unwrap_or(usize::MAX);
     let refusal = lines.iter().position(|l| l.contains(words)).unwrap_or(usize::MAX);
-    assert!(blocked != usize::MAX, "{name} names itself: {err}");
     assert!(refusal != usize::MAX, "its own words stay: {err}");
+    if FOLLOW_UP_HOOKS.contains(&name) {
+        assert!(
+            !lines.iter().any(|l| l.to_lowercase().starts_with("blocked:")),
+            "{name} blocks nothing and says no `blocked:` line: {err}"
+        );
+        return;
+    }
+    let blocked = lines.iter().position(|l| *l == format!("blocked: {name}")).unwrap_or(usize::MAX);
+    assert!(blocked != usize::MAX, "{name} names itself: {err}");
     assert!(blocked < refusal, "{name} names itself before it says why: {err}");
 }
 

@@ -52,7 +52,8 @@ pub(crate) fn durable_follow_up_hook(name: &str, hook_version: u32) -> String {
 # `mock` run. Delegates to the generated per-repo hook when mockspace is
 # initialised, and never blocks.
 set -u
-ms_hook={name}
+# nothing a follow-up hook does blocks: git ignores its status, so its refusals name no block
+ms_blocked() {{ :; }}
 {stdin_capture}
 {chain}
 {DISCOVERY}
@@ -101,6 +102,8 @@ mod tests {
             let h = durable_hook(name, 3);
             assert!(h.contains("$generated\" \"$@\""), "{name}: delegates");
             assert!(!h.contains("BLOCKED"), "{name}: nothing here can refuse");
+            // the line a gating hook prints as it is printed: this one has no text that says it
+            assert!(!h.contains("blocked: "), "{name}: nothing here blocks");
             let f = crate::scratch::held().join("hook.sh");
             std::fs::write(&f, &h).unwrap();
             let out = std::process::Command::new("bash").arg("-n").arg(&f).output().unwrap();

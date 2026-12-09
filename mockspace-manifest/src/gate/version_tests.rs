@@ -15,7 +15,7 @@ use super::*;
 ///
 /// A row follows the text until the version ships. A change of the text of the hooks of a version
 /// that has shipped is a new version with a new row, never an edit of the old row.
-const RECORDED: &[(u32, u64)] = &[(3, 0x1e0e_f16f_2e7e_8d51), (4, 0xee15_302d_6831_88f8)];
+const RECORDED: &[(u32, u64)] = &[(3, 0x1e0e_f16f_2e7e_8d51), (4, 0xa5b4_c78a_6dd6_01c7)];
 
 /// The digest of every durable hook's text, written with a placeholder for the version, so that
 /// the version alone does not move it.

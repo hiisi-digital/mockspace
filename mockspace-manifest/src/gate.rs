@@ -114,13 +114,15 @@ pub fn durable_hooks_dir(hook_version: u32) -> Option<PathBuf> {
 /// Looks for the config at the root and one level of subdirectories below it, passes
 /// over a subdirectory that is a repository of its own (it holds a `.git`, a directory
 /// or a file), and refuses where it finds more than one: a repo has exactly one
-/// `mockspace.toml`. Each refusal prints `blocked: $ms_hook` first, so the script
-/// that carries this text sets `ms_hook` to its hook's name above it.
+/// `mockspace.toml`. Each refusal calls `ms_blocked` first, so the script that
+/// carries this text defines that function above it (under `set -u` an undefined
+/// one stops the script): a gating hook's prints `blocked: <hook>`, a follow-up
+/// hook's prints nothing, since nothing it does blocks.
 pub const DISCOVERY: &str = r##"# resolve the repo root (MOCK_ROOT wins, else the .git ancestor)
 root="${MOCK_ROOT:-}"
 if [ -z "$root" ] || [ ! -d "$root" ]; then
     root=$(git rev-parse --show-toplevel 2>/dev/null) || {
-        echo "blocked: $ms_hook" >&2
+        ms_blocked
         echo "mockspace gate: not inside a git repository." >&2
         exit 1
     }
@@ -165,7 +167,7 @@ for d in "$root"/.*/ "$root"/*/; do
     fi
 done
 if [ "$cfgcount" -gt 1 ]; then
-    echo "blocked: $ms_hook" >&2
+    ms_blocked
     echo "mockspace gate: found more than one mockspace.toml; a repo must have exactly one. Remove the extras, keep one:" >&2
     printf '%s' "$cfglist" >&2
     exit 1
@@ -201,7 +203,7 @@ ms_chain() {{
     # a probe asks only whether a generated hook would run, and runs nothing
     [ -z "${{MOCKSPACE_PROBE:-}}" ] || exit 1
     gitdir=$(git -C "$root" rev-parse --git-common-dir) || {{
-        echo "blocked: {name}" >&2
+        ms_blocked
         echo "mockspace gate: cannot find the repository's git directory" >&2
         exit 1
     }}
@@ -301,7 +303,7 @@ pub fn durable_hook(name: &str, hook_version: u32) -> String {
 # when mockspace is initialised (building it first where a merge left a side owed and
 # `cargo mock` resolves), and blocks at the configured scope when it is not.
 set -u
-ms_hook={name}
+ms_blocked() {{ echo "blocked: {name}" >&2; }}
 {stdin_capture}
 {chain}
 {DISCOVERY}
@@ -333,7 +335,7 @@ if [ "$scope" != "all" ]; then
     [ -z "$surface" ] && ms_chain "$@"
 fi
 
-echo "blocked: {name}" >&2
+ms_blocked
 echo "" >&2
 echo "BLOCKED: mockspace is not initialised in this repo, so the {name} gate cannot run." >&2
 echo "" >&2
