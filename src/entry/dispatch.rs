@@ -151,6 +151,14 @@ fn dispatchable_tool_names(mock_dir: &Path, pack: &LintPack) -> Vec<String> {
 /// be forwarded to one.
 pub(super) const VALUE_GLOBALS: [&str; 3] = ["--dir", "--scope", "--mockspace-lint-rules-dep"];
 
+/// Whether a call keeps the gate installed and active before it runs. Hook validation
+/// (`--lint-only`) and the explicit `activate` and `deactivate` manage the gate themselves, and
+/// `search` only reads, so it writes no hook and moves no setting of the clone.
+fn sets_the_gate_up(args: &[String]) -> bool {
+    !args.iter().any(|a| a == "--lint-only" || a == "activate" || a == "deactivate")
+        && first_positional(args) != Some("search")
+}
+
 /// The first argument that is neither a flag nor a value-global's value.
 fn first_positional(args: &[String]) -> Option<&str> {
     let mut skip_next = false;
@@ -444,9 +452,7 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
     // tracking) is gone, not conditional. Skip inside hook validation
     // (`--lint-only`) and for the explicit activate/deactivate commands, which
     // manage the gate themselves.
-    if !args.iter().any(|a| a == "--lint-only")
-        && !args.iter().any(|a| a == "activate" || a == "deactivate")
-    {
+    if sets_the_gate_up(&args) {
         bootstrap::ensure_gate(
             &cfg.repo_root,
             &cfg.mock_dir,
@@ -1864,6 +1870,20 @@ mod tests {
         std::iter::once("mock".to_string())
             .chain(rest.iter().map(|s| s.to_string()))
             .collect()
+    }
+
+    #[test]
+    fn a_search_does_not_set_the_gate_up_and_a_check_does() {
+        assert!(!sets_the_gate_up(&args(&["search", "a", "word"])));
+        assert!(!sets_the_gate_up(&args(&["--dir", "mock", "search", "--rows", "x"])));
+        // the hook validation and the explicit pair manage the gate themselves
+        assert!(!sets_the_gate_up(&args(&["--lint-only", "--commit"])));
+        assert!(!sets_the_gate_up(&args(&["activate"])));
+        assert!(!sets_the_gate_up(&args(&["deactivate"])));
+        // control: anything else, the bare run and a word that only has `search` after it, does
+        assert!(sets_the_gate_up(&args(&[])));
+        assert!(sets_the_gate_up(&args(&["check"])));
+        assert!(sets_the_gate_up(&args(&["tickets", "search"])));
     }
 
     #[test]
