@@ -13,8 +13,9 @@ use super::*;
 
 /// The digest of the durable hooks' text, by version, newest last. One row a version.
 ///
-/// A row follows the text until the version ships. A change of the text of the hooks of a version
-/// that has shipped is a new version with a new row, never an edit of the old row.
+/// A row follows the text until the version lands on the trunk, and not after: every clone pins the
+/// trunk, so a version on it has shipped. From then on its row is never edited. A change of the
+/// text of the hooks is a new version with a new row.
 const RECORDED: &[(u32, u64)] = &[(3, 0x1e0e_f16f_2e7e_8d51), (4, 0xa5b4_c78a_6dd6_01c7)];
 
 /// The digest of every durable hook's text, written with a placeholder for the version, so that
@@ -50,8 +51,8 @@ fn a_change_of_the_durable_hook_text_comes_with_a_new_hook_version() {
     assert_eq!(
         *recorded, now,
         "the text of the durable hooks is not the text recorded for version {HOOK_VERSION} \
-         ({recorded:#018x}, now {now:#018x}). Text that has shipped under a version is never edited \
-         in place: raise HOOK_VERSION and record a row for the new one; where this version has not \
-         shipped, record the new digest in its row"
+         ({recorded:#018x}, now {now:#018x}). A version that is on the trunk has shipped, and its \
+         row is never edited once it lands: raise HOOK_VERSION and record a row for the new one. \
+         Only a version that is not on the trunk yet takes the new digest in its own row"
     );
 }
