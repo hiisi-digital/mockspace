@@ -379,10 +379,21 @@ pub fn install_durable_hooks(dir: &Path, hook_version: u32) -> Vec<String> {
             fingerprint(&content)
         );
 
-        if let Ok(current) = std::fs::read_to_string(&path)
-            && current.contains(&fp_line)
-        {
-            continue;
+        match std::fs::read_to_string(&path) {
+            Ok(current) if current.contains(&fp_line) => continue,
+            // somebody else's file at the place of ours is never written over
+            Ok(current) if !current.contains(MANAGED_MARKER) => {
+                actions.push(format!(
+                    "the file at {} is not mockspace's own {name}; left as it is",
+                    path.display()
+                ));
+                continue;
+            },
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                actions.push(format!("could not read {}: {e}; left as it is", path.display()));
+                continue;
+            },
+            _ => {},
         }
 
         let final_content = content.replacen(MANAGED_MARKER, &fp_line, 1);
@@ -424,7 +435,7 @@ pub fn activate(repo_root: &Path, dir: &Path) -> Vec<String> {
         .unwrap_or_default();
 
     let want = dir.display().to_string();
-    if current == want {
+    if current == want || is_shook_directory(&current) {
         return actions;
     }
     if !current.is_empty() && !is_ours(&current) {
@@ -632,6 +643,31 @@ mod tests {
     }
 
     #[test]
+    fn install_durable_hooks_leaves_a_file_it_did_not_write() {
+        let dir = crate::scratch::tempdir().unwrap();
+        let own = dir.path().join("pre-commit");
+        std::fs::write(&own, "#!/bin/sh\necho somebody else's\n").unwrap();
+
+        let actions = install_durable_hooks(dir.path(), 3);
+
+        assert_eq!(
+            std::fs::read_to_string(&own).unwrap(),
+            "#!/bin/sh\necho somebody else's\n",
+            "a file with no marker is not ours to write over"
+        );
+        assert!(
+            actions.iter().any(|a| a.contains("pre-commit") && a.contains("left as it is")),
+            "and it is said: {actions:?}"
+        );
+        // control: the hooks around it are written, and a file of ours is rewritten
+        assert!(dir.path().join("pre-push").is_file());
+        let stale = dir.path().join("pre-push");
+        std::fs::write(&stale, format!("#!/bin/sh\n{MANAGED_MARKER} v2 fp:0000000000000000\n")).unwrap();
+        install_durable_hooks(dir.path(), 3);
+        assert!(std::fs::read_to_string(&stale).unwrap().contains("durable gate (pre-push)"));
+    }
+
+    #[test]
     fn the_fingerprint_changes_with_the_content() {
         assert_ne!(fingerprint("a"), fingerprint("b"));
         assert_eq!(fingerprint("same"), fingerprint("same"));
@@ -657,7 +693,21 @@ mod tests {
 /// `target/hooks` appears somewhere inside it.
 pub fn is_ours(path: &str) -> bool {
     let p = path.trim().trim_end_matches('/');
-    p.contains("mockspace") || p.ends_with("target/hooks")
+    if is_shook_directory(p) {
+        return false;
+    }
+    let parts: Vec<&str> = p.split('/').collect();
+    let durable = parts.windows(2).any(|w| w[0] == "mockspace" && w[1].starts_with("hooks"));
+    durable || p.ends_with("target/hooks")
+}
+
+/// Whether a recorded path is a git-shook dispatcher's directory, `<git dir>/shook/hooks`. A
+/// spelling check only: the engine asks the clone itself, and what is not sure to be the
+/// dispatcher's is left alone by the launcher either way.
+#[must_use]
+pub fn is_shook_directory(path: &str) -> bool {
+    let p = path.trim().trim_end_matches('/');
+    p == "shook/hooks" || p.ends_with("/shook/hooks")
 }
 
 #[cfg(test)]
@@ -700,6 +750,55 @@ mod ownership_tests {
                 "{near} merely contains the substring and is not a path we write"
             );
         }
+    }
+
+    #[test]
+    fn a_shook_directory_under_a_clone_named_mockspace_is_not_the_gates() {
+        // The word in the clone's own directory claimed the dispatcher's directory, and the
+        // launcher then moved the key away from it on every call.
+        assert!(!is_ours("/home/user/mockspace/.git/shook/hooks"));
+        assert!(!is_ours("/srv/mockspace.git/shook/hooks/"));
+    }
+
+    #[test]
+    fn a_foreign_path_under_a_directory_named_mockspace_is_not_ours() {
+        for other in [
+            "/home/user/mockspace/.husky",
+            "/home/user/mockspace/tools/githooks",
+            "/home/user/mockspace-fork/.githooks",
+        ] {
+            assert!(!is_ours(other), "{other} only sits in a directory of that name");
+        }
+        // control: the durable directory itself, in either spelling of the config home
+        assert!(is_ours("/home/user/.config/mockspace/hooks-v3"));
+        assert!(is_ours("/x/mockspace/hooks"));
+    }
+
+    fn git_in(dir: &std::path::Path, args: &[&str]) -> String {
+        let out = std::process::Command::new("git").args(args).current_dir(dir).output().unwrap();
+        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    }
+
+    #[test]
+    fn activating_where_git_shook_holds_the_key_changes_and_says_nothing() {
+        let tmp = crate::scratch::tempdir().unwrap();
+        let repo = tmp.path().join("mockspace");
+        std::fs::create_dir_all(&repo).unwrap();
+        git_in(&repo, &["init", "-q"]);
+        let shook = repo.join(".git/shook/hooks");
+        std::fs::create_dir_all(&shook).unwrap();
+        git_in(&repo, &["config", "--local", "core.hooksPath", &shook.display().to_string()]);
+
+        let durable = tmp.path().join("durable");
+        let actions = super::activate(&repo, &durable);
+
+        assert!(actions.is_empty(), "a run that changes nothing says nothing: {actions:?}");
+        assert_eq!(
+            git_in(&repo, &["config", "--local", "--get", "core.hooksPath"]),
+            shook.display().to_string(),
+            "the key stays where git-shook holds it"
+        );
     }
 
     #[test]
