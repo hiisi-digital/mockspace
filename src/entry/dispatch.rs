@@ -153,10 +153,10 @@ pub(super) const VALUE_GLOBALS: [&str; 3] = ["--dir", "--scope", "--mockspace-li
 
 /// Whether a call keeps the gate installed and active before it runs. Hook validation
 /// (`--lint-only`) and the explicit `activate` and `deactivate` manage the gate themselves, and
-/// `search` only reads, so it writes no hook and moves no setting of the clone.
+/// `search` and `check-message` only read, so they write no hook and move no setting of the clone.
 fn sets_the_gate_up(args: &[String]) -> bool {
     !args.iter().any(|a| a == "--lint-only" || a == "activate" || a == "deactivate")
-        && first_positional(args) != Some("search")
+        && !matches!(first_positional(args), Some("search" | "check-message"))
 }
 
 /// The first argument that is neither a flag nor a value-global's value.
@@ -1876,6 +1876,8 @@ mod tests {
     fn a_search_does_not_set_the_gate_up_and_a_check_does() {
         assert!(!sets_the_gate_up(&args(&["search", "a", "word"])));
         assert!(!sets_the_gate_up(&args(&["--dir", "mock", "search", "--rows", "x"])));
+        // a message check reads a message and writes nothing
+        assert!(!sets_the_gate_up(&args(&["check-message", "--domain", "commit-message", "--file", "m"])));
         // the hook validation and the explicit pair manage the gate themselves
         assert!(!sets_the_gate_up(&args(&["--lint-only", "--commit"])));
         assert!(!sets_the_gate_up(&args(&["activate"])));
