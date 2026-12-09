@@ -46,8 +46,10 @@ if [ -d "$gd/shook" ]; then
         exit 0
     fi
     # the engine's hook stands here and chains the person's, which git-shook
-    # adopted and runs as an entry: the engine's hook runs, its chained run does not
-    if ms_shook_keeps_chained "$gd" {name}; then
+    # adopted and runs as an entry: the engine's hook runs, its chained run does not.
+    # Only where the hook that stands here still names the chained one: a hook of
+    # anybody else's that took its place has no chained run to skip
+    if grep -q '^# chains: ' "$own" 2>/dev/null && ms_shook_keeps_chained "$gd" {name}; then
         MOCKSPACE_CHAINED_RAN=1
         export MOCKSPACE_CHAINED_RAN
     fi
@@ -76,5 +78,52 @@ mod tests {
             let _ = std::fs::remove_file(&f);
             assert!(out.status.success(), "sh -n rejected {name}: {}", String::from_utf8_lossy(&out.stderr));
         }
+    }
+
+    /// A clone where git-shook holds the key and adopted a `post-checkout` that is now the
+    /// `.chained` file, with `hooks/post-checkout` holding `own`, which logs the variable it sees.
+    /// Returns what that hook saw, `none` where it never ran.
+    fn seen_by_the_hook_at_the_event(own: &str) -> String {
+        let tmp = crate::scratch::tempdir().unwrap();
+        let repo = tmp.path();
+        let git = |args: &[&str]| {
+            let out = std::process::Command::new("git").args(args).current_dir(repo).output().unwrap();
+            assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        };
+        git(&["init", "-q"]);
+        let shook = repo.join(".git/shook");
+        for dir in ["hooks", "entries/post-checkout", "kept"] {
+            std::fs::create_dir_all(shook.join(dir)).unwrap();
+        }
+        git(&["config", "--local", "core.hooksPath", &shook.join("hooks").display().to_string()]);
+        std::fs::write(shook.join("entries/post-checkout/00-existing"), "").unwrap();
+        std::fs::write(shook.join("kept/post-checkout"), "the person's hook\n").unwrap();
+        let hooks = repo.join(".git/hooks");
+        std::fs::create_dir_all(&hooks).unwrap();
+        std::fs::write(hooks.join("post-checkout.chained"), "the person's hook\n").unwrap();
+        let log = repo.join("seen.log");
+        let body = own.replace("LOG", &log.display().to_string());
+        crate::exec::write_executable(&hooks.join("post-checkout"), body).unwrap();
+        let script = repo.join("durable-post-checkout");
+        crate::exec::write_executable(&script, chain_hook("post-checkout", 3)).unwrap();
+
+        let out = std::process::Command::new("sh").arg(&script).args(["a", "b", "1"]).current_dir(repo).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        std::fs::read_to_string(&log).map(|t| t.trim().to_string()).unwrap_or_else(|_| "none".to_string())
+    }
+
+    // Mutation: set the variable without asking whether `hooks/<event>` is the engine's hook; a hook
+    // of somebody else's that took its place is then told a chained run already happened.
+    #[test]
+    fn the_chain_hook_tells_only_the_engines_own_hook_that_the_chained_one_ran() {
+        let elses = "#!/bin/sh\necho \"seen=${MOCKSPACE_CHAINED_RAN:-unset}\" >> 'LOG'\n";
+        assert_eq!(
+            seen_by_the_hook_at_the_event(elses),
+            "seen=unset",
+            "a hook that is not the engine's is told nothing"
+        );
+        // control: the engine's hook names the chained one on its `# chains:` line and is told
+        let engines = "#!/bin/sh\n# chains: post-checkout.chained\necho \"seen=${MOCKSPACE_CHAINED_RAN:-unset}\" >> 'LOG'\n";
+        assert_eq!(seen_by_the_hook_at_the_event(engines), "seen=1");
     }
 }
