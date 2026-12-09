@@ -1,0 +1,50 @@
+869defc chore: lock src changelist 202612090243-g8yx
+d49387e docs: say the git-shook arm fails where git-shook is missing
+4ff3434 docs: say what the refusal tests run and what the discovery needs
+35d256e docs: say the code that went in under the changelist commit
+7796a66 test: say in the version test that a version on the trunk has shipped
+b502937 test: fail the git-shook arm where git-shook is missing
+d667966 test: give the ignored arm the reason that is true
+355562a fix: keep a follow-up hook from saying it blocked something
+a597279 docs: bring the hook round changelist and rustdoc to the tree
+1a08532 test: run a refused commit through a real repository in both modes
+6b4e88c test: hold the branch of a generated hook writer that cannot read
+e724fe1 test: run the git-shook arm of the quiet test wherever it is run
+9315626 test: hold the recording of a registry finding in the findings file
+739c963 fix: say the durable hook file the data refs writer leaves
+2913896 fix: take the message check out of the verbs that skip the gate set-up
+e80b79b test: hold a nested git file form and a hook file that cannot be read
+068df83 fix: have every refusal of a durable hook name its hook
+988be22 fix: match the exact chains line the data refs write
+ddf7ef6 fix: claim only the durable directory's real form as the gate's own
+47965b9 fix: key the durable hooks by a new version with the new text
+02de209 docs: amend the source changelist for the second hook reading
+d274a62 refactor: split the durable gate tests into child files
+df7be6d refactor: split the generated hooks module into child files
+23eb944 docs: build the split of the oversize hook files in the changelist
+35835b0 test: hold the pre-push refusal and the events the data refs chain
+589a5d5 fix: record a registry check's findings for the gate report
+871e77a fix: keep a message check from setting the gate up
+01e2b81 fix: say what a run could not do and keep a current run quiet
+5bd2f49 docs: amend the source changelist of the hook round
+03b974e fix: keep a foreign hook file and name the hook on a refusal
+8dbd5dc fix: keep a search from setting the gate up
+b3b4ae1 fix: stop the gate's config discovery at a nested repository
+ea9c1ad fix: tell only the engine's own hook the chained run happened
+a5ab6fc fix: claim only the durable hooks path and write over only our own
+06ed2c6 docs: add the source changelist of the hook round
+6ea0c76 chore: lock doc changelist 202612090243-g8yx
+c0d2e76 docs: say what the gate writes and says in the guide
+71ba826 docs: record the hook round topic and its doc changelist
+32e87c2 bench: time the registry check by part and its index by parts
+3d99119 bench: keep the run of the cold check by part and say what it holds
+bcdb739 bench: time the cold check by part and the index by its parts
+03b74b3 feat: test and check on a machine several worktrees share
+c12567e chore: close design round 202612080800-k3ew
+47c42b6 chore: lock src changelist 202612080800-k3ew
+20be5e3 docs: say the conditions the bench change folds into chains
+ca4f327 test: say where nextest is absent past the harness capture
+483e505 docs: bring the source changelist to the moved trees and codes
+6f7a02d test: read what the lints tree says of a copy with no lock
+ecc58af test: hold the members whose nextest cannot be started
+7cd24d6 chore: format the suite's modules by the repository's config

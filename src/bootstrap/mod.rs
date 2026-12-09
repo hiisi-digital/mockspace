@@ -13,12 +13,17 @@
 //!
 //! # Hook model
 //!
-//! mockspace never touches `.git/hooks/`. Those are the repository's own
-//! hooks, whatever tool put them there, and they always run: with or without
-//! mockspace. A generated hook runs mockspace validation first and then the
-//! repository's `.git/hooks/<name>`, with the same arguments and the same
-//! stdin, and never past a refusal; the durable gate does the same on the
-//! passes it takes itself. Activation is explicit and reversible
+//! The gate writes nothing into `.git/hooks/`. Those are the repository's own
+//! hooks, whatever tool put them there, and they run: with or without
+//! mockspace, where the gate passes. (The data refs' own commands write two
+//! hooks there and move a hook of the person's aside, see `data_refs::hook`.)
+//! A generated hook runs mockspace validation first and then the repository's
+//! `.git/hooks/<name>`, with the same arguments and the same stdin, and never
+//! past a refusal; the durable gate does the same on the passes it takes
+//! itself. That holds where the gate has `core.hooksPath`. Where git-shook has
+//! it, a hook it adopted runs as its first entry, ahead of the gate's, so a
+//! refusal does not stop it. Every run keeps the gate current, and a run that
+//! finds it current writes nothing and says nothing. Activation is reversible
 //! (`cargo mock activate` / `deactivate` drive `core.hooksPath`);
 //! deactivated, git falls back to the repository's hooks as if mockspace was
 //! never there.
@@ -28,9 +33,9 @@
 //! In-tree lint files under `{mock_dir}/lints/` and external packs declared
 //! under `[lint-crates]` in `mockspace.toml` are discovered here and compiled
 //! by the engine into one cdylib (see `custom_lints`).
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::fs;
 
 use mockspace_manifest::write_executable;
 
@@ -63,9 +68,12 @@ pub(crate) use shook::register as register_gate_with_shook;
 #[cfg(test)]
 pub(crate) use shook::{register_with as register_gate_with_shook_on, test_shook_dir};
 mod activate;
+pub(crate) use activate::activate_with;
 pub use activate::{activate, deactivate, is_active};
 #[cfg(test)]
-pub(crate) use activate::activate_with;
+mod activate_roundtrip_tests;
+#[cfg(test)]
+mod ensure_gate_quiet_tests;
 mod lints;
 pub(crate) use lints::*;
 mod hooks;
@@ -75,27 +83,31 @@ pub(crate) use durable::*;
 #[cfg(test)]
 mod gitignore_tests;
 #[cfg(test)]
-mod hooks_identity_tests;
-#[cfg(test)]
-mod hooks_src_dirs_tests;
-#[cfg(test)]
-mod hooks_src_dirs_branch_tests;
-#[cfg(test)]
-mod hooks_rows_gate_tests;
-#[cfg(test)]
-mod hooks_src_dirs_delete_tests;
-#[cfg(test)]
-mod hooks_src_dirs_nuke_tests;
-#[cfg(test)]
-mod hooks_src_dirs_move_tests;
-#[cfg(test)]
-mod hooks_src_dirs_workspace_tests;
-#[cfg(test)]
-mod hooks_lint_packs_tests;
+mod hooks_foreign_file_tests;
 #[cfg(test)]
 mod hooks_gate_quiet_tests;
 #[cfg(test)]
+mod hooks_identity_tests;
+#[cfg(test)]
 mod hooks_kept_ours_refusal_tests;
+#[cfg(test)]
+mod hooks_lint_packs_tests;
+#[cfg(test)]
+mod hooks_refusal_names_tests;
+#[cfg(test)]
+mod hooks_rows_gate_tests;
+#[cfg(test)]
+mod hooks_src_dirs_branch_tests;
+#[cfg(test)]
+mod hooks_src_dirs_delete_tests;
+#[cfg(test)]
+mod hooks_src_dirs_move_tests;
+#[cfg(test)]
+mod hooks_src_dirs_nuke_tests;
+#[cfg(test)]
+mod hooks_src_dirs_tests;
+#[cfg(test)]
+mod hooks_src_dirs_workspace_tests;
 #[cfg(test)]
 mod lint_crates_tests;
 
@@ -155,7 +167,54 @@ pub fn ensure_gate(
     nuke_marker: &str,
     config_path: &Path,
 ) {
+    ensure_gate_in(
+        repo_root,
+        mock_dir,
+        src_dirs,
+        nuke_marker,
+        config_path,
+        None,
+        &mut |line| {
+            eprintln!("{line}");
+        },
+    );
+}
+
+/// Whether a line a hook writer reports is one the run says: what it could not do or left alone,
+/// never what it wrote. A run that finds the hooks current has none of the first kind.
+pub(crate) fn reports_what_was_not_done(action: &str) -> bool {
+    action.contains("left as it is")
+        || action.starts_with("could not ")
+        || action.starts_with("failed to ")
+}
+
+/// [`ensure_gate`], with `on_path` put at the front of the `PATH` of the `git shook` it asks, and
+/// every line it would print handed to `say`.
+///
+/// A run that finds the hooks current writes nothing and hands `say` nothing. A hook file that is
+/// not the engine's stands as it is and is said on every run, since remembering that it was said
+/// would be a write and the gate is not whole while it stands.
+pub(crate) fn ensure_gate_in(
+    repo_root: &Path,
+    mock_dir: &Path,
+    src_dirs: &[PathBuf],
+    nuke_marker: &str,
+    config_path: &Path,
+    on_path: Option<&Path>,
+    say: &mut dyn FnMut(&str),
+) {
     let mut actions = Vec::new();
+    let mut said = 0usize;
+    let mut flush = |actions: &Vec<String>, say: &mut dyn FnMut(&str)| {
+        for action in actions
+            .iter()
+            .skip(said)
+            .filter(|a| reports_what_was_not_done(a))
+        {
+            say(action);
+        }
+        said = actions.len();
+    };
 
     // The engine is the generated validator's only writer now that the
     // build.rs bootstrap is gone. The durable hook delegates to this
@@ -170,11 +229,13 @@ pub fn ensure_gate(
         config_path,
         &mut actions,
     );
+    flush(&actions, say);
 
     // Generated files merge without conflict: the driver `.gitattributes` names
     // lives in the clone's config, so it is registered with the hooks.
     if std::env::var("MOCKSPACE_NO_AUTO_ACTIVATE").is_err() {
         register_all_drivers(&ConfigTarget::Clone(repo_root), &mut actions);
+        flush(&actions, say);
     }
 
     // Opt-out for CI and sandboxed environments where git config edits are
@@ -183,6 +244,7 @@ pub fn ensure_gate(
     // skipped.
     if std::env::var("MOCKSPACE_NO_AUTO_ACTIVATE").is_ok() {
         ensure_gitignore(repo_root, &mut actions);
+        flush(&actions, say);
         return;
     }
 
@@ -196,27 +258,38 @@ pub fn ensure_gate(
         .ok()
         .filter(|o| o.status.success())
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
-    if current.as_deref().is_some_and(|p| shook::is_shook_path(repo_root, p)) {
+    if current
+        .as_deref()
+        .is_some_and(|p| shook::is_shook_path(repo_root, p))
+    {
         // git-shook holds the key: the gate is an entry of its, current when the
         // manifest names this run's hooks and the entries exist
         if !shook::is_registered(repo_root, &target) {
             // said, not dropped: a failed registration leaves the clone ungated
-            if let Err(e) = activate(repo_root, mock_dir) {
-                eprintln!("--- gate: NOT registered with git-shook, this clone is ungated: {e} ---");
+            if let Err(e) = activate_with(repo_root, mock_dir, on_path, &mut |l| {
+                say(&format!("--- gate: {l} ---"))
+            }) {
+                say(&format!(
+                    "--- gate: NOT registered with git-shook, this clone is ungated: {e} ---"
+                ));
             }
         } else {
             ensure_durable_hooks(&mut actions);
         }
-    } else if current.as_deref() != Some(want.as_ref()) || shook::runs(repo_root, None) {
+    } else if current.as_deref() != Some(want.as_ref()) || shook::runs(repo_root, on_path) {
         // not pointing at the durable gate yet, or pointing at it where git-shook
         // runs and so should hold the key: activate (also (re)writes the durable
         // hooks and records the mock-dir locator).
-        let _ = activate(repo_root, mock_dir);
+        let _ = activate_with(repo_root, mock_dir, on_path, &mut |l| {
+            say(&format!("--- gate: {l} ---"))
+        });
     } else {
         // already active: just keep the hook content current.
         ensure_durable_hooks(&mut actions);
     }
+    flush(&actions, say);
     ensure_gitignore(repo_root, &mut actions);
+    flush(&actions, say);
 }
 
 /// Where `core.hooksPath` should point: the durable home dir when a
@@ -243,16 +316,16 @@ pub(crate) fn resolve_git_dir(repo_root: &Path) -> PathBuf {
     let git_path = repo_root.join(".git");
     if git_path.is_file() {
         // Worktree: .git file contains "gitdir: <path>"
-        if let Ok(content) = fs::read_to_string(&git_path) {
-            if let Some(gitdir) = content.trim().strip_prefix("gitdir: ") {
-                let gitdir = PathBuf::from(gitdir.trim());
-                // and that directory names the common one, relative to itself
-                if let Ok(common) = fs::read_to_string(gitdir.join("commondir")) {
-                    let common = gitdir.join(common.trim());
-                    return common.canonicalize().unwrap_or(common);
-                }
-                return gitdir;
+        if let Ok(content) = fs::read_to_string(&git_path)
+            && let Some(gitdir) = content.trim().strip_prefix("gitdir: ")
+        {
+            let gitdir = PathBuf::from(gitdir.trim());
+            // and that directory names the common one, relative to itself
+            if let Ok(common) = fs::read_to_string(gitdir.join("commondir")) {
+                let common = gitdir.join(common.trim());
+                return common.canonicalize().unwrap_or(common);
             }
+            return gitdir;
         }
     }
     git_path

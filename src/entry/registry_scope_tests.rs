@@ -51,6 +51,33 @@ fn the_verdict_is_decided_by_the_scope_and_the_changed_files() {
     }
 }
 
+// Mutation: give every record the severity `error`.
+#[test]
+fn a_registry_finding_is_recorded_as_a_gate_finding() {
+    let findings = vec![
+        finding("duplicate-id", GateScope::Always),
+        finding("unknown-row-reference", when_changed("/r/b.toml")),
+        RegistryFinding { source: None, line: None, ..finding("undeclared-namespace", GateScope::Always) },
+    ];
+
+    let recorded = gate_findings(&findings, &files(&["/r/a.toml"]));
+
+    let lines: Vec<String> = recorded.iter().map(crate::gate_report::Finding::line).collect();
+    assert_eq!(
+        lines,
+        [
+            "error\tduplicate-id\t/r/a.toml:1\tm",
+            "warn\tunknown-row-reference\t/r/a.toml:1\tm",
+            "error\tundeclared-namespace\t-:0\tm",
+        ],
+        "one record each, at the severity its verdict gives, in the form the report parses"
+    );
+    assert!(
+        recorded.iter().all(|f| crate::gate_report::Finding::parse(&f.line()).is_some()),
+        "and every record reads back"
+    );
+}
+
 #[test]
 fn report_counts_the_gated_and_the_demoted() {
     let fs = || {
@@ -60,9 +87,36 @@ fn report_counts_the_gated_and_the_demoted() {
             finding("duplicate-id", GateScope::Always),
         ]
     };
-    assert_eq!(report(fs(), &files(&["/r/a.toml"])), (2, 1));
-    assert_eq!(report(fs(), &Changed::NotCommit), (1, 2));
-    assert_eq!(report(fs(), &Changed::Unknown), (3, 0));
+    assert_eq!(report_into(fs(), &files(&["/r/a.toml"]), None), (2, 1));
+    assert_eq!(report_into(fs(), &Changed::NotCommit, None), (1, 2));
+    assert_eq!(report_into(fs(), &Changed::Unknown, None), (3, 0));
+}
+
+// The call that records is what a gate hook's report reads the registry check's cause from.
+// Mutation: remove the call that records the findings in the file.
+#[test]
+fn a_registry_check_records_what_it_prints_in_the_findings_file_it_is_given() {
+    let tmp = tempfile::tempdir().unwrap();
+    let file = tmp.path().join("findings");
+    let findings = || {
+        vec![
+            finding("duplicate-id", GateScope::Always),
+            finding("unknown-row-reference", when_changed("/r/b.toml")),
+        ]
+    };
+
+    let counts = report_into(findings(), &files(&["/r/a.toml"]), Some(&file));
+
+    assert_eq!(counts, (1, 1));
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        "error\tduplicate-id\t/r/a.toml:1\tm\nwarn\tunknown-row-reference\t/r/a.toml:1\tm\n",
+        "one line each, appended to the file the hook named"
+    );
+
+    // control: where the hook named no file, nothing is written to the one that exists
+    report_into(findings(), &files(&["/r/a.toml"]), None);
+    assert_eq!(std::fs::read_to_string(&file).unwrap().lines().count(), 2);
 }
 
 fn spike() -> Kinds {

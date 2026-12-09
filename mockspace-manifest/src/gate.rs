@@ -54,8 +54,10 @@ use crate::kept_ours::KEPT_OURS_SHELL;
 /// one era and wired by another, so there is exactly one.
 ///
 /// Bumping it makes every existing install regenerate, which is why the bump is
-/// held until a change is ready to ship rather than done as it is developed.
-pub const HOOK_VERSION: u32 = 3;
+/// held until a change is ready to ship rather than done as it is developed. A change
+/// of the text of the hooks without a bump has two revisions writing one directory; a
+/// test holds the version to a recorded digest of the text, one row a version.
+pub const HOOK_VERSION: u32 = 4;
 
 /// The hooks a repo's gate consists of.
 pub const HOOK_NAMES: &[&str] = &["pre-commit", "pre-push", "commit-msg"];
@@ -109,12 +111,18 @@ pub fn durable_hooks_dir(hook_version: u32) -> Option<PathBuf> {
 /// replays on stdin differs per event. Also defines `ms_read_key`, which reads
 /// a top-level scalar from a `mockspace.toml`.
 ///
-/// Mirrors the launcher's `discover::locate`, including the single-config rule: a
-/// repo has exactly one `mockspace.toml`, and more than one is a hard error.
+/// Looks for the config at the root and one level of subdirectories below it, passes
+/// over a subdirectory that is a repository of its own (it holds a `.git`, a directory
+/// or a file), and refuses where it finds more than one: a repo has exactly one
+/// `mockspace.toml`. Each refusal calls `ms_blocked` first, so the script that
+/// carries this text defines that function above it (under `set -u` an undefined
+/// one stops the script): a gating hook's prints `blocked: <hook>`, a follow-up
+/// hook's prints nothing, since nothing it does blocks.
 pub const DISCOVERY: &str = r##"# resolve the repo root (MOCK_ROOT wins, else the .git ancestor)
 root="${MOCK_ROOT:-}"
 if [ -z "$root" ] || [ ! -d "$root" ]; then
     root=$(git rev-parse --show-toplevel 2>/dev/null) || {
+        ms_blocked
         echo "mockspace gate: not inside a git repository." >&2
         exit 1
     }
@@ -146,6 +154,8 @@ for d in "$root"/.*/ "$root"/*/; do
     [ -d "$d" ] || continue
     base=$(basename "$d")
     case "$base" in .|..|.git|target|node_modules) continue ;; esac
+    # a repository of its own below this one is governed by its own config and hooks
+    [ -e "${d}.git" ] && continue
     if [ -f "${d}mockspace.toml" ]; then
         cfgcount=$((cfgcount + 1)); cfglist="${cfglist}  ${d}mockspace.toml
 "
@@ -157,6 +167,7 @@ for d in "$root"/.*/ "$root"/*/; do
     fi
 done
 if [ "$cfgcount" -gt 1 ]; then
+    ms_blocked
     echo "mockspace gate: found more than one mockspace.toml; a repo must have exactly one. Remove the extras, keep one:" >&2
     printf '%s' "$cfglist" >&2
     exit 1
@@ -192,6 +203,7 @@ ms_chain() {{
     # a probe asks only whether a generated hook would run, and runs nothing
     [ -z "${{MOCKSPACE_PROBE:-}}" ] || exit 1
     gitdir=$(git -C "$root" rev-parse --git-common-dir) || {{
+        ms_blocked
         echo "mockspace gate: cannot find the repository's git directory" >&2
         exit 1
     }}
@@ -291,6 +303,7 @@ pub fn durable_hook(name: &str, hook_version: u32) -> String {
 # when mockspace is initialised (building it first where a merge left a side owed and
 # `cargo mock` resolves), and blocks at the configured scope when it is not.
 set -u
+ms_blocked() {{ echo "blocked: {name}" >&2; }}
 {stdin_capture}
 {chain}
 {DISCOVERY}
@@ -322,6 +335,7 @@ if [ "$scope" != "all" ]; then
     [ -z "$surface" ] && ms_chain "$@"
 fi
 
+ms_blocked
 echo "" >&2
 echo "BLOCKED: mockspace is not initialised in this repo, so the {name} gate cannot run." >&2
 echo "" >&2
@@ -379,10 +393,21 @@ pub fn install_durable_hooks(dir: &Path, hook_version: u32) -> Vec<String> {
             fingerprint(&content)
         );
 
-        if let Ok(current) = std::fs::read_to_string(&path)
-            && current.contains(&fp_line)
-        {
-            continue;
+        match std::fs::read_to_string(&path) {
+            Ok(current) if current.contains(&fp_line) => continue,
+            // somebody else's file at the place of ours is never written over
+            Ok(current) if !current.contains(MANAGED_MARKER) => {
+                actions.push(format!(
+                    "the file at {} is not mockspace's own {name}; left as it is",
+                    path.display()
+                ));
+                continue;
+            },
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                actions.push(format!("could not read {}: {e}; left as it is", path.display()));
+                continue;
+            },
+            _ => {},
         }
 
         let final_content = content.replacen(MANAGED_MARKER, &fp_line, 1);
@@ -401,17 +426,15 @@ pub fn install_durable_hooks(dir: &Path, hook_version: u32) -> Vec<String> {
 /// Taking over another tool's hooks without asking is not this gate's business,
 /// so a path it does not recognise is left alone and reported.
 ///
-/// **What "owns" means, exactly, because it is narrower than the name suggests**:
-/// the path names mockspace, or it ends in `target/hooks`, which is the shape
-/// this gate writes. That second half is a heuristic and not a proof of
-/// ownership. It was `contains("target/hooks")` and is now a suffix test, which
-/// is the difference between matching any path with those characters anywhere in
-/// it and matching a path that ends the way ours do.
+/// Where git-shook's own directory holds the key, nothing is changed and nothing is said.
 ///
-/// So a tool that also ends its hooks path in `target/hooks` would still be
-/// overwritten. Nothing here can rule that out, since git records a path and not
-/// who wrote it; what the suffix test buys is that an unrelated path merely
-/// containing the substring is no longer taken.
+/// **What "owns" means, exactly, because it is narrower than the name suggests**:
+/// the path ends in `mockspace/hooks-v<digits>`, the durable directory in the form
+/// it is written in, or in `target/hooks`, the generated directory. The word
+/// `mockspace` anywhere else in the path, in a clone's own directory name for one,
+/// claims nothing. The second form is a heuristic and not a proof of ownership: a
+/// tool that also ends its hooks path in `target/hooks` would still be overwritten.
+/// Nothing here can rule that out, since git records a path and not who wrote it.
 pub fn activate(repo_root: &Path, dir: &Path) -> Vec<String> {
     let mut actions = Vec::new();
     let current = std::process::Command::new("git")
@@ -424,7 +447,7 @@ pub fn activate(repo_root: &Path, dir: &Path) -> Vec<String> {
         .unwrap_or_default();
 
     let want = dir.display().to_string();
-    if current == want {
+    if current == want || is_shook_directory(&current) {
         return actions;
     }
     if !current.is_empty() && !is_ours(&current) {
@@ -448,201 +471,7 @@ pub fn activate(repo_root: &Path, dir: &Path) -> Vec<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_hook_delegates_before_it_blocks() {
-        let h = durable_hook("pre-commit", 3);
-        let delegate = h.find("$generated\" \"$@\"").expect("a delegation");
-        let block = h.find("BLOCKED:").expect("a block");
-        assert!(
-            delegate < block,
-            "delegation must be attempted before blocking, or an initialised repo would be blocked"
-        );
-    }
-
-    #[test]
-    fn the_hook_carries_no_policy() {
-        // Machine-global: one body serves every repo, so it cannot hold per-repo
-        // policy. Any attribution or lint rule here would contradict the
-        // configured one.
-        for name in HOOK_NAMES {
-            let h = durable_hook(name, 3);
-            assert!(!h.to_lowercase().contains("co-authored-by"), "{name}");
-            assert!(!h.contains("--lint-only"), "{name}");
-        }
-    }
-
-    #[test]
-    #[ignore = "catalogue: a clean merge runs pre-merge-commit, which is not \
-                installed, so its staged source and doc templates reach a commit \
-                in any phase. Closing it needs a reader that does not depend on \
-                MERGE_HEAD, which is unset at that point."]
-    fn a_clean_merge_is_gated_too() {
-        // Measured on git 2.55: a merge that resolves without conflict never
-        // runs `pre-commit`. It runs `pre-merge-commit`, which nothing here
-        // writes, so every phase gate is silent for that commit. A conflicted
-        // merge finished with `git commit` does run `pre-commit`, which is why
-        // the hole shows up only sometimes and why it was not noticed while
-        // the merge filter was being built for the conflicted case.
-        //
-        // The assertion is what closing it looks like, not what today does.
-        assert!(
-            HOOK_NAMES.contains(&"pre-merge-commit"),
-            "a clean merge reaches a commit with no gate run against it"
-        );
-    }
-
-    #[test]
-    fn a_non_project_hands_over_to_the_repositorys_own_hook() {
-        // Every pass ends in the repository's own hook rather than a bare exit:
-        // the two passes the gate takes itself, and never the block. The
-        // delegation to the generated hook is not a chain site, since that hook
-        // chains at its own tail and a second run would be a double.
-        for name in HOOK_NAMES {
-            let h = durable_hook(name, 3);
-            assert!(
-                h.contains(r#"[ -z "$cfg" ] && ms_chain "$@""#),
-                "{name}: a non-project chains"
-            );
-            assert!(
-                h.contains(r#"[ -z "$surface" ] && ms_chain "$@""#),
-                "{name}: outside the surface chains"
-            );
-            assert!(
-                !h.contains(r#"[ -z "$cfg" ] && exit 0"#),
-                "{name}: the bare exit is gone"
-            );
-            assert!(
-                h.contains(&format!(r#"own="$gitdir/hooks/{name}""#)),
-                "{name}: its own event"
-            );
-            let define = h.find("ms_chain() {").expect("the chain is defined");
-            let first_use = h.find(r#"ms_chain "$@""#).expect("the chain is used");
-            assert!(
-                define < first_use,
-                "{name}: defined before the discovery that calls it"
-            );
-            // every block ends in its exit before anything could chain
-            let mut blocks = 0;
-            for (at, _) in h.match_indices("BLOCKED:") {
-                blocks += 1;
-                let rest = &h[at..];
-                let exit = rest.find("exit 1").expect("a block exits");
-                assert!(
-                    rest[..exit].find("ms_chain").is_none(),
-                    "{name}: a block never chains"
-                );
-            }
-            assert!(blocks >= 1, "{name}: it blocks somewhere");
-            // the common git dir: never the hooks path, which would point back
-            // here, and never the worktree's own git dir, which has no hooks
-            assert!(h.contains("rev-parse --git-common-dir"), "{name}");
-            assert!(!h.contains("--git-path hooks"), "{name}");
-            assert!(!h.contains("rev-parse --git-dir"), "{name}");
-            // and a git that cannot answer fails the hook closed, out loud
-            assert!(
-                h.contains("cannot find the repository's git directory"),
-                "{name}"
-            );
-            assert!(
-                !h.contains("--git-common-dir 2>/dev/null"),
-                "{name}: stderr is kept"
-            );
-        }
-    }
-
-    #[test]
-    fn only_pre_push_captures_and_replays_stdin() {
-        // git hands pre-push its refs on stdin; the others get none, and reading
-        // stdin they will never receive would hang the hook. Both the delegate
-        // and the repository's own hook get the refs back.
-        let pp = durable_hook("pre-push", 3);
-        assert!(pp.contains("PREPUSH_STDIN=$(cat)"));
-        assert!(pp.contains(r#"printf '%s\n' "$PREPUSH_STDIN" | "$generated""#));
-        assert!(pp.contains(r#"printf '%s\n' "$PREPUSH_STDIN" | "$own" "$@""#));
-        for other in ["pre-commit", "commit-msg"] {
-            let h = durable_hook(other, 3);
-            assert!(!h.contains("$(cat)"), "{other}");
-            assert!(
-                h.contains(r#"    "$own" "$@""#),
-                "{other}: the chain takes no stdin"
-            );
-        }
-    }
-
-    #[test]
-    fn every_hook_is_valid_bash() {
-        // A syntax error fails open: the hook errors, git proceeds, nothing is
-        // gated, and it still looks installed.
-        for name in HOOK_NAMES {
-            let h = durable_hook(name, 3);
-            let f = crate::scratch::held().join("hook.sh");
-            std::fs::write(&f, &h).unwrap();
-            let out = std::process::Command::new("bash")
-                .arg("-n")
-                .arg(&f)
-                .output()
-                .unwrap();
-            let _ = std::fs::remove_file(&f);
-            assert!(
-                out.status.success(),
-                "bash -n rejected the durable {name}:\n{}",
-                String::from_utf8_lossy(&out.stderr)
-            );
-        }
-    }
-
-    #[test]
-    fn the_version_keys_the_directory() {
-        let a = durable_hooks_dir_from(None, Some("/h".into()), 2).unwrap();
-        let b = durable_hooks_dir_from(None, Some("/h".into()), 3).unwrap();
-        assert_ne!(a, b, "versions must not share a directory");
-        assert!(b.ends_with("hooks-v3"));
-    }
-
-    #[test]
-    fn xdg_wins_over_home_but_only_when_set() {
-        assert_eq!(
-            durable_hooks_dir_from(Some("/x".into()), Some("/h".into()), 3).unwrap(),
-            PathBuf::from("/x/mockspace/hooks-v3")
-        );
-        // an empty XDG value is not a setting
-        assert_eq!(
-            durable_hooks_dir_from(Some("".into()), Some("/h".into()), 3).unwrap(),
-            PathBuf::from("/h/.config/mockspace/hooks-v3")
-        );
-        assert_eq!(durable_hooks_dir_from(None, None, 3), None);
-    }
-
-    #[test]
-    fn installing_twice_writes_once() {
-        let dir = crate::scratch::held();
-        let _ = std::fs::remove_dir_all(&dir);
-        let first = install_durable_hooks(&dir, 3);
-        let second = install_durable_hooks(&dir, 3);
-        let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(
-            first.len(),
-            HOOK_NAMES.len() + FOLLOW_UP_HOOKS.len() + CHAIN_HOOKS.len(),
-            "first run writes every hook"
-        );
-        assert!(second.is_empty(), "second run rewrites nothing: {second:?}");
-    }
-
-    #[test]
-    fn the_fingerprint_changes_with_the_content() {
-        assert_ne!(fingerprint("a"), fingerprint("b"));
-        assert_eq!(fingerprint("same"), fingerprint("same"));
-    }
-
-    // The behaviour of `remove_var` is std's to test; the contract owned here
-    // is the *set*: which variables count as repo-location. These pin it
-    // without touching the process environment, which the test harness's
-    // sibling threads read concurrently (env mutation under the default
-    // multi-threaded harness is undefined behaviour).
-}
+mod tests;
 
 /// Whether a recorded `core.hooksPath` is one mockspace wrote.
 ///
@@ -653,64 +482,41 @@ mod tests {
 ///
 /// **A heuristic, and the doc on [`activate`] says how far it reaches.** Git
 /// records a path and not who set it, so ownership cannot be proven from the
-/// value; what this does is refuse to claim a path merely because the substring
-/// `target/hooks` appears somewhere inside it.
+/// value; what this does is claim only a path that ends the way the gate's own
+/// directories do, and refuse one that merely holds the words somewhere inside it.
 pub fn is_ours(path: &str) -> bool {
     let p = path.trim().trim_end_matches('/');
-    p.contains("mockspace") || p.ends_with("target/hooks")
+    if is_shook_directory(p) {
+        return false;
+    }
+    let mut tail = p.rsplit('/');
+    let (Some(last), Some(above)) = (tail.next(), tail.next()) else {
+        return false;
+    };
+    is_durable_directory_name(above, last) || (above == "target" && last == "hooks")
+}
+
+/// Whether a directory `last` under one named `above` is the durable directory's real form,
+/// `mockspace/hooks-v<digits>`.
+fn is_durable_directory_name(above: &str, last: &str) -> bool {
+    above == "mockspace"
+        && last
+            .strip_prefix("hooks-v")
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Whether a recorded path is a git-shook dispatcher's directory, `<git dir>/shook/hooks`. A
+/// spelling check only: the engine asks the clone itself, and what is not sure to be the
+/// dispatcher's is left alone by the launcher either way.
+#[must_use]
+pub fn is_shook_directory(path: &str) -> bool {
+    let p = path.trim().trim_end_matches('/');
+    p == "shook/hooks" || p.ends_with("/shook/hooks")
 }
 
 #[cfg(test)]
-mod ownership_tests {
-    use super::is_ours;
-
-    #[test]
-    fn the_paths_this_gate_writes_are_recognised() {
-        // The positive control. Without it the predicate could be `false`
-        // always, every assertion below would pass, and activate would refuse to
-        // take over its own hooks path on the second run.
-        assert!(is_ours("mock/target/hooks"));
-        assert!(is_ours("/home/x/.config/mockspace/hooks"));
-        assert!(is_ours("some/deep/mock/target/hooks"));
-        assert!(
-            is_ours("mock/target/hooks/"),
-            "a trailing slash is the same path"
-        );
-    }
-
-    #[test]
-    fn another_tools_hooks_path_is_left_alone() {
-        for other in [".husky", ".githooks", "hooks", "/opt/lefthook/hooks", ".git/hooks"] {
-            assert!(!is_ours(other), "{other} is not ours and must not be taken");
-        }
-    }
-
-    #[test]
-    fn the_substring_alone_no_longer_claims_a_path() {
-        // The defect this narrowing exists for. `contains("target/hooks")` took
-        // every one of these, because the characters appear somewhere in each.
-        for near in [
-            "target/hooks-of-another-tool",
-            "build/target/hooks/../elsewhere",
-            "vendor/target/hooksmith",
-            "/etc/target/hooks.d",
-        ] {
-            assert!(
-                !is_ours(near),
-                "{near} merely contains the substring and is not a path we write"
-            );
-        }
-    }
-
-    #[test]
-    fn the_heuristics_own_limit_is_pinned() {
-        // Stated rather than left implicit: a foreign tool ending its path the
-        // way we end ours is still claimed, and nothing in a git config value
-        // can distinguish it. Written down so a later reader knows the gap was
-        // measured rather than missed, and so removing it is a decision.
-        assert!(
-            is_ours("/opt/some-other-tool/target/hooks"),
-            "documented limit: a foreign path ending like ours is indistinguishable"
-        );
-    }
-}
+mod ownership_tests;
+#[cfg(test)]
+mod refusal_tests;
+#[cfg(test)]
+mod version_tests;
