@@ -54,8 +54,10 @@ use crate::kept_ours::KEPT_OURS_SHELL;
 /// one era and wired by another, so there is exactly one.
 ///
 /// Bumping it makes every existing install regenerate, which is why the bump is
-/// held until a change is ready to ship rather than done as it is developed.
-pub const HOOK_VERSION: u32 = 3;
+/// held until a change is ready to ship rather than done as it is developed. A change
+/// of the text of the hooks without a bump has two revisions writing one directory; a
+/// test holds the version to a recorded digest of the text, one row a version.
+pub const HOOK_VERSION: u32 = 4;
 
 /// The hooks a repo's gate consists of.
 pub const HOOK_NAMES: &[&str] = &["pre-commit", "pre-push", "commit-msg"];
@@ -495,3 +497,5 @@ pub fn is_shook_directory(path: &str) -> bool {
 
 #[cfg(test)]
 mod ownership_tests;
+#[cfg(test)]
+mod version_tests;
