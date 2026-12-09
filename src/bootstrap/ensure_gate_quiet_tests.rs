@@ -1,3 +1,8 @@
+//--------------------------------------------------------------------------------------------------
+// Copyright (c) 2026                   orgrinrt                 ort@hiisi.digital
+// SPDX-License-Identifier: MPL-2.0     https://mozilla.org/MPL/2.0        contact@hiisi.digital
+//--------------------------------------------------------------------------------------------------
+
 //! What a run of the engine says and writes where it keeps the gate: nothing where the hooks are
 //! current, and one line on every run for a hook file that is not the engine's.
 //!
@@ -12,8 +17,17 @@ use std::time::SystemTime;
 use super::*;
 use super::shook::test_shook_dir;
 
-/// Everything under `dir`: each file's length, modification time and bytes.
-type Snapshot = BTreeMap<String, (u64, SystemTime, Vec<u8>)>;
+/// What stands at a path: a file's length, modification time and bytes, a directory's modification
+/// time (which moves where an entry is made in it or taken out), a link's target.
+#[derive(Debug, PartialEq)]
+enum Entry {
+    File(u64, SystemTime, Vec<u8>),
+    Dir(SystemTime),
+    Link(PathBuf),
+}
+
+/// Everything under `dir`: files, directories and links alike.
+type Snapshot = BTreeMap<String, Entry>;
 
 fn snapshot(dir: &Path) -> Snapshot {
     fn walk(root: &Path, at: &Path, out: &mut Snapshot) {
@@ -21,17 +35,38 @@ fn snapshot(dir: &Path) -> Snapshot {
         for entry in entries.flatten() {
             let path = entry.path();
             let meta = fs::symlink_metadata(&path).unwrap();
+            let name = path.strip_prefix(root).unwrap().display().to_string();
             if meta.is_dir() {
+                out.insert(name, Entry::Dir(meta.modified().unwrap()));
                 walk(root, &path, out);
+            } else if meta.is_symlink() {
+                out.insert(name, Entry::Link(fs::read_link(&path).unwrap()));
             } else if meta.is_file() {
-                let name = path.strip_prefix(root).unwrap().display().to_string();
-                out.insert(name, (meta.len(), meta.modified().unwrap(), fs::read(&path).unwrap()));
+                out.insert(name, Entry::File(meta.len(), meta.modified().unwrap(), fs::read(&path).unwrap()));
             }
         }
     }
     let mut out = Snapshot::new();
     walk(dir, dir, &mut out);
     out
+}
+
+// Mutation: leave directories and links out of the snapshot, as it did; a run that makes either
+// then compares equal.
+#[test]
+fn the_snapshot_sees_a_directory_and_a_link_a_run_makes() {
+    let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+    let before = snapshot(tmp.path());
+
+    fs::create_dir(tmp.path().join("made")).unwrap();
+    let with_dir = snapshot(tmp.path());
+    assert_ne!(before, with_dir, "a directory made is seen");
+
+    std::os::unix::fs::symlink("made", tmp.path().join("link")).unwrap();
+    assert_ne!(with_dir, snapshot(tmp.path()), "a link made is seen");
+
+    // control: nothing made, nothing seen
+    assert_eq!(snapshot(tmp.path()), snapshot(tmp.path()));
 }
 
 /// A repository with a mock directory, and a directory whose `git-shook` refuses to run.
@@ -76,20 +111,55 @@ fn the_second_run(root: &Path, on_path: Option<&Path>) -> (Vec<String>, Vec<Stri
     (first, second)
 }
 
+/// A directory whose `git-shook` stands in for the real one, for a machine that has none. The
+/// engine reads three things of git-shook: that `version` answers, the entries `install --only`
+/// makes for the events of the manifest it was told, and the hooks path it sets. The stand-in makes
+/// those and nothing else.
+fn stand_in_for_git_shook() -> tempfile::TempDir {
+    let bin = mockspace_manifest::scratch::tempdir().unwrap();
+    let script = r##"#!/bin/sh
+case "$1" in
+    version) exit 0 ;;
+    install) ;;
+    *) exit 1 ;;
+esac
+gd=$(git rev-parse --absolute-git-dir) || exit 1
+sd="$gd/shook"
+mkdir -p "$sd/hooks"
+name=00-mockspace
+sed -n 's/^\[hooks\.\(.*\)\]$/\1/p' "$sd/manifests/$name.toml" | while read -r event; do
+    mkdir -p "$sd/entries/$event"
+    : > "$sd/entries/$event/$name"
+done
+git config --local core.hooksPath "$sd/hooks"
+"##;
+    crate::test_exec::write_executable(&bin.path().join("git-shook"), script);
+    bin
+}
+
 // Mutation: register on every run where git-shook holds the key (`true ||` before
 // `shook::is_registered`); the second run then writes the manifest again.
+//
+// Run over the stand-in always, so it asserts wherever it runs, and over the real git-shook where
+// the machine has it.
 #[test]
 fn a_run_that_finds_the_hooks_current_writes_nothing_and_says_nothing_where_git_shook_runs() {
-    let Some(shook) = test_shook_dir() else {
-        eprintln!("SKIPPED: git shook is not found");
-        return;
-    };
-    let (_g, root, _bin) = clone();
+    let stand_in = stand_in_for_git_shook();
+    let mut shooks = vec![stand_in.path().to_path_buf()];
+    shooks.extend(test_shook_dir());
 
-    let (first, second) = the_second_run(&root, Some(&shook));
+    for shook in shooks {
+        let (_g, root, _bin) = clone();
 
-    assert!(!first.is_empty(), "control: the first run sets the gate up and says so: {first:?}");
-    assert!(second.is_empty(), "the second run says nothing: {second:?}");
+        let (first, second) = the_second_run(&root, Some(&shook));
+
+        assert!(
+            first.iter().any(|l| l.contains("registered with git-shook, which took core.hooksPath")),
+            "control: the first run registers the gate with {} and says so: {first:?}",
+            shook.display()
+        );
+        assert!(second.is_empty(), "the second run says nothing with {}: {second:?}", shook.display());
+    }
 }
 
 // Mutation: activate on every run where the gate holds the key (`|| true` after `shook::runs`).
