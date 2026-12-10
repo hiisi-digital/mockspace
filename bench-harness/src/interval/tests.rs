@@ -276,8 +276,8 @@ fn worker_processes_are_told_apart_by_run_pass_and_cooldown() {
 /// The median lies within its interval, over seeded draws at every count of
 /// worker processes from one to twelve.
 ///
-/// Mutation that fails it: a bound that crosses the median, as the median of
-/// the worker medians used as the centre would at an uneven count of batches.
+/// Mutation that fails it: the greatest batch of the arm as the median of every
+/// batch.
 #[test]
 fn the_median_lies_within_its_interval() {
     let mut d = Draws(0xBEEF);
@@ -354,8 +354,8 @@ fn the_median_is_the_one_median_of_every_warm_batch() {
 /// case where exactly half of all the batches lie at or below the greatest
 /// worker median.
 ///
-/// Mutation that fails it: the median taken as that of the worker medians'
-/// least or greatest, or a bound taken from the batches.
+/// Mutation that fails it: the mean of the batches as the median of every
+/// batch.
 #[test]
 fn the_median_of_every_batch_lies_between_the_least_and_greatest_worker_median() {
     // Two worker processes of two batches, each with half of its batches at or
