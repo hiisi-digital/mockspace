@@ -390,8 +390,8 @@ pub fn generate(ds: &DataSet, title: &str) -> String {
     // baseline, their interval and their tests are over the batches paired with
     // the baseline, at 95%, as the heading says.
     md.push_str(
-        "\n## Statistical comparison (algo; interval over worker processes, differences \
-         over paired batches, 95% bootstrap CI)\n\n",
+        "\n## Statistical comparison (algo; interval over worker processes; differences and \
+         their 95% bootstrap CI over paired batches)\n\n",
     );
     md.push_str(
         "| Variant | median | Δ median | Δ CI | worker interval | sig? | adj. p | sign p | ties |\n",
@@ -937,7 +937,8 @@ mod tests {
     /// worker processes, and the differences, their interval and their tests over
     /// paired batches.
     ///
-    /// Mutation that fails it: the old heading, or the column left as `95% CI`.
+    /// Mutation that fails it: the old heading, the 95% said of the worker
+    /// interval as well, or the column left as `95% CI`.
     #[test]
     fn the_report_heading_says_its_differences_are_over_paired_batches() {
         let md = generate(&DataSet::from_samples(&unpaired_samples(), "warm"), "t");
@@ -947,6 +948,27 @@ mod tests {
             .expect("the heading");
         assert!(heading.contains("over paired batches"), "{heading}");
         assert!(heading.contains("over worker processes"), "{heading}");
+        // The 95% is the differences' interval only: the clause of the worker
+        // interval holds no figure, and the clause of the differences holds it.
+        let clauses: Vec<&str> = heading.split(';').collect();
+        let worker = clauses
+            .iter()
+            .find(|c| c.contains("worker processes"))
+            .expect("the clause of the worker interval");
+        let differences = clauses
+            .iter()
+            .find(|c| c.contains("differences"))
+            .expect("the clause of the differences");
+        assert!(!worker.contains("95%"), "no figure on the worker interval: {heading}");
+        assert!(
+            differences.contains("95%") && differences.contains("over paired batches"),
+            "the figure belongs to the differences over paired batches: {heading}"
+        );
+        assert_eq!(
+            heading.matches("95%").count(),
+            1,
+            "the figure is said once: {heading}"
+        );
         let columns = md
             .lines()
             .find(|l| l.starts_with("| Variant | median |"))
