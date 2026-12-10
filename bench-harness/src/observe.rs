@@ -19,8 +19,10 @@ use serde::{Deserialize, Serialize};
 /// The files of `/proc` a reading is made from. A test implements it with the
 /// text it wants the machine to give.
 pub trait Procfs {
-    /// The text of the file at `path`, or the error reading it gave.
-    fn read(&self, path: &str) -> io::Result<String>;
+    /// The bytes of the file at `path`, or the error reading it gave. A file is
+    /// read as bytes: the kernel cuts a process name at fifteen bytes, which can
+    /// be inside a multibyte character, and the cut is not text.
+    fn read(&self, path: &str) -> io::Result<Vec<u8>>;
 
     /// The process ids `/proc` lists to this process.
     fn pids(&self) -> io::Result<Vec<u32>>;
@@ -36,8 +38,9 @@ pub struct Proc {
     pub pid:  u32,
     /// The id of its parent.
     pub ppid: u32,
-    /// The name the kernel keeps, at most fifteen bytes of it.
-    pub name: String,
+    /// The name the kernel keeps, at most fifteen bytes of it, which are not
+    /// always text: the cut can fall inside a multibyte character.
+    pub name: Vec<u8>,
 }
 
 /// The `some` total of a pressure file's text, in microseconds, or `None`
@@ -56,28 +59,31 @@ pub fn pressure_total(text: &str) -> Option<u64> {
 /// The name and the parent of a process from its `/proc/<pid>/stat` line, read
 /// from its last `)`: a name can hold spaces and parentheses.
 #[must_use]
-pub fn parse_stat(line: &str) -> Option<(String, u32)> {
-    let open = line.find('(')?;
-    let close = line.rfind(')')?;
+pub fn parse_stat(line: &[u8]) -> Option<(Vec<u8>, u32)> {
+    let open = line.iter().position(|&b| b == b'(')?;
+    let close = line.iter().rposition(|&b| b == b')')?;
     if close < open {
         return None;
     }
-    let mut after = line[close + 1 ..].split_whitespace();
+    // What follows the name is text: a state and numbers.
+    let after = std::str::from_utf8(&line[close + 1 ..]).ok()?;
+    let mut after = after.split_whitespace();
     let _state = after.next()?;
     let ppid = after.next()?.parse().ok()?;
-    Some((line[open + 1 .. close].to_string(), ppid))
+    Some((line[open + 1 .. close].to_vec(), ppid))
 }
 
 /// Whether the name the kernel keeps for a process is the listed name. The
 /// kernel keeps fifteen bytes of a name, so a listed name longer than that is
-/// compared on its first fifteen bytes.
+/// compared on its first fifteen bytes, whether or not the cut falls inside a
+/// multibyte character.
 #[must_use]
-pub fn name_matches(listed: &str, kept: &str) -> bool {
+pub fn name_matches(listed: &str, kept: &[u8]) -> bool {
     /// The bytes of a name the kernel keeps: sixteen with the terminator.
     const KEPT: usize = 15;
     let listed = listed.as_bytes();
     let wanted = if listed.len() > KEPT { &listed[.. KEPT] } else { listed };
-    wanted == kept.as_bytes()
+    wanted == kept
 }
 
 /// How many of `table`, among those on `list`, are neither the driver, nor one
@@ -123,7 +129,7 @@ pub fn read_pressure(files: &dyn Procfs) -> Option<u64> {
     files
         .read(CPU_PRESSURE_FILE)
         .ok()
-        .and_then(|text| pressure_total(&text))
+        .and_then(|bytes| pressure_total(&String::from_utf8_lossy(&bytes)))
 }
 
 /// Every process `/proc` lists, with its name and parent. A process whose stat
@@ -135,8 +141,7 @@ pub fn read_table(files: &dyn Procfs) -> Option<Vec<Proc>> {
     Some(
         pids.into_iter()
             .filter_map(|pid| {
-                let line = files.read(&format!("/proc/{pid}/stat")).ok()?;
-                let (name, ppid) = parse_stat(&line)?;
+                let line = files.read(&format!("/proc/{pid}/stat")).ok()?;                let (name, ppid) = parse_stat(&line)?;
                 Some(Proc {
                     pid,
                     ppid,
@@ -178,8 +183,8 @@ pub struct LinuxProcfs;
 
 #[cfg(target_os = "linux")]
 impl Procfs for LinuxProcfs {
-    fn read(&self, path: &str) -> io::Result<String> {
-        std::fs::read_to_string(path)
+    fn read(&self, path: &str) -> io::Result<Vec<u8>> {
+        std::fs::read(path)
     }
 
     fn pids(&self) -> io::Result<Vec<u32>> {

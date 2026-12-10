@@ -8,7 +8,7 @@ use super::*;
 /// A `/proc` the test writes: the files by path, the listing, and the errors
 /// it gives.
 struct Fake {
-    files:   BTreeMap<String, io::Result<String>>,
+    files:   BTreeMap<String, io::Result<Vec<u8>>>,
     listing: io::Result<Vec<u32>>,
 }
 
@@ -20,8 +20,12 @@ impl Fake {
         }
     }
 
-    fn with(mut self, path: &str, text: &str) -> Self {
-        self.files.insert(path.to_string(), Ok(text.to_string()));
+    fn with(self, path: &str, text: &str) -> Self {
+        self.with_bytes(path, text.as_bytes())
+    }
+
+    fn with_bytes(mut self, path: &str, bytes: &[u8]) -> Self {
+        self.files.insert(path.to_string(), Ok(bytes.to_vec()));
         self
     }
 
@@ -31,19 +35,24 @@ impl Fake {
         self
     }
 
-    fn process(mut self, pid: u32, ppid: u32, name: &str) -> Self {
+    fn process(self, pid: u32, ppid: u32, name: &str) -> Self {
+        self.process_named(pid, ppid, name.as_bytes())
+    }
+
+    /// A process whose name is these bytes, which need not be text.
+    fn process_named(mut self, pid: u32, ppid: u32, name: &[u8]) -> Self {
         let mut pids = self.listing.unwrap_or_default();
         pids.push(pid);
         self.listing = Ok(pids);
-        self.with(
-            &format!("/proc/{pid}/stat"),
-            &format!("{pid} ({name}) S {ppid} {pid} {pid} 0 -1 4194560 100 0 0 0"),
-        )
+        let mut line = format!("{pid} (").into_bytes();
+        line.extend_from_slice(name);
+        line.extend_from_slice(format!(") S {ppid} {pid} {pid} 0 -1 4194560 100 0 0 0").as_bytes());
+        self.with_bytes(&format!("/proc/{pid}/stat"), &line)
     }
 }
 
 impl Procfs for Fake {
-    fn read(&self, path: &str) -> io::Result<String> {
+    fn read(&self, path: &str) -> io::Result<Vec<u8>> {
         match self.files.get(path) {
             Some(Ok(t)) => Ok(t.clone()),
             Some(Err(e)) => Err(io::Error::new(e.kind(), "the test's")),
@@ -108,19 +117,22 @@ fn a_pressure_text_gives_its_some_total() {
 /// from the field after the first `)`.
 #[test]
 fn a_stat_line_gives_the_name_and_the_parent_cut_at_the_last_paren() {
-    let plain = "4242 (cargo) S 77 4242 4242 0 -1 4194560";
-    assert_eq!(parse_stat(plain), Some(("cargo".to_string(), 77)));
-    let spaced = "4242 (a b) S 77 4242 4242 0 -1 4194560";
-    assert_eq!(parse_stat(spaced), Some(("a b".to_string(), 77)));
-    let tricky = "4242 (a b) 1 (c) S 77 4242 4242 0 -1 4194560";
-    assert_eq!(parse_stat(tricky), Some(("a b) 1 (c".to_string(), 77)));
-    assert_eq!(parse_stat("4242 (x) R 1 4242"), Some(("x".to_string(), 1)));
+    let plain = b"4242 (cargo) S 77 4242 4242 0 -1 4194560";
+    assert_eq!(parse_stat(plain), Some((b"cargo".to_vec(), 77)));
+    let spaced = b"4242 (a b) S 77 4242 4242 0 -1 4194560";
+    assert_eq!(parse_stat(spaced), Some((b"a b".to_vec(), 77)));
+    let tricky = b"4242 (a b) 1 (c) S 77 4242 4242 0 -1 4194560";
+    assert_eq!(parse_stat(tricky), Some((b"a b) 1 (c".to_vec(), 77)));
+    assert_eq!(parse_stat(b"4242 (x) R 1 4242"), Some((b"x".to_vec(), 1)));
+    // A name cut inside a multibyte character is not text and is still read.
+    let cut = b"4242 (aaaaaaaaaaaaaa\xc3) S 77 4242 4242 0 -1 4194560";
+    assert_eq!(parse_stat(cut), Some((b"aaaaaaaaaaaaaa\xc3".to_vec(), 77)));
     // Not a stat line.
-    assert_eq!(parse_stat(""), None);
-    assert_eq!(parse_stat("4242 cargo S 77"), None);
-    assert_eq!(parse_stat("4242 (cargo)"), None);
-    assert_eq!(parse_stat("4242 (cargo) S"), None);
-    assert_eq!(parse_stat("4242 (cargo) S notanumber 1"), None);
+    assert_eq!(parse_stat(b""), None);
+    assert_eq!(parse_stat(b"4242 cargo S 77"), None);
+    assert_eq!(parse_stat(b"4242 (cargo)"), None);
+    assert_eq!(parse_stat(b"4242 (cargo) S"), None);
+    assert_eq!(parse_stat(b"4242 (cargo) S notanumber 1"), None);
 }
 
 /// The kernel keeps fifteen bytes of a name, so a listed name longer than that
@@ -133,33 +145,65 @@ fn a_stat_line_gives_the_name_and_the_parent_cut_at_the_last_paren() {
 fn a_list_name_longer_than_fifteen_bytes_matches_on_its_first_fifteen() {
     let listed = "a-very-long-process-name";
     assert!(
-        name_matches(listed, "a-very-long-pro"),
+        name_matches(listed, b"a-very-long-pro"),
         "the kept fifteen bytes"
     );
-    assert!(!name_matches(listed, "a-very-long-prx"), "another fifteen");
+    assert!(!name_matches(listed, b"a-very-long-prx"), "another fifteen");
     assert!(
-        !name_matches(listed, "a-very-long"),
+        !name_matches(listed, b"a-very-long"),
         "fewer than fifteen kept: a different name"
     );
-    assert!(name_matches("cargo", "cargo"));
+    assert!(name_matches("cargo", b"cargo"));
     assert!(
-        !name_matches("cargo", "cargo-nextest"),
+        !name_matches("cargo", b"cargo-nextest"),
         "a short name is matched whole"
     );
-    assert!(!name_matches("cargo", "carg"));
+    assert!(!name_matches("cargo", b"carg"));
     // Exactly fifteen bytes is not cut.
     assert!(
-        name_matches("fifteen-bytes-xx", "fifteen-bytes-x"),
+        name_matches("fifteen-bytes-xx", b"fifteen-bytes-x"),
         "sixteen listed, fifteen kept"
     );
-    assert!(name_matches("fifteen-bytes-x", "fifteen-bytes-x"));
-    assert!(!name_matches("fifteen-bytes-x", "fifteen-bytes-y"));
-    // A name with a multibyte character at the cut is compared by bytes.
+    assert!(name_matches("fifteen-bytes-x", b"fifteen-bytes-x"));
+    assert!(!name_matches("fifteen-bytes-x", b"fifteen-bytes-y"));
+    // A name the kernel cut inside a multibyte character: the kept fifteen bytes
+    // end in the first byte of the character, and match on bytes.
     let wide = "aaaaaaaaaaaaaa\u{e5}\u{e5}";
-    assert!(!name_matches(
-        wide,
-        std::str::from_utf8(&wide.as_bytes()[.. 14]).unwrap()
-    ));
+    assert!(name_matches(wide, &wide.as_bytes()[.. 15]), "the cut name");
+    assert!(
+        !name_matches(wide, &wide.as_bytes()[.. 14]),
+        "fourteen bytes is not what the kernel keeps of it"
+    );
+    assert!(
+        !name_matches(wide, &wide.as_bytes()[.. 16]),
+        "nor is sixteen"
+    );
+}
+
+/// A process whose name the kernel cut inside a multibyte character is counted
+/// from a read of its stat file, which is not valid text, where the listed name
+/// is the whole one.
+///
+/// Mutation that fails it: the stat file read as text, or the kept name
+/// compared as text, so that the process drops out of the table.
+#[test]
+fn a_name_the_kernel_cut_inside_a_character_is_counted() {
+    let wide = "aaaaaaaaaaaaaa\u{e5}\u{e5}";
+    let kept = &wide.as_bytes()[.. 15];
+    assert!(
+        std::str::from_utf8(kept).is_err(),
+        "the case is a name that is not text"
+    );
+    let fake = Fake::new()
+        .process_named(5, 1, kept)
+        .process_named(6, 1, b"another-name")
+        .process(7, 1, "bash");
+    assert_eq!(read_processes(&fake, &[wide], 999), Some(1), "5 only");
+    assert_eq!(read_processes(&fake, &[wide, "bash"], 999), Some(2));
+    assert_eq!(read_processes(&fake, &["aaaaaaaaaaaaaa"], 999), Some(0));
+    let table = read_table(&fake).expect("a table");
+    assert_eq!(table.len(), 3, "the process is in the table");
+    assert_eq!(table[0].name, kept);
 }
 
 fn table(rows: &[(u32, u32, &str)]) -> Vec<Proc> {
@@ -168,7 +212,7 @@ fn table(rows: &[(u32, u32, &str)]) -> Vec<Proc> {
             Proc {
                 pid,
                 ppid,
-                name: name.to_string(),
+                name: name.as_bytes().to_vec(),
             }
         })
         .collect()
@@ -213,7 +257,7 @@ fn the_count_leaves_out_the_driver_its_ancestors_and_its_descendants() {
     // Through the reader: a fake `/proc`, nothing read from this machine.
     let mut fake = Fake::new();
     for p in &procs {
-        fake = fake.process(p.pid, p.ppid, &p.name);
+        fake = fake.process_named(p.pid, p.ppid, &p.name);
     }
     assert_eq!(read_table(&fake), Some(procs.clone()));
     assert_eq!(read_processes(&fake, &list, 20), Some(2));
