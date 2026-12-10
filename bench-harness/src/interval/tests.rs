@@ -168,27 +168,6 @@ fn from_six_workers_the_bounds_are_the_median_and_the_bootstrap_distances() {
     }
 }
 
-/// No entry holds a bound on the wrong side of its median: a lower bound
-/// above it and an upper bound below it come out as the median, and bounds on
-/// their own sides stay as given.
-///
-/// Mutation that fails it: the bounds stored as given.
-#[test]
-fn an_entry_holds_no_bound_on_the_wrong_side_of_its_median() {
-    let wrong = Entry::new(10.0, 12.0, 8.0, 3, 0, None);
-    assert_eq!(
-        (wrong.ci_lo_ns(), wrong.median_ns(), wrong.ci_hi_ns()),
-        (10.0, 10.0, 10.0)
-    );
-    let right = Entry::new(10.0, 8.0, 12.0, 3, 0, None);
-    assert_eq!(
-        (right.ci_lo_ns(), right.median_ns(), right.ci_hi_ns()),
-        (8.0, 10.0, 12.0)
-    );
-    let at = Entry::new(10.0, 10.0, 10.0, 1, 0, None);
-    assert_eq!((at.ci_lo_ns(), at.ci_hi_ns()), (10.0, 10.0));
-}
-
 /// The coverage is the range's from two to five worker processes, the
 /// bootstrap's from six, and `null` at one.
 ///

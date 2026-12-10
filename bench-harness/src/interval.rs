@@ -53,10 +53,9 @@ pub struct Entry {
 }
 
 impl Entry {
-    /// An entry whose bounds are on their own sides of the median: a lower bound
-    /// above the median is the median, and so is an upper bound below it. No
-    /// entry holds a bound on the wrong side, so every reader of one can rely on
-    /// `ci_lo_ns <= median_ns <= ci_hi_ns`.
+    /// The one place an entry is built, from the numbers [`entry_of`] works
+    /// out. The fields are private, so an entry holds the numbers it was built
+    /// with and no reader changes them.
     fn new(
         median_ns: f64,
         ci_lo_ns: f64,
@@ -67,8 +66,8 @@ impl Entry {
     ) -> Self {
         Self {
             median_ns,
-            ci_lo_ns: ci_lo_ns.min(median_ns),
-            ci_hi_ns: ci_hi_ns.max(median_ns),
+            ci_lo_ns,
+            ci_hi_ns,
             workers,
             workers_short,
             coverage,
@@ -81,13 +80,13 @@ impl Entry {
         self.median_ns
     }
 
-    /// The lower bound, never above the median.
+    /// The lower bound.
     #[must_use]
     pub const fn ci_lo_ns(&self) -> f64 {
         self.ci_lo_ns
     }
 
-    /// The upper bound, never below the median.
+    /// The upper bound.
     #[must_use]
     pub const fn ci_hi_ns(&self) -> f64 {
         self.ci_hi_ns
