@@ -24,3 +24,11 @@ pass level sigma 0.10, batch noise sigma 0.10, true median 1.0
 every batch a unit (200 values), percentile bootstrap : coverage 0.480, mean width 0.0489
 every pass median a unit (10 values), percentile bootstrap: coverage 0.947, mean width 0.1584
 every pass median a unit (10 values), order statistics : coverage 0.967, mean width 0.2155
+
+== part 4: resampling whole passes, 20 batches a pass, 2000 resamples ==
+pass level sigma 0.10, batch noise sigma 0.10, true median 1.0
+ passes   reps | clust cov clust wid | pass-med cov    pm wid | shifted cov
+      3    150 |     0.733    0.1875 |        0.733    0.1875 |       0.673
+      5    150 |     0.867    0.1616 |        0.927    0.2384 |       0.913
+     10    150 |     0.900    0.1231 |        0.927    0.1497 |       0.920
+     30    150 |     0.927    0.0766 |        0.947    0.0904 |       0.960

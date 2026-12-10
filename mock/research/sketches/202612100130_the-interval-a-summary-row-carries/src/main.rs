@@ -190,8 +190,81 @@ fn part3() {
     );
 }
 
+/// A percentile interval on the median of every value, resampling whole
+/// clusters with replacement and pooling their values, so the centre stays the
+/// median of every value and the spread follows the clusters.
+fn cluster_bootstrap_median(
+    clusters: &[Vec<f64>],
+    seed: u64,
+    iterations: usize,
+) -> (f64, f64, f64) {
+    let pooled: Vec<f64> = clusters.iter().flatten().copied().collect();
+    let centre = median(&pooled);
+    let mut rng = Rng(seed);
+    let mut meds = Vec::with_capacity(iterations);
+    let mut buf: Vec<f64> = Vec::with_capacity(pooled.len());
+    for _ in 0 .. iterations {
+        buf.clear();
+        for _ in 0 .. clusters.len() {
+            let i = (rng.next_u64() % clusters.len() as u64) as usize;
+            buf.extend_from_slice(&clusters[i]);
+        }
+        meds.push(median(&buf));
+    }
+    meds.sort_by(|a, b| a.total_cmp(b));
+    let lo = meds[(iterations as f64 * 0.025) as usize];
+    let hi = meds[((iterations as f64 * 0.975) as usize).min(iterations - 1)];
+    (lo, centre, hi)
+}
+
+fn part4() {
+    println!("\n== part 4: resampling whole passes, 20 batches a pass, 2000 resamples ==");
+    println!("pass level sigma 0.10, batch noise sigma 0.10, true median 1.0");
+    println!(
+        "{:>7} {:>6} | {:>9} {:>9} | {:>12} {:>9} | {:>11}",
+        "passes", "reps", "clust cov", "clust wid", "pass-med cov", "pm wid", "shifted cov"
+    );
+    for &passes in &[3usize, 5, 10, 30] {
+        let reps = 150usize;
+        let mut rng = Rng(9000 + passes as u64);
+        let (mut hit_c, mut hit_m, mut hit_s) = (0usize, 0usize, 0usize);
+        let (mut w_c, mut w_m) = (0.0, 0.0);
+        for r in 0 .. reps {
+            let mut clusters = Vec::new();
+            let mut pass_meds = Vec::new();
+            for _ in 0 .. passes {
+                let level = rng.lognormal(0.10);
+                let v: Vec<f64> = (0 .. 20).map(|_| level * rng.lognormal(0.10)).collect();
+                pass_meds.push(median(&v));
+                clusters.push(v);
+            }
+            let (lo, _, hi) = cluster_bootstrap_median(&clusters, r as u64 + 1, 2000);
+            hit_c += usize::from(lo <= 1.0 && 1.0 <= hi);
+            w_c += hi - lo;
+            let (lo, mid, hi) = bootstrap_ci_median(&pass_meds, r as u64 + 1);
+            hit_m += usize::from(lo <= 1.0 && 1.0 <= hi);
+            w_m += hi - lo;
+            // The same half-widths, set around the median of every batch.
+            let pooled: Vec<f64> = clusters.iter().flatten().copied().collect();
+            let m = median(&pooled);
+            let (slo, shi) = (m - (mid - lo), m + (hi - mid));
+            hit_s += usize::from(slo <= 1.0 && 1.0 <= shi);
+        }
+        let f = reps as f64;
+        println!(
+            "{passes:>7} {reps:>6} | {:>9.3} {:>9.4} | {:>12.3} {:>9.4} | {:>11.3}",
+            hit_c as f64 / f,
+            w_c / f,
+            hit_m as f64 / f,
+            w_m / f,
+            hit_s as f64 / f
+        );
+    }
+}
+
 fn main() {
     part1();
     part2();
     part3();
+    part4();
 }
