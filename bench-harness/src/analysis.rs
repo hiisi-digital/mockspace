@@ -482,7 +482,7 @@ pub fn median(vals: &[f64]) -> f64 {
     let mut sorted = vals.to_vec();
     sorted.sort_by(|a, b| a.total_cmp(b));
     let n = sorted.len();
-    if n.is_multiple_of(2) {
+    if n % 2 == 0 {
         (sorted[n / 2 - 1] + sorted[n / 2]) / 2.0
     } else {
         sorted[n / 2]
@@ -519,7 +519,7 @@ pub fn bootstrap_ci_median(vals: &[f64], seed: u64) -> (f64, f64, f64) {
     let n = vals.len();
     let mut sorted = vals.to_vec();
     sorted.sort_by(|a, b| a.total_cmp(b));
-    let true_median = if n.is_multiple_of(2) {
+    let true_median = if n % 2 == 0 {
         (sorted[n / 2 - 1] + sorted[n / 2]) / 2.0
     } else {
         sorted[n / 2]
@@ -536,7 +536,7 @@ pub fn bootstrap_ci_median(vals: &[f64], seed: u64) -> (f64, f64, f64) {
             resample.push(sorted[idx]);
         }
         resample.sort_by(|a, b| a.total_cmp(b));
-        let boot_med = if n.is_multiple_of(2) {
+        let boot_med = if n % 2 == 0 {
             (resample[n / 2 - 1] + resample[n / 2]) / 2.0
         } else {
             resample[n / 2]
@@ -734,7 +734,7 @@ pub fn compare(variant: &[f64], baseline: &[f64], seed: u64) -> Comparison {
     let mut sorted_b = baseline.to_vec();
     sorted_b.sort_by(|a, b| a.total_cmp(b));
     let nb = sorted_b.len();
-    let base_median = if nb.is_multiple_of(2) {
+    let base_median = if nb % 2 == 0 {
         (sorted_b[nb / 2 - 1] + sorted_b[nb / 2]) / 2.0
     } else {
         sorted_b[nb / 2]

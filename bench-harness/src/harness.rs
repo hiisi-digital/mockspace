@@ -129,7 +129,11 @@ unsafe fn load_variant(
 ///
 /// The hash is checked before the size, so a variant built against another
 /// `mockspace-bench-core` is told that rather than that an export is missing.
-pub fn preflight_variant(dylib_path: &str, n: usize, output_size: usize) -> Result<(), String> {
+pub fn preflight_variant(
+    dylib_path: &str,
+    n: usize,
+    output_size: usize,
+) -> Result<(), String> {
     // SAFETY: loading a variant runs its initialisers, which every path that
     // times one does as well; the checks call only the size and hash exports.
     let lib = unsafe { libloading::Library::new(dylib_path) }
@@ -145,11 +149,7 @@ pub fn preflight_variant(dylib_path: &str, n: usize, output_size: usize) -> Resu
 /// # Safety
 ///
 /// `lib` must be a loaded variant; its hash and size exports are called.
-unsafe fn check_variant(
-    lib: &libloading::Library,
-    n: usize,
-    output_size: usize,
-) -> Result<(), String> {
+unsafe fn check_variant(lib: &libloading::Library, n: usize, output_size: usize) -> Result<(), String> {
     // SAFETY: the symbol is read at `AbiHashFn`, the type every variant
     // exports it at; a variant exporting it otherwise is outside the ABI the
     // hash below is there to confirm.
@@ -919,10 +919,10 @@ pub fn run_orchestrator_with(
     let mut env = collect_env_meta();
     env.observed = Some(observed);
     Ok(BenchResult {
-        title: config.title.clone(),
+        title:       config.title.clone(),
         env,
-        samples: all_samples,
-        cache_path: String::new(),
+        samples:     all_samples,
+        cache_path:  String::new(),
         report_path: String::new(),
     })
 }
@@ -961,11 +961,7 @@ pub(crate) fn write_run_with(
     let csv = crate::sample::to_csv(&result.samples);
     let samples = dir.join(mockspace_bench_layout::SAMPLES_FILE);
     write_new(&samples, csv.as_bytes()).map_err(|e| BenchError::io("writing samples.csv", e))?;
-    eprintln!(
-        "  samples: {} ({} rows)",
-        samples.display(),
-        result.samples.len()
-    );
+    eprintln!("  samples: {} ({} rows)", samples.display(), result.samples.len());
 
     let profile = build_profile();
     let json = crate::record::Record::of(&result.env, run, profile.as_deref())
@@ -1068,8 +1064,7 @@ mod env_meta_json_tests {
     #[test]
     fn the_profile_field_carries_the_passed_value_and_is_absent_when_unknown() {
         let meta = crate::env::EnvMeta::default();
-        let with =
-            env_meta_to_json_with(&meta, "r", Some("opt-level=0,lto=\"off\",codegen-units=16"));
+        let with = env_meta_to_json_with(&meta, "r", Some("opt-level=0,lto=\"off\",codegen-units=16"));
         assert!(
             with.contains("\"build_profile\":\"opt-level=0,lto=\\\"off\\\",codegen-units=16\""),
             "{with}"
