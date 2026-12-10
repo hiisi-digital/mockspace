@@ -1,0 +1,7 @@
+# mockspace-store
+
+The place the data of one namespace lives: a directory, or a git ref, read as files and written as one edit.
+
+An edit puts or removes whole files, may guard the bytes it replaces so a file that moved under it is refused and named, and can be made from byte ranges of many files. The ref backend writes a commit with a lease and a merge hook for a lost race, the directory backend stages its files and renames them last.
+
+Plain git only: it runs the `git` command and asks no forge anything. Depended on by the registry and the engine; it depends on nothing of either.
