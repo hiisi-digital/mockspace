@@ -534,41 +534,56 @@ mod tests {
         }
     }
 
-    /// The verdict is worked out again from the checks in the record and nothing
-    /// else: the record's `execution.quiet`, read back as JSON, gives the verdict
-    /// it states, and the value holds no verdict of its own to differ from its
-    /// checks.
+    /// The verdict is worked out again from the checks of a record and nothing
+    /// else: each record below is fixed text as a run writes it, its verdict is
+    /// written out by hand, and the checks read from the text give that verdict.
     ///
-    /// Mutation that fails it: a verdict that depends on the readings or the
-    /// bounds and not on the checks alone, or one kept beside the checks.
+    /// Mutation that fails it: `>=` for `>` in the comparison of a value with its
+    /// limit.
     #[test]
     fn the_verdict_is_worked_out_again_from_the_checks_in_the_record() {
-        for (q, o) in [
+        use Verdict::*;
+        let records: [(&str, Verdict); 6] = [
+            (r#"{"verdict":"undeclared","checks":[]}"#, Undeclared),
             (
-                quiet(Some(5.0), Some(1)),
-                observed(Some(0), Some(2), Some(1.0)),
+                r#"{"verdict":"met","checks":[
+                    {"bound":"cpu_pressure_max","reading":"window","limit":5.0,"value":5.0}]}"#,
+                Met,
             ),
-            (quiet(Some(5.0), Some(1)), observed(None, None, None)),
             (
-                quiet(Some(5.0), Some(1)),
-                observed(Some(1), Some(1), Some(5.0)),
+                r#"{"verdict":"unmet","checks":[
+                    {"bound":"processes_max","reading":"start","limit":1,"value":1},
+                    {"bound":"processes_max","reading":"end","limit":1,"value":2}]}"#,
+                Unmet,
             ),
-            (quiet(None, None), observed(Some(9), Some(9), Some(99.0))),
-        ] {
-            let e = Execution::of(&q, &o);
-            let json = serde_json::to_string(&e).expect("serialises");
-            let v: serde_json::Value = serde_json::from_str(&json).expect(&json);
-            let checks: Vec<Check> = serde_json::from_value(v["checks"].clone()).expect(&json);
-            let stated: Verdict = serde_json::from_value(v["verdict"].clone()).expect(&json);
-            assert_eq!(Verdict::of(&checks), stated, "{json}");
-            assert!(
-                ["undeclared", "unmet", "met", "unknown"].contains(&v["verdict"].as_str().unwrap()),
-                "{json}"
-            );
-            // A value that was not read is `null`, and the key is there.
-            for c in v["checks"].as_array().unwrap() {
-                assert!(c.get("value").is_some(), "{json}");
-            }
+            (
+                r#"{"verdict":"unknown","checks":[
+                    {"bound":"cpu_pressure_max","reading":"window","limit":5.0,"value":null},
+                    {"bound":"processes_max","reading":"start","limit":1,"value":null},
+                    {"bound":"processes_max","reading":"end","limit":1,"value":null}]}"#,
+                Unknown,
+            ),
+            (
+                r#"{"verdict":"met","checks":[
+                    {"bound":"cpu_pressure_max","reading":"window","limit":5.0,"value":null},
+                    {"bound":"processes_max","reading":"start","limit":1,"value":1},
+                    {"bound":"processes_max","reading":"end","limit":1,"value":null}]}"#,
+                Met,
+            ),
+            (
+                r#"{"verdict":"unmet","checks":[
+                    {"bound":"cpu_pressure_max","reading":"window","limit":5.0,"value":5.5},
+                    {"bound":"processes_max","reading":"start","limit":1,"value":null},
+                    {"bound":"processes_max","reading":"end","limit":1,"value":0}]}"#,
+                Unmet,
+            ),
+        ];
+        for (text, want) in records {
+            let v: serde_json::Value = serde_json::from_str(text).expect(text);
+            let checks: Vec<Check> = serde_json::from_value(v["checks"].clone()).expect(text);
+            assert_eq!(Verdict::of(&checks), want, "{text}");
+            let stated: Verdict = serde_json::from_value(v["verdict"].clone()).expect(text);
+            assert_eq!(stated, want, "the record states what the checks give: {text}");
         }
     }
 
