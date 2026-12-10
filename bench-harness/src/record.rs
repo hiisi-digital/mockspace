@@ -13,6 +13,7 @@
 use serde::Serialize;
 
 use crate::env::EnvMeta;
+use crate::interval::Analysis;
 
 /// The name the record gives the framework that wrote it.
 pub const FRAMEWORK: &str = "mockspace-bench-harness";
@@ -36,6 +37,10 @@ pub struct Record<'a> {
     load_1m:       Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     build_profile: Option<&'a str>,
+    /// Each arm's numbers, keyed by the arm's name and then by mode. A record
+    /// holds the group whole or leaves it out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    analysis:      Option<&'a Analysis>,
 }
 
 impl<'a> Record<'a> {
@@ -57,7 +62,15 @@ impl<'a> Record<'a> {
             cpus_online: meta.cpus_online,
             load_1m: meta.load_1m,
             build_profile,
+            analysis: None,
         }
+    }
+
+    /// The record with each arm's numbers in it, as the group `analysis`.
+    #[must_use]
+    pub fn with_analysis(mut self, analysis: Option<&'a Analysis>) -> Self {
+        self.analysis = analysis;
+        self
     }
 
     /// The record as the text `meta.json` holds.
@@ -166,6 +179,68 @@ mod tests {
         assert!(
             !json.contains("opt-level=3"),
             "the old hardcoded literal must be gone: {json}"
+        );
+    }
+
+    /// The group `analysis` is each arm's entry at `analysis.<arm>.warm` with its
+    /// six keys, `coverage` `null` at one worker process, and the group is not
+    /// there at all where none was given, so a record is the one kind or the
+    /// other.
+    ///
+    /// Mutation that fails it: a key of the entry dropped or renamed, the group
+    /// written empty where none is given, or the arm's mode left out of the key.
+    #[test]
+    fn the_analysis_group_holds_each_arm_s_warm_entry_with_its_six_keys() {
+        use crate::sample::Sample;
+        let s = |pass: usize, arm: &str, ns: f64| {
+            Sample {
+                run: 1,
+                pass,
+                mode: "warm".into(),
+                variant: arm.into(),
+                algo_ns: ns,
+                ..Sample::default()
+            }
+        };
+        let samples =
+            [s(1, "fast", 10.0), s(2, "fast", 14.0), s(1, "solo", 20.0), s(1, "solo", 24.0)];
+        let analysis = Analysis::of(&samples, "warm", 1, 5);
+        let meta = EnvMeta::default();
+        let json = Record::of(&meta, "r", None)
+            .with_analysis(Some(&analysis))
+            .to_json();
+        let v: serde_json::Value = serde_json::from_str(&json).expect(&json);
+        let fast = v["analysis"]["fast"]["warm"]
+            .as_object()
+            .expect("analysis.fast.warm");
+        let keys: Vec<&str> = fast.keys().map(String::as_str).collect();
+        let mut want =
+            ["ci_hi_ns", "ci_lo_ns", "coverage", "median_ns", "workers", "workers_short"];
+        want.sort_unstable();
+        let mut got = keys.clone();
+        got.sort_unstable();
+        assert_eq!(got, want, "six keys: {json}");
+        assert_eq!(v["analysis"]["fast"]["warm"]["workers"], 2);
+        assert_eq!(v["analysis"]["fast"]["warm"]["coverage"], 0.5);
+        assert_eq!(v["analysis"]["fast"]["warm"]["ci_lo_ns"], 10.0);
+        assert_eq!(v["analysis"]["fast"]["warm"]["ci_hi_ns"], 14.0);
+        let solo = &v["analysis"]["solo"]["warm"];
+        assert_eq!(solo["workers"], 1);
+        assert!(
+            solo["coverage"].is_null(),
+            "no interval at one worker process: {json}"
+        );
+        assert!(
+            solo.get("coverage").is_some(),
+            "the key is there and null: {json}"
+        );
+        // The keys of today are all still there beside it.
+        assert_eq!(v.as_object().expect("an object").len(), 11 + 1, "{json}");
+
+        let none = Record::of(&meta, "r", None).with_analysis(None).to_json();
+        assert!(
+            !none.contains("analysis"),
+            "a record without the group has none of it: {none}"
         );
     }
 }

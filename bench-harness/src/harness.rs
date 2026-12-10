@@ -39,7 +39,7 @@ use std::time::{Duration, Instant};
 use crate::config::BenchConfig;
 use crate::core::counter::{self, Rng};
 use crate::core::{AbiHashFn, BenchEntryFn, BenchNameFn, OutputSizeFn, abi_hash};
-use crate::env::{EnvMeta, collect_env_meta};
+use crate::env::collect_env_meta;
 use crate::error::BenchError;
 use crate::sample::{BenchResult, Sample};
 use crate::spec::RoutineSpec;
@@ -67,8 +67,14 @@ fn build_profile() -> Option<String> {
 
 /// The meta of one run as the text `meta.json` holds. `machine_class` and `run`
 /// name the run directory the file sits in, so the two cannot be told apart from
-/// the path and the file.
-fn env_meta_to_json_with(meta: &EnvMeta, run: &str, build_profile: Option<&str>) -> String {
+/// the path and the file. A record with no `analysis`, which is what the tests
+/// of the writer read.
+#[cfg(test)]
+fn env_meta_to_json_with(
+    meta: &crate::env::EnvMeta,
+    run: &str,
+    build_profile: Option<&str>,
+) -> String {
     crate::record::Record::of(meta, run, build_profile).to_json()
 }
 
@@ -894,6 +900,19 @@ pub fn run_orchestrator(
 /// file already present is refused rather than replaced: a run directory is
 /// written once.
 pub fn write_run(result: &BenchResult, dir: &std::path::Path, run: &str) -> Result<(), BenchError> {
+    write_run_with(result, dir, run, None)
+}
+
+/// [`write_run`] with the group `analysis` in the record: each arm's numbers,
+/// which the driver works out from the samples before it writes the file. Given
+/// `None` the record has no `analysis` at all, as a record of the older kind has
+/// none.
+pub(crate) fn write_run_with(
+    result: &BenchResult,
+    dir: &std::path::Path,
+    run: &str,
+    analysis: Option<&crate::interval::Analysis>,
+) -> Result<(), BenchError> {
     std::fs::create_dir_all(dir).map_err(|e| BenchError::io("creating the run directory", e))?;
     let csv = crate::sample::to_csv(&result.samples);
     let samples = dir.join(mockspace_bench_layout::SAMPLES_FILE);
@@ -905,7 +924,9 @@ pub fn write_run(result: &BenchResult, dir: &std::path::Path, run: &str) -> Resu
     );
 
     let profile = build_profile();
-    let json = env_meta_to_json_with(&result.env, run, profile.as_deref());
+    let json = crate::record::Record::of(&result.env, run, profile.as_deref())
+        .with_analysis(analysis)
+        .to_json();
     let meta = dir.join(mockspace_bench_layout::META_FILE);
     write_new(&meta, json.as_bytes()).map_err(|e| BenchError::io("writing meta.json", e))?;
     Ok(())

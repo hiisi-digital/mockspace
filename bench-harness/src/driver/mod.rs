@@ -30,7 +30,6 @@ mod seed;
 mod worker;
 mod worker_args;
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
@@ -39,21 +38,20 @@ pub use hooks::{AfterCell, CellVerdict, Hooks, InitContext, InitVerdict, RunPlan
 use index::{SummaryRow, fmt_ns, write_index};
 
 mod staging;
+/// Root directory (relative to `mock/benches/`) of every run.
+pub use mockspace_bench_layout::RESULTS_DIR;
+use mockspace_bench_layout::{self as layout, Cell};
 use worker::drive_worker;
 
-use crate::analysis::bootstrap_ci_median;
 use crate::config::{BenchConfig, BenchManifest};
 use crate::core::ByteDispatch;
 use crate::error::BenchError;
 use crate::history::{self, HistoryEntry};
-use mockspace_bench_layout::{self as layout, Cell};
+use crate::interval::Analysis;
 use crate::sample::BenchResult;
 use crate::spec::RoutineSpec;
 use crate::workload::Workload;
 use crate::{harness, validation};
-
-/// Root directory (relative to `mock/benches/`) of every run.
-pub use mockspace_bench_layout::RESULTS_DIR;
 
 /// The driver specification: the registrations plus the named hooks. The
 /// generated driver builds one from `bench.toml`.
@@ -105,7 +103,6 @@ fn parse_cli(args: &[String]) -> Result<Cli, String> {
         raw: args.to_vec(),
     })
 }
-
 
 /// Resolve the routine for one config: the `routine_for` hook first,
 /// then the declared byte dispatch.
@@ -166,8 +163,18 @@ fn cell_of(config: &BenchConfig) -> Cell {
 /// One cell's run directory under `root` with its samples and report paths.
 /// During a run `root` is the in-flight staging tree, which promotes into
 /// `results/` with the same relative paths.
-fn run_paths(config: &BenchConfig, root: &Path, machine: &str, run: &str) -> (PathBuf, PathBuf, PathBuf) {
-    let dir = root.join(layout::run_rel(&config.bench, &cell_of(config), machine, run));
+fn run_paths(
+    config: &BenchConfig,
+    root: &Path,
+    machine: &str,
+    run: &str,
+) -> (PathBuf, PathBuf, PathBuf) {
+    let dir = root.join(layout::run_rel(
+        &config.bench,
+        &cell_of(config),
+        machine,
+        run,
+    ));
     let samples = dir.join(layout::SAMPLES_FILE);
     let report = dir.join(layout::REPORT_FILE);
     (dir, samples, report)
@@ -177,7 +184,9 @@ fn run_paths(config: &BenchConfig, root: &Path, machine: &str, run: &str) -> (Pa
 /// own report states the methodology it ran under, which its samples cannot,
 /// so one that exists is never rendered again.
 fn reportless(runs: &[layout::RunDir]) -> Vec<&layout::RunDir> {
-    runs.iter().filter(|r| !r.dir.join(layout::REPORT_FILE).exists()).collect()
+    runs.iter()
+        .filter(|r| !r.dir.join(layout::REPORT_FILE).exists())
+        .collect()
 }
 
 /// The run id this run takes: `base`, or `base` with the first `-<k>` suffix
@@ -236,25 +245,86 @@ fn select_names(all: &[String], requested: &[String]) -> Result<Vec<String>, Str
     Ok(selected)
 }
 
-/// Compute warm-mode medians per variant from a result.
-fn warm_medians(result: &BenchResult) -> BTreeMap<String, Vec<f64>> {
-    let mut per_variant: BTreeMap<String, Vec<f64>> = BTreeMap::new();
-    for s in &result.samples {
-        if s.mode == "warm" {
-            per_variant
-                .entry(s.variant.clone())
-                .or_default()
-                .push(s.algo_ns);
-        }
-    }
-    per_variant
+/// The mode the rows of a run's summary carry.
+const ROW_MODE: &str = "warm";
+
+/// How many warm batches one worker process runs: `runs_per_pass / batch_size`,
+/// which is what the worker computes.
+fn batches_per_worker(config: &BenchConfig) -> usize {
+    config.runs_per_pass / config.batch_size.max(1)
 }
 
-/// The crate's one median, over a vector the caller owns. Delegates to
-/// [`crate::analysis::median`] so the summary table, the run's summary rows and the
-/// findings report cannot disagree about what "median" means on an even count.
-fn median(vals: &mut [f64]) -> f64 {
-    crate::analysis::median(vals)
+/// The dataset a cell's report is rendered from: the warm samples under the
+/// methodology of `config`, normalised against the baseline, the framing and the
+/// floor the bench declares. A run's report and a regenerated one are both made
+/// from it, so each arm's median and interval, which are worked out from the
+/// samples and the cell's seed, come out as the record holds them wherever the
+/// configuration read is the one the run had.
+fn report_dataset(
+    result: &BenchResult,
+    routine: &RoutineSpec,
+    config: &BenchConfig,
+) -> crate::analysis::DataSet {
+    let mut ds = result
+        .dataset_for_routine(routine, ROW_MODE)
+        .with_methodology(config);
+    if let Some(bl) = config.normalise_baseline.as_deref() {
+        ds = ds.with_baseline(bl);
+    }
+    if let Some(mode) = config.normalise_mode.as_deref() {
+        ds = ds.with_normalise_mode(mode);
+    }
+    if let Some(floor) = config.normalise_floor.as_deref() {
+        ds = ds.with_floor(floor);
+    }
+    ds
+}
+
+/// Render the report of a run again from its samples file, with the
+/// configuration the driver reads now, and write it to `report`.
+fn regenerate_report(
+    samples_file: &Path,
+    report: &Path,
+    routine: &RoutineSpec,
+    config: &BenchConfig,
+) -> Result<(), BenchError> {
+    let result = BenchResult {
+        title:       config.title.clone(),
+        env:         crate::env::EnvMeta::default(),
+        samples:     crate::sample::load_samples_csv(samples_file)?,
+        cache_path:  samples_file.display().to_string(),
+        report_path: report.display().to_string(),
+    };
+    let ds = report_dataset(&result, routine, config);
+    std::fs::write(report, crate::generate_report(&ds, &result.title))
+        .map_err(|e| BenchError::io("writing report.md", e))
+}
+
+/// The rows of a run's summary for one cell: one for each arm that has an entry
+/// in `analysis`, carrying that entry's median and bounds, in arm-name order.
+fn history_rows(
+    analysis: &Analysis,
+    timestamp: u64,
+    commit: &str,
+    cell: &Cell,
+    n: usize,
+) -> Vec<HistoryEntry> {
+    analysis
+        .in_mode(ROW_MODE)
+        .map(|(arm, e)| {
+            HistoryEntry {
+                timestamp,
+                git_commit: history::ledger_commit(commit),
+                benchmark: cell.name(),
+                variant: arm.to_string(),
+                n,
+                mode: ROW_MODE.into(),
+                median_ns: e.median_ns,
+                ci_lo_ns: e.ci_lo_ns,
+                ci_hi_ns: e.ci_hi_ns,
+            }
+        })
+        .collect()
 }
 
 /// The library-provided bench driver entry point. See the module and
@@ -384,10 +454,7 @@ fn drive_parsed(spec: &DriverSpec, root: &Path, cli: &Cli) -> ExitCode {
     let run = unique_run_id(
         &results_root,
         &machine,
-        &layout::run_id(
-            history::timestamp(),
-            &crate::env::run_commit(),
-        ),
+        &layout::run_id(history::timestamp(), &crate::env::run_commit()),
     );
 
     // ── run plan ──
@@ -468,12 +535,11 @@ fn drive_parsed(spec: &DriverSpec, root: &Path, cli: &Cli) -> ExitCode {
             }
             for r in reportless(&cell_runs) {
                 let report = r.dir.join(layout::REPORT_FILE);
-                match crate::report_from_csv_for_routine(
+                match regenerate_report(
                     &r.dir.join(layout::SAMPLES_FILE),
-                    &report.display().to_string(),
-                    "warm",
-                    &config.title,
+                    &report,
                     &routine,
+                    config,
                 ) {
                     Ok(()) => eprintln!("  rendered {}", report.display()),
                     Err(e) => {
@@ -498,7 +564,8 @@ fn drive_parsed(spec: &DriverSpec, root: &Path, cli: &Cli) -> ExitCode {
         // ── master-seed resolution (replayable) ──
         let mut config = config.clone();
         // Before validation, the workers and the deadline, which all read it.
-        config.max_call_us = samples::call_bound(config.max_call_us, routine.bridge.max_call_us, config.n);
+        config.max_call_us =
+            samples::call_bound(config.max_call_us, routine.bridge.max_call_us, config.n);
         if config.master_seed == 0 {
             let random = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -641,7 +708,16 @@ fn drive_parsed(spec: &DriverSpec, root: &Path, cli: &Cli) -> ExitCode {
                 },
             }
         }
-        if let Err(e) = harness::write_run(&result, &dir, &run) {
+        // Each arm's numbers, worked out once from the samples and used three
+        // times: the record, which is written here, before the report and the
+        // hook; the rows of the run's summary; and the table the run prints.
+        let analysis = Analysis::of(
+            &result.samples,
+            ROW_MODE,
+            batches_per_worker(&config),
+            config.master_seed,
+        );
+        if let Err(e) = harness::write_run_with(&result, &dir, &run, Some(&analysis)) {
             eprintln!("error: writing the run: {e}");
             return ExitCode::FAILURE;
         }
@@ -652,18 +728,7 @@ fn drive_parsed(spec: &DriverSpec, root: &Path, cli: &Cli) -> ExitCode {
             // every rendered delta (the % column and the paired absolute
             // Δ-median-ns + CI in the statistical comparison table) relative
             // to it, which cancels the shared common cost.
-            let mut ds = result
-                .dataset_for_routine(&routine, "warm")
-                .with_methodology(&config);
-            if let Some(bl) = config.normalise_baseline.as_deref() {
-                ds = ds.with_baseline(bl);
-            }
-            if let Some(mode) = config.normalise_mode.as_deref() {
-                ds = ds.with_normalise_mode(mode);
-            }
-            if let Some(floor) = config.normalise_floor.as_deref() {
-                ds = ds.with_floor(floor);
-            }
+            let ds = report_dataset(&result, &routine, &config);
             let md = crate::generate_report(&ds, &result.title);
             if let Err(e) = std::fs::write(&findings_path, md) {
                 eprintln!("error: writing report: {e}");
@@ -694,28 +759,17 @@ fn drive_parsed(spec: &DriverSpec, root: &Path, cli: &Cli) -> ExitCode {
 
         // ── history + regressions + summary rows ──
         let cell = cell_of(&config);
-        let per_variant = warm_medians(&result);
-        let mut best = f64::INFINITY;
-        let mut entries: Vec<HistoryEntry> = Vec::new();
-        for (variant, vals) in &per_variant {
-            let mut v = vals.clone();
-            let m = median(&mut v);
-            if m < best {
-                best = m;
-            }
-            let (_, lo, hi) = bootstrap_ci_median(vals, config.master_seed);
-            entries.push(HistoryEntry {
-                timestamp:  history::timestamp(),
-                git_commit: history::ledger_commit(&result.env.git_commit),
-                benchmark:  cell.name(),
-                variant:    variant.clone(),
-                n:          config.n,
-                mode:       "warm".into(),
-                median_ns:  m,
-                ci_lo_ns:   lo,
-                ci_hi_ns:   hi,
-            });
-        }
+        let entries = history_rows(
+            &analysis,
+            history::timestamp(),
+            &result.env.git_commit,
+            &cell,
+            config.n,
+        );
+        let best = entries
+            .iter()
+            .map(|e| e.median_ns)
+            .fold(f64::INFINITY, f64::min);
         // The earlier runs of this cell on this machine class; this run is
         // still staged, so it is not among them.
         let historical = history::load_cell(&results_root, &config.bench, &cell, &machine);
@@ -740,21 +794,25 @@ fn drive_parsed(spec: &DriverSpec, root: &Path, cli: &Cli) -> ExitCode {
             // baseline: only an accepted run carries a summary. The staged
             // artifacts still promote as the evidence of what ran and why it
             // was failed.
-            eprintln!("  summary withheld for {}: after_cell returned Fail", cell.name());
-        } else if let Err(e) =
-            harness::write_new(&dir.join(layout::SUMMARY_FILE), history::render_summary(&entries).as_bytes())
-        {
+            eprintln!(
+                "  summary withheld for {}: after_cell returned Fail",
+                cell.name()
+            );
+        } else if let Err(e) = harness::write_new(
+            &dir.join(layout::SUMMARY_FILE),
+            history::render_summary(&entries).as_bytes(),
+        ) {
             eprintln!("error: writing the run's summary: {e}");
             return ExitCode::FAILURE;
         }
     }
 
     // ── orderly completion: promote the staged run ──
-    if let Some(stage) = &stage_root {
-        if let Err(e) = staging::promote(&results_root, stage) {
-            eprintln!("error: promoting staged results: {e}");
-            return ExitCode::FAILURE;
-        }
+    if let Some(stage) = &stage_root
+        && let Err(e) = staging::promote(&results_root, stage)
+    {
+        eprintln!("error: promoting staged results: {e}");
+        return ExitCode::FAILURE;
     }
 
     // ── summary table + index ──
@@ -841,10 +899,7 @@ fn timeable_after_validation(
 }
 
 #[cfg(test)]
-pub(crate) fn median_for_tests(vals: &mut [f64]) -> f64 {
-    median(vals)
-}
-
+mod entry_tests;
 #[cfg(test)]
 mod routine_tests;
 
@@ -950,8 +1005,18 @@ mod tests {
         assert_eq!(dir, Path::new("results/hash/hash_n64").join(M).join(R));
         assert_eq!(samples, dir.join("samples.csv"));
         assert_eq!(report, dir.join("report.md"));
-        let (dir, ..) = run_paths(&cfg("warm-container", "width-l1", 80003, true), Path::new("results"), M, R);
-        assert_eq!(dir, Path::new("results/warm-container/width-l1_n80003").join(M).join(R));
+        let (dir, ..) = run_paths(
+            &cfg("warm-container", "width-l1", 80003, true),
+            Path::new("results"),
+            M,
+            R,
+        );
+        assert_eq!(
+            dir,
+            Path::new("results/warm-container/width-l1_n80003")
+                .join(M)
+                .join(R)
+        );
         assert_eq!(
             mockspace_bench_layout::place(&dir.join("samples.csv"), |_| true),
             mockspace_bench_layout::Placement::InLayout,
@@ -967,10 +1032,14 @@ mod tests {
         let root = mockspace_manifest::scratch::held();
         let _ = std::fs::remove_dir_all(&root);
         assert_eq!(unique_run_id(&root, M, R), R);
-        let cell = Cell { sweep: "hash".into(), n: 64 };
+        let cell = Cell {
+            sweep: "hash".into(),
+            n:     64,
+        };
         std::fs::create_dir_all(root.join(layout::run_rel("hash", &cell, M, R))).unwrap();
         assert_eq!(unique_run_id(&root, M, R), format!("{R}-2"));
-        std::fs::create_dir_all(root.join(layout::run_rel("hash", &cell, M, &format!("{R}-2")))).unwrap();
+        std::fs::create_dir_all(root.join(layout::run_rel("hash", &cell, M, &format!("{R}-2"))))
+            .unwrap();
         assert_eq!(unique_run_id(&root, M, R), format!("{R}-3"));
         assert_eq!(unique_run_id(&root, "macos-aarch64-c8-bare-apple", R), R);
         std::fs::remove_dir_all(&root).ok();
@@ -982,7 +1051,10 @@ mod tests {
     fn report_only_leaves_an_existing_report_alone() {
         let root = mockspace_manifest::scratch::held();
         let _ = std::fs::remove_dir_all(&root);
-        let cell = Cell { sweep: "hash".into(), n: 64 };
+        let cell = Cell {
+            sweep: "hash".into(),
+            n:     64,
+        };
         for (run, report) in [("20261114T000000Z-a", true), ("20261115T000000Z-b", false)] {
             let d = root.join(layout::run_rel("hash", &cell, M, run));
             std::fs::create_dir_all(&d).unwrap();

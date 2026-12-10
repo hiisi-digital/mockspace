@@ -1010,9 +1010,15 @@ mod tests {
         let tree = load(&t.root).unwrap();
         assert_eq!(tree.manifest.bench_names(), vec!["ema_axis_h", "hash"]);
         let root_cell = tree.manifest.for_size("ema_axis_h", 0, &t.root).unwrap();
-        assert_eq!((root_cell.bench.as_str(), root_cell.sweep.as_str()), ("ema_axis_h", "ema_axis_h"));
+        assert_eq!(
+            (root_cell.bench.as_str(), root_cell.sweep.as_str()),
+            ("ema_axis_h", "ema_axis_h")
+        );
         let member_cell = tree.manifest.for_size("hash", 0, &t.root).unwrap();
-        assert_eq!((member_cell.bench.as_str(), member_cell.sweep.as_str()), ("hash", "hash"));
+        assert_eq!(
+            (member_cell.bench.as_str(), member_cell.sweep.as_str()),
+            ("hash", "hash")
+        );
     }
 
     /// A bench or sweep name the results layout cannot carry, or one it keeps
@@ -1020,21 +1026,30 @@ mod tests {
     /// is the same tree under a plain name, which loads.
     #[test]
     fn a_name_the_layout_cannot_carry_is_refused_at_load() {
-        for (dir, sweep) in [("void", None), ("history", None), ("hash", Some("bad name")), ("group/hash", None)] {
+        for (dir, sweep) in [
+            ("void", None),
+            ("history", None),
+            ("hash", Some("bad name")),
+            ("group/hash", None),
+        ] {
             let t = Tree::new("bad-name");
             t.write("bench.toml", EMPTY_ROOT);
             let body = match sweep {
-                Some(s) => format!(
-                    "title = \"t\"\nworkload = \"realistic\"\narms = [\"fnv\", \"xx\"]\n[sweep.\"{s}\"]\npoints = [64]\n"
-                ),
+                Some(s) => {
+                    format!(
+                        "title = \"t\"\nworkload = \"realistic\"\narms = [\"fnv\", \"xx\"]\n[sweep.\"{s}\"]\npoints = [64]\n"
+                    )
+                },
                 None => HASH_BENCH.to_string(),
             };
             t.write(&format!("{dir}/bench.toml"), &body);
-            t.mkdir(&format!("{dir}/arms/fnv/src")).mkdir(&format!("{dir}/arms/xx/src"));
+            t.mkdir(&format!("{dir}/arms/fnv/src"))
+                .mkdir(&format!("{dir}/arms/xx/src"));
             let err = load(&t.root).expect_err(dir).to_string();
             let named = sweep.unwrap_or(dir);
             assert!(
-                err.contains("cannot name a directory of the results layout") && err.contains(named),
+                err.contains("cannot name a directory of the results layout")
+                    && err.contains(named),
                 "{dir}: {err}"
             );
         }
@@ -1062,12 +1077,26 @@ mod tests {
             all.extend(names.iter().cloned());
         }
         let accepted: Vec<&String> = all.iter().filter(|n| name_ok(n)).collect();
-        assert!(accepted.len() > 1000, "the sample is not trivial: {}", accepted.len());
-        assert!(!name_ok("a/b") && !name_ok(".a") && !name_ok("void") && !name_ok(""), "the refusals");
+        assert!(
+            accepted.len() > 1000,
+            "the sample is not trivial: {}",
+            accepted.len()
+        );
+        assert!(
+            !name_ok("a/b") && !name_ok(".a") && !name_ok("void") && !name_ok(""),
+            "the refusals"
+        );
         for name in accepted {
             for n in [0u64, 1, 64, 80_003, u64::MAX] {
-                let c = mockspace_bench_layout::Cell { sweep: name.clone(), n };
-                assert_eq!(mockspace_bench_layout::Cell::parse(&c.name()), Some(c.clone()), "`{name}` n={n}");
+                let c = mockspace_bench_layout::Cell {
+                    sweep: name.clone(),
+                    n,
+                };
+                assert_eq!(
+                    mockspace_bench_layout::Cell::parse(&c.name()),
+                    Some(c.clone()),
+                    "`{name}` n={n}"
+                );
             }
         }
     }
@@ -1435,6 +1464,52 @@ mod invariants {
             s.determinism_check_seeds, 2,
             "the sweep's, over the member's 5"
         );
+    }
+
+    /// The levels a tree sets `cooldowns_ms` at that the flat manifest has not: a
+    /// bench of the nested form, a sections-form member and a sweep. Each refuses
+    /// a value listed twice when the tree is read, naming the key, and the same
+    /// tree with the repeat taken out loads.
+    ///
+    /// Mutation that fails it: the refusal removed from the override a nested
+    /// bench, a sections-form member or a sweep is read through.
+    #[test]
+    fn a_repeated_cooldown_is_refused_at_every_level() {
+        const NESTED: &str = "title = \"M\"\nworkload = \"realistic\"\narms = [\"fnv\"]\n\
+                              points = [1]\n\n[timing]\ncooldowns_ms = COOLDOWNS\n";
+        const SWEEP: &str = "title = \"M\"\nworkload = \"realistic\"\narms = [\"fnv\"]\n\n\
+                             [sweep.s]\npoints = [1]\n\n[sweep.s.timing]\ncooldowns_ms = COOLDOWNS\n";
+        const SECTIONS: &str = "[timing]\ncooldowns_ms = COOLDOWNS\n\n[bench.x]\ntitle = \"X\"\n\
+                                workload = \"rsb\"\nvariants = [\"v0\"]\nsizes = [16]\n";
+        const ROOT: &str = "[timing]\ncooldowns_ms = COOLDOWNS\n";
+        for (level, member_file, repeated, distinct) in [
+            ("a nested bench", NESTED, "[0, 0]", "[0, 1]"),
+            ("a sweep", SWEEP, "[7, 8, 7]", "[7, 8]"),
+            ("a sections-form member", SECTIONS, "[3, 3]", "[3, 4]"),
+        ] {
+            for (cooldowns, loads) in [(repeated, false), (distinct, true)] {
+                let t = Tree::new("repeated-cooldown");
+                t.write("bench.toml", EMPTY_ROOT);
+                t.write("m/bench.toml", &member_file.replace("COOLDOWNS", cooldowns));
+                t.mkdir("m/arms/fnv/src");
+                let got = load(&t.root);
+                if loads {
+                    assert!(got.is_ok(), "{level}: {cooldowns} loads: {:?}", got.err());
+                } else {
+                    let err = got
+                        .err()
+                        .unwrap_or_else(|| panic!("{level}: {cooldowns} must be refused"));
+                    assert!(err.to_string().contains("cooldowns_ms"), "{level}: {err}");
+                }
+            }
+        }
+        // The root file of a tree is the same section the flat manifest reads.
+        let t = Tree::new("repeated-cooldown-root");
+        t.write("bench.toml", &ROOT.replace("COOLDOWNS", "[1, 1]"));
+        t.write("m/bench.toml", HASH_BENCH);
+        t.mkdir("m/arms/fnv/src").mkdir("m/arms/xx/src");
+        let err = load(&t.root).err().expect("the root's repeat is refused");
+        assert!(err.to_string().contains("cooldowns_ms"), "{err}");
     }
 
     #[test]

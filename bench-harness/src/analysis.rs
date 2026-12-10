@@ -482,7 +482,7 @@ pub fn median(vals: &[f64]) -> f64 {
     let mut sorted = vals.to_vec();
     sorted.sort_by(|a, b| a.total_cmp(b));
     let n = sorted.len();
-    if n % 2 == 0 {
+    if n.is_multiple_of(2) {
         (sorted[n / 2 - 1] + sorted[n / 2]) / 2.0
     } else {
         sorted[n / 2]
@@ -498,6 +498,14 @@ pub fn median(vals: &[f64]) -> f64 {
 /// `(vals[0], vals[0], vals[0])` off the unsorted slice, so the "median" of two
 /// samples was whichever the collection happened to record first and the
 /// interval claimed zero width around it.
+///
+/// At three to five values the percentiles of the bootstrap are the range of
+/// the values as well: the resampled median is the least value in more than
+/// 2.5% of the draws and the greatest in more than 2.5%, so the two bounds are
+/// the least and the greatest value. The bounds of an arm's worker processes
+/// from two to five (see [`crate::interval`]) are written as that range, not
+/// taken from here; from six, where the percentiles part from the range, the
+/// distances this returns about the median are the ones the interval uses.
 pub fn bootstrap_ci_median(vals: &[f64], seed: u64) -> (f64, f64, f64) {
     if vals.len() < 3 {
         if vals.is_empty() {
@@ -511,7 +519,7 @@ pub fn bootstrap_ci_median(vals: &[f64], seed: u64) -> (f64, f64, f64) {
     let n = vals.len();
     let mut sorted = vals.to_vec();
     sorted.sort_by(|a, b| a.total_cmp(b));
-    let true_median = if n % 2 == 0 {
+    let true_median = if n.is_multiple_of(2) {
         (sorted[n / 2 - 1] + sorted[n / 2]) / 2.0
     } else {
         sorted[n / 2]
@@ -528,7 +536,7 @@ pub fn bootstrap_ci_median(vals: &[f64], seed: u64) -> (f64, f64, f64) {
             resample.push(sorted[idx]);
         }
         resample.sort_by(|a, b| a.total_cmp(b));
-        let boot_med = if n % 2 == 0 {
+        let boot_med = if n.is_multiple_of(2) {
             (resample[n / 2 - 1] + resample[n / 2]) / 2.0
         } else {
             resample[n / 2]
@@ -726,7 +734,7 @@ pub fn compare(variant: &[f64], baseline: &[f64], seed: u64) -> Comparison {
     let mut sorted_b = baseline.to_vec();
     sorted_b.sort_by(|a, b| a.total_cmp(b));
     let nb = sorted_b.len();
-    let base_median = if nb % 2 == 0 {
+    let base_median = if nb.is_multiple_of(2) {
         (sorted_b[nb / 2 - 1] + sorted_b[nb / 2]) / 2.0
     } else {
         sorted_b[nb / 2]
@@ -866,10 +874,16 @@ mod bootstrap_rng_tests {
         let (_, boot_med, _) = bootstrap_ci_median(&vals, 0xABCD);
         assert_eq!(stats.median, 2.5, "Stats interpolates");
         assert_eq!(boot_med, 2.5, "the bootstrap point estimate interpolates");
+        let one_worker = [crate::interval::Worker {
+            run:         1,
+            pass:        1,
+            cooldown_ms: 0,
+            batches:     vals.to_vec(),
+        }];
         assert_eq!(
-            crate::driver::median_for_tests(&mut vals.to_vec()),
-            stats.median,
-            "the driver's summary/history median disagrees with the report's"
+            crate::interval::entry_of(&one_worker, 4, 1).map(|e| e.median_ns),
+            Some(stats.median),
+            "the median the summary rows and the record carry disagrees with the report's"
         );
     }
 }
