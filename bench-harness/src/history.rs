@@ -95,12 +95,7 @@ pub fn parse_summary(text: &str) -> Vec<HistoryEntry> {
 /// (one an `after_cell` hook failed, or whose machine was not quiet enough)
 /// contributes nothing.
 #[must_use]
-pub fn load_cell(
-    results_root: &Path,
-    bench: &str,
-    cell: &Cell,
-    machine: &str,
-) -> Vec<HistoryEntry> {
+pub fn load_cell(results_root: &Path, bench: &str, cell: &Cell, machine: &str) -> Vec<HistoryEntry> {
     mockspace_bench_layout::runs(results_root)
         .into_iter()
         .filter(|r| r.bench == bench && &r.cell == cell && r.machine == machine)
@@ -206,7 +201,7 @@ pub fn detect_regressions_window(
         let mut hist_medians: Vec<f64> = window.iter().map(|h| h.median_ns).collect();
         hist_medians.sort_by(|a, b| a.total_cmp(b));
         let n = hist_medians.len();
-        let hist_median = if n.is_multiple_of(2) {
+        let hist_median = if n % 2 == 0 {
             (hist_medians[n / 2 - 1] + hist_medians[n / 2]) / 2.0
         } else {
             hist_medians[n / 2]
@@ -214,7 +209,7 @@ pub fn detect_regressions_window(
 
         let mut hist_ci_hi: Vec<f64> = window.iter().map(|h| h.ci_hi_ns).collect();
         hist_ci_hi.sort_by(|a, b| a.total_cmp(b));
-        let hist_ci_hi_median = if n.is_multiple_of(2) {
+        let hist_ci_hi_median = if n % 2 == 0 {
             (hist_ci_hi[n / 2 - 1] + hist_ci_hi[n / 2]) / 2.0
         } else {
             hist_ci_hi[n / 2]
@@ -512,14 +507,8 @@ mod tests {
     fn a_cell_s_history_is_its_runs_on_one_machine_class() {
         let root = mockspace_manifest::scratch::held();
         let _ = std::fs::remove_dir_all(&root);
-        let cell = Cell {
-            sweep: "hash".into(),
-            n:     64,
-        };
-        let other_cell = Cell {
-            sweep: "hash".into(),
-            n:     128,
-        };
+        let cell = Cell { sweep: "hash".into(), n: 64 };
+        let other_cell = Cell { sweep: "hash".into(), n: 128 };
         let here = "linux-x86_64-c4-bare-amd";
         let there = "macos-aarch64-c8-bare-apple";
         let put = |cell: &Cell, machine: &str, run: &str, ts: u64| {
@@ -532,10 +521,7 @@ mod tests {
         put(&cell, here, "20261115T000000Z-b", 2);
         put(&cell, there, "20261115T000000Z-b", 3);
         put(&other_cell, here, "20261115T000000Z-b", 4);
-        let stamps: Vec<u64> = load_cell(&root, "hash", &cell, here)
-            .iter()
-            .map(|e| e.timestamp)
-            .collect();
+        let stamps: Vec<u64> = load_cell(&root, "hash", &cell, here).iter().map(|e| e.timestamp).collect();
         assert_eq!(stamps, [1, 2]);
         std::fs::remove_dir_all(&root).ok();
     }
