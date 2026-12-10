@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-10
 **Outcome:** WORKS
-**Unblocks:** the design text on the summary interval, the cohort count and the schema; the source half's part 1.
+**Unblocks:** the design text on the summary interval, the worker count and the schema; the part of the source half on the interval.
 
 ## Hypothesis
 The lower bound a summary row carries equals the median because the driver binds the second element of `bootstrap_ci_median`'s `(lower, median, upper)` as `lo`. Separately: a 95% interval over every batch is narrower than what a rerun would show where passes have a level of their own, and a bootstrap interval at few values does not hold 95%. A coverage count over seeded draws settles each; nothing is timed.
