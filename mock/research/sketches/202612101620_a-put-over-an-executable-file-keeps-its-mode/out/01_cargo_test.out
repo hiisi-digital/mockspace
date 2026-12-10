@@ -1,0 +1,81 @@
+warning: unused config key `build.fingerprint` in `/home/user/.cargo/config.toml`
+     Locking 31 packages to latest compatible versions
+    Blocking waiting for file lock on build directory
+   Compiling libc v0.2.191
+   Compiling rustix v1.1.6
+   Compiling getrandom v0.4.4
+   Compiling bitflags v2.13.2
+   Compiling cfg-if v1.0.5
+   Compiling toml_edit v0.22.27
+   Compiling fastrand v2.5.0
+   Compiling once_cell v1.21.4
+   Compiling toml v0.8.23
+   Compiling tempfile v3.27.0
+   Compiling mockspace-manifest v0.0.2 (/home/user/.worktrees/edit-mockspace/mockspace-manifest)
+   Compiling mockspace-store v0.1.0 (/home/user/.worktrees/edit-mockspace/mock/crates/mockspace-store)
+   Compiling sketch-a-put-over-an-executable-file-keeps-its-mode v0.0.0 (/home/user/.worktrees/edit-mockspace/mock/research/sketches/202612101620_a-put-over-an-executable-file-keeps-its-mode)
+    Finished `test` profile [unoptimized] target(s) in 1m 25s
+     Running unittests src/lib.rs (/home/user/target/debug/deps/sketch_a_put_over_an_executable_file_keeps_its_mode-2b90f52207ab61c3)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/modes.rs (/home/user/target/debug/deps/modes-21e6a4a808a228cd)
+
+running 3 tests
+test a_put_marked_executable_on_the_directory_backend ... directory backend, `put_exec` of a new file, mode after: 644
+
+thread 'a_put_marked_executable_on_the_directory_backend' (2460) panicked at tests/modes.rs:34:5:
+assertion `left == right` failed: put_exec wrote a file that is not executable
+  left: 0
+ right: 73
+stack backtrace:
+   0: __rustc::rust_begin_unwind
+   1: core::panicking::panic_fmt
+   2: core::panicking::assert_failed_inner
+   3: core::panicking::assert_failed::<u32, u32>
+   4: modes::a_put_marked_executable_on_the_directory_backend
+   5: modes::a_put_marked_executable_on_the_directory_backend::{closure#0}
+   6: <modes::a_put_marked_executable_on_the_directory_backend::{closure#0} as core::ops::function::FnOnce<()>>::call_once
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+FAILED
+test a_put_over_an_executable_file_on_the_directory_backend ... directory backend, `put` over a 0755 file, mode after: 644
+
+thread 'a_put_over_an_executable_file_on_the_directory_backend' (2574) panicked at tests/modes.rs:20:5:
+assertion `left == right` failed: the file lost its executable bits
+  left: 420
+ right: 493
+stack backtrace:
+   0: __rustc::rust_begin_unwind
+   1: core::panicking::panic_fmt
+   2: core::panicking::assert_failed_inner
+   3: core::panicking::assert_failed::<u32, u32>
+   4: modes::a_put_over_an_executable_file_on_the_directory_backend
+   5: modes::a_put_over_an_executable_file_on_the_directory_backend::{closure#0}
+   6: <modes::a_put_over_an_executable_file_on_the_directory_backend::{closure#0} as core::ops::function::FnOnce<()>>::call_once
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+FAILED
+test a_put_over_an_executable_file_on_the_ref_backend ... ref backend, `put` over a 100755 file, entry after: 100644 blob 77bfbb0742e004579dff8888eaaddab2a5375751	run.sh
+
+thread 'a_put_over_an_executable_file_on_the_ref_backend' (2575) panicked at tests/modes.rs:52:5:
+the file lost its executable mode: 100644 blob 77bfbb0742e004579dff8888eaaddab2a5375751	run.sh
+stack backtrace:
+   0: __rustc::rust_begin_unwind
+   1: core::panicking::panic_fmt
+   2: modes::a_put_over_an_executable_file_on_the_ref_backend
+   3: modes::a_put_over_an_executable_file_on_the_ref_backend::{closure#0}
+   4: <modes::a_put_over_an_executable_file_on_the_ref_backend::{closure#0} as core::ops::function::FnOnce<()>>::call_once
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+FAILED
+
+failures:
+
+failures:
+    a_put_marked_executable_on_the_directory_backend
+    a_put_over_an_executable_file_on_the_directory_backend
+    a_put_over_an_executable_file_on_the_ref_backend
+
+test result: FAILED. 0 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.75s
+
+error: test failed, to rerun pass `--test modes`
