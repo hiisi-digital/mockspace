@@ -1,0 +1,9 @@
+[package]
+name = "sketch-the-name-and-the-parent-a-process-stat-line-gives"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
