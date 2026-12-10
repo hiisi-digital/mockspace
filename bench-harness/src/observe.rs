@@ -5,9 +5,10 @@
 
 //! Readers of how busy the machine is.
 //!
-//! Each reading is a function over text, or over a [`Procfs`] a caller hands in,
-//! so a test controls what the machine says and nothing here is read from the
-//! machine a test runs on. The kernel's pressure total, the processes `/proc`
+//! Each reading is a function over text or bytes, or over a [`Procfs`] a caller
+//! hands in, so a test controls what the machine says. Two items read the
+//! machine this process runs on, `LinuxProcfs` and [`LiveMachine`], and no
+//! unit test calls them. The kernel's pressure total, the processes `/proc`
 //! lists to the driver and their names and parents are read on Linux only; a
 //! value that is not read, from a file that is missing, that fails to read or
 //! that holds no total, is `None`, and zero is a value.
@@ -141,7 +142,8 @@ pub fn read_table(files: &impl Procfs) -> Option<Vec<Proc>> {
     Some(
         pids.into_iter()
             .filter_map(|pid| {
-                let line = files.read(&format!("/proc/{pid}/stat")).ok()?;                let (name, ppid) = parse_stat(&line)?;
+                let line = files.read(&format!("/proc/{pid}/stat")).ok()?;
+                let (name, ppid) = parse_stat(&line)?;
                 Some(Proc {
                     pid,
                     ppid,
