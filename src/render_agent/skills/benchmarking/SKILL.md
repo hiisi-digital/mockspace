@@ -69,7 +69,7 @@ What the framework already does, never re-rolled: per-arm release, fat LTO, one 
 
 - Each run lands in `results/<bench>/<sweep>_n<point>/<machine class>/<run>/` (`samples.csv`, `meta.json`, `report.md`, `summary.tsv`, hook output), run = `<UTC start>-<commit>`. Written once, tracked, never replaced; reruns sit beside it. Output anywhere else is refused by the lint `bench-results-live-in-the-harness-layout`.
 - The recorded commit is `-dirty` only when a file the arms build from differs.
-- `meta.json` holds the readings under `observed`, the bounds under `config.quiet`, the verdict under `execution.quiet`, and at `analysis.<arm>.warm` each arm's median of every warm batch, its bounds with a width from the worker processes, `workers` and `workers_short`. An `unmet` cell writes no `summary.tsv`; the row keeps its nine columns. A number quoted from a run is quoted with its verdict and its `workers`.
+- `meta.json` holds the readings under `observed`, the bounds under `config.quiet`, the verdict under `execution.quiet`, and at `analysis.<arm>.warm` each arm's median of every warm batch, its bounds from the worker processes, `workers`, `workers_short` and `coverage`. An `unmet` cell writes no `summary.tsv`; the row keeps its nine columns. A number quoted from a run is quoted with its verdict, its `workers` and its `coverage`.
 - A findings note in `{mock_dir}/research/`: what was measured, the numbers with run directory and profile, what it decides and what it does not. Quote the absolute delta, not only the ratio.
 
 A feasibility question is a sketch (the `sketching` skill); a question with both halves splits.
