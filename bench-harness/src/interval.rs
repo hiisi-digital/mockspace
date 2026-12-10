@@ -189,6 +189,15 @@ pub fn workers_from_keyed(keyed: &[(usize, usize, u64, f64)]) -> Vec<Worker> {
         .collect()
 }
 
+/// How many warm batches one worker process runs: `runs_per_pass / batch_size`,
+/// which is what the worker computes, with a batch size of zero read as one. The
+/// one place the count is written for the numbers of an arm, the driver's and
+/// the report's alike.
+#[must_use]
+pub const fn batches_per_worker(runs_per_pass: usize, batch_size: usize) -> usize {
+    runs_per_pass / if batch_size == 0 { 1 } else { batch_size }
+}
+
 /// The coverage the bounds are built for at `n` worker processes: `1 - 2^(1 - n)`
 /// from two to five, exact where the worker medians are alike and independent;
 /// 0.95 from six, the bootstrap's; `None` at one.

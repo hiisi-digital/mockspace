@@ -6,6 +6,7 @@
 //! The numbers the driver takes from an arm's entry: its summary rows.
 
 use super::*;
+use crate::interval::batches_per_worker;
 use crate::sample::Sample;
 
 fn sample(pass: usize, cooldown_ms: u64, arm: &str, ns: f64) -> Sample {
@@ -150,7 +151,7 @@ fn a_regenerated_report_gives_the_record_s_numbers() {
     let record = Analysis::of(
         &samples,
         ROW_MODE,
-        batches_per_worker(&config),
+        batches_per_worker(config.runs_per_pass, config.batch_size),
         config.master_seed,
     );
     let dir = mockspace_manifest::scratch::held();
@@ -196,14 +197,14 @@ fn a_worker_runs_its_runs_per_pass_over_its_batch_size_batches() {
         batch_size: 5,
         ..BenchConfig::default()
     };
-    assert_eq!(batches_per_worker(&c), 4);
+    assert_eq!(batches_per_worker(c.runs_per_pass, c.batch_size), 4);
     let none = BenchConfig {
         runs_per_pass: 20,
         batch_size: 0,
         ..BenchConfig::default()
     };
     assert_eq!(
-        batches_per_worker(&none),
+        batches_per_worker(none.runs_per_pass, none.batch_size),
         20,
         "a zero batch size does not divide"
     );
@@ -211,7 +212,12 @@ fn a_worker_runs_its_runs_per_pass_over_its_batch_size_batches() {
     // with the batches it finished, and named as short.
     let mut samples = three_workers("fast");
     samples.retain(|s| !(s.pass == 2 && s.algo_ns > 101.2));
-    let e = Analysis::of(&samples, ROW_MODE, batches_per_worker(&c), 1)
+    let e = Analysis::of(
+        &samples,
+        ROW_MODE,
+        batches_per_worker(c.runs_per_pass, c.batch_size),
+        1,
+    )
         .entry("fast", "warm")
         .cloned()
         .expect("the entry");

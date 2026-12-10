@@ -249,12 +249,6 @@ fn select_names(all: &[String], requested: &[String]) -> Result<Vec<String>, Str
 /// The mode the rows of a run's summary carry.
 const ROW_MODE: &str = "warm";
 
-/// How many warm batches one worker process runs: `runs_per_pass / batch_size`,
-/// which is what the worker computes.
-fn batches_per_worker(config: &BenchConfig) -> usize {
-    config.runs_per_pass / config.batch_size.max(1)
-}
-
 /// The dataset a cell's report is rendered from: the warm samples under the
 /// methodology of `config`, normalised against the baseline, the framing and the
 /// floor the bench declares. A run's report and a regenerated one are both made
@@ -718,7 +712,7 @@ fn drive_parsed(spec: &DriverSpec, root: &Path, cli: &Cli) -> ExitCode {
         let analysis = Analysis::of(
             &result.samples,
             ROW_MODE,
-            batches_per_worker(&config),
+            crate::interval::batches_per_worker(config.runs_per_pass, config.batch_size),
             config.master_seed,
         );
         // How busy the machine was around the timed passes, against the bounds

@@ -401,7 +401,8 @@ pub fn generate(ds: &DataSet, title: &str) -> String {
     let base_keyed = &ds.variants[ds.baseline_idx].keyed_algo;
     let base_algo: Vec<f64> = base_keyed.iter().map(|&(_, _, _, v)| v).collect();
     let arm_numbers = |v: &crate::analysis::VariantAnalysis| {
-        let per_worker = ds.meta.runs_per_pass / ds.meta.batch_size.max(1);
+        let per_worker =
+            crate::interval::batches_per_worker(ds.meta.runs_per_pass, ds.meta.batch_size);
         let workers = crate::interval::workers_from_keyed(&v.keyed_algo);
         crate::interval::entry_of(&workers, per_worker, ds.meta.master_seed)
             .expect("a variant of a dataset has at least one sample")
