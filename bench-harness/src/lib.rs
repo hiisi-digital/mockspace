@@ -58,6 +58,7 @@ pub mod matrix;
 pub mod meta_report;
 pub mod perf;
 pub mod quality;
+pub mod record;
 pub mod report;
 pub mod sample;
 pub mod spec;

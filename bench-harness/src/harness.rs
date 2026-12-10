@@ -52,63 +52,24 @@ use crate::workload::{Workload, mix};
 /// builds (`opt-level=..,lto=..,codegen-units=..`).
 pub const BUILD_PROFILE_ENV: &str = "MOCKSPACE_BENCH_PROFILE";
 
-/// Serialize [`EnvMeta`] to a JSON string (no serde_json dependency).
+/// The build profile the tool passed on the builds, read from
+/// [`BUILD_PROFILE_ENV`], for the record's `build_profile`.
 ///
-/// `build_profile` records the settings the tool passed on the
-/// builds, read from [`BUILD_PROFILE_ENV`]. It was previously a
-/// hardcoded constant, which became a lie the moment `[build]`
-/// overrides existed: a tree overriding the profile got artifacts
-/// recording a profile that was not used, and a comparison across
-/// that change read as a performance shift with no visible cause.
-/// When the variable is absent (the binary run by hand, outside the
-/// tool), the field is omitted: no claim beats a wrong one.
-fn env_meta_to_json(meta: &EnvMeta, run: &str) -> String {
-    env_meta_to_json_with(meta, run, std::env::var(BUILD_PROFILE_ENV).ok().as_deref())
+/// It was previously a hardcoded constant, which became a lie the moment
+/// `[build]` overrides existed: a tree overriding the profile got artifacts
+/// recording a profile that was not used, and a comparison across that change
+/// read as a performance shift with no visible cause. When the variable is
+/// absent (the binary run by hand, outside the tool), the record leaves the key
+/// out: no claim beats a wrong one.
+fn build_profile() -> Option<String> {
+    std::env::var(BUILD_PROFILE_ENV).ok()
 }
 
-/// The meta of one run. `machine_class` and `run` name the run directory the
-/// file sits in, so the two cannot be told apart from the path and the file.
+/// The meta of one run as the text `meta.json` holds. `machine_class` and `run`
+/// name the run directory the file sits in, so the two cannot be told apart from
+/// the path and the file.
 fn env_meta_to_json_with(meta: &EnvMeta, run: &str, build_profile: Option<&str>) -> String {
-    let profile_field = match build_profile {
-        Some(p) => format!(",\"build_profile\":\"{}\"", json_escape(p)),
-        None => String::new(),
-    };
-    let load = match meta.load_1m {
-        Some(l) => format!("{l}"),
-        None => "null".to_string(),
-    };
-    format!(
-        "{{\"cpu\":\"{cpu}\",\"os\":\"{os}\",\"rustc\":\"{rustc}\",\
-        \"git_commit\":\"{git}\",\"timestamp\":{ts},\
-        \"counter_freq\":{freq},\"framework\":\"mockspace-bench-harness\",\
-        \"machine_class\":\"{class}\",\"run\":\"{run}\",\"cpus_online\":{cpus},\
-        \"load_1m\":{load}{profile_field}}}",
-        cpu = json_escape(&meta.cpu),
-        os = json_escape(&meta.os),
-        rustc = json_escape(&meta.rustc),
-        git = json_escape(&meta.git_commit),
-        ts = meta.timestamp,
-        freq = meta.counter_freq,
-        class = json_escape(&meta.machine_class),
-        run = json_escape(run),
-        cpus = meta.cpus_online,
-    )
-}
-
-/// Escape a string value for use in a JSON string literal.
-fn json_escape(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            other => out.push(other),
-        }
-    }
-    out
+    crate::record::Record::of(meta, run, build_profile).to_json()
 }
 
 // ── Worker mode ──
@@ -162,11 +123,7 @@ unsafe fn load_variant(
 ///
 /// The hash is checked before the size, so a variant built against another
 /// `mockspace-bench-core` is told that rather than that an export is missing.
-pub fn preflight_variant(
-    dylib_path: &str,
-    n: usize,
-    output_size: usize,
-) -> Result<(), String> {
+pub fn preflight_variant(dylib_path: &str, n: usize, output_size: usize) -> Result<(), String> {
     // SAFETY: loading a variant runs its initialisers, which every path that
     // times one does as well; the checks call only the size and hash exports.
     let lib = unsafe { libloading::Library::new(dylib_path) }
@@ -182,7 +139,11 @@ pub fn preflight_variant(
 /// # Safety
 ///
 /// `lib` must be a loaded variant; its hash and size exports are called.
-unsafe fn check_variant(lib: &libloading::Library, n: usize, output_size: usize) -> Result<(), String> {
+unsafe fn check_variant(
+    lib: &libloading::Library,
+    n: usize,
+    output_size: usize,
+) -> Result<(), String> {
     // SAFETY: the symbol is read at `AbiHashFn`, the type every variant
     // exports it at; a variant exporting it otherwise is outside the ABI the
     // hash below is there to confirm.
@@ -927,16 +888,24 @@ pub fn run_orchestrator(
 /// which run it belongs to.
 ///
 /// The rows come from [`crate::sample::to_csv`], the one writer, so this and
-/// the cache cannot disagree about the column order. A file already present is
-/// refused rather than replaced: a run directory is written once.
+/// the cache cannot disagree about the column order. The meta is the cell's
+/// record, written from [`crate::record::Record`] through `serde_json`, once,
+/// here, before the report and the `after_cell` hook, so the hook reads it. A
+/// file already present is refused rather than replaced: a run directory is
+/// written once.
 pub fn write_run(result: &BenchResult, dir: &std::path::Path, run: &str) -> Result<(), BenchError> {
     std::fs::create_dir_all(dir).map_err(|e| BenchError::io("creating the run directory", e))?;
     let csv = crate::sample::to_csv(&result.samples);
     let samples = dir.join(mockspace_bench_layout::SAMPLES_FILE);
     write_new(&samples, csv.as_bytes()).map_err(|e| BenchError::io("writing samples.csv", e))?;
-    eprintln!("  samples: {} ({} rows)", samples.display(), result.samples.len());
+    eprintln!(
+        "  samples: {} ({} rows)",
+        samples.display(),
+        result.samples.len()
+    );
 
-    let json = env_meta_to_json(&result.env, run);
+    let profile = build_profile();
+    let json = env_meta_to_json_with(&result.env, run, profile.as_deref());
     let meta = dir.join(mockspace_bench_layout::META_FILE);
     write_new(&meta, json.as_bytes()).map_err(|e| BenchError::io("writing meta.json", e))?;
     Ok(())
@@ -1033,7 +1002,8 @@ mod env_meta_json_tests {
     #[test]
     fn the_profile_field_carries_the_passed_value_and_is_absent_when_unknown() {
         let meta = crate::env::EnvMeta::default();
-        let with = env_meta_to_json_with(&meta, "r", Some("opt-level=0,lto=\"off\",codegen-units=16"));
+        let with =
+            env_meta_to_json_with(&meta, "r", Some("opt-level=0,lto=\"off\",codegen-units=16"));
         assert!(
             with.contains("\"build_profile\":\"opt-level=0,lto=\\\"off\\\",codegen-units=16\""),
             "{with}"

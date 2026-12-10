@@ -22,31 +22,33 @@ pub struct EnvMeta {
     /// CPU brand string (`sysctl machdep.cpu.brand_string` on macOS,
     /// `model name` from `/proc/cpuinfo` on Linux). Empty when
     /// collection fails.
-    pub cpu:          String,
+    pub cpu:           String,
     /// `uname -sr` output. Identifies kernel + version.
-    pub os:           String,
+    pub os:            String,
     /// `rustc --version` of whatever `rustc` is on PATH when the harness runs.
     /// That is not necessarily the toolchain the variant cdylibs were built
     /// with: they may have been built earlier, or by a crate carrying its own
     /// `rust-toolchain.toml`.
-    pub rustc:        String,
+    pub rustc:         String,
     /// Short git commit (`git rev-parse --short HEAD`) of the consumer, with a
     /// `-dirty` suffix when a build input of the bench tree, tracked or new, differs
     /// from it, as [`run_commit`] says. Empty when not in a git tree.
     /// Written to the run's `meta.json`, and the commit its summary rows carry.
-    pub git_commit:   String,
-    /// Unix timestamp at run start (seconds since epoch).
-    pub timestamp:    u64,
+    pub git_commit:    String,
+    /// Unix timestamp when the environment was collected (seconds since epoch),
+    /// which is the end of the cell: the orchestrator collects it as its result
+    /// is built, after the last timed pass.
+    pub timestamp:     u64,
     /// Hardware counter frequency in Hz; used by the harness to convert
     /// raw counter ticks into nanoseconds.
-    pub counter_freq: u64,
+    pub counter_freq:  u64,
     /// Coarse machine label (see [`machine_class`]), so timings from different
     /// hardware are never pooled. Carries no hostname, user, MAC or serial.
     pub machine_class: String,
     /// Logical CPUs available to this process; zero when unknown.
-    pub cpus_online: u64,
+    pub cpus_online:   u64,
     /// One-minute load average at collection; `None` when unreadable.
-    pub load_1m: Option<f64>,
+    pub load_1m:       Option<f64>,
 }
 
 /// The facts a machine class is derived from. Nothing in here identifies a
@@ -88,19 +90,70 @@ pub fn machine_class(f: &MachineFacts<'_>) -> String {
 
 /// The values `std::env::consts::OS` and `ARCH` take.
 const KNOWN_TOKENS: [&str; 54] = [
-    "linux", "macos", "windows", "freebsd", "netbsd", "openbsd", "dragonfly", "android",
-    "ios", "tvos", "watchos", "solaris", "illumos", "haiku", "redox", "fuchsia", "wasi",
-    "emscripten", "vxworks", "cygwin", "aix", "nto", "espidf", "horizon", "l4re", "hurd",
-    "x86", "x86_64", "arm", "aarch64", "arm64ec", "loongarch64", "m68k", "csky", "mips",
-    "mips64", "mips32r6", "mips64r6", "powerpc", "powerpc64", "riscv32", "riscv64", "s390x",
-    "sparc", "sparc64", "hexagon", "wasm32", "wasm64", "xtensa", "avr", "msp430", "nvptx64",
-    "bpf", "amdgpu",
+    "linux",
+    "macos",
+    "windows",
+    "freebsd",
+    "netbsd",
+    "openbsd",
+    "dragonfly",
+    "android",
+    "ios",
+    "tvos",
+    "watchos",
+    "solaris",
+    "illumos",
+    "haiku",
+    "redox",
+    "fuchsia",
+    "wasi",
+    "emscripten",
+    "vxworks",
+    "cygwin",
+    "aix",
+    "nto",
+    "espidf",
+    "horizon",
+    "l4re",
+    "hurd",
+    "x86",
+    "x86_64",
+    "arm",
+    "aarch64",
+    "arm64ec",
+    "loongarch64",
+    "m68k",
+    "csky",
+    "mips",
+    "mips64",
+    "mips32r6",
+    "mips64r6",
+    "powerpc",
+    "powerpc64",
+    "riscv32",
+    "riscv64",
+    "s390x",
+    "sparc",
+    "sparc64",
+    "hexagon",
+    "wasm32",
+    "wasm64",
+    "xtensa",
+    "avr",
+    "msp430",
+    "nvptx64",
+    "bpf",
+    "amdgpu",
 ];
 
 /// The os or arch from a closed list, `other` for anything outside it, so free text
 /// (a hostname inside an os string) cannot reach the label.
 fn token(s: &str) -> &'static str {
-    KNOWN_TOKENS.iter().copied().find(|k| *k == s).unwrap_or("other")
+    KNOWN_TOKENS
+        .iter()
+        .copied()
+        .find(|k| *k == s)
+        .unwrap_or("other")
 }
 
 /// The CPU family from a brand string, from a closed list; `other` otherwise.
@@ -141,13 +194,18 @@ pub fn class_agrees_with(class: &str, uname_os: &str, cpu_brand: &str) -> bool {
         "OpenBSD" => Some("openbsd"),
         _ => None,
     };
-    os.is_none_or(|os| parts[0] == os) && (cpu_brand.is_empty() || parts[4] == cpu_family(cpu_brand))
+    os.is_none_or(|os| parts[0] == os)
+        && (cpu_brand.is_empty() || parts[4] == cpu_family(cpu_brand))
 }
 
 /// The first field of `/proc/loadavg` (`0.52 0.58 0.59 1/467 12345`).
 #[must_use]
 pub fn parse_proc_loadavg(s: &str) -> Option<f64> {
-    s.split_whitespace().next()?.parse().ok().filter(|v: &f64| v.is_finite())
+    s.split_whitespace()
+        .next()?
+        .parse()
+        .ok()
+        .filter(|v: &f64| v.is_finite())
 }
 
 /// The first number of `sysctl -n vm.loadavg` (`{ 1.52 1.60 1.71 }`).
@@ -165,7 +223,10 @@ pub fn parse_sysctl_loadavg(s: &str) -> Option<f64> {
 pub fn load_1m() -> Option<f64> {
     #[cfg(target_os = "macos")]
     {
-        let out = std::process::Command::new("sysctl").args(["-n", "vm.loadavg"]).output().ok()?;
+        let out = std::process::Command::new("sysctl")
+            .args(["-n", "vm.loadavg"])
+            .output()
+            .ok()?;
         parse_sysctl_loadavg(&String::from_utf8(out.stdout).ok()?)
     }
     #[cfg(not(target_os = "macos"))]
@@ -185,7 +246,9 @@ pub fn container_from(
     dockerenv
         || containerenv
         || !systemd_container.trim().is_empty()
-        || ["docker", "kubepods", "containerd", "lxc"].iter().any(|k| cgroup.contains(k))
+        || ["docker", "kubepods", "containerd", "lxc"]
+            .iter()
+            .any(|k| cgroup.contains(k))
 }
 
 fn in_container() -> bool {
@@ -212,19 +275,19 @@ pub fn collect_env_meta() -> EnvMeta {
     let cpus = std::thread::available_parallelism().map_or(0, |n| n.get() as u64);
     EnvMeta {
         machine_class: machine_class(&MachineFacts {
-            os:        std::env::consts::OS,
-            arch:      std::env::consts::ARCH,
+            os: std::env::consts::OS,
+            arch: std::env::consts::ARCH,
             cpus,
             container: in_container(),
             cpu_brand: &cpu,
         }),
-        cpus_online:   cpus,
-        load_1m:       load_1m(),
+        cpus_online: cpus,
+        load_1m: load_1m(),
         cpu,
-        os:           collect_os(),
-        rustc:        collect_rustc(),
-        git_commit:   run_commit(),
-        timestamp:    collect_timestamp(),
+        os: collect_os(),
+        rustc: collect_rustc(),
+        git_commit: run_commit(),
+        timestamp: collect_timestamp(),
         counter_freq: mockspace_bench_core::counter::counter_frequency(),
     }
 }
@@ -283,16 +346,16 @@ pub fn collect_run_env() -> EnvMeta {
     let cpus = std::thread::available_parallelism().map_or(0, |n| n.get() as u64);
     EnvMeta {
         machine_class: machine_class(&MachineFacts {
-            os:        std::env::consts::OS,
-            arch:      std::env::consts::ARCH,
+            os: std::env::consts::OS,
+            arch: std::env::consts::ARCH,
             cpus,
             container: in_container(),
             cpu_brand: &cpu,
         }),
-        cpus_online:   cpus,
-        load_1m:       load_1m(),
+        cpus_online: cpus,
+        load_1m: load_1m(),
         cpu,
-        timestamp:     collect_timestamp(),
+        timestamp: collect_timestamp(),
         ..EnvMeta::default()
     }
 }
@@ -363,13 +426,26 @@ mod tests {
     use super::*;
 
     fn facts(brand: &str) -> MachineFacts<'_> {
-        MachineFacts { os: "linux", arch: "x86_64", cpus: 12, container: false, cpu_brand: brand }
+        MachineFacts {
+            os:        "linux",
+            arch:      "x86_64",
+            cpus:      12,
+            container: false,
+            cpu_brand: brand,
+        }
     }
 
     #[test]
     fn the_class_is_os_arch_core_bucket_kind_and_family() {
-        assert_eq!(machine_class(&facts("AMD EPYC 7B13")), "linux-x86_64-c16-bare-amd");
-        let c = MachineFacts { container: true, cpus: 2, ..facts("Intel(R) Xeon(R)") };
+        assert_eq!(
+            machine_class(&facts("AMD EPYC 7B13")),
+            "linux-x86_64-c16-bare-amd"
+        );
+        let c = MachineFacts {
+            container: true,
+            cpus: 2,
+            ..facts("Intel(R) Xeon(R)")
+        };
         assert_eq!(machine_class(&c), "linux-x86_64-c2-container-intel");
     }
 
@@ -379,23 +455,42 @@ mod tests {
     fn a_hostname_in_the_inputs_never_reaches_the_label() {
         let label = machine_class(&facts("Mystery CPU on build-host-7f3a.example.com"));
         assert_eq!(label, "linux-x86_64-c16-bare-other");
-        let f = MachineFacts { os: "linux-ip-10-0-0-5", arch: "host-a1b2", ..facts("x") };
+        let f = MachineFacts {
+            os: "linux-ip-10-0-0-5",
+            arch: "host-a1b2",
+            ..facts("x")
+        };
         assert_eq!(machine_class(&f), "other-other-c16-bare-other");
     }
 
     #[test]
     fn unknown_cores_get_their_own_bucket_rather_than_the_smallest() {
-        let f = MachineFacts { cpus: 0, ..facts("x") };
+        let f = MachineFacts {
+            cpus: 0,
+            ..facts("x")
+        };
         assert!(machine_class(&f).contains("-cx-"));
-        let f = MachineFacts { cpus: 500, ..facts("x") };
+        let f = MachineFacts {
+            cpus: 500,
+            ..facts("x")
+        };
         assert!(machine_class(&f).contains("-c512-"));
-        let f = MachineFacts { cpus: 192, ..facts("x") };
-        assert!(machine_class(&f).contains("-c256-"), "a big box is not pooled with a 64-core one");
+        let f = MachineFacts {
+            cpus: 192,
+            ..facts("x")
+        };
+        assert!(
+            machine_class(&f).contains("-c256-"),
+            "a big box is not pooled with a 64-core one"
+        );
     }
 
     #[test]
     fn both_load_formats_read_their_first_number_and_refuse_junk() {
-        assert_eq!(parse_proc_loadavg("0.52 0.58 0.59 1/467 12345\n"), Some(0.52));
+        assert_eq!(
+            parse_proc_loadavg("0.52 0.58 0.59 1/467 12345\n"),
+            Some(0.52)
+        );
         assert_eq!(parse_sysctl_loadavg("{ 1.52 1.60 1.71 }\n"), Some(1.52));
         assert_eq!(parse_proc_loadavg(""), None);
         assert_eq!(parse_proc_loadavg("NaN 1 2"), None);
@@ -415,7 +510,10 @@ mod tests {
 
     #[test]
     fn an_arch_outside_the_x86_and_arm_families_is_not_pooled_with_them() {
-        let f = MachineFacts { arch: "powerpc64", ..facts("x") };
+        let f = MachineFacts {
+            arch: "powerpc64",
+            ..facts("x")
+        };
         assert!(machine_class(&f).contains("-powerpc64-"));
     }
 
@@ -424,11 +522,31 @@ mod tests {
     /// class agrees and a Linux one, or an Intel one, does not.
     #[test]
     fn a_supplied_class_must_agree_with_the_os_and_cpu_the_meta_kept() {
-        assert!(class_agrees_with("macos-aarch64-c8-bare-apple", "Darwin 25.6.0", "Apple M1"));
-        assert!(!class_agrees_with("linux-aarch64-c8-bare-apple", "Darwin 25.6.0", "Apple M1"));
-        assert!(!class_agrees_with("macos-aarch64-c8-bare-intel", "Darwin 25.6.0", "Apple M1"));
-        assert!(!class_agrees_with("macos-aarch64-c8-bare", "Darwin 25.6.0", "Apple M1"));
-        assert!(class_agrees_with("linux-x86_64-c4-container-intel", "Linux 6.18", "Intel(R) Xeon(R)"));
+        assert!(class_agrees_with(
+            "macos-aarch64-c8-bare-apple",
+            "Darwin 25.6.0",
+            "Apple M1"
+        ));
+        assert!(!class_agrees_with(
+            "linux-aarch64-c8-bare-apple",
+            "Darwin 25.6.0",
+            "Apple M1"
+        ));
+        assert!(!class_agrees_with(
+            "macos-aarch64-c8-bare-intel",
+            "Darwin 25.6.0",
+            "Apple M1"
+        ));
+        assert!(!class_agrees_with(
+            "macos-aarch64-c8-bare",
+            "Darwin 25.6.0",
+            "Apple M1"
+        ));
+        assert!(class_agrees_with(
+            "linux-x86_64-c4-container-intel",
+            "Linux 6.18",
+            "Intel(R) Xeon(R)"
+        ));
     }
 
     /// Every label the harness can compute is a class the layout accepts as a
@@ -437,16 +555,29 @@ mod tests {
     /// zero and each power of two and the count just past it, up to 4097.
     #[test]
     fn every_label_the_harness_computes_is_a_class_the_layout_accepts() {
-        let brands = ["Apple M1", "Intel(R) Xeon(R)", "AMD EPYC 7B13", "Neoverse-N1", "Mystery CPU"];
-        let tokens: Vec<&str> = KNOWN_TOKENS.iter().copied().chain(["not-a-token"]).collect();
-        let cpus: Vec<u64> = std::iter::once(0).chain((0 .. 13).flat_map(|k| [1u64 << k, (1u64 << k) + 1])).collect();
+        let brands =
+            ["Apple M1", "Intel(R) Xeon(R)", "AMD EPYC 7B13", "Neoverse-N1", "Mystery CPU"];
+        let tokens: Vec<&str> = KNOWN_TOKENS
+            .iter()
+            .copied()
+            .chain(["not-a-token"])
+            .collect();
+        let cpus: Vec<u64> = std::iter::once(0)
+            .chain((0 .. 13).flat_map(|k| [1u64 << k, (1u64 << k) + 1]))
+            .collect();
         let mut checked = 0usize;
         for os in &tokens {
             for arch in &tokens {
                 for brand in brands {
                     for container in [false, true] {
                         for &n in &cpus {
-                            let f = MachineFacts { os, arch, cpus: n, container, cpu_brand: brand };
+                            let f = MachineFacts {
+                                os,
+                                arch,
+                                cpus: n,
+                                container,
+                                cpu_brand: brand,
+                            };
                             let label = machine_class(&f);
                             assert!(mockspace_bench_layout::is_machine_class(&label), "{label}");
                             checked += 1;
