@@ -199,27 +199,11 @@ pub fn run(
 ///
 /// `mode` selects which subset of samples feeds the analysis.
 ///
-/// **Throughput tables**: this variant does not auto-fill
+/// **Throughput tables**: this function does not fill
 /// `DataSet.meta.ops_per_call`, so the report skips the throughput /
-/// Gops/s rows. Use [`write_report_for_routine`] to get throughput
-/// tables filled from the Routine's `ops_per_call` declaration.
+/// Gops/s rows.
 pub fn write_report(result: &BenchResult, mode: &str, path: &str) -> Result<(), BenchError> {
     let ds = result.dataset(mode);
-    let md = generate_report(&ds, &result.title);
-    std::fs::write(path, md).map_err(|e| BenchError::io("writing report.md", e))?;
-    Ok(())
-}
-
-/// Routine-aware [`write_report`]: auto-fills `meta.ops_per_call`
-/// from the [`RoutineSpec`] bridge so the report includes
-/// throughput / Gops/s tables when the routine declares ops.
-pub fn write_report_for_routine(
-    result: &BenchResult,
-    routine: &RoutineSpec,
-    mode: &str,
-    path: &str,
-) -> Result<(), BenchError> {
-    let ds = result.dataset_for_routine(routine, mode);
     let md = generate_report(&ds, &result.title);
     std::fs::write(path, md).map_err(|e| BenchError::io("writing report.md", e))?;
     Ok(())
