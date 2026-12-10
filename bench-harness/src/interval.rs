@@ -283,6 +283,31 @@ mod tests {
             let lowest_batch = all_batches(&ws).into_iter().fold(f64::INFINITY, f64::min);
             assert!(e.ci_lo_ns > lowest_batch, "{n}: not the least batch");
         }
+        // One worker process holds more batches than the others, so the median of
+        // every batch is not the median of the worker medians, and the bounds
+        // are not the median shifted by the worker medians' distances from theirs.
+        for n in 2 ..= 5 {
+            let level = |i: usize| [100.0, 140.0, 90.0, 120.0, 105.0][i];
+            let mut ws = workers(n, 4, level);
+            ws[0].batches.extend([300.0, 310.0, 320.0, 330.0]);
+            let medians = worker_medians(&ws);
+            let least = medians.iter().copied().fold(f64::INFINITY, f64::min);
+            let greatest = medians.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            let centre = median(&all_batches(&ws));
+            let of_medians = median(&medians);
+            assert_ne!(
+                centre, of_medians,
+                "{n}: the case tells the two centres apart"
+            );
+            let shifted_lo = centre - (of_medians - least);
+            let shifted_hi = centre + (greatest - of_medians);
+            assert_ne!(shifted_lo, least, "{n}: the case tells the lower bounds apart");
+            assert_ne!(shifted_hi, greatest, "{n}: the case tells the upper bounds apart");
+            let e = entry_of(&ws, 4, 7).expect("an entry");
+            assert_eq!(e.median_ns, centre, "{n}: the median of every batch");
+            assert_eq!(e.ci_lo_ns, least, "{n}: the least worker median");
+            assert_eq!(e.ci_hi_ns, greatest, "{n}: the greatest worker median");
+        }
     }
 
     /// From six worker processes the bounds are the median of every batch less
