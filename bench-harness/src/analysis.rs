@@ -881,7 +881,7 @@ mod bootstrap_rng_tests {
             batches:     vals.to_vec(),
         }];
         assert_eq!(
-            crate::interval::entry_of(&one_worker, 4, 1).map(|e| e.median_ns),
+            crate::interval::entry_of(&one_worker, 4, 1).map(|e| e.median_ns()),
             Some(stats.median),
             "the median the summary rows and the record carry disagrees with the report's"
         );

@@ -320,9 +320,9 @@ fn history_rows(
                 variant: arm.to_string(),
                 n,
                 mode: ROW_MODE.into(),
-                median_ns: e.median_ns,
-                ci_lo_ns: e.ci_lo_ns,
-                ci_hi_ns: e.ci_hi_ns,
+                median_ns: e.median_ns(),
+                ci_lo_ns: e.ci_lo_ns(),
+                ci_hi_ns: e.ci_hi_ns(),
             }
         })
         .collect()
@@ -483,7 +483,8 @@ fn drive_parsed(spec: &DriverSpec, root: &Path, cli: &Cli) -> ExitCode {
     let mut hook_failure = false;
     let mut refused_failure = false;
     // The declared bounds the machine gave nothing for, named once a run.
-    let mut unread_named: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    let mut unread_named: std::collections::BTreeSet<crate::quiet::Bound> =
+        std::collections::BTreeSet::new();
     let total = configs.len();
     let started = Instant::now();
 
@@ -810,7 +811,7 @@ fn drive_parsed(spec: &DriverSpec, root: &Path, cli: &Cli) -> ExitCode {
                  have no value"
             );
         }
-        if execution.verdict == Verdict::Unmet {
+        if execution.verdict() == Verdict::Unmet {
             eprintln!(
                 "  quiet: {} was unmet: the machine was busier than the bench declared",
                 cell.name()
@@ -825,7 +826,7 @@ fn drive_parsed(spec: &DriverSpec, root: &Path, cli: &Cli) -> ExitCode {
                 "  summary withheld for {}: after_cell returned Fail",
                 cell.name()
             );
-        } else if !execution.verdict.writes_row(cell_failed) {
+        } else if !execution.verdict().writes_row(cell_failed) {
             // An `unmet` cell is withheld as a failed one is, for the same
             // reason: a run taken on a machine busier than the bench declared
             // must not become the next run's baseline. Its record keeps the

@@ -648,8 +648,8 @@ pub fn run_orchestrator_with(
     config: &BenchConfig,
     routine: &RoutineSpec,
     workload: &Workload,
-    machine: &dyn crate::observe::Machine,
-    clock: &dyn crate::observe::Clock,
+    machine: &impl crate::observe::Machine,
+    clock: &impl crate::observe::Clock,
 ) -> Result<BenchResult, BenchError> {
     if config.variant_paths.is_empty() {
         return Err(BenchError::InvalidConfig {

@@ -125,7 +125,7 @@ pub fn count_listed(table: &[Proc], list: &[&str], driver: u32) -> u64 {
 /// The pressure total of the machine, `None` where the file is missing, fails
 /// to read or holds no total.
 #[must_use]
-pub fn read_pressure(files: &dyn Procfs) -> Option<u64> {
+pub fn read_pressure(files: &impl Procfs) -> Option<u64> {
     files
         .read(CPU_PRESSURE_FILE)
         .ok()
@@ -136,7 +136,7 @@ pub fn read_pressure(files: &dyn Procfs) -> Option<u64> {
 /// cannot be read has gone between the listing and the read and is left out;
 /// `None` where `/proc` cannot be listed.
 #[must_use]
-pub fn read_table(files: &dyn Procfs) -> Option<Vec<Proc>> {
+pub fn read_table(files: &impl Procfs) -> Option<Vec<Proc>> {
     let pids = files.pids().ok()?;
     Some(
         pids.into_iter()
@@ -155,7 +155,7 @@ pub fn read_table(files: &dyn Procfs) -> Option<Vec<Proc>> {
 /// The processes on `list` the machine has, outside the driver's own tree, or
 /// `None` where `/proc` cannot be listed.
 #[must_use]
-pub fn read_processes(files: &dyn Procfs, list: &[&str], driver: u32) -> Option<u64> {
+pub fn read_processes(files: &impl Procfs, list: &[&str], driver: u32) -> Option<u64> {
     Some(count_listed(&read_table(files)?, list, driver))
 }
 
@@ -249,8 +249,8 @@ pub trait Clock {
 /// worker processes run. The slower reads, the load and the scan of the
 /// processes, are taken outside the two pressure reads and stamps.
 pub fn observe<T>(
-    machine: &dyn Machine,
-    clock: &dyn Clock,
+    machine: &impl Machine,
+    clock: &impl Clock,
     list: &[String],
     body: impl FnOnce() -> T,
 ) -> (T, Observed) {
@@ -570,17 +570,17 @@ mod seam_tests {
             ..Quiet::default()
         };
         let execution = Execution::of(&quiet, &observed);
-        assert_eq!(execution.verdict, Verdict::Unknown);
+        assert_eq!(execution.verdict(), Verdict::Unknown);
         assert!(
-            execution.verdict.writes_row(false),
+            execution.verdict().writes_row(false),
             "an unknown cell writes its row"
         );
-        assert_eq!(execution.checks.len(), 3);
-        assert!(execution.checks.iter().all(|c| c.value.is_none()));
+        assert_eq!(execution.checks().len(), 3);
+        assert!(execution.checks().iter().all(|c| !c.has_value()));
         // With no bound declared the same blind machine gives `undeclared`.
         let none = Execution::of(&Quiet::default(), &observed);
-        assert_eq!(none.verdict, Verdict::Undeclared);
-        assert!(none.verdict.writes_row(false));
+        assert_eq!(none.verdict(), Verdict::Undeclared);
+        assert!(none.verdict().writes_row(false));
     }
 }
 

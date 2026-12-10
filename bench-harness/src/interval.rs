@@ -44,18 +44,72 @@ pub struct Worker {
 /// holds, and what the row of `summary.tsv` is written from.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Entry {
+    median_ns:     f64,
+    ci_lo_ns:      f64,
+    ci_hi_ns:      f64,
+    workers:       usize,
+    workers_short: usize,
+    coverage:      Option<f64>,
+}
+
+impl Entry {
+    /// An entry whose bounds are on their own sides of the median: a lower bound
+    /// above the median is the median, and so is an upper bound below it. No
+    /// entry holds a bound on the wrong side, so every reader of one can rely on
+    /// `ci_lo_ns <= median_ns <= ci_hi_ns`.
+    fn new(
+        median_ns: f64,
+        ci_lo_ns: f64,
+        ci_hi_ns: f64,
+        workers: usize,
+        workers_short: usize,
+        coverage: Option<f64>,
+    ) -> Self {
+        Self {
+            median_ns,
+            ci_lo_ns: ci_lo_ns.min(median_ns),
+            ci_hi_ns: ci_hi_ns.max(median_ns),
+            workers,
+            workers_short,
+            coverage,
+        }
+    }
+
     /// The median of every batch of the arm in the mode.
-    pub median_ns:     f64,
+    #[must_use]
+    pub const fn median_ns(&self) -> f64 {
+        self.median_ns
+    }
+
     /// The lower bound, never above the median.
-    pub ci_lo_ns:      f64,
+    #[must_use]
+    pub const fn ci_lo_ns(&self) -> f64 {
+        self.ci_lo_ns
+    }
+
     /// The upper bound, never below the median.
-    pub ci_hi_ns:      f64,
+    #[must_use]
+    pub const fn ci_hi_ns(&self) -> f64 {
+        self.ci_hi_ns
+    }
+
     /// The worker processes with at least one batch.
-    pub workers:       usize,
+    #[must_use]
+    pub const fn workers(&self) -> usize {
+        self.workers
+    }
+
     /// Those among them with fewer batches than a worker process runs.
-    pub workers_short: usize,
+    #[must_use]
+    pub const fn workers_short(&self) -> usize {
+        self.workers_short
+    }
+
     /// The coverage the bounds are built for, `None` at one worker process.
-    pub coverage:      Option<f64>,
+    #[must_use]
+    pub const fn coverage(&self) -> Option<f64> {
+        self.coverage
+    }
 }
 
 /// Every arm's entries, keyed by the arm's exported name and then by mode.
@@ -176,17 +230,17 @@ pub fn entry_of(workers: &[Worker], batches_per_worker: usize, seed: u64) -> Opt
             (median_ns - (mid - lo), median_ns + (hi - mid))
         },
     };
-    Some(Entry {
+    Some(Entry::new(
         median_ns,
         ci_lo_ns,
         ci_hi_ns,
-        workers: n,
-        workers_short: workers
+        n,
+        workers
             .iter()
             .filter(|w| w.batches.len() < batches_per_worker)
             .count(),
-        coverage: coverage_at(n),
-    })
+        coverage_at(n),
+    ))
 }
 
 #[cfg(test)]
@@ -356,6 +410,27 @@ mod tests {
                 "{n}: the order they arrive in"
             );
         }
+    }
+
+    /// No entry holds a bound on the wrong side of its median: a lower bound
+    /// above it and an upper bound below it come out as the median, and bounds on
+    /// their own sides stay as given.
+    ///
+    /// Mutation that fails it: the bounds stored as given.
+    #[test]
+    fn an_entry_holds_no_bound_on_the_wrong_side_of_its_median() {
+        let wrong = Entry::new(10.0, 12.0, 8.0, 3, 0, None);
+        assert_eq!(
+            (wrong.ci_lo_ns(), wrong.median_ns(), wrong.ci_hi_ns()),
+            (10.0, 10.0, 10.0)
+        );
+        let right = Entry::new(10.0, 8.0, 12.0, 3, 0, None);
+        assert_eq!(
+            (right.ci_lo_ns(), right.median_ns(), right.ci_hi_ns()),
+            (8.0, 10.0, 12.0)
+        );
+        let at = Entry::new(10.0, 10.0, 10.0, 1, 0, None);
+        assert_eq!((at.ci_lo_ns(), at.ci_hi_ns()), (10.0, 10.0));
     }
 
     /// The coverage is the range's from two to five worker processes, the

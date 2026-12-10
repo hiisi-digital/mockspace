@@ -24,11 +24,51 @@ use crate::observe::Observed;
 /// The process names counted where no level names a list.
 pub const DEFAULT_PROCESSES: [&str; 2] = ["cargo", "rustc"];
 
-/// The bound `cpu_pressure_max` in a check: a percent, over the window.
-pub const CPU_PRESSURE_MAX: &str = "cpu_pressure_max";
+/// The bounds a bench can declare, named as the record names them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Bound {
+    /// `cpu_pressure_max`: a percent, over the window.
+    CpuPressureMax,
+    /// `processes_max`: a count, at the start and at the end.
+    ProcessesMax,
+}
 
-/// The bound `processes_max` in a check: a count, at the start and at the end.
-pub const PROCESSES_MAX: &str = "processes_max";
+impl Bound {
+    /// The name of the bound, as the configuration and the record spell it.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::CpuPressureMax => "cpu_pressure_max",
+            Self::ProcessesMax => "processes_max",
+        }
+    }
+}
+
+impl std::fmt::Display for Bound {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
+/// The one reading the pressure bound is compared with: the window's mean.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Window {
+    /// The mean pressure over the window.
+    Window,
+}
+
+/// The readings the count bound is compared with: the processes at the start
+/// and at the end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Moment {
+    /// The reading taken before the timed worker processes.
+    Start,
+    /// The reading taken after them.
+    End,
+}
 
 /// One level's `[quiet]`, every key optional.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
@@ -110,17 +150,71 @@ impl Quiet {
     }
 }
 
-/// The comparison of one bound with one reading.
+/// The comparison of one bound with one reading, written as
+/// `{"bound": .., "reading": .., "limit": .., "value": ..}`. The bound says what
+/// the other keys can hold: a percent bound is compared with the window and holds
+/// percents, a count bound with the start or the end and holds counts, so a
+/// count is written as a count and a bound cannot meet a reading it is not about.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
-pub struct Check {
-    /// The bound: [`CPU_PRESSURE_MAX`] or [`PROCESSES_MAX`].
-    pub bound:   String,
-    /// The reading it was compared with: `window`, `start` or `end`.
-    pub reading: String,
-    /// The bound's value.
-    pub limit:   f64,
-    /// What the machine gave, `None` where it gave nothing.
-    pub value:   Option<f64>,
+#[serde(tag = "bound", rename_all = "snake_case")]
+pub enum Check {
+    /// `cpu_pressure_max` against the window's mean pressure.
+    CpuPressureMax {
+        /// The reading it was compared with.
+        reading: Window,
+        /// The bound's value, in percent.
+        limit:   f64,
+        /// What the machine gave, `None` where it gave nothing.
+        value:   Option<f64>,
+    },
+    /// `processes_max` against the processes at the start or at the end.
+    ProcessesMax {
+        /// The reading it was compared with.
+        reading: Moment,
+        /// The bound's value, a count.
+        limit:   u64,
+        /// What the machine gave, `None` where it gave nothing.
+        value:   Option<u64>,
+    },
+}
+
+impl Check {
+    /// The bound this checks.
+    #[must_use]
+    pub const fn bound(&self) -> Bound {
+        match self {
+            Self::CpuPressureMax { .. } => Bound::CpuPressureMax,
+            Self::ProcessesMax { .. } => Bound::ProcessesMax,
+        }
+    }
+
+    /// Whether the machine gave a value for it.
+    #[must_use]
+    pub const fn has_value(&self) -> bool {
+        match self {
+            Self::CpuPressureMax { value, .. } => value.is_some(),
+            Self::ProcessesMax { value, .. } => value.is_some(),
+        }
+    }
+
+    /// Whether its value is over its limit. A value equal to the limit is within
+    /// it, and a check with no value is not over.
+    #[must_use]
+    pub fn is_over(&self) -> bool {
+        match *self {
+            Self::CpuPressureMax {
+                limit,
+                value: Some(v),
+                ..
+            } => v > limit,
+            Self::ProcessesMax {
+                limit,
+                value: Some(v),
+                ..
+            } => v > limit,
+            _ => false,
+        }
+    }
 }
 
 /// What the checks come to.
@@ -144,9 +238,9 @@ impl Verdict {
     pub fn of(checks: &[Check]) -> Self {
         if checks.is_empty() {
             Self::Undeclared
-        } else if checks.iter().any(|c| c.value.is_some_and(|v| v > c.limit)) {
+        } else if checks.iter().any(Check::is_over) {
             Self::Unmet
-        } else if checks.iter().any(|c| c.value.is_some()) {
+        } else if checks.iter().any(Check::has_value) {
             Self::Met
         } else {
             Self::Unknown
@@ -162,57 +256,76 @@ impl Verdict {
     }
 }
 
-/// The record's `execution.quiet`: the verdict and the checks it comes from.
-#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+/// The record's `execution.quiet`: the checks and the verdict they come to. It
+/// holds the checks alone, and the verdict is worked out from them whenever it
+/// is asked or written, so no value of it states a verdict its checks do not
+/// give.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Execution {
-    /// The verdict, [`Verdict::of`] the checks.
-    pub verdict: Verdict,
-    /// One check for each comparison.
-    pub checks:  Vec<Check>,
+    checks: Vec<Check>,
+}
+
+impl Serialize for Execution {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let mut out = s.serialize_struct("Execution", 2)?;
+        out.serialize_field("verdict", &self.verdict())?;
+        out.serialize_field("checks", &self.checks)?;
+        out.end()
+    }
 }
 
 impl Execution {
-    /// The comparisons the declared bounds make with a cell's readings, and their
-    /// verdict.
+    /// The comparisons the declared bounds make with a cell's readings.
     #[must_use]
     pub fn of(quiet: &Quiet, observed: &Observed) -> Self {
         let mut checks = Vec::new();
         if let Some(limit) = quiet.cpu_pressure_max {
-            checks.push(Check {
-                bound: CPU_PRESSURE_MAX.into(),
-                reading: "window".into(),
+            checks.push(Check::CpuPressureMax {
+                reading: Window::Window,
                 limit,
                 value: observed.window_cpu_pressure,
             });
         }
         if let Some(limit) = quiet.processes_max {
-            for (reading, r) in [("start", &observed.start), ("end", &observed.end)] {
-                checks.push(Check {
-                    bound:   PROCESSES_MAX.into(),
-                    reading: reading.into(),
-                    limit:   limit as f64,
-                    value:   r.processes.map(|p| p as f64),
+            for (reading, r) in [
+                (Moment::Start, &observed.start),
+                (Moment::End, &observed.end),
+            ] {
+                checks.push(Check::ProcessesMax {
+                    reading,
+                    limit,
+                    value: r.processes,
                 });
             }
         }
-        Self {
-            verdict: Verdict::of(&checks),
-            checks,
-        }
+        Self { checks }
+    }
+
+    /// One check for each comparison.
+    #[must_use]
+    pub fn checks(&self) -> &[Check] {
+        &self.checks
+    }
+
+    /// The verdict, [`Verdict::of`] the checks.
+    #[must_use]
+    pub fn verdict(&self) -> Verdict {
+        Verdict::of(&self.checks)
     }
 
     /// The declared bounds none of whose checks has a value, that `named` does
     /// not hold yet; each is added to `named`. A run keeps one `named` for all
     /// its cells, so each bound is named once a run.
-    pub fn unread_bounds(&self, named: &mut BTreeSet<String>) -> Vec<String> {
+    pub fn unread_bounds(&self, named: &mut BTreeSet<Bound>) -> Vec<Bound> {
         let mut out = Vec::new();
         for c in &self.checks {
             let read = self
                 .checks
                 .iter()
-                .any(|o| o.bound == c.bound && o.value.is_some());
-            if !read && named.insert(c.bound.clone()) {
-                out.push(c.bound.clone());
+                .any(|o| o.bound() == c.bound() && o.has_value());
+            if !read && named.insert(c.bound()) {
+                out.push(c.bound());
             }
         }
         out
@@ -263,7 +376,7 @@ mod tests {
         assert_eq!(Quiet::resolve(&QuietOverride::default()), q);
         let busy = observed(Some(500), Some(500), Some(100.0));
         let e = Execution::of(&q, &busy);
-        assert_eq!((e.verdict, e.checks.len()), (Verdict::Undeclared, 0));
+        assert_eq!((e.verdict(), e.checks().len()), (Verdict::Undeclared, 0));
     }
 
     /// Each bound is compared with the reading it is about, and with no other:
@@ -281,28 +394,59 @@ mod tests {
         o.start.load_1m = Some(9.0);
         let e = Execution::of(&quiet(Some(10.0), Some(4)), &o);
         let want = [
-            ("cpu_pressure_max", "window", 10.0, Some(7.5)),
-            ("processes_max", "start", 4.0, Some(3.0)),
-            ("processes_max", "end", 4.0, Some(5.0)),
+            Check::CpuPressureMax {
+                reading: Window::Window,
+                limit:   10.0,
+                value:   Some(7.5),
+            },
+            Check::ProcessesMax {
+                reading: Moment::Start,
+                limit:   4,
+                value:   Some(3),
+            },
+            Check::ProcessesMax {
+                reading: Moment::End,
+                limit:   4,
+                value:   Some(5),
+            },
         ];
-        assert_eq!(e.checks.len(), 3, "{:?}", e.checks);
-        for (c, (bound, reading, limit, value)) in e.checks.iter().zip(want) {
-            assert_eq!(
-                (c.bound.as_str(), c.reading.as_str(), c.limit, c.value),
-                (bound, reading, limit, value)
-            );
-        }
+        assert_eq!(e.checks(), want, "{:?}", e.checks());
         // A bound not declared makes no check.
         let only = Execution::of(&quiet(None, Some(4)), &o);
-        assert_eq!(
-            only.checks
-                .iter()
-                .map(|c| c.reading.as_str())
-                .collect::<Vec<_>>(),
-            ["start", "end"]
-        );
+        assert_eq!(only.checks(), &want[1 ..]);
         let only = Execution::of(&quiet(Some(10.0), None), &o);
-        assert_eq!(only.checks.len(), 1);
+        assert_eq!(only.checks(), &want[.. 1]);
+    }
+
+    /// A check is written with the four keys the record has, the bound and the
+    /// reading in lowercase, a count as a count and a percent as a number, and a
+    /// reading the bound is not about is refused when the record is read.
+    ///
+    /// Mutation that fails it: a count bound written as a fraction, a bound or a
+    /// reading spelled otherwise, or a count bound read with the window.
+    #[test]
+    fn a_check_is_written_as_the_record_has_it_and_a_count_as_a_count() {
+        let e = Execution::of(&quiet(Some(10.0), Some(0)), &observed(Some(3), None, Some(7.5)));
+        let json = serde_json::to_string(&e).expect("serialises");
+        assert_eq!(
+            json,
+            r#"{"verdict":"unmet","checks":[{"bound":"cpu_pressure_max","reading":"window","limit":10.0,"value":7.5},{"bound":"processes_max","reading":"start","limit":0,"value":3},{"bound":"processes_max","reading":"end","limit":0,"value":null}]}"#
+        );
+        // The checks read back as they were written.
+        let v: serde_json::Value = serde_json::from_str(&json).expect(&json);
+        let back: Vec<Check> = serde_json::from_value(v["checks"].clone()).expect(&json);
+        assert_eq!(back, e.checks());
+        // A reading the bound is not about, a fraction for a count, an unknown
+        // bound and an unknown reading are refused.
+        for bad in [
+            r#"{"bound":"processes_max","reading":"window","limit":0,"value":1}"#,
+            r#"{"bound":"cpu_pressure_max","reading":"start","limit":1.0,"value":1.0}"#,
+            r#"{"bound":"processes_max","reading":"end","limit":0.5,"value":1}"#,
+            r#"{"bound":"load_max","reading":"window","limit":1.0,"value":1.0}"#,
+            r#"{"bound":"processes_max","reading":"middle","limit":1,"value":1}"#,
+        ] {
+            assert!(serde_json::from_str::<Check>(bad).is_err(), "{bad}");
+        }
     }
 
     /// The four verdicts, a table, with a value equal to its limit within it and
@@ -386,16 +530,17 @@ mod tests {
         ];
         for ((cpu, procs), (start, end, window), want, why) in table {
             let e = Execution::of(&quiet(cpu, procs), &observed(start, end, window));
-            assert_eq!(e.verdict, want, "{why}: {:?}", e.checks);
+            assert_eq!(e.verdict(), want, "{why}: {:?}", e.checks());
         }
     }
 
     /// The verdict is worked out again from the checks in the record and nothing
     /// else: the record's `execution.quiet`, read back as JSON, gives the verdict
-    /// it states.
+    /// it states, and the value holds no verdict of its own to differ from its
+    /// checks.
     ///
     /// Mutation that fails it: a verdict that depends on the readings or the
-    /// bounds and not on the checks alone.
+    /// bounds and not on the checks alone, or one kept beside the checks.
     #[test]
     fn the_verdict_is_worked_out_again_from_the_checks_in_the_record() {
         for (q, o) in [
@@ -439,8 +584,8 @@ mod tests {
         let q = quiet(Some(10.0), Some(1));
         let blind = Execution::of(&q, &observed(None, None, None));
         assert_eq!(blind.unread_bounds(&mut named), [
-            "cpu_pressure_max",
-            "processes_max"
+            Bound::CpuPressureMax,
+            Bound::ProcessesMax
         ]);
         // The next cell reads nothing for them either: they are not named again.
         assert!(blind.unread_bounds(&mut named).is_empty());
@@ -448,11 +593,11 @@ mod tests {
         // the pressure.
         let mut named = BTreeSet::new();
         let half = Execution::of(&q, &observed(None, Some(0), None));
-        assert_eq!(half.unread_bounds(&mut named), ["cpu_pressure_max"]);
+        assert_eq!(half.unread_bounds(&mut named), [Bound::CpuPressureMax]);
         // A bound the bench did not declare is not named.
         let mut named = BTreeSet::new();
         let one = Execution::of(&quiet(None, Some(1)), &observed(None, None, Some(1.0)));
-        assert_eq!(one.unread_bounds(&mut named), ["processes_max"]);
+        assert_eq!(one.unread_bounds(&mut named), [Bound::ProcessesMax]);
         assert!(
             Execution::of(&Quiet::default(), &observed(None, None, None))
                 .unread_bounds(&mut named)

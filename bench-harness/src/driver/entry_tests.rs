@@ -58,7 +58,7 @@ fn the_row_s_lower_bound_lies_below_its_median() {
     let e = analysis.entry("fast", "warm").expect("the entry");
     assert_eq!(
         (r.median_ns, r.ci_lo_ns, r.ci_hi_ns),
-        (e.median_ns, e.ci_lo_ns, e.ci_hi_ns)
+        (e.median_ns(), e.ci_lo_ns(), e.ci_hi_ns())
     );
     assert_eq!(
         (r.benchmark.as_str(), r.mode.as_str(), r.n, r.timestamp),
@@ -172,13 +172,13 @@ fn a_regenerated_report_gives_the_record_s_numbers() {
         .nth(1)
         .expect("the table");
     for (arm, e) in record.in_mode("warm") {
-        assert_eq!(e.workers, if arm == "aaa" { 7 } else { 3 });
+        assert_eq!(e.workers(), if arm == "aaa" { 7 } else { 3 });
         let row = table
             .lines()
             .find(|l| l.starts_with(&format!("| {arm} |")))
             .expect("the arm's row");
-        let median = format!("| {arm} | {:.0}ns |", e.median_ns);
-        let interval = format!("| [{:.0}, {:.0}] |", e.ci_lo_ns, e.ci_hi_ns);
+        let median = format!("| {arm} | {:.0}ns |", e.median_ns());
+        let interval = format!("| [{:.0}, {:.0}] |", e.ci_lo_ns(), e.ci_hi_ns());
         assert!(row.starts_with(&median), "{arm}: {median} in {row}");
         assert!(row.contains(&interval), "{arm}: {interval} in {row}");
     }
@@ -215,5 +215,5 @@ fn a_worker_runs_its_runs_per_pass_over_its_batch_size_batches() {
         .entry("fast", "warm")
         .cloned()
         .expect("the entry");
-    assert_eq!((e.workers, e.workers_short), (3, 1));
+    assert_eq!((e.workers(), e.workers_short()), (3, 1));
 }

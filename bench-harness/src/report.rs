@@ -408,9 +408,9 @@ pub fn generate(ds: &DataSet, title: &str) -> String {
     };
     let base_entry = arm_numbers(&ds.variants[ds.baseline_idx]);
     let (base_ci_lo, base_med, base_ci_hi) = (
-        base_entry.ci_lo_ns,
-        base_entry.median_ns,
-        base_entry.ci_hi_ns,
+        base_entry.ci_lo_ns(),
+        base_entry.median_ns(),
+        base_entry.ci_hi_ns(),
     );
 
     struct CmpRow {
@@ -448,7 +448,7 @@ pub fn generate(ds: &DataSet, title: &str) -> String {
         };
 
         let entry = arm_numbers(v);
-        let (v_ci_lo, v_med, v_ci_hi) = (entry.ci_lo_ns, entry.median_ns, entry.ci_hi_ns);
+        let (v_ci_lo, v_med, v_ci_hi) = (entry.ci_lo_ns(), entry.median_ns(), entry.ci_hi_ns());
         let cmp = compare(&variant_algo, &base_algo_paired, 0xC0C0_CAFE ^ i as u64);
 
         let ci_delta_label = format!("[{:+.0}, {:+.0}]ns", cmp.ci_lo_ns, cmp.ci_hi_ns);
