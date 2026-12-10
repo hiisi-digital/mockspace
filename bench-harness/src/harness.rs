@@ -39,7 +39,7 @@ use std::time::{Duration, Instant};
 use crate::config::BenchConfig;
 use crate::core::counter::{self, Rng};
 use crate::core::{AbiHashFn, BenchEntryFn, BenchNameFn, OutputSizeFn, abi_hash};
-use crate::env::{EnvMeta, collect_env_meta};
+use crate::env::collect_env_meta;
 use crate::error::BenchError;
 use crate::sample::{BenchResult, Sample};
 use crate::spec::RoutineSpec;
@@ -52,63 +52,30 @@ use crate::workload::{Workload, mix};
 /// builds (`opt-level=..,lto=..,codegen-units=..`).
 pub const BUILD_PROFILE_ENV: &str = "MOCKSPACE_BENCH_PROFILE";
 
-/// Serialize [`EnvMeta`] to a JSON string (no serde_json dependency).
+/// The build profile the tool passed on the builds, read from
+/// [`BUILD_PROFILE_ENV`], for the record's `build_profile`.
 ///
-/// `build_profile` records the settings the tool passed on the
-/// builds, read from [`BUILD_PROFILE_ENV`]. It was previously a
-/// hardcoded constant, which became a lie the moment `[build]`
-/// overrides existed: a tree overriding the profile got artifacts
-/// recording a profile that was not used, and a comparison across
-/// that change read as a performance shift with no visible cause.
-/// When the variable is absent (the binary run by hand, outside the
-/// tool), the field is omitted: no claim beats a wrong one.
-fn env_meta_to_json(meta: &EnvMeta, run: &str) -> String {
-    env_meta_to_json_with(meta, run, std::env::var(BUILD_PROFILE_ENV).ok().as_deref())
+/// It was previously a hardcoded constant, which became a lie the moment
+/// `[build]` overrides existed: a tree overriding the profile got artifacts
+/// recording a profile that was not used, and a comparison across that change
+/// read as a performance shift with no visible cause. When the variable is
+/// absent (the binary run by hand, outside the tool), the record leaves the key
+/// out: no claim beats a wrong one.
+fn build_profile() -> Option<String> {
+    std::env::var(BUILD_PROFILE_ENV).ok()
 }
 
-/// The meta of one run. `machine_class` and `run` name the run directory the
-/// file sits in, so the two cannot be told apart from the path and the file.
-fn env_meta_to_json_with(meta: &EnvMeta, run: &str, build_profile: Option<&str>) -> String {
-    let profile_field = match build_profile {
-        Some(p) => format!(",\"build_profile\":\"{}\"", json_escape(p)),
-        None => String::new(),
-    };
-    let load = match meta.load_1m {
-        Some(l) => format!("{l}"),
-        None => "null".to_string(),
-    };
-    format!(
-        "{{\"cpu\":\"{cpu}\",\"os\":\"{os}\",\"rustc\":\"{rustc}\",\
-        \"git_commit\":\"{git}\",\"timestamp\":{ts},\
-        \"counter_freq\":{freq},\"framework\":\"mockspace-bench-harness\",\
-        \"machine_class\":\"{class}\",\"run\":\"{run}\",\"cpus_online\":{cpus},\
-        \"load_1m\":{load}{profile_field}}}",
-        cpu = json_escape(&meta.cpu),
-        os = json_escape(&meta.os),
-        rustc = json_escape(&meta.rustc),
-        git = json_escape(&meta.git_commit),
-        ts = meta.timestamp,
-        freq = meta.counter_freq,
-        class = json_escape(&meta.machine_class),
-        run = json_escape(run),
-        cpus = meta.cpus_online,
-    )
-}
-
-/// Escape a string value for use in a JSON string literal.
-fn json_escape(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            other => out.push(other),
-        }
-    }
-    out
+/// The meta of one run as the text `meta.json` holds. `machine_class` and `run`
+/// name the run directory the file sits in, so the two cannot be told apart from
+/// the path and the file. A record with no `analysis`, which is what the tests
+/// of the writer read.
+#[cfg(test)]
+fn env_meta_to_json_with(
+    meta: &crate::env::EnvMeta,
+    run: &str,
+    build_profile: Option<&str>,
+) -> String {
+    crate::record::Record::of(meta, run, build_profile).to_json()
 }
 
 // ── Worker mode ──
@@ -654,10 +621,35 @@ pub fn run_worker(
 /// The orchestrator re-execs the current binary (`std::env::current_exe()`)
 /// with `--worker` plus per-call args. The worker dispatches to
 /// [`run_worker`].
+///
+/// The machine is read right before the first timed worker process starts and
+/// right after the last returns, by [`run_orchestrator_with`] with the machine
+/// this process runs on and its monotonic clock; the readings are in the
+/// result's [`EnvMeta::observed`](crate::env::EnvMeta).
 pub fn run_orchestrator(
     config: &BenchConfig,
     routine: &RoutineSpec,
     workload: &Workload,
+) -> Result<BenchResult, BenchError> {
+    run_orchestrator_with(
+        config,
+        routine,
+        workload,
+        &crate::observe::LiveMachine,
+        &crate::observe::MonotonicClock::start(),
+    )
+}
+
+/// [`run_orchestrator`] with the reader of the machine and the monotonic clock
+/// it takes its readings and its window from handed in, which is the seam a test
+/// replaces them at. The readings are taken after the throwaway spawn, around the
+/// timed worker processes and nothing else.
+pub fn run_orchestrator_with(
+    config: &BenchConfig,
+    routine: &RoutineSpec,
+    workload: &Workload,
+    machine: &impl crate::observe::Machine,
+    clock: &impl crate::observe::Clock,
 ) -> Result<BenchResult, BenchError> {
     if config.variant_paths.is_empty() {
         return Err(BenchError::InvalidConfig {
@@ -713,192 +705,205 @@ pub fn run_orchestrator(
     let _ = (routine, workload);
     let input_tagger = routine.bridge.input_tagger;
 
-    for hr in 0 .. config.harness_runs {
-        eprintln!("  ── Harness run {}/{} ──", hr + 1, config.harness_runs);
+    let (timed, observed) = crate::observe::observe(
+        machine,
+        clock,
+        &config.quiet.processes,
+        || -> Result<(), BenchError> {
+            for hr in 0 .. config.harness_runs {
+                eprintln!("  ── Harness run {}/{} ──", hr + 1, config.harness_runs);
 
-        let seed_source = if config.master_seed != 0 {
-            config.master_seed
-        } else {
-            // Wall-clock entropy; the prior `Instant::now().elapsed()`
-            // form measured a freshly created Instant and was near-zero
-            // (and thus near-constant) every run.
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos() as u64)
-                .unwrap_or(0x9E37_79B9)
-        };
-        let mut rng = Rng::new(seed_source.wrapping_add(hr as u64 * 0xDEADBEEF));
+                let seed_source = if config.master_seed != 0 {
+                    config.master_seed
+                } else {
+                    // Wall-clock entropy; the prior `Instant::now().elapsed()`
+                    // form measured a freshly created Instant and was near-zero
+                    // (and thus near-constant) every run.
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_nanos() as u64)
+                        .unwrap_or(0x9E37_79B9)
+                };
+                let mut rng = Rng::new(seed_source.wrapping_add(hr as u64 * 0xDEADBEEF));
 
-        let total_passes = config.passes * nc;
-        let seeds: Vec<u64> = (0 .. total_passes).map(|_| rng.next()).collect();
+                let total_passes = config.passes * nc;
+                let seeds: Vec<u64> = (0 .. total_passes).map(|_| rng.next()).collect();
 
-        for pass_idx in 0 .. total_passes {
-            let ci = pass_idx % nc;
-            let cd = config.cooldowns_ms[ci];
-            let seed = seeds[pass_idx];
-            let pass_num = pass_idx / nc + 1;
+                for pass_idx in 0 .. total_passes {
+                    let ci = pass_idx % nc;
+                    let cd = config.cooldowns_ms[ci];
+                    let seed = seeds[pass_idx];
+                    let pass_num = pass_idx / nc + 1;
 
-            // reshuffled per pass so a variant's position in the pass cannot
-            // bias its numbers.
-            let mut variant_order: Vec<usize> = (0 .. nv).collect();
-            let mut h = mix(seed);
-            for i in (1 .. nv).rev() {
-                h = mix(h);
-                let j = (h as usize) % (i + 1);
-                variant_order.swap(i, j);
-            }
-
-            eprint!("  pass {}/{} cd={}ms...", pass_num, config.passes, cd);
-
-            // Each mode gets its own subprocess for clean cache state
-            for mode in &["warm", "cold"] {
-                for &vi in &variant_order {
-                    let variant_path = &variant_path_strings[vi];
-
-                    // Subprocess timeout: max_call_us * runs * 3, clamped
-                    // to 5s minimum. Prevents a hung worker from stalling
-                    // the entire harness.
-                    let subprocess_timeout_s = config
-                        .max_call_us
-                        .map(|us| {
-                            ((us as f64 * config.runs_per_pass as f64 * 3.0) / 1_000_000.0)
-                                .max(5.0)
-                                .ceil() as u64
-                        })
-                        .unwrap_or(300);
-
-                    let mut cmd = Command::new(&exe);
-                    if config.threaded {
-                        cmd.arg("--threaded");
+                    // reshuffled per pass so a variant's position in the pass cannot
+                    // bias its numbers.
+                    let mut variant_order: Vec<usize> = (0 .. nv).collect();
+                    let mut h = mix(seed);
+                    for i in (1 .. nv).rev() {
+                        h = mix(h);
+                        let j = (h as usize) % (i + 1);
+                        variant_order.swap(i, j);
                     }
-                    let mut child = cmd
-                        .args([
-                            "--worker",
-                            variant_path,
-                            "--bench-name",
-                            &config.bench_name,
-                            "--seed",
-                            &seed.to_string(),
-                            "--cooldown",
-                            &cd.to_string(),
-                            "--mode",
-                            mode,
-                            "--runs",
-                            &config.runs_per_pass.to_string(),
-                            "--batch",
-                            &config.batch_size.to_string(),
-                            "--n",
-                            &config.n.to_string(),
-                            "--batch-k",
-                            &config.batch_k.to_string(),
-                            "--max-call-us",
-                            &config
+
+                    eprint!("  pass {}/{} cd={}ms...", pass_num, config.passes, cd);
+
+                    // Each mode gets its own subprocess for clean cache state
+                    for mode in &["warm", "cold"] {
+                        for &vi in &variant_order {
+                            let variant_path = &variant_path_strings[vi];
+
+                            // Subprocess timeout: max_call_us * runs * 3, clamped
+                            // to 5s minimum. Prevents a hung worker from stalling
+                            // the entire harness.
+                            let subprocess_timeout_s = config
                                 .max_call_us
-                                .map(|v| v.to_string())
-                                .unwrap_or_else(|| "0".into()),
-                        ])
-                        .stdout(std::process::Stdio::piped())
-                        .stderr(std::process::Stdio::piped())
-                        .spawn()
-                        .map_err(|e| BenchError::io("spawning worker subprocess", e))?;
+                                .map(|us| {
+                                    ((us as f64 * config.runs_per_pass as f64 * 3.0) / 1_000_000.0)
+                                        .max(5.0)
+                                        .ceil() as u64
+                                })
+                                .unwrap_or(300);
 
-                    let deadline = Instant::now() + Duration::from_secs(subprocess_timeout_s);
-                    loop {
-                        match child.try_wait() {
-                            Ok(Some(_)) => break,
-                            Ok(None) => {
-                                if Instant::now() > deadline {
-                                    let _ = child.kill();
-                                    let _ = child.wait();
-                                    eprintln!(
-                                        " {} ({}) subprocess killed after {}s",
-                                        variant_path, mode, subprocess_timeout_s
-                                    );
-                                    break;
-                                }
-                                std::thread::sleep(Duration::from_millis(10));
-                            },
-                            Err(e) => {
-                                return Err(BenchError::io("waiting on worker subprocess", e));
-                            },
-                        }
-                    }
-
-                    let output = child
-                        .wait_with_output()
-                        .map_err(|e| BenchError::io("collecting worker output", e))?;
-
-                    if !output.status.success() {
-                        eprintln!(
-                            " {} ({}) FAILED: {}",
-                            variant_path,
-                            mode,
-                            String::from_utf8_lossy(&output.stderr).trim()
-                        );
-                        continue;
-                    }
-
-                    // Parse per-batch lines from worker stdout
-                    let stdout = String::from_utf8_lossy(&output.stdout);
-                    for line in stdout.trim().lines() {
-                        if line.starts_with("TIMEOUT") {
-                            eprintln!("  {}", line);
-                            let why = String::from_utf8_lossy(&output.stderr);
-                            if !why.trim().is_empty() {
-                                eprintln!("  {}", why.trim());
+                            let mut cmd = Command::new(&exe);
+                            if config.threaded {
+                                cmd.arg("--threaded");
                             }
-                            continue;
-                        }
-                        let parts: Vec<&str> = line.split('\t').collect();
-                        if parts.len() >= 9 {
-                            all_samples.push(Sample {
-                                run:          hr + 1,
-                                pass:         pass_num,
-                                cooldown_ms:  cd,
-                                mode:         parts[1].to_string(),
-                                variant:      parts[0].to_string(),
-                                batch_idx:    parts[2].parse().unwrap_or(0),
-                                e2e_ns:       parts[3].parse().unwrap_or(0.0),
-                                algo_ns:      parts[4].parse().unwrap_or(0.0),
-                                bridge_ns:    parts[5].parse().unwrap_or(0.0),
-                                batch_count:  parts[6].parse().unwrap_or(0),
-                                // instructions/cycles at fixed 7,8; matrix
-                                // setup_ns/first_ns/digest at 9,10,11; optional
-                                // score at 12.
-                                instructions: parts
-                                    .get(7)
-                                    .and_then(|s| s.parse().ok())
-                                    .unwrap_or(0),
-                                cycles:       parts
-                                    .get(8)
-                                    .and_then(|s| s.parse().ok())
-                                    .unwrap_or(0),
-                                setup_ns:     parts
-                                    .get(9)
-                                    .and_then(|s| s.parse().ok())
-                                    .unwrap_or(0.0),
-                                first_ns:     parts
-                                    .get(10)
-                                    .and_then(|s| s.parse().ok())
-                                    .unwrap_or(0.0),
-                                digest:       parts
-                                    .get(11)
-                                    .and_then(|s| s.parse().ok())
-                                    .unwrap_or(0),
-                                score:        parts.get(12).and_then(|s| s.parse().ok()),
-                                input_tag:    input_tagger.map(|f| f(seed).1),
-                            });
+                            let mut child = cmd
+                                .args([
+                                    "--worker",
+                                    variant_path,
+                                    "--bench-name",
+                                    &config.bench_name,
+                                    "--seed",
+                                    &seed.to_string(),
+                                    "--cooldown",
+                                    &cd.to_string(),
+                                    "--mode",
+                                    mode,
+                                    "--runs",
+                                    &config.runs_per_pass.to_string(),
+                                    "--batch",
+                                    &config.batch_size.to_string(),
+                                    "--n",
+                                    &config.n.to_string(),
+                                    "--batch-k",
+                                    &config.batch_k.to_string(),
+                                    "--max-call-us",
+                                    &config
+                                        .max_call_us
+                                        .map(|v| v.to_string())
+                                        .unwrap_or_else(|| "0".into()),
+                                ])
+                                .stdout(std::process::Stdio::piped())
+                                .stderr(std::process::Stdio::piped())
+                                .spawn()
+                                .map_err(|e| BenchError::io("spawning worker subprocess", e))?;
+
+                            let deadline =
+                                Instant::now() + Duration::from_secs(subprocess_timeout_s);
+                            loop {
+                                match child.try_wait() {
+                                    Ok(Some(_)) => break,
+                                    Ok(None) => {
+                                        if Instant::now() > deadline {
+                                            let _ = child.kill();
+                                            let _ = child.wait();
+                                            eprintln!(
+                                                " {} ({}) subprocess killed after {}s",
+                                                variant_path, mode, subprocess_timeout_s
+                                            );
+                                            break;
+                                        }
+                                        std::thread::sleep(Duration::from_millis(10));
+                                    },
+                                    Err(e) => {
+                                        return Err(BenchError::io(
+                                            "waiting on worker subprocess",
+                                            e,
+                                        ));
+                                    },
+                                }
+                            }
+
+                            let output = child
+                                .wait_with_output()
+                                .map_err(|e| BenchError::io("collecting worker output", e))?;
+
+                            if !output.status.success() {
+                                eprintln!(
+                                    " {} ({}) FAILED: {}",
+                                    variant_path,
+                                    mode,
+                                    String::from_utf8_lossy(&output.stderr).trim()
+                                );
+                                continue;
+                            }
+
+                            // Parse per-batch lines from worker stdout
+                            let stdout = String::from_utf8_lossy(&output.stdout);
+                            for line in stdout.trim().lines() {
+                                if line.starts_with("TIMEOUT") {
+                                    eprintln!("  {}", line);
+                                    let why = String::from_utf8_lossy(&output.stderr);
+                                    if !why.trim().is_empty() {
+                                        eprintln!("  {}", why.trim());
+                                    }
+                                    continue;
+                                }
+                                let parts: Vec<&str> = line.split('\t').collect();
+                                if parts.len() >= 9 {
+                                    all_samples.push(Sample {
+                                        run:          hr + 1,
+                                        pass:         pass_num,
+                                        cooldown_ms:  cd,
+                                        mode:         parts[1].to_string(),
+                                        variant:      parts[0].to_string(),
+                                        batch_idx:    parts[2].parse().unwrap_or(0),
+                                        e2e_ns:       parts[3].parse().unwrap_or(0.0),
+                                        algo_ns:      parts[4].parse().unwrap_or(0.0),
+                                        bridge_ns:    parts[5].parse().unwrap_or(0.0),
+                                        batch_count:  parts[6].parse().unwrap_or(0),
+                                        // instructions/cycles at fixed 7,8; matrix
+                                        // setup_ns/first_ns/digest at 9,10,11; optional
+                                        // score at 12.
+                                        instructions: parts
+                                            .get(7)
+                                            .and_then(|s| s.parse().ok())
+                                            .unwrap_or(0),
+                                        cycles:       parts
+                                            .get(8)
+                                            .and_then(|s| s.parse().ok())
+                                            .unwrap_or(0),
+                                        setup_ns:     parts
+                                            .get(9)
+                                            .and_then(|s| s.parse().ok())
+                                            .unwrap_or(0.0),
+                                        first_ns:     parts
+                                            .get(10)
+                                            .and_then(|s| s.parse().ok())
+                                            .unwrap_or(0.0),
+                                        digest:       parts
+                                            .get(11)
+                                            .and_then(|s| s.parse().ok())
+                                            .unwrap_or(0),
+                                        score:        parts.get(12).and_then(|s| s.parse().ok()),
+                                        input_tag:    input_tagger.map(|f| f(seed).1),
+                                    });
+                                }
+                            }
                         }
                     }
+                    let done_passes = hr * total_passes + pass_idx + 1;
+                    let all_passes = config.harness_runs * total_passes;
+                    let el = total_start.elapsed().as_secs_f64();
+                    let eta = el / done_passes as f64 * (all_passes - done_passes) as f64;
+                    eprintln!(" done ({el:.0}s elapsed, ~{eta:.0}s left)");
                 }
             }
-            let done_passes = hr * total_passes + pass_idx + 1;
-            let all_passes = config.harness_runs * total_passes;
-            let el = total_start.elapsed().as_secs_f64();
-            let eta = el / done_passes as f64 * (all_passes - done_passes) as f64;
-            eprintln!(" done ({el:.0}s elapsed, ~{eta:.0}s left)");
-        }
-    }
+            Ok(())
+        },
+    );
+    timed?;
 
     let total_secs = total_start.elapsed().as_secs_f64();
     eprintln!("  Total: {:.1}s", total_secs);
@@ -909,9 +914,13 @@ pub fn run_orchestrator(
         });
     }
 
+    // The environment is collected here, as the result is built, so `load_1m` and
+    // `timestamp` are the end of the cell, after the last timed pass.
+    let mut env = collect_env_meta();
+    env.observed = Some(observed);
     Ok(BenchResult {
         title:       config.title.clone(),
-        env:         collect_env_meta(),
+        env,
         samples:     all_samples,
         cache_path:  String::new(),
         report_path: String::new(),
@@ -927,16 +936,38 @@ pub fn run_orchestrator(
 /// which run it belongs to.
 ///
 /// The rows come from [`crate::sample::to_csv`], the one writer, so this and
-/// the cache cannot disagree about the column order. A file already present is
-/// refused rather than replaced: a run directory is written once.
+/// the cache cannot disagree about the column order. The meta is the cell's
+/// record, written from [`crate::record::Record`] through `serde_json`, once,
+/// here, before the report and the `after_cell` hook, so the hook reads it. A
+/// file already present is refused rather than replaced: a run directory is
+/// written once.
 pub fn write_run(result: &BenchResult, dir: &std::path::Path, run: &str) -> Result<(), BenchError> {
+    write_run_with(result, dir, run, None, None)
+}
+
+/// [`write_run`] with the group `analysis` in the record, each arm's numbers, and
+/// the group of the machine, the bounds the bench declared and the verdict beside
+/// the readings in the result, which the driver works out before it writes the
+/// file. Given `None` for either, the record has none of that group, as a record
+/// of the older kind has none.
+pub(crate) fn write_run_with(
+    result: &BenchResult,
+    dir: &std::path::Path,
+    run: &str,
+    analysis: Option<&crate::interval::Analysis>,
+    quiet: Option<(&crate::quiet::Quiet, &crate::quiet::Execution)>,
+) -> Result<(), BenchError> {
     std::fs::create_dir_all(dir).map_err(|e| BenchError::io("creating the run directory", e))?;
     let csv = crate::sample::to_csv(&result.samples);
     let samples = dir.join(mockspace_bench_layout::SAMPLES_FILE);
     write_new(&samples, csv.as_bytes()).map_err(|e| BenchError::io("writing samples.csv", e))?;
     eprintln!("  samples: {} ({} rows)", samples.display(), result.samples.len());
 
-    let json = env_meta_to_json(&result.env, run);
+    let profile = build_profile();
+    let json = crate::record::Record::of(&result.env, run, profile.as_deref())
+        .with_analysis(analysis)
+        .with_quiet(result.env.observed.as_ref(), quiet)
+        .to_json();
     let meta = dir.join(mockspace_bench_layout::META_FILE);
     write_new(&meta, json.as_bytes()).map_err(|e| BenchError::io("writing meta.json", e))?;
     Ok(())

@@ -1,0 +1,9 @@
+[package]
+name = "sketch-what-a-linux-machine-says-of-its-own-busyness"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]

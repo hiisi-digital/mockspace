@@ -1,0 +1,50 @@
+ca8ba28 chore: add a sketch on the name and parent a process stat line gives
+795cc09 docs: add the findings of the sketch on a group's pressure file
+881d6e9 docs: replace the doc changelist with the cell record whole
+b71605a docs: re-file the cell record topic and append to the round topics
+a4717c9 chore: deprecate doc changelist 202612100129-ny0p
+28fc5a2 chore: add a sketch on where a group's pressure file lies
+9881cc6 docs: add the findings of the pressure total sketch
+01e82e6 docs: place the bench readings and interval in the record
+0d8be89 docs: append to the two topics what the bench record binds
+243d4d7 chore: add a sketch on the pressure total over one second
+5a72c5b docs: add the findings of the two bench record sketches
+7d7094e docs: say what a bench run records of the machine and its interval
+7cadbea docs: add the doc changelist of the bench record round
+6d5bf47 docs: add the two topics of the bench record round
+96c9af3 chore: extend the interval sketch with resampling by pass
+3f1073b chore: add sketches on a summary interval and machine readings
+9b08f83 fix: leave in the tree only what a run is for
+73db5f5 chore: close design round 202612090640-kxqp
+0b2f295 chore: lock src changelist 202612090640-kxqp
+6a16e47 docs: say the formatter's form holds on the pinned toolchain
+acdfa5a fix: keep a partly staged file's working bytes through clippy
+3bd8164 test: tighten the name, flag value and shook search tests
+cda9e24 fix: count and name the files rustfmt refuses
+9e26945 fix: leave a partially staged file out of the formatter
+012de8c fix: format a staged file by its path so the config applies
+f74c13f docs: add the observed runs and the tests made to the round
+4e273de fix: keep test names out of the history flavour
+65da7ba fix: find git-shook in tests from the variable and the path only
+f4e0464 fix: remove the lockfile a dependency check created
+34867ed fix: format each staged file from its own text
+9bdbc7a docs: write the source changelist of what a run leaves
+1a14a79 chore: lock doc changelist 202612090640-kxqp
+8de16e6 docs: say what the fixers, the deny gate and test names leave
+6a48829 docs: write the doc changelist of what a run leaves
+7a8e6a3 docs: record what a run leaves in the tree as a topic
+c60c46b fix: keep the gate from writing or saying what it need not
+0608439 chore: close design round 202612090243-g8yx
+869defc chore: lock src changelist 202612090243-g8yx
+d49387e docs: say the git-shook arm fails where git-shook is missing
+4ff3434 docs: say what the refusal tests run and what the discovery needs
+35d256e docs: say the code that went in under the changelist commit
+7796a66 test: say in the version test that a version on the trunk has shipped
+b502937 test: fail the git-shook arm where git-shook is missing
+d667966 test: give the ignored arm the reason that is true
+355562a fix: keep a follow-up hook from saying it blocked something
+a597279 docs: bring the hook round changelist and rustdoc to the tree
+1a08532 test: run a refused commit through a real repository in both modes
+6b4e88c test: hold the branch of a generated hook writer that cannot read
+e724fe1 test: run the git-shook arm of the quiet test wherever it is run
+9315626 test: hold the recording of a registry finding in the findings file

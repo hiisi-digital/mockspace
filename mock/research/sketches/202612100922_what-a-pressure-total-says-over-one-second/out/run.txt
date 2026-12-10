@@ -1,0 +1,16 @@
+== part 1: the pressure files ==
+/proc/self/cgroup unified line: Some("0::/")
+system file /proc/pressure/cpu readable: true
+group file  /sys/fs/cgroup/cpu.pressure readable: false
+
+== part 2: the some total, eleven reads one second apart ==
+system: deltas us [784090, 622045, 384361, 543104, 382974, 594511, 508141, 213666, 273085, 452372]
+system: one-second means in percent ["78.41", "62.20", "38.44", "54.31", "38.30", "59.45", "50.81", "21.37", "27.31", "45.24"]
+system: zero deltas 0 of 10, smallest non-zero Some(213666), ever fell: false
+group: fewer than two totals read
+
+== part 3: the load average, the processors, a malformed text ==
+/proc/loadavg: Some("12.33 10.10 10.68 2/202 11742")
+processors this process may use: Some(4)
+a malformed pressure text reads as: None
+a well-formed text with a zero total reads as: Some(0)

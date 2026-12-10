@@ -35,7 +35,9 @@ pub struct EnvMeta {
     /// from it, as [`run_commit`] says. Empty when not in a git tree.
     /// Written to the run's `meta.json`, and the commit its summary rows carry.
     pub git_commit:   String,
-    /// Unix timestamp at run start (seconds since epoch).
+    /// Unix timestamp when the environment was collected (seconds since epoch),
+    /// which is the end of the cell: the orchestrator collects it as its result
+    /// is built, after the last timed pass.
     pub timestamp:    u64,
     /// Hardware counter frequency in Hz; used by the harness to convert
     /// raw counter ticks into nanoseconds.
@@ -47,6 +49,11 @@ pub struct EnvMeta {
     pub cpus_online: u64,
     /// One-minute load average at collection; `None` when unreadable.
     pub load_1m: Option<f64>,
+    /// The readings of the machine around the cell's timed passes, which the
+    /// orchestrator takes and puts here; `None` where the environment was
+    /// collected apart from a cell. The record's `observed`.
+    #[serde(default)]
+    pub observed: Option<crate::observe::Observed>,
 }
 
 /// The facts a machine class is derived from. Nothing in here identifies a
@@ -226,6 +233,7 @@ pub fn collect_env_meta() -> EnvMeta {
         git_commit:   run_commit(),
         timestamp:    collect_timestamp(),
         counter_freq: mockspace_bench_core::counter::counter_frequency(),
+        observed:     None,
     }
 }
 

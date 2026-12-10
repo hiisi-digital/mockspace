@@ -1,0 +1,18 @@
+== pressure ==
+some: Pressure { avg10: 21.02, avg60: 23.24, avg300: 23.73, total_us: 948852215 }
+full: Some(Pressure { avg10: 0.0, avg60: 0.0, avg300: 0.0, total_us: 0 })
+second read, total never goes down: true
+total delta between the two reads: 0 us
+an absent file reads as: Ok(true)
+an unsupported shape reads as: false
+
+== load average ==
+18.88 16.41 15.08 24/212 26661
+logical cpus: 4
+
+== cpu counters ==
+aggregate line has 10 numbers; user nice system idle iowait irq softirq steal: ["617089", "2593", "292743", "628883", "159407", "0", "5866", "5971"]
+
+== processes visible ==
+processes visible: 142
+compiler or linker names among them: []

@@ -23,6 +23,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::error::BenchError;
+use crate::quiet::{Quiet, QuietOverride};
 
 // ── Tier 1: TOML-loadable manifest (`mock/benches/bench.toml`) ──
 
@@ -60,6 +61,12 @@ pub struct BenchManifest {
     /// bench declares a `[bench.<name>.timing]` override.
     #[serde(default)]
     pub timing:      TimingSection,
+    /// What the benches need of the machine, `[quiet]`: the bounds on its
+    /// busyness and the names of the processes counted. Overridden, key by key,
+    /// by a bench's `quiet`, a sections-form member's own `[quiet]` and a
+    /// sweep's `quiet`. No bound ships.
+    #[serde(default)]
+    pub quiet:       QuietOverride,
     /// Opt-in generated documentation pass. Read by the docs
     /// regeneration path, which emits a `BENCHES.md` from the
     /// committed history when this is enabled.
@@ -279,6 +286,10 @@ pub struct BenchSection {
     /// the global `[timing]` section.
     #[serde(default)]
     pub timing:      Option<TimingOverride>,
+    /// Per-bench `quiet` override. Any key left out falls back to the level
+    /// above it, key by key as `timing` does.
+    #[serde(default)]
+    pub quiet:       Option<QuietOverride>,
     /// Optional differential-analysis config. When present, the
     /// findings report is normalised against a named baseline variant
     /// so the shared common cost (interpreter overhead, fixed sibling
@@ -352,9 +363,47 @@ pub struct TimingOverride {
     pub runs_per_pass:           Option<usize>,
     pub batch_size:              Option<usize>,
     pub harness_runs:            Option<usize>,
+    /// The cooldowns of [`TimingSection::cooldowns_ms`] for one bench or sweep,
+    /// each listed once.
+    #[serde(default, deserialize_with = "de_cooldowns_opt")]
     pub cooldowns_ms:            Option<Vec<u64>>,
     pub validation_seeds:        Option<usize>,
     pub determinism_check_seeds: Option<usize>,
+}
+
+/// Deserialize `cooldowns_ms`, refusing a value listed twice.
+///
+/// A worker process is told apart by its harness run, its pass and its
+/// cooldown, so a cooldown listed twice would give two worker processes the same
+/// three and merge them into one. Every level `cooldowns_ms` can be set at reads
+/// it through this, so the refusal is made when the configuration is read.
+fn de_cooldowns<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<u64>, D::Error> {
+    let list = Vec::<u64>::deserialize(d)?;
+    once_each(&list)?;
+    Ok(list)
+}
+
+/// [`de_cooldowns`] for a level where the key may be left out.
+fn de_cooldowns_opt<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Vec<u64>>, D::Error> {
+    let list = Option::<Vec<u64>>::deserialize(d)?;
+    if let Some(l) = &list {
+        once_each(l)?;
+    }
+    Ok(list)
+}
+
+/// The refusal of a cooldown listed twice, in the error type of the reader.
+fn once_each<E: serde::de::Error>(list: &[u64]) -> Result<(), E> {
+    for (i, c) in list.iter().enumerate() {
+        if list[.. i].contains(c) {
+            return Err(E::custom(format!(
+                "`cooldowns_ms` lists {c} more than once: a worker process is told apart by \
+                 its harness run, pass and cooldown, so a repeated cooldown would merge two \
+                 worker processes into one. List each cooldown once"
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// Deserialize `master_seed` from a TOML integer or a string
@@ -499,7 +548,11 @@ pub struct TimingSection {
     /// Cooldown durations injected between cohorts, in milliseconds.
     /// Each cooldown becomes a separate cohort in the cache; analysis
     /// uses the spread to detect thermal drift.
-    #[serde(default = "default_cooldowns")]
+    ///
+    /// A value listed twice is refused when the configuration is read, at this
+    /// level and at every other level `cooldowns_ms` can be set at: a worker
+    /// process is told apart by its harness run, pass and cooldown.
+    #[serde(default = "default_cooldowns", deserialize_with = "de_cooldowns")]
     pub cooldowns_ms:            Vec<u64>,
     /// Seeds every arm is validated over before timing. An arm whose
     /// single call is a training run cannot afford a hundred of them,
@@ -868,6 +921,10 @@ impl BenchManifest {
             cooldowns_ms: ov
                 .and_then(|t| t.cooldowns_ms.clone())
                 .unwrap_or_else(|| self.timing.cooldowns_ms.clone()),
+            quiet: Quiet::resolve(&match &section.quiet {
+                Some(q) => q.over(&self.quiet),
+                None => self.quiet.clone(),
+            }),
             may_differ: section.may_differ,
             required: section.required,
             threaded: section.threaded,
@@ -929,6 +986,9 @@ pub struct BenchConfig {
     pub harness_runs:       usize,
     /// Cooldown cohorts (milliseconds).
     pub cooldowns_ms:       Vec<u64>,
+    /// The bounds the bench declares on how busy the machine may be, and the
+    /// names of the processes counted, every level merged.
+    pub quiet:              Quiet,
     /// Cross-variant outputs may differ (from the manifest).
     pub may_differ:         bool,
     /// Validation failure fails the whole run (from the manifest).
@@ -1017,6 +1077,7 @@ impl Default for BenchConfig {
             batch_size:         default_batch(),
             harness_runs:       default_harness_runs(),
             cooldowns_ms:       default_cooldowns(),
+            quiet:              Quiet::default(),
             may_differ:         false,
             required:           false,
             threaded:           false,
@@ -1185,6 +1246,49 @@ mod tests {
         assert_eq!(c.harness_runs, 1, "override wins");
         assert_eq!(c.passes, 3, "global fills the gap");
     }
+
+    /// A worker process is told apart by harness run, pass and cooldown, so a
+    /// cooldown listed twice would give two worker processes the same three and
+    /// merge them. It is refused when the configuration is read, at the root and
+    /// at a bench of the flat form, and the refusal names the key and the value.
+    ///
+    /// Mutation that fails it: the refusal removed at either level, or applied
+    /// to the root only.
+    #[test]
+    fn a_repeated_cooldown_is_refused_at_every_level() {
+        let flat = |root: &str, bench: &str| {
+            format!(
+                "[timing]\n{root}\n[bench.b]\ntitle = \"B\"\nworkload = \"default\"\n\
+                 variants = [\"a\"]\nsizes = [64]\n[bench.b.timing]\n{bench}\n"
+            )
+        };
+        for (what, text) in [
+            ("the root", flat("cooldowns_ms = [0, 100, 0]", "")),
+            ("a bench", flat("", "cooldowns_ms = [5, 5]")),
+            (
+                "the root, repeated apart",
+                flat("cooldowns_ms = [100, 0, 600, 100]", ""),
+            ),
+        ] {
+            let err = toml::from_str::<BenchManifest>(&text)
+                .expect_err(&format!("{what}: a repeated cooldown must be refused"))
+                .to_string();
+            assert!(
+                err.contains("cooldowns_ms"),
+                "{what}: the refusal names the key: {err}"
+            );
+        }
+        // The control: the same lists with the repeat taken out load.
+        for text in [
+            flat("cooldowns_ms = [0, 100]", ""),
+            flat("", "cooldowns_ms = [5, 6]"),
+            flat("cooldowns_ms = []", ""),
+        ] {
+            toml::from_str::<BenchManifest>(&text).expect("distinct cooldowns load");
+        }
+    }
+
+    mod quiet;
 
     fn seeds(global: &str, per_bench: &str) -> Result<HarnessTuning, BenchError> {
         let text = format!(

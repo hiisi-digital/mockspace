@@ -1,0 +1,9 @@
+[package]
+name = "sketch-where-a-process-finds-its-group-s-pressure-file"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
