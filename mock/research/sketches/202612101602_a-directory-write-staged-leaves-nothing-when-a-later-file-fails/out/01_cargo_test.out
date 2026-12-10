@@ -1,4 +1,4 @@
-warning: unused config key `build.fingerprint` in `/home/user/.cargo/config.toml`
+warning: unused config key `build.fingerprint` in `<cargo-home>/config.toml`
      Locking 18 packages to latest compatible versions
    Compiling proc-macro2 v1.0.107
    Compiling quote v1.0.47
@@ -14,17 +14,17 @@ warning: unused config key `build.fingerprint` in `/home/user/.cargo/config.toml
    Compiling serde_spanned v0.6.9
    Compiling toml_edit v0.22.27
    Compiling toml v0.8.23
-   Compiling mockspace-manifest v0.0.2 (/home/user/.worktrees/edit-mockspace/mockspace-manifest)
-   Compiling mockspace-store v0.1.0 (/home/user/.worktrees/edit-mockspace/mock/crates/mockspace-store)
-   Compiling sketch-a-directory-write-staged-leaves-nothing-when-a-later-file-fails v0.0.0 (/home/user/.worktrees/edit-mockspace/mock/research/sketches/202612101602_a-directory-write-staged-leaves-nothing-when-a-later-file-fails)
+   Compiling mockspace-manifest v0.0.2 (mockspace-manifest)
+   Compiling mockspace-store v0.1.0 (mock/crates/mockspace-store)
+   Compiling sketch-a-directory-write-staged-leaves-nothing-when-a-later-file-fails v0.0.0 (mock/research/sketches/202612101602_a-directory-write-staged-leaves-nothing-when-a-later-file-fails)
     Finished `test` profile [unoptimized] target(s) in 13.58s
-     Running unittests src/lib.rs (/home/user/target/debug/deps/sketch_a_directory_write_staged_leaves_nothing_when_a_later_file_fails-aa0a385f7ca8c3bd)
+     Running unittests src/lib.rs (target/debug/deps/sketch_a_directory_write_staged_leaves_nothing_when_a_later_file_fails-aa0a385f7ca8c3bd)
 
 running 0 tests
 
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running tests/staged.rs (/home/user/target/debug/deps/staged-15f70f53569d1743)
+     Running tests/staged.rs (target/debug/deps/staged-15f70f53569d1743)
 
 running 4 tests
 test a_staged_write_leaves_every_file_as_it_was_when_a_later_one_cannot_be_written ... writing `/tmp/sketch-staged-staging-8824/missing/deeper/.sketch-tmp-8824-2`: No such file or directory (os error 2)

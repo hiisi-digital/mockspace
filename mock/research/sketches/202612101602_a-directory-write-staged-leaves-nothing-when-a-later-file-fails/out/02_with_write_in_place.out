@@ -1,14 +1,14 @@
-warning: unused config key `build.fingerprint` in `/home/user/.cargo/config.toml`
+warning: unused config key `build.fingerprint` in `<cargo-home>/config.toml`
     Blocking waiting for file lock on build directory
-   Compiling sketch-a-directory-write-staged-leaves-nothing-when-a-later-file-fails v0.0.0 (/home/user/.worktrees/edit-mockspace/mock/research/sketches/202612101602_a-directory-write-staged-leaves-nothing-when-a-later-file-fails)
+   Compiling sketch-a-directory-write-staged-leaves-nothing-when-a-later-file-fails v0.0.0 (mock/research/sketches/202612101602_a-directory-write-staged-leaves-nothing-when-a-later-file-fails)
     Finished `test` profile [unoptimized] target(s) in 1.51s
-     Running unittests src/lib.rs (/home/user/target/debug/deps/sketch_a_directory_write_staged_leaves_nothing_when_a_later_file_fails-4127daf8ac82ed56)
+     Running unittests src/lib.rs (target/debug/deps/sketch_a_directory_write_staged_leaves_nothing_when_a_later_file_fails-4127daf8ac82ed56)
 
 running 0 tests
 
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running tests/staged.rs (/home/user/target/debug/deps/staged-3938537e52c8fff0)
+     Running tests/staged.rs (target/debug/deps/staged-3938537e52c8fff0)
 
 running 4 tests
 test a_staged_write_leaves_every_file_as_it_was_when_a_later_one_cannot_be_written ... FAILED
