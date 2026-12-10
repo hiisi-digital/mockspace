@@ -1,0 +1,19 @@
+[package]
+name = "sketch-a-directory-write-staged-leaves-nothing-when-a-later-file-fails"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "MPL-2.0"
+description = "Sketch: a directory write that stages every file beside its target and renames them last, putting back what a failed rename had changed, leaves the earlier files as they were when a later one fails"
+
+# Its own workspace root, so neither `mock/` nor the repository root claims it.
+[workspace]
+
+[features]
+# Each of these breaks one guarantee on purpose, so the test that holds it is
+# shown failing. None is on by default.
+write_in_place = []
+skip_rollback = []
+
+[dependencies]
+mockspace-store = { path = "../../../crates/mockspace-store" }
