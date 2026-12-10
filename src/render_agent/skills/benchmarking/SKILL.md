@@ -63,13 +63,13 @@ What the framework already does, never re-rolled: per-arm release, fat LTO, one 
 - Root `{mock_dir}/benches/bench.toml`: `[timing]`, `[dispatch]`, `[build]`, `[workload.*]`, optional `[bench.<name>]`, and membership in `[benchspace]` (`members = ["**"]` default, `exclude = []`; globs or literal dirs, a literal must exist).
 - A bench's `bench.toml` has fields at top level: `title`, `workload`, `arms`, `points`, `master_seed`, `may_differ`, `required`, `threaded`, `baseline`, `floor`, `delta`, and a `timing` override (`passes`, `runs_per_pass`, `batch_size`, `harness_runs`, `cooldowns_ms`, `validation_seeds`, `determinism_check_seeds`). `[sweep.<name>]` overrides both.
 - Set `may_differ = false`, `required = true` unless stated otherwise. An expensive arm lowers the seed counts; zero is refused.
-- What a bench needs of the machine is `[quiet]` (root) or a `quiet` override of one bench: `cpu_pressure_max`, `processes_max`, `processes`, `load_1m_max` (start only), `wait_s` (default 0). A cell waits at the start for at most `wait_s`, then runs and carries its verdict (`met`, `unmet`, `unknown`, `undeclared`); it never refuses. The USAGE_GUIDE section on bench runs has the rest.
+- What a bench needs of the machine is `[quiet]` (root) or a `quiet` override of one bench: `cpu_pressure_max`, `processes_max`, `processes`, `wait_s` (default 0); `[sweep.<name>]` overrides it too. A cell waits at the start for at most `wait_s`, then runs and carries its verdict (`met`, `unmet`, `unknown`, `undeclared`); it never refuses. The USAGE_GUIDE section on bench runs has the rest.
 
 ## Deliverable
 
 - Each run lands in `results/<bench>/<sweep>_n<point>/<machine class>/<run>/` (`samples.csv`, `meta.json`, `report.md`, `summary.tsv`, hook output), run = `<UTC start>-<commit>`. Written once, tracked, never replaced; reruns sit beside it. Output anywhere else is refused by the lint `bench-results-live-in-the-harness-layout`.
 - The recorded commit is `-dirty` only when a file the arms build from differs.
-- `meta.json` is the cell's record: the readings under `observed`, the verdict under `quiet`, each arm's median and interval under `analysis`. `summary.tsv` is `# schema_v2` and is written only where the verdict is `met` or `undeclared`. A number quoted from a run is quoted with its verdict and its `workers`.
+- `meta.json` is the cell's record: identity, config, build, execution and analysis, the readings under `observed`, the verdict under `execution.quiet`, each arm's median and interval under `analysis`. `summary.tsv` is `# schema_v2`, every column a field of the record. A number quoted from a run is quoted with its verdict, its `workers` and its `level`.
 - A findings note in `{mock_dir}/research/`: what was measured, the numbers with run directory and profile, what it decides and what it does not. Quote the absolute delta, not only the ratio.
 
 A feasibility question is a sketch (the `sketching` skill); a question with both halves splits.
