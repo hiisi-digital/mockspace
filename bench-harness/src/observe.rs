@@ -222,10 +222,18 @@ pub struct Observed {
 }
 
 /// A reader of the machine: what a cell's readings are taken from, and the one
-/// a test replaces.
+/// a test replaces. The three values of a [`Reading`] are read apart, so the
+/// pressure total can be read beside a stamp of the clock and the slower scan
+/// of the processes outside the window.
 pub trait Machine {
-    /// One reading, counting the processes named in `list`.
-    fn reading(&self, list: &[String]) -> Reading;
+    /// The `some` total of the cpu pressure, in microseconds.
+    fn cpu_pressure_total_us(&self) -> Option<u64>;
+
+    /// The one-minute load average.
+    fn load_1m(&self) -> Option<f64>;
+
+    /// The processes named in `list` outside the driver's tree.
+    fn processes(&self, list: &[String]) -> Option<u64>;
 }
 
 /// A monotonic clock, in seconds from a point of its own.
@@ -235,19 +243,36 @@ pub trait Clock {
 }
 
 /// The window `body` runs in: a reading, `body`, a reading, with the clock
-/// stamped right after the first and right before the second, so the window is
-/// `body` and nothing else. `body` is where the timed worker processes run.
+/// stamped right after the first reading's pressure total and right before the
+/// second's, so the window is `body` and nothing else, and the growth of the
+/// pressure total is the growth over that window. `body` is where the timed
+/// worker processes run. The slower reads, the load and the scan of the
+/// processes, are taken outside the two pressure reads and stamps.
 pub fn observe<T>(
     machine: &dyn Machine,
     clock: &dyn Clock,
     list: &[String],
     body: impl FnOnce() -> T,
 ) -> (T, Observed) {
-    let start = machine.reading(list);
+    let start_processes = machine.processes(list);
+    let start_load = machine.load_1m();
+    let start_pressure = machine.cpu_pressure_total_us();
     let from = clock.seconds();
     let out = body();
     let to = clock.seconds();
-    let end = machine.reading(list);
+    let end_pressure = machine.cpu_pressure_total_us();
+    let end_load = machine.load_1m();
+    let end_processes = machine.processes(list);
+    let start = Reading {
+        cpu_pressure_total_us: start_pressure,
+        load_1m:               start_load,
+        processes:             start_processes,
+    };
+    let end = Reading {
+        cpu_pressure_total_us: end_pressure,
+        load_1m:               end_load,
+        processes:             end_processes,
+    };
     let window_s = to - from;
     let window_cpu_pressure = window_pressure(
         start.cpu_pressure_total_us,
@@ -268,22 +293,27 @@ pub fn observe<T>(
 pub struct LiveMachine;
 
 impl Machine for LiveMachine {
-    fn reading(&self, list: &[String]) -> Reading {
-        let list: Vec<&str> = list.iter().map(String::as_str).collect();
+    fn cpu_pressure_total_us(&self) -> Option<u64> {
         #[cfg(target_os = "linux")]
-        let (cpu_pressure_total_us, processes) = (
-            read_pressure(&LinuxProcfs),
-            read_processes(&LinuxProcfs, &list, std::process::id()),
-        );
+        return read_pressure(&LinuxProcfs);
         #[cfg(not(target_os = "linux"))]
-        let (cpu_pressure_total_us, processes) = {
-            let _ = &list;
-            (None, None)
-        };
-        Reading {
-            cpu_pressure_total_us,
-            load_1m: crate::env::load_1m(),
-            processes,
+        None
+    }
+
+    fn load_1m(&self) -> Option<f64> {
+        crate::env::load_1m()
+    }
+
+    fn processes(&self, list: &[String]) -> Option<u64> {
+        #[cfg(target_os = "linux")]
+        {
+            let list: Vec<&str> = list.iter().map(String::as_str).collect();
+            read_processes(&LinuxProcfs, &list, std::process::id())
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = list;
+            None
         }
     }
 }
@@ -312,8 +342,8 @@ mod seam_tests {
 
     use super::*;
 
-    /// The calls the seam makes, in order: a reading, a stamp of the clock, and
-    /// the work the window is made around.
+    /// The calls the seam makes, in order: the reads of the machine, the stamps
+    /// of the clock, and the work the window is made around.
     #[derive(Default)]
     struct Log(RefCell<Vec<String>>);
 
@@ -327,17 +357,27 @@ mod seam_tests {
         }
     }
 
-    /// A machine that gives the readings it is given, one for each call, and says
-    /// when it was asked.
+    /// A machine that gives the pressure totals it is given, one for each read,
+    /// a load of one and no process on the list, and says when it was asked.
     struct Scripted<'a> {
-        log:      &'a Log,
-        readings: RefCell<Vec<Reading>>,
+        log:       &'a Log,
+        pressures: RefCell<Vec<u64>>,
     }
 
     impl Machine for Scripted<'_> {
-        fn reading(&self, list: &[String]) -> Reading {
-            self.log.push(&format!("reading({})", list.join(",")));
-            self.readings.borrow_mut().remove(0)
+        fn cpu_pressure_total_us(&self) -> Option<u64> {
+            self.log.push("pressure");
+            Some(self.pressures.borrow_mut().remove(0))
+        }
+
+        fn load_1m(&self) -> Option<f64> {
+            self.log.push("load");
+            Some(1.0)
+        }
+
+        fn processes(&self, list: &[String]) -> Option<u64> {
+            self.log.push(&format!("processes({})", list.join(",")));
+            Some(0)
         }
     }
 
@@ -354,26 +394,20 @@ mod seam_tests {
         }
     }
 
-    fn pressure(total: u64) -> Reading {
-        Reading {
-            cpu_pressure_total_us: Some(total),
-            load_1m:               Some(1.0),
-            processes:             Some(0),
-        }
-    }
-
     /// The start reading comes before the work the timed worker processes are and
-    /// the end reading after it, and nothing of the work comes between a reading
-    /// and the stamp beside it.
+    /// the end reading after it, and the pressure total is read right beside the
+    /// stamp of the clock, the slower reads of the load and of the processes
+    /// outside the two.
     ///
     /// Mutation that fails it: a reading taken after the work begins or before
-    /// it ends, or both taken before it.
+    /// it ends, both taken before it, or a pressure read with another read
+    /// between it and its stamp.
     #[test]
     fn the_start_reading_is_taken_before_the_first_timed_worker_and_the_end_after_the_last() {
         let log = Log::default();
         let machine = Scripted {
-            log:      &log,
-            readings: RefCell::new(vec![pressure(10), pressure(20)]),
+            log:       &log,
+            pressures: RefCell::new(vec![10, 20]),
         };
         let clock = Stamps {
             log:   &log,
@@ -387,12 +421,16 @@ mod seam_tests {
         });
         assert_eq!(out, 7, "the work's own result comes back");
         assert_eq!(log.calls(), [
-            "reading(cargo,rustc)",
+            "processes(cargo,rustc)",
+            "load",
+            "pressure",
             "stamp",
             "worker 1",
             "worker 2",
             "stamp",
-            "reading(cargo,rustc)"
+            "pressure",
+            "load",
+            "processes(cargo,rustc)"
         ],);
         assert_eq!(
             observed.start.cpu_pressure_total_us,
@@ -416,8 +454,8 @@ mod seam_tests {
     fn window_s_is_the_clock_s_difference() {
         let log = Log::default();
         let machine = Scripted {
-            log:      &log,
-            readings: RefCell::new(vec![pressure(1_000_000), pressure(2_000_000)]),
+            log:       &log,
+            pressures: RefCell::new(vec![1_000_000, 2_000_000]),
         };
         let clock = Stamps {
             log:   &log,
@@ -428,8 +466,8 @@ mod seam_tests {
         assert_eq!(observed.window_cpu_pressure, Some(25.0));
         // A clock that did not move gives a zero window and no mean.
         let machine = Scripted {
-            log:      &log,
-            readings: RefCell::new(vec![pressure(1), pressure(2)]),
+            log:       &log,
+            pressures: RefCell::new(vec![1, 2]),
         };
         let clock = Stamps {
             log:   &log,
@@ -439,6 +477,58 @@ mod seam_tests {
         assert_eq!(
             (observed.window_s, observed.window_cpu_pressure),
             (0.0, None)
+        );
+    }
+
+    /// A machine and a clock that share one time, over which the pressure total
+    /// grows at a constant rate of a whole second a second, and in which a scan
+    /// of the processes takes ten seconds.
+    struct Shared {
+        now: std::cell::Cell<f64>,
+    }
+
+    impl Machine for Shared {
+        fn cpu_pressure_total_us(&self) -> Option<u64> {
+            Some((self.now.get() * 1_000_000.0) as u64)
+        }
+
+        fn load_1m(&self) -> Option<f64> {
+            None
+        }
+
+        fn processes(&self, _: &[String]) -> Option<u64> {
+            self.now.set(self.now.get() + 10.0);
+            Some(0)
+        }
+    }
+
+    impl Clock for Shared {
+        fn seconds(&self) -> f64 {
+            self.now.get()
+        }
+    }
+
+    /// The mean pressure divides the growth of the total over the window, so the
+    /// total is read where the window starts and where it ends and the slow scan
+    /// of the processes is outside both: with a total growing as fast as time
+    /// does, the mean is one hundred percent whatever the scan takes.
+    ///
+    /// Mutation that fails it: the pressure read before the scan of the start
+    /// reading or after the scan of the end reading, so that the growth spans
+    /// the scans and the window does not.
+    #[test]
+    fn the_window_is_what_the_pressure_mean_divides() {
+        let shared = Shared {
+            now: std::cell::Cell::new(100.0),
+        };
+        let (_, observed) = observe(&shared, &shared, &[], || {
+            shared.now.set(shared.now.get() + 4.0);
+        });
+        assert_eq!(observed.window_s, 4.0, "the work alone");
+        assert_eq!(
+            observed.window_cpu_pressure,
+            Some(100.0),
+            "the growth of the total over the window and nothing before or after it"
         );
     }
 
@@ -454,8 +544,16 @@ mod seam_tests {
         use crate::quiet::{Execution, Quiet, Verdict};
         struct Blind;
         impl Machine for Blind {
-            fn reading(&self, _: &[String]) -> Reading {
-                Reading::default()
+            fn cpu_pressure_total_us(&self) -> Option<u64> {
+                None
+            }
+
+            fn load_1m(&self) -> Option<f64> {
+                None
+            }
+
+            fn processes(&self, _: &[String]) -> Option<u64> {
+                None
             }
         }
         let log = Log::default();
