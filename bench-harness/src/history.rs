@@ -17,7 +17,8 @@
 //! from two to five worker processes the least and the greatest worker median,
 //! from six the median less and plus a bootstrap distance, and at one worker
 //! process the median itself. A run whose cell has no summary (one an
-//! `after_cell` hook failed) contributes no row. [`detect_regressions`] flags an entry whose lower bound
+//! `after_cell` hook failed, or whose machine was not quiet enough, `unmet` in
+//! its record) contributes no row. [`detect_regressions`] flags an entry whose lower bound
 //! lies above the median of the upper bounds of its last rows.
 
 use std::path::Path;
@@ -91,7 +92,8 @@ pub fn parse_summary(text: &str) -> Vec<HistoryEntry> {
 /// Every summary row of one cell on one machine class, across its runs, oldest
 /// run first. Runs on other machine classes are not read: a timing is compared
 /// only with timings taken on the same class of machine. A run with no summary
-/// (one an `after_cell` hook failed) contributes nothing.
+/// (one an `after_cell` hook failed, or whose machine was not quiet enough)
+/// contributes nothing.
 #[must_use]
 pub fn load_cell(
     results_root: &Path,

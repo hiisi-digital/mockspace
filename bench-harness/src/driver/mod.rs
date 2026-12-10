@@ -48,6 +48,7 @@ use crate::core::ByteDispatch;
 use crate::error::BenchError;
 use crate::history::{self, HistoryEntry};
 use crate::interval::Analysis;
+use crate::quiet::{Execution, Verdict};
 use crate::sample::BenchResult;
 use crate::spec::RoutineSpec;
 use crate::workload::Workload;
@@ -481,6 +482,8 @@ fn drive_parsed(spec: &DriverSpec, root: &Path, cli: &Cli) -> ExitCode {
     let mut required_failure = false;
     let mut hook_failure = false;
     let mut refused_failure = false;
+    // The declared bounds the machine gave nothing for, named once a run.
+    let mut unread_named: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     let total = configs.len();
     let started = Instant::now();
 
@@ -717,7 +720,19 @@ fn drive_parsed(spec: &DriverSpec, root: &Path, cli: &Cli) -> ExitCode {
             batches_per_worker(&config),
             config.master_seed,
         );
-        if let Err(e) = harness::write_run_with(&result, &dir, &run, Some(&analysis)) {
+        // How busy the machine was around the timed passes, against the bounds
+        // the bench declared: the verdict, worked out here and written into the
+        // record with the readings. It never refuses the cell, since it is known
+        // only after the measuring, and never changes the exit status.
+        let observed = result.env.observed.clone().unwrap_or_default();
+        let execution = Execution::of(&config.quiet, &observed);
+        if let Err(e) = harness::write_run_with(
+            &result,
+            &dir,
+            &run,
+            Some(&analysis),
+            Some((&config.quiet, &execution)),
+        ) {
             eprintln!("error: writing the run: {e}");
             return ExitCode::FAILURE;
         }
@@ -789,6 +804,18 @@ fn drive_parsed(spec: &DriverSpec, root: &Path, cli: &Cli) -> ExitCode {
                 regression:    history::flagged_for(&regressions, &e.variant),
             });
         }
+        for bound in execution.unread_bounds(&mut unread_named) {
+            eprintln!(
+                "  quiet: nothing was read for `{bound}`, so it is not compared; its checks \
+                 have no value"
+            );
+        }
+        if execution.verdict == Verdict::Unmet {
+            eprintln!(
+                "  quiet: {} was unmet: the machine was busier than the bench declared",
+                cell.name()
+            );
+        }
         if cell_failed {
             // A gated-out run must not become the next run's regression
             // baseline: only an accepted run carries a summary. The staged
@@ -796,6 +823,15 @@ fn drive_parsed(spec: &DriverSpec, root: &Path, cli: &Cli) -> ExitCode {
             // was failed.
             eprintln!(
                 "  summary withheld for {}: after_cell returned Fail",
+                cell.name()
+            );
+        } else if !execution.verdict.writes_row(cell_failed) {
+            // An `unmet` cell is withheld as a failed one is, for the same
+            // reason: a run taken on a machine busier than the bench declared
+            // must not become the next run's baseline. Its record keeps the
+            // readings, the verdict and each arm's numbers.
+            eprintln!(
+                "  summary withheld for {}: the machine was not quiet enough",
                 cell.name()
             );
         } else if let Err(e) = harness::write_new(

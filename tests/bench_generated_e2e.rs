@@ -275,6 +275,49 @@ master_seed = 7
         record.get("analysis").is_some() && record["cpus_online"].is_u64(),
         "the keys of today stand beside the group: {meta}"
     );
+
+    // Every key of the group of the machine is in a real run's record: two
+    // readings of three keys each, the window, and the bounds and the verdict. No
+    // bound is declared by default, so the verdict is `undeclared` with no check
+    // and the list is the default one.
+    let observed = &record["observed"];
+    for side in ["start", "end"] {
+        for key in ["cpu_pressure_total_us", "load_1m", "processes"] {
+            assert!(
+                observed[side].get(key).is_some(),
+                "observed.{side}.{key}: {meta}"
+            );
+        }
+    }
+    assert!(
+        observed["window_s"].as_f64().is_some_and(|w| w > 0.0),
+        "{meta}"
+    );
+    assert!(observed.get("window_cpu_pressure").is_some(), "{meta}");
+    let quiet = &record["config"]["quiet"];
+    assert!(
+        quiet["cpu_pressure_max"].is_null() && quiet["processes_max"].is_null(),
+        "{meta}"
+    );
+    assert_eq!(
+        quiet["processes"],
+        serde_json::json!(["cargo", "rustc"]),
+        "{meta}"
+    );
+    assert_eq!(
+        record["execution"]["quiet"]["verdict"], "undeclared",
+        "{meta}"
+    );
+    assert_eq!(
+        record["execution"]["quiet"]["checks"],
+        serde_json::json!([]),
+        "{meta}"
+    );
+    #[cfg(target_os = "linux")]
+    assert!(
+        observed["start"]["processes"].is_u64() && observed["end"]["processes"].is_u64(),
+        "the processes `/proc` lists are counted on Linux: {meta}"
+    );
     assert!(
         !bench_dir.join("history").exists(),
         "no ledger is written beside the runs"
@@ -297,6 +340,110 @@ master_seed = 7
     assert!(runs[1].join("summary.tsv").is_file(), "{:?}", runs[1]);
     let index = std::fs::read_to_string(bench_dir.join("results/INDEX.md")).unwrap();
     assert!(index.contains("2 run(s)"), "{index}");
+
+    // an_unmet_cell_writes_its_record_and_no_row: a bench that declares no process
+    // of the list may run outside the driver's own tree, on a machine where the
+    // test keeps one running outside it, writes its record with the verdict
+    // `unmet` and no row, its report and its record promoted, the exit status
+    // success, and the index counts and links the run.
+    #[cfg(target_os = "linux")]
+    {
+        struct Reap(std::process::Child);
+        impl Drop for Reap {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+        // The test's own child, named `sleep`, a sibling of the driver's tree.
+        let _busy = Reap(
+            std::process::Command::new("sleep")
+                .arg("600")
+                .spawn()
+                .expect("a process to keep running"),
+        );
+        write(
+            &bench_dir.join("busy").join("bench.toml"),
+            r#"
+title = "Plus one"
+workload = "default"
+arms = ["plusone"]
+points = [64]
+master_seed = 7
+
+[quiet]
+processes_max = 0
+processes = ["sleep"]
+"#,
+        );
+        write(
+            &bench_dir
+                .join("busy")
+                .join("arms")
+                .join("plusone")
+                .join("src")
+                .join("lib.rs"),
+            &ARM_LIB.replace("OUTPUT_SIZE", "8"),
+        );
+        // the_exit_status_does_not_change_with_the_verdict: this run's only
+        // finding is an unmet cell, and it exits as a run with none does.
+        let code = mockspace::bench::cmd(&cfg, &["run", "busy"]);
+        assert_eq!(
+            format!("{code:?}"),
+            format!("{:?}", std::process::ExitCode::SUCCESS),
+            "the verdict does not change the exit status"
+        );
+        let busy = runs_of(&bench_dir, "busy");
+        assert_eq!(busy.len(), 1, "{busy:?}");
+        for file in ["samples.csv", "meta.json", "report.md", "hook-marker.txt"] {
+            assert!(
+                busy[0].join(file).is_file(),
+                "an unmet cell still promotes {file}"
+            );
+        }
+        assert!(
+            !busy[0].join("summary.tsv").exists(),
+            "an unmet cell writes no row"
+        );
+        let rec: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(busy[0].join("meta.json")).unwrap())
+                .unwrap();
+        assert_eq!(rec["execution"]["quiet"]["verdict"], "unmet", "{rec}");
+        assert_eq!(
+            rec["config"]["quiet"]["processes"],
+            serde_json::json!(["sleep"]),
+            "{rec}"
+        );
+        let checks = rec["execution"]["quiet"]["checks"]
+            .as_array()
+            .expect("checks");
+        assert_eq!(checks.len(), 2, "{rec}");
+        assert!(
+            checks
+                .iter()
+                .any(|c| c["reading"] == "start" && c["value"].as_f64().is_some_and(|v| v >= 1.0)),
+            "the running process was counted at the start: {rec}"
+        );
+        assert!(
+            rec["analysis"]["plusone"]["warm"]["median_ns"].is_number(),
+            "the arm's numbers stay: {rec}"
+        );
+        let index = std::fs::read_to_string(bench_dir.join("results/INDEX.md")).unwrap();
+        let section = index
+            .split("## busy/")
+            .nth(1)
+            .expect("the cell has a heading");
+        let section = section.split("\n## ").next().unwrap();
+        assert!(
+            section.contains("1 run(s)"),
+            "the unmet run is counted: {section}"
+        );
+        assert!(section.contains("report.md"), "and linked: {section}");
+        assert!(
+            !section.contains("Latest:"),
+            "no row, so no table: {section}"
+        );
+    }
 
     // nothing wrote into the consumer's source area
     assert!(

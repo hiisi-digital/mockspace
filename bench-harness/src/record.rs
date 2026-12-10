@@ -14,6 +14,8 @@ use serde::Serialize;
 
 use crate::env::EnvMeta;
 use crate::interval::Analysis;
+use crate::observe::Observed;
+use crate::quiet::{Execution, Quiet};
 
 /// The name the record gives the framework that wrote it.
 pub const FRAMEWORK: &str = "mockspace-bench-harness";
@@ -41,6 +43,27 @@ pub struct Record<'a> {
     /// holds the group whole or leaves it out.
     #[serde(skip_serializing_if = "Option::is_none")]
     analysis:      Option<&'a Analysis>,
+    /// The readings of the machine around the timed passes. A record holds this,
+    /// `config.quiet` and `execution.quiet` together or none of the three.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    observed:      Option<&'a Observed>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    config:        Option<ConfigGroup<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    execution:     Option<ExecutionGroup<'a>>,
+}
+
+/// The record's `config`: what the cell was configured to, so far the bounds
+/// on the machine as resolved for it.
+#[derive(Debug, Serialize)]
+struct ConfigGroup<'a> {
+    quiet: &'a Quiet,
+}
+
+/// The record's `execution`: what happened, so far the verdict on the machine.
+#[derive(Debug, Serialize)]
+struct ExecutionGroup<'a> {
+    quiet: &'a Execution,
 }
 
 impl<'a> Record<'a> {
@@ -63,7 +86,32 @@ impl<'a> Record<'a> {
             load_1m: meta.load_1m,
             build_profile,
             analysis: None,
+            observed: None,
+            config: None,
+            execution: None,
         }
+    }
+
+    /// The record with the readings of the machine, the bounds the bench
+    /// declared and the verdict, as the three keys `observed`, `config.quiet` and
+    /// `execution.quiet`. They are one group: where either the readings or the
+    /// bounds and the verdict are missing, none of the three is written.
+    #[must_use]
+    pub fn with_quiet(
+        mut self,
+        observed: Option<&'a Observed>,
+        quiet: Option<(&'a Quiet, &'a Execution)>,
+    ) -> Self {
+        if let (Some(observed), Some((quiet, execution))) = (observed, quiet) {
+            self.observed = Some(observed);
+            self.config = Some(ConfigGroup {
+                quiet,
+            });
+            self.execution = Some(ExecutionGroup {
+                quiet: execution,
+            });
+        }
+        self
     }
 
     /// The record with each arm's numbers in it, as the group `analysis`.
@@ -86,15 +134,16 @@ mod tests {
 
     fn full() -> EnvMeta {
         EnvMeta {
-            cpu:           "Some CPU \"quoted\" \\ model".into(),
-            os:            "Linux 6.1".into(),
-            rustc:         "rustc 1.90.0".into(),
-            git_commit:    "abc1234-dirty".into(),
-            timestamp:     1_765_000_000,
-            counter_freq:  24_000_000,
+            cpu: "Some CPU \"quoted\" \\ model".into(),
+            os: "Linux 6.1".into(),
+            rustc: "rustc 1.90.0".into(),
+            git_commit: "abc1234-dirty".into(),
+            timestamp: 1_765_000_000,
+            counter_freq: 24_000_000,
             machine_class: "linux-x86_64-c4-container-intel".into(),
-            cpus_online:   4,
-            load_1m:       Some(0.52),
+            cpus_online: 4,
+            load_1m: Some(0.52),
+            ..EnvMeta::default()
         }
     }
 
@@ -242,5 +291,87 @@ mod tests {
             !none.contains("analysis"),
             "a record without the group has none of it: {none}"
         );
+    }
+
+    /// The group `observed`, `config.quiet` and `execution.quiet` is written whole
+    /// or not at all: every key of it present, `null` for a value not read, and
+    /// none of the three where either the readings or the bounds and the verdict
+    /// are missing.
+    ///
+    /// Mutation that fails it: a key of a reading left out, a value not read left
+    /// out in place of `null`, or one of the three written without the others.
+    #[test]
+    fn the_machine_group_is_whole_or_absent() {
+        use crate::observe::Reading;
+        let observed = Observed {
+            start:               Reading {
+                cpu_pressure_total_us: Some(100),
+                load_1m:               None,
+                processes:             Some(0),
+            },
+            end:                 Reading::default(),
+            window_s:            2.5,
+            window_cpu_pressure: None,
+        };
+        let quiet = Quiet {
+            cpu_pressure_max: Some(10.0),
+            ..Quiet::default()
+        };
+        let execution = Execution::of(&quiet, &observed);
+        let meta = EnvMeta::default();
+        let json = Record::of(&meta, "r", None)
+            .with_quiet(Some(&observed), Some((&quiet, &execution)))
+            .to_json();
+        let v: serde_json::Value = serde_json::from_str(&json).expect(&json);
+        let keys = |x: &serde_json::Value| {
+            let mut k: Vec<String> = x.as_object().expect("an object").keys().cloned().collect();
+            k.sort();
+            k
+        };
+        assert_eq!(
+            keys(&v["observed"]),
+            ["end", "start", "window_cpu_pressure", "window_s"],
+            "{json}"
+        );
+        for side in ["start", "end"] {
+            assert_eq!(
+                keys(&v["observed"][side]),
+                ["cpu_pressure_total_us", "load_1m", "processes"],
+                "{side}: {json}"
+            );
+        }
+        assert_eq!(v["observed"]["start"]["cpu_pressure_total_us"], 100);
+        assert_eq!(v["observed"]["start"]["processes"], 0, "zero is a value");
+        assert!(v["observed"]["start"]["load_1m"].is_null(), "{json}");
+        assert!(v["observed"]["end"]["processes"].is_null(), "{json}");
+        assert_eq!(v["observed"]["window_s"], 2.5);
+        assert!(v["observed"]["window_cpu_pressure"].is_null(), "{json}");
+        assert_eq!(
+            keys(&v["config"]["quiet"]),
+            ["cpu_pressure_max", "processes", "processes_max"],
+            "{json}"
+        );
+        assert_eq!(v["config"]["quiet"]["cpu_pressure_max"], 10.0);
+        assert!(v["config"]["quiet"]["processes_max"].is_null(), "{json}");
+        assert_eq!(v["config"]["quiet"]["processes"][1], "rustc");
+        assert_eq!(
+            keys(&v["execution"]["quiet"]),
+            ["checks", "verdict"],
+            "{json}"
+        );
+        assert_eq!(v["execution"]["quiet"]["verdict"], "unknown");
+        assert_eq!(v["execution"]["quiet"]["checks"][0]["reading"], "window");
+        assert!(
+            v["execution"]["quiet"]["checks"][0]["value"].is_null(),
+            "{json}"
+        );
+
+        // Either half missing: none of the three keys.
+        for (o, q) in [(None, Some((&quiet, &execution))), (Some(&observed), None), (None, None)] {
+            let json = Record::of(&meta, "r", None).with_quiet(o, q).to_json();
+            for key in ["observed", "\"config\"", "\"execution\""] {
+                assert!(!json.contains(key), "{key} written alone: {json}");
+            }
+        }
     }
 }

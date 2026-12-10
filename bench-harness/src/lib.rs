@@ -60,6 +60,7 @@ pub mod meta_report;
 pub mod observe;
 pub mod perf;
 pub mod quality;
+pub mod quiet;
 pub mod record;
 pub mod report;
 pub mod sample;

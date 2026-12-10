@@ -14,6 +14,8 @@
 
 use std::io;
 
+use serde::{Deserialize, Serialize};
+
 /// The files of `/proc` a reading is made from. A test implements it with the
 /// text it wants the machine to give.
 pub trait Procfs {
@@ -184,6 +186,298 @@ impl Procfs for LinuxProcfs {
         Ok(std::fs::read_dir("/proc")?
             .filter_map(|e| e.ok()?.file_name().to_str()?.parse().ok())
             .collect())
+    }
+}
+
+/// One reading of the machine. A value the harness did not read is `None`, and
+/// zero is a value.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Reading {
+    /// The `some` total of `/proc/pressure/cpu`, in microseconds.
+    pub cpu_pressure_total_us: Option<u64>,
+    /// The one-minute load average.
+    pub load_1m:               Option<f64>,
+    /// The processes on the list outside the driver's tree.
+    pub processes:             Option<u64>,
+}
+
+/// What a cell's timed passes were taken in: a reading before the first timed
+/// worker process starts, one after the last returns, and the window between.
+/// These are the record's `observed`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Observed {
+    /// The reading taken right before the first timed worker process.
+    pub start:               Reading,
+    /// The reading taken right after the last timed worker process returned.
+    pub end:                 Reading,
+    /// The seconds between the two, from a monotonic clock.
+    pub window_s:            f64,
+    /// The mean pressure over the window, in percent, see [`window_pressure`].
+    pub window_cpu_pressure: Option<f64>,
+}
+
+/// A reader of the machine: what a cell's readings are taken from, and the one
+/// a test replaces.
+pub trait Machine {
+    /// One reading, counting the processes named in `list`.
+    fn reading(&self, list: &[String]) -> Reading;
+}
+
+/// A monotonic clock, in seconds from a point of its own.
+pub trait Clock {
+    /// The seconds now.
+    fn seconds(&self) -> f64;
+}
+
+/// The window `body` runs in: a reading, `body`, a reading, with the clock
+/// stamped right after the first and right before the second, so the window is
+/// `body` and nothing else. `body` is where the timed worker processes run.
+pub fn observe<T>(
+    machine: &dyn Machine,
+    clock: &dyn Clock,
+    list: &[String],
+    body: impl FnOnce() -> T,
+) -> (T, Observed) {
+    let start = machine.reading(list);
+    let from = clock.seconds();
+    let out = body();
+    let to = clock.seconds();
+    let end = machine.reading(list);
+    let window_s = to - from;
+    let window_cpu_pressure = window_pressure(
+        start.cpu_pressure_total_us,
+        end.cpu_pressure_total_us,
+        window_s,
+    );
+    (out, Observed {
+        start,
+        end,
+        window_s,
+        window_cpu_pressure,
+    })
+}
+
+/// The machine this process runs on: the pressure and the processes are read on
+/// Linux only, the load as `env` reads it.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct LiveMachine;
+
+impl Machine for LiveMachine {
+    fn reading(&self, list: &[String]) -> Reading {
+        let list: Vec<&str> = list.iter().map(String::as_str).collect();
+        #[cfg(target_os = "linux")]
+        let (cpu_pressure_total_us, processes) = (
+            read_pressure(&LinuxProcfs),
+            read_processes(&LinuxProcfs, &list, std::process::id()),
+        );
+        #[cfg(not(target_os = "linux"))]
+        let (cpu_pressure_total_us, processes) = {
+            let _ = &list;
+            (None, None)
+        };
+        Reading {
+            cpu_pressure_total_us,
+            load_1m: crate::env::load_1m(),
+            processes,
+        }
+    }
+}
+
+/// The monotonic clock of this process, from [`std::time::Instant`].
+#[derive(Clone, Copy, Debug)]
+pub struct MonotonicClock(std::time::Instant);
+
+impl MonotonicClock {
+    /// A clock that reads zero now.
+    #[must_use]
+    pub fn start() -> Self {
+        Self(std::time::Instant::now())
+    }
+}
+
+impl Clock for MonotonicClock {
+    fn seconds(&self) -> f64 {
+        self.0.elapsed().as_secs_f64()
+    }
+}
+
+#[cfg(test)]
+mod seam_tests {
+    use std::cell::RefCell;
+
+    use super::*;
+
+    /// The calls the seam makes, in order: a reading, a stamp of the clock, and
+    /// the work the window is made around.
+    #[derive(Default)]
+    struct Log(RefCell<Vec<String>>);
+
+    impl Log {
+        fn push(&self, what: &str) {
+            self.0.borrow_mut().push(what.to_string());
+        }
+
+        fn calls(&self) -> Vec<String> {
+            self.0.borrow().clone()
+        }
+    }
+
+    /// A machine that gives the readings it is given, one for each call, and says
+    /// when it was asked.
+    struct Scripted<'a> {
+        log:      &'a Log,
+        readings: RefCell<Vec<Reading>>,
+    }
+
+    impl Machine for Scripted<'_> {
+        fn reading(&self, list: &[String]) -> Reading {
+            self.log.push(&format!("reading({})", list.join(",")));
+            self.readings.borrow_mut().remove(0)
+        }
+    }
+
+    /// A clock that reads the times it is given, one for each stamp.
+    struct Stamps<'a> {
+        log:   &'a Log,
+        times: RefCell<Vec<f64>>,
+    }
+
+    impl Clock for Stamps<'_> {
+        fn seconds(&self) -> f64 {
+            self.log.push("stamp");
+            self.times.borrow_mut().remove(0)
+        }
+    }
+
+    fn pressure(total: u64) -> Reading {
+        Reading {
+            cpu_pressure_total_us: Some(total),
+            load_1m:               Some(1.0),
+            processes:             Some(0),
+        }
+    }
+
+    /// The start reading comes before the work the timed worker processes are and
+    /// the end reading after it, and nothing of the work comes between a reading
+    /// and the stamp beside it.
+    ///
+    /// Mutation that fails it: a reading taken after the work begins or before
+    /// it ends, or both taken before it.
+    #[test]
+    fn the_start_reading_is_taken_before_the_first_timed_worker_and_the_end_after_the_last() {
+        let log = Log::default();
+        let machine = Scripted {
+            log:      &log,
+            readings: RefCell::new(vec![pressure(10), pressure(20)]),
+        };
+        let clock = Stamps {
+            log:   &log,
+            times: RefCell::new(vec![5.0, 6.0]),
+        };
+        let list = vec!["cargo".to_string(), "rustc".to_string()];
+        let (out, observed) = observe(&machine, &clock, &list, || {
+            log.push("worker 1");
+            log.push("worker 2");
+            7
+        });
+        assert_eq!(out, 7, "the work's own result comes back");
+        assert_eq!(log.calls(), [
+            "reading(cargo,rustc)",
+            "stamp",
+            "worker 1",
+            "worker 2",
+            "stamp",
+            "reading(cargo,rustc)"
+        ],);
+        assert_eq!(
+            observed.start.cpu_pressure_total_us,
+            Some(10),
+            "the first reading is the start"
+        );
+        assert_eq!(
+            observed.end.cpu_pressure_total_us,
+            Some(20),
+            "the second is the end"
+        );
+    }
+
+    /// The window is the clock's difference between its two stamps, and the mean
+    /// pressure is worked out over it: 1 second of growth over a 4 second window
+    /// is 25 percent.
+    ///
+    /// Mutation that fails it: the window taken from the wall clock, from the
+    /// readings, or the end stamp minus nothing.
+    #[test]
+    fn window_s_is_the_clock_s_difference() {
+        let log = Log::default();
+        let machine = Scripted {
+            log:      &log,
+            readings: RefCell::new(vec![pressure(1_000_000), pressure(2_000_000)]),
+        };
+        let clock = Stamps {
+            log:   &log,
+            times: RefCell::new(vec![100.25, 104.25]),
+        };
+        let (_, observed) = observe(&machine, &clock, &[], || ());
+        assert_eq!(observed.window_s, 4.0);
+        assert_eq!(observed.window_cpu_pressure, Some(25.0));
+        // A clock that did not move gives a zero window and no mean.
+        let machine = Scripted {
+            log:      &log,
+            readings: RefCell::new(vec![pressure(1), pressure(2)]),
+        };
+        let clock = Stamps {
+            log:   &log,
+            times: RefCell::new(vec![3.0, 3.0]),
+        };
+        let (_, observed) = observe(&machine, &clock, &[], || ());
+        assert_eq!(
+            (observed.window_s, observed.window_cpu_pressure),
+            (0.0, None)
+        );
+    }
+
+    /// A cell on a machine that reads nothing is `unknown` where bounds are
+    /// declared, and its row is written: the readings are all `None`, every check
+    /// has no value, and the cell's row is projected as it is until what an
+    /// `unknown` cell projects is decided.
+    ///
+    /// Mutation that fails it: an unread machine giving `met` or `unmet`, or a
+    /// cell with that verdict withholding its row.
+    #[test]
+    fn an_unknown_cell_writes_its_row() {
+        use crate::quiet::{Execution, Quiet, Verdict};
+        struct Blind;
+        impl Machine for Blind {
+            fn reading(&self, _: &[String]) -> Reading {
+                Reading::default()
+            }
+        }
+        let log = Log::default();
+        let clock = Stamps {
+            log:   &log,
+            times: RefCell::new(vec![0.0, 2.0]),
+        };
+        let (_, observed) = observe(&Blind, &clock, &[], || ());
+        assert_eq!(observed.start, Reading::default());
+        assert_eq!(observed.window_cpu_pressure, None);
+        let quiet = Quiet {
+            cpu_pressure_max: Some(10.0),
+            processes_max: Some(0),
+            ..Quiet::default()
+        };
+        let execution = Execution::of(&quiet, &observed);
+        assert_eq!(execution.verdict, Verdict::Unknown);
+        assert!(
+            execution.verdict.writes_row(false),
+            "an unknown cell writes its row"
+        );
+        assert_eq!(execution.checks.len(), 3);
+        assert!(execution.checks.iter().all(|c| c.value.is_none()));
+        // With no bound declared the same blind machine gives `undeclared`.
+        let none = Execution::of(&Quiet::default(), &observed);
+        assert_eq!(none.verdict, Verdict::Undeclared);
+        assert!(none.verdict.writes_row(false));
     }
 }
 

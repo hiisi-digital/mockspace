@@ -40,6 +40,11 @@ pub(super) fn fmt_ns(ns: f64) -> String {
 /// standing because the rows are read back from the runs that hold them. Per
 /// cell and machine class: the latest run with a summary, its rows, how many
 /// runs there are, and a link to every run's report.
+///
+/// A run with no summary is counted and linked all the same: one whose
+/// `after_cell` hook failed, and one whose machine was not quiet enough
+/// (`unmet` in its record), which keeps its readings, its verdict and each
+/// arm's numbers and writes no row. The table is the newest run's that has one.
 pub(super) fn write_index(root: &Path) -> Result<(), BenchError> {
     if !root.exists() {
         return Ok(());
@@ -74,14 +79,21 @@ fn render_index(root: &Path) -> String {
             Some((r, crate::history::parse_summary(&text)))
         });
         if let Some((r, rows)) = latest {
-            let best = rows.iter().map(|e| e.median_ns).fold(f64::INFINITY, f64::min);
+            let best = rows
+                .iter()
+                .map(|e| e.median_ns)
+                .fold(f64::INFINITY, f64::min);
             md.push_str(&format!(
                 "Latest: `{}`\n\n| variant | median | vs best |\n|---|---|---|\n",
                 r.run
             ));
             for e in &rows {
                 let ratio = if best > 0.0 { e.median_ns / best } else { 1.0 };
-                md.push_str(&format!("| {} | {} | {ratio:.2}x |\n", e.variant, fmt_ns(e.median_ns)));
+                md.push_str(&format!(
+                    "| {} | {} | {ratio:.2}x |\n",
+                    e.variant,
+                    fmt_ns(e.median_ns)
+                ));
             }
             md.push('\n');
         }
@@ -107,15 +119,17 @@ mod tests {
     const M: &str = "linux-x86_64-c4-bare-amd";
 
     fn temp_root(tag: &str) -> std::path::PathBuf {
-        let root =
-            mockspace_manifest::scratch::held();
+        let root = mockspace_manifest::scratch::held();
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         root
     }
 
     fn run(root: &Path, machine: &str, run: &str, median: f64, summary: bool) {
-        let cell = layout::Cell { sweep: "hash".into(), n: 64 };
+        let cell = layout::Cell {
+            sweep: "hash".into(),
+            n:     64,
+        };
         let dir = root.join(layout::run_rel("hash", &cell, machine, run));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join(layout::REPORT_FILE), "# f\n").unwrap();
@@ -131,7 +145,11 @@ mod tests {
                 ci_lo_ns:   median,
                 ci_hi_ns:   median,
             };
-            std::fs::write(dir.join(layout::SUMMARY_FILE), crate::history::render_summary(&[e])).unwrap();
+            std::fs::write(
+                dir.join(layout::SUMMARY_FILE),
+                crate::history::render_summary(&[e]),
+            )
+            .unwrap();
         }
     }
 
@@ -140,15 +158,30 @@ mod tests {
         let root = temp_root("write");
         run(&root, M, "20261114T000000Z-a", 10.0, true);
         run(&root, M, "20261115T000000Z-b", 12.0, true);
-        run(&root, "macos-aarch64-c8-bare-apple", "20261115T000000Z-b", 7.0, true);
+        run(
+            &root,
+            "macos-aarch64-c8-bare-apple",
+            "20261115T000000Z-b",
+            7.0,
+            true,
+        );
         write_index(&root).unwrap();
         let md = std::fs::read_to_string(root.join("INDEX.md")).unwrap();
         assert!(md.contains("## hash/hash_n64"), "{md}");
         assert!(md.contains(&format!("### {M}, 2 run(s)")), "{md}");
         assert!(md.contains("Latest: `20261115T000000Z-b`"), "{md}");
-        assert!(md.contains("| fnv1a | 12 ns |"), "the latest run's row, not the older one:\n{md}");
-        assert!(md.contains("| fnv1a | 7 ns |"), "the other machine's run:\n{md}");
-        assert!(md.contains(&format!("hash/hash_n64/{M}/20261114T000000Z-a/report.md")), "{md}");
+        assert!(
+            md.contains("| fnv1a | 12 ns |"),
+            "the latest run's row, not the older one:\n{md}"
+        );
+        assert!(
+            md.contains("| fnv1a | 7 ns |"),
+            "the other machine's run:\n{md}"
+        );
+        assert!(
+            md.contains(&format!("hash/hash_n64/{M}/20261114T000000Z-a/report.md")),
+            "{md}"
+        );
         std::fs::remove_dir_all(&root).ok();
     }
 
@@ -165,6 +198,51 @@ mod tests {
         assert!(md.contains("Latest: `20261114T000000Z-a`"), "{md}");
         assert!(md.contains("| fnv1a | 10 ns |"), "{md}");
         assert!(!md.contains("99 ns"), "{md}");
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// A run whose machine was not quiet enough writes its record and its report
+    /// and no row, as a cell whose hook failed does. The index counts it among the
+    /// cell's runs and links its report, and takes its table of the latest run
+    /// from the newest run that has a row.
+    ///
+    /// Mutation that fails it: an unmet run left out of the count or its links, or
+    /// its (absent) rows making the table empty.
+    #[test]
+    fn the_index_counts_and_links_an_unmet_run_and_takes_its_table_from_the_newest_row() {
+        let root = temp_root("unmet");
+        run(&root, M, "20261114T000000Z-a", 10.0, true);
+        run(&root, M, "20261115T000000Z-b", 12.0, true);
+        // The newest run: a record and a report, no summary.
+        run(&root, M, "20261116T000000Z-c", 99.0, false);
+        let cell = layout::Cell {
+            sweep: "hash".into(),
+            n:     64,
+        };
+        let dir = root.join(layout::run_rel("hash", &cell, M, "20261116T000000Z-c"));
+        std::fs::write(
+            dir.join(layout::META_FILE),
+            "{\"execution\":{\"quiet\":{\"verdict\":\"unmet\"}}}",
+        )
+        .unwrap();
+        write_index(&root).unwrap();
+        let md = std::fs::read_to_string(root.join("INDEX.md")).unwrap();
+        assert!(
+            md.contains(&format!("### {M}, 3 run(s)")),
+            "the unmet run is counted: {md}"
+        );
+        assert!(
+            md.contains("Latest: `20261115T000000Z-b`"),
+            "the newest run with a row: {md}"
+        );
+        assert!(md.contains("| fnv1a | 12 ns |"), "{md}");
+        assert!(!md.contains("99 ns"), "{md}");
+        for r in ["20261114T000000Z-a", "20261115T000000Z-b", "20261116T000000Z-c"] {
+            assert!(
+                md.contains(&format!("hash/hash_n64/{M}/{r}/report.md")),
+                "{r} is linked: {md}"
+            );
+        }
         std::fs::remove_dir_all(&root).ok();
     }
 
