@@ -1,0 +1,9 @@
+[package]
+name = "sketch-what-a-pressure-total-says-over-one-second"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
