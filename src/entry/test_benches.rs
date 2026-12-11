@@ -56,7 +56,7 @@ const BUILD_LOCKFILE: &str = "Cargo.lock";
 
 /// What the digest is made of, bumped when that changes so a record kept under
 /// the old makeup never equals one taken under the new.
-const SCHEME: &str = "1";
+const SCHEME: &str = "2";
 
 /// A manifest or source `mock bench` generates under `target/`, which no file
 /// listing sees.
@@ -140,6 +140,8 @@ fn label(repo_root: &Path, f: &Path) -> String {
 ///   transitively, the generated arm manifests and the support crates among
 ///   them (a workspace-inherited path included), wherever in the repository
 ///   they sit;
+/// - the files those sources compile in by `#[path]`, and the files those name
+///   in turn, wherever in the repository they sit;
 /// - the files every build in the workspace reads, which the members'
 ///   fingerprints are salted with ([`WORKSPACE_INPUTS`]);
 /// - the text of what `mock bench` generates: the manifests of arms that have
@@ -220,6 +222,9 @@ pub(crate) fn inputs(
             }
         }
     }
+
+    let named = path_included(&out);
+    out.extend(named);
 
     for base in [mock_dir, repo_root] {
         for name in WORKSPACE_INPUTS {
@@ -320,6 +325,42 @@ fn path_dependencies(text: &str, dir: &Path, inherited: &[(PathBuf, String)]) ->
         }
     }
     out
+}
+
+/// The files that Rust sources among `files` compile in by `#[path]`, and the files those name in
+/// turn, wherever in the repository they sit. A path is read relative to the directory of the
+/// file that holds it, as the compiler reads one on a module declared outside any inline module;
+/// one that names no file is no input until the file exists. A line in a comment names nothing.
+fn path_included(files: &BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
+    let mut found: BTreeSet<PathBuf> = BTreeSet::new();
+    let mut queue: Vec<PathBuf> = files
+        .iter()
+        .filter(|f| f.extension().is_some_and(|e| e == "rs"))
+        .cloned()
+        .collect();
+    while let Some(file) = queue.pop() {
+        let (Some(dir), Ok(text)) = (file.parent(), std::fs::read_to_string(&file)) else {
+            continue;
+        };
+        for line in text.lines() {
+            let Some(named) = path_attribute(line) else {
+                continue;
+            };
+            let target = normalise(&dir.join(named));
+            if target.is_file() && !files.contains(&target) && found.insert(target.clone()) {
+                queue.push(target);
+            }
+        }
+    }
+    found
+}
+
+/// The path a line of Rust names by `#[path = "..."]`, when it opens with that attribute.
+fn path_attribute(line: &str) -> Option<&str> {
+    let rest = line.trim_start().strip_prefix("#[path")?;
+    let rest = rest.trim_start().strip_prefix('=')?.trim_start();
+    let rest = rest.strip_prefix('"')?;
+    rest.split_once('"').map(|(named, _)| named)
 }
 
 /// `a/b/../c` as `a/c`, without touching the disk.
