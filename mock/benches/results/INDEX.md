@@ -4,7 +4,7 @@ Generated from the runs under `results/`, one directory per run at `<bench>/<cel
 
 ## registry-cold/registry-cold_n100
 
-### linux-x86_64-c4-container-intel, 5 run(s)
+### linux-x86_64-c4-container-intel, 6 run(s)
 
 Latest: `20261209T003825Z-bcdb739`
 
@@ -30,10 +30,11 @@ Latest: `20261209T003825Z-bcdb739`
 - [20261206T093205Z-a13030d](registry-cold/registry-cold_n100/linux-x86_64-c4-container-intel/20261206T093205Z-a13030d/report.md)
 - [20261209T003825Z-bcdb739](registry-cold/registry-cold_n100/linux-x86_64-c4-container-intel/20261209T003825Z-bcdb739/report.md)
 - [20261211T135338Z-28f5016a](registry-cold/registry-cold_n100/linux-x86_64-c4-container-intel/20261211T135338Z-28f5016a/report.md)
+- [20261211T191243Z-1a6695ba](registry-cold/registry-cold_n100/linux-x86_64-c4-container-intel/20261211T191243Z-1a6695ba/report.md)
 
 ## registry-cold/registry-cold_n1000
 
-### linux-x86_64-c4-container-intel, 5 run(s)
+### linux-x86_64-c4-container-intel, 6 run(s)
 
 Latest: `20261211T135338Z-28f5016a`
 
@@ -61,10 +62,11 @@ Latest: `20261211T135338Z-28f5016a`
 - [20261206T093205Z-a13030d](registry-cold/registry-cold_n1000/linux-x86_64-c4-container-intel/20261206T093205Z-a13030d/report.md)
 - [20261209T003825Z-bcdb739](registry-cold/registry-cold_n1000/linux-x86_64-c4-container-intel/20261209T003825Z-bcdb739/report.md)
 - [20261211T135338Z-28f5016a](registry-cold/registry-cold_n1000/linux-x86_64-c4-container-intel/20261211T135338Z-28f5016a/report.md)
+- [20261211T191243Z-1a6695ba](registry-cold/registry-cold_n1000/linux-x86_64-c4-container-intel/20261211T191243Z-1a6695ba/report.md)
 
 ## registry-cold/registry-cold_n10000
 
-### linux-x86_64-c4-container-intel, 5 run(s)
+### linux-x86_64-c4-container-intel, 6 run(s)
 
 Latest: `20261209T003825Z-bcdb739`
 
@@ -90,10 +92,11 @@ Latest: `20261209T003825Z-bcdb739`
 - [20261206T093205Z-a13030d](registry-cold/registry-cold_n10000/linux-x86_64-c4-container-intel/20261206T093205Z-a13030d/report.md)
 - [20261209T003825Z-bcdb739](registry-cold/registry-cold_n10000/linux-x86_64-c4-container-intel/20261209T003825Z-bcdb739/report.md)
 - [20261211T135338Z-28f5016a](registry-cold/registry-cold_n10000/linux-x86_64-c4-container-intel/20261211T135338Z-28f5016a/report.md)
+- [20261211T191243Z-1a6695ba](registry-cold/registry-cold_n10000/linux-x86_64-c4-container-intel/20261211T191243Z-1a6695ba/report.md)
 
 ## registry-cold/registry-cold_n3000
 
-### linux-x86_64-c4-container-intel, 5 run(s)
+### linux-x86_64-c4-container-intel, 6 run(s)
 
 Latest: `20261209T003825Z-bcdb739`
 
@@ -119,10 +122,11 @@ Latest: `20261209T003825Z-bcdb739`
 - [20261206T093205Z-a13030d](registry-cold/registry-cold_n3000/linux-x86_64-c4-container-intel/20261206T093205Z-a13030d/report.md)
 - [20261209T003825Z-bcdb739](registry-cold/registry-cold_n3000/linux-x86_64-c4-container-intel/20261209T003825Z-bcdb739/report.md)
 - [20261211T135338Z-28f5016a](registry-cold/registry-cold_n3000/linux-x86_64-c4-container-intel/20261211T135338Z-28f5016a/report.md)
+- [20261211T191243Z-1a6695ba](registry-cold/registry-cold_n3000/linux-x86_64-c4-container-intel/20261211T191243Z-1a6695ba/report.md)
 
 ## registry-cold/registry-cold_n30000
 
-### linux-x86_64-c4-container-intel, 2 run(s)
+### linux-x86_64-c4-container-intel, 3 run(s)
 
 Latest: `20261209T003825Z-bcdb739`
 
@@ -145,6 +149,7 @@ Latest: `20261209T003825Z-bcdb739`
 
 - [20261209T003825Z-bcdb739](registry-cold/registry-cold_n30000/linux-x86_64-c4-container-intel/20261209T003825Z-bcdb739/report.md)
 - [20261211T135338Z-28f5016a](registry-cold/registry-cold_n30000/linux-x86_64-c4-container-intel/20261211T135338Z-28f5016a/report.md)
+- [20261211T191243Z-1a6695ba](registry-cold/registry-cold_n30000/linux-x86_64-c4-container-intel/20261211T191243Z-1a6695ba/report.md)
 
 ## registry-index-form/registry-index-form_n100
 
