@@ -38,7 +38,12 @@ impl Instance<'_> {
 
     /// Whether the directory `dir`, which is `rel` from the instance, holds anything that is
     /// neither a directory nor one of `gone`.
-    fn stays_under(&self, dir: &Path, rel: &str, gone: &BTreeSet<&str>) -> Result<bool, StoreError> {
+    fn stays_under(
+        &self,
+        dir: &Path,
+        rel: &str,
+        gone: &BTreeSet<&str>,
+    ) -> Result<bool, StoreError> {
         for entry in std::fs::read_dir(dir).map_err(|e| self.io("reading", e))? {
             let entry = entry.map_err(|e| self.io("reading", e))?;
             let Ok(name) = entry.file_name().into_string() else { return Ok(true) };
@@ -63,7 +68,10 @@ impl Instance<'_> {
         if links.is_empty() {
             Ok(())
         } else {
-            Err(self.fail("has a symlink where the ref has a file or a directory", links))
+            Err(self.fail(
+                "has a symlink where the ref has a file or a directory",
+                links,
+            ))
         }
     }
 
@@ -116,7 +124,10 @@ impl Instance<'_> {
     pub fn present(&self) -> Result<(usize, usize), StoreError> {
         let Some(base) = self.base()? else { return Ok((0, 0)) };
         let ids = self.ids_of(&base)?;
-        let here = ids.keys().filter(|p| self.dir.join(p.as_str()).is_file()).count();
+        let here = ids
+            .keys()
+            .filter(|p| self.dir.join(p.as_str()).is_file())
+            .count();
         Ok((here, ids.len()))
     }
 
@@ -138,7 +149,8 @@ impl Instance<'_> {
             std::fs::create_dir_all(parent).map_err(|e| self.io("creating", e))?;
         }
         // the bytes it stood with are kept for a day before they are written over
-        crate::kept::keep(&path).map_err(|e| self.io("keeping a copy before writing over a file of", e))?;
+        crate::kept::keep(&path)
+            .map_err(|e| self.io("keeping a copy before writing over a file of", e))?;
         std::fs::write(&path, bytes).map_err(|e| self.io("writing", e))?;
         self.set_exec(&path, exec)
     }
@@ -148,7 +160,7 @@ impl Instance<'_> {
         use std::os::unix::fs::PermissionsExt;
         let meta = std::fs::metadata(path).map_err(|e| self.io("reading", e))?;
         let mode = meta.permissions().mode();
-        let want = if exec { mode | ((mode & 0o444) >> 2) } else { mode & !0o111 };
+        let want = crate::mode::with_exec_bit(mode, exec);
         if want != mode {
             std::fs::set_permissions(path, std::fs::Permissions::from_mode(want))
                 .map_err(|e| self.io("setting the mode of", e))?;
@@ -169,7 +181,11 @@ impl Instance<'_> {
         if let Some(on) = self.file_mode.get() {
             return Ok(*on);
         }
-        let out = self.store.git.run(&["config", "--type=bool", "--get", "core.fileMode"], &[], None)?;
+        let out = self.store.git.run(
+            &["config", "--type=bool", "--get", "core.fileMode"],
+            &[],
+            None,
+        )?;
         let on = match out.code {
             Some(0) => out.text() != "false",
             Some(1) => true,
@@ -214,7 +230,10 @@ impl Instance<'_> {
             let stamp = super::stats::Stamp::of(&meta);
             match stats.trusted(path, &stamp) {
                 Some(id) => {
-                    ids.insert(path.to_owned(), FileId { blob: id.clone(), mode: Mode::of(exec) });
+                    ids.insert(path.to_owned(), FileId {
+                        blob: id.clone(),
+                        mode: Mode::of(exec),
+                    });
                 },
                 None => hashed.push((path, stamp, exec)),
             }
@@ -242,7 +261,10 @@ impl Instance<'_> {
             for ((path, stamp, exec), id) in chunk.iter().zip(found) {
                 let id = Oid::parse(id)?;
                 stats.put(path, *stamp, id.clone(), at);
-                ids.insert((*path).to_owned(), FileId { blob: id, mode: Mode::of(*exec) });
+                ids.insert((*path).to_owned(), FileId {
+                    blob: id,
+                    mode: Mode::of(*exec),
+                });
             }
         }
         if whole {

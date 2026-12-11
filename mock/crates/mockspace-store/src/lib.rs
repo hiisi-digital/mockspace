@@ -18,8 +18,10 @@
 //! before a reset (spec section 24, step 12c); a [`Refuse`] drops it. Both are owed by
 //! whoever ports rounds, and neither is decided here.
 //!
-//! What a store offers: read, list, the files it vouches for by the id of their content, the
-//! check of bytes against an id, snapshot, refresh, apply. What it leaves
+//! What a store offers: read, list, the files at some paths and their parents, the files it
+//! vouches for by the id of their content, the check of bytes against an id, snapshot, refresh,
+//! apply, which writes an edit whole on a ref and, on a directory, each file whole, staged
+//! before any is renamed into place. What it leaves
 //! out: merging file contents (the hook's, per namespace), validating what the
 //! files hold (the writer's), deleting or rewriting history, signing, and any
 //! knowledge of what a registry, a round or a test history is.
@@ -35,6 +37,7 @@ mod ids;
 mod instance;
 pub mod kept;
 mod merge;
+mod mode;
 mod path;
 mod reader;
 mod ref_history;
@@ -42,13 +45,14 @@ mod ref_ops;
 mod ref_store;
 mod refs;
 mod retry;
+mod splice;
 mod store;
 #[cfg(feature = "test-support")]
 pub mod test_support;
 mod vouched;
 
 pub use dir::DirStore;
-pub use edit::Edit;
+pub use edit::{Drift, Edit, Guard};
 pub use error::StoreError;
 pub use git::{Git, Out};
 pub use identity::Identity;
@@ -61,6 +65,7 @@ pub use ref_history::CommitInfo;
 pub use ref_store::{DATA_REF_ENV, RefStore};
 pub use refs::{RefPair, RemoteForm};
 pub use retry::RetryPolicy;
+pub use splice::{Span, Splice, SpliceError};
 pub use store::{Applied, Freshness, Store};
 
 /// What these tests take out of the environment before they run.

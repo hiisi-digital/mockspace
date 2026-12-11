@@ -3,6 +3,8 @@
 
 use core::fmt;
 
+use crate::edit::Drift;
+
 /// Why a store call failed.
 #[derive(Debug)]
 pub enum StoreError {
@@ -68,6 +70,11 @@ pub enum StoreError {
     /// The merge hook refused to rebase an edit on the tip that won.
     Merge {
         reason: String,
+    },
+    /// An edit guards files that are not as it was computed from. Nothing was written. Each
+    /// guarded path that does not hold is named, in path order, as changed, gone or appeared.
+    Moved {
+        files: Vec<(String, Drift)>,
     },
     /// A git command failed in a way none of the variants above names.
     Git {
@@ -174,6 +181,26 @@ impl fmt::Display for StoreError {
             Self::Merge {
                 reason,
             } => write!(f, "merge hook refused: {reason}"),
+            Self::Moved {
+                files,
+            } => {
+                let named: Vec<String> = files
+                    .iter()
+                    .map(|(path, drift)| {
+                        let how = match drift {
+                            Drift::Changed => "changed",
+                            Drift::Gone => "gone",
+                            Drift::Appeared => "appeared",
+                        };
+                        format!("`{path}` {how}")
+                    })
+                    .collect();
+                write!(
+                    f,
+                    "the edit was computed from files that are not as they were, nothing was written: {}",
+                    named.join(", ")
+                )
+            },
             Self::Git {
                 command,
                 detail,

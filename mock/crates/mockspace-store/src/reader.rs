@@ -1,9 +1,31 @@
 //! Reading: the part of a store that a merge hook is also handed.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::error::StoreError;
 use crate::ids::Oid;
+
+/// The members of `all` that are one of `paths`, a parent of one, or under one.
+fn about(all: &BTreeSet<String>, paths: &[&str]) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for path in paths {
+        for (i, _) in path.match_indices('/') {
+            if all.contains(&path[.. i]) {
+                out.insert(path[.. i].to_owned());
+            }
+        }
+        if all.contains(*path) {
+            out.insert((*path).to_owned());
+        }
+        let dir = format!("{path}/");
+        out.extend(
+            all.range(dir.clone() ..)
+                .take_while(|e| e.starts_with(&dir))
+                .cloned(),
+        );
+    }
+    out
+}
 
 /// Read access to one state of a store.
 pub trait Reader {
@@ -28,6 +50,15 @@ pub trait Reader {
     /// tell answers no to every claim, which is the default.
     fn confirm(&self, claims: &[(&Oid, &[u8])]) -> Result<Vec<bool>, StoreError> {
         Ok(vec![false; claims.len()])
+    }
+
+    /// The files at one of `paths`, at a parent of one, or under one: what the check of an edit
+    /// asks of the state it is written on, and nothing of the rest of the store. The default is
+    /// the listing of the whole store, cut to that; a backend that can look at the paths alone
+    /// answers the same set without listing the rest.
+    fn files_about(&self, paths: &[&str]) -> Result<BTreeSet<String>, StoreError> {
+        let all: BTreeSet<String> = self.list("")?.into_iter().collect();
+        Ok(about(&all, paths))
     }
 
     /// Every file and its bytes, in path order.

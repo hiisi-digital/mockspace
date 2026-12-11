@@ -1,0 +1,33 @@
+warning: unused config key `build.fingerprint` in `<cargo-home>/config.toml`
+   Compiling sketch-a-directory-write-without-a-record-leaves-each-file-old-or-new v0.0.0 (mock/research/sketches/202612110215_a-directory-write-without-a-record-leaves-each-file-old-or-new)
+    Finished `test` profile [unoptimized] target(s) in 0.48s
+     Running tests/laws.rs (target/debug/deps/laws-28a406d370780d4b)
+
+running 9 tests
+test a_file_changed_between_the_stage_and_the_rename_is_refused ... FAILED
+test a_failed_rename_after_two_replaces_leaves_nothing_that_refuses_a_later_call ... ok
+test a_put_over_a_directory_holding_a_name_the_edit_does_not_remove_is_refused_before_anything ... ok
+test every_swap_case_of_the_store_suite_passes ... ok
+test modes_follow_one_rule ... ok
+test nested_roots_share_no_state_and_a_guard_sees_the_other_root_s_write ... ok
+test the_edit_lands_whole_and_leaves_nothing_in_flight ... ok
+test a_fault_at_any_step_leaves_each_path_old_or_new_and_nothing_a_later_call_must_finish ... ok
+test a_fault_in_the_write_again_after_a_fault_at_any_step ... ok
+
+failures:
+
+---- a_file_changed_between_the_stage_and_the_rename_is_refused stdout ----
+
+thread 'a_file_changed_between_the_stage_and_the_rename_is_refused' (656) panicked at tests/laws.rs:398:5:
+assertion `left == right` failed
+  left: Ok(true)
+ right: Err(Moved(["a"]))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_file_changed_between_the_stage_and_the_rename_is_refused
+
+test result: FAILED. 8 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.18s
+
+error: test failed, to rerun pass `--test laws`

@@ -1,5 +1,9 @@
 //! The directory backend: files under a root, no history, no remote.
 
+mod seam;
+mod write;
+
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
@@ -16,8 +20,17 @@ static TMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64:
 
 /// A store that is a directory. The merge hook is never called: a directory has
 /// one state, and whoever shares it shares the filesystem's own ordering. An edit is
-/// validated whole before anything is written, but the files are then written one
-/// by one, each by rename: an I/O failure part way leaves the earlier files in place.
+/// validated and checked whole, then every changed file is written whole under a name in
+/// flight in the keeping directory of where it lands, the nearest directory above it that stands,
+/// the guards of the edit are checked again, and only then are the files renamed into place,
+/// removals first. A writer outside the store that changes a file after that second check is not
+/// seen.
+/// A failure before the first rename changes nothing a reader sees. A failure in the renames
+/// leaves each path of the edit as it was or as the edit makes it, and its error names the paths
+/// already changed; a call that is killed leaves the same, and names in flight the listing never
+/// shows. Nothing is undone and nothing is kept to finish a write, so a writer that computes its
+/// edit from what the files hold finishes a part write by running again. A write whole across any
+/// fault is the ref backend's.
 ///
 /// A symlinked directory is walked into and a symlinked file is written through, as the walk and
 /// the `fs::write` of the registry did before it used a store. The test history wrote a temporary
@@ -126,6 +139,42 @@ impl Reader for DirStore {
         Ok(all)
     }
 
+    /// By looking at each path, each parent of one and, where a path is a directory, the walk
+    /// that lists under it: the cost follows the paths and never the size of the root, and a name
+    /// that is not text elsewhere in the root is not met.
+    fn files_about(&self, paths: &[&str]) -> Result<BTreeSet<String>, StoreError> {
+        let mut out = BTreeSet::new();
+        for path in paths {
+            validate_path(path)?;
+            let mut at = vec![*path];
+            at.extend(path.match_indices('/').map(|(i, _)| &path[.. i]));
+            for candidate in at {
+                let file = self.file(candidate);
+                // an entry that is not a directory is a file as the listing shows it, a link
+                // leading nowhere included
+                if fs::symlink_metadata(&file).is_ok()
+                    && !fs::metadata(&file).is_ok_and(|m| m.is_dir())
+                {
+                    out.insert(candidate.to_owned());
+                }
+            }
+            let dir = self.file(path);
+            if fs::metadata(&dir).is_ok_and(|m| m.is_dir()) {
+                // the directories above are on the path already, so a link back up ends the walk
+                let mut on_path: Vec<PathBuf> = vec![self.root.clone()];
+                on_path.extend(path.match_indices('/').map(|(i, _)| self.file(&path[.. i])));
+                let mut on_path: Vec<PathBuf> = on_path
+                    .into_iter()
+                    .filter_map(|d| fs::canonicalize(d).ok())
+                    .collect();
+                let mut under = Vec::new();
+                walk(&self.root, &dir, &mut on_path, &mut under)?;
+                out.extend(under);
+            }
+        }
+        Ok(out)
+    }
+
     fn vouched(
         &self,
         prefix: &str,
@@ -156,67 +205,7 @@ impl Store for DirStore {
         _message: &str,
         _hook: &dyn MergeHook,
     ) -> Result<Applied, StoreError> {
-        edit.validate()?;
-        edit.check_against(self)?;
-        let mut changed = false;
-        // removals first, so a file can take the place of a directory it empties
-        let removals = edit.entries().filter(|e| e.1.is_none());
-        let puts = edit.entries().filter(|e| e.1.is_some());
-        for (path, bytes) in removals.chain(puts) {
-            let file = self.file(path);
-            // a symlinked file is written through to what it points at, as `fs::write` did, and
-            // the link stays; removal takes the link itself
-            let link = file.clone();
-            let file = if bytes.is_some() { through_links(&file) } else { file };
-            match bytes {
-                Some(bytes) => {
-                    if self.read(path)?.as_deref() == Some(bytes) {
-                        continue;
-                    }
-                    // directories are made for the store's own path, never for where a link leads, which
-                    // `fs::write` did not make either
-                    if let Some(parent) = link.parent() {
-                        fs::create_dir_all(parent)
-                            .map_err(io_err(format!("creating `{}`", parent.display())))?;
-                    }
-                    crate::kept::keep(&file).map_err(io_err(format!(
-                        "keeping a copy of `{}` before writing over it",
-                        file.display()
-                    )))?;
-                    // written beside the target and renamed over it, so a reader never sees half a file
-                    let tmp = file.with_file_name(format!(
-                        "{TMP_PREFIX}{}-{}",
-                        std::process::id(),
-                        TMP_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-                    ));
-                    fs::write(&tmp, bytes)
-                        .map_err(io_err(format!("writing `{}`", tmp.display())))?;
-                    fs::rename(&tmp, &file)
-                        .map_err(io_err(format!("renaming into `{}`", file.display())))?;
-                    changed = true;
-                },
-                None => {
-                    crate::kept::keep(&file).map_err(io_err(format!(
-                        "keeping a copy of `{}` before removing it",
-                        file.display()
-                    )))?;
-                    match fs::remove_file(&file) {
-                        Ok(()) => {
-                            changed = true;
-                            prune_empty_dirs(&self.root, file.parent());
-                        },
-                        Err(e)
-                            if matches!(
-                                e.kind(),
-                                io::ErrorKind::NotFound
-                                    | io::ErrorKind::NotADirectory
-                                    | io::ErrorKind::IsADirectory
-                            ) => {},
-                        Err(e) => return Err(io_err(format!("removing `{}`", file.display()))(e)),
-                    }
-                },
-            }
-        }
+        let changed = write::apply_with(self, edit, &seam::Fs)?;
         Ok(Applied {
             commit: None,
             changed,
@@ -227,9 +216,9 @@ impl Store for DirStore {
 }
 
 /// `file` with each symlink it is, one after another, replaced by what it points at (a link that
-/// points at nothing yet by where it points, which a write then creates if its directory is there). A path that is not a
-/// link, or a chain longer than any filesystem follows, comes back as it was, and the write that
-/// follows it then fails as the read before it does.
+/// points at nothing yet by where it points, which a write then creates if its directory is
+/// there). A path that is not a link, or a chain longer than any filesystem follows, comes back as
+/// it was, and the write that follows it then fails as the read before it does.
 fn through_links(file: &Path) -> PathBuf {
     let mut at = file.to_path_buf();
     for _ in 0 .. 40 {
@@ -254,3 +243,11 @@ fn prune_empty_dirs(root: &Path, mut dir: Option<&Path>) {
         dir = d.parent();
     }
 }
+
+#[cfg(test)]
+#[path = "dir_tests_seam.rs"]
+mod tests_seam;
+
+#[cfg(test)]
+#[path = "dir_tests.rs"]
+mod tests;
