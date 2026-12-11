@@ -8,7 +8,8 @@ This document covers the write of an edit: the edit, its guard, the splice, the 
 
 | Item | Role |
 |---|---|
-| `Reader` | Read access to one state: `read`, `list`, `vouched`, the blob id of every file a commit's tree names and none elsewhere, and `snapshot`. || `Store` | A `Reader` that also refreshes and applies one `Edit`. |
+| `Reader` | Read access to one state: `read`, `list`, `vouched`, the blob id of every file a commit's tree names and none elsewhere, and `snapshot`. |
+| `Store` | A `Reader` that also refreshes and applies one `Edit`. |
 | `DirStore` | The directory backend: files under a root, no history, no remote, no merge hook. |
 | `RefStore` | The ref backend: a commit on the tip, pushed with a lease, a lost race answered by the `MergeHook`. |
 | `Edit` | The set of files one write puts or removes, each with its mode and, where the caller gives one, its guard. |

@@ -1,6 +1,6 @@
 # mockspace-registry
 
-The registry of one space: rows read from its sources by carriers, typed against the kinds its declarations give, checked over the whole set, resolved to text and written back. It stands without the engine, so any tool that keeps a registry depends on this crate, and through it on nothing else of the engine's repository but the store it writes through, the names of a reference, and the seam of saved verdicts its index is kept through.
+The registry of one space: rows read from its sources by carriers, typed against the kinds its declarations give, checked over the whole set, resolved to text and written back. It stands without the engine, so any tool that keeps a registry depends on this crate, and through it on nothing else of the engine's repository but the store it writes through and the names of a reference. The keeper its index is kept through is a contract of this crate's own, which its caller implements.
 
 ## The declarations
 
@@ -82,21 +82,21 @@ What each guarantee holds over: the fields of `RowRef` are private and only a cl
 
 The registry's sources are the `*.toml` files the directory walk of its stores meets, not under a directory whose name begins with a dot: a file untracked, ignored or changed since it was staged is a source as any other. `RegistryStores::files` gives their paths under the registry's root, in the order the walk has always met them: by name at every level, a directory in place among its siblings.
 
-A file off the disk is no source, since the walk does not meet it. A source's key is its blob id, the id git gives its bytes as a blob. A mounted ref's commit names it for every file of its tree, through `vouched` of the store's reader, with no file read. On a directory the store computes it from the bytes read, through `Oid`, with SHA-1 and the collision detection git applies and no process of git, so a source tracked or not, staged or not, flagged, reached through a link, in a submodule or in a directory in no repository is keyed by its bytes alike. No store is asked to confirm bytes: every key is either named by a tree and read by it, or made from the bytes in hand.
+A file off the disk is no source, since the walk does not meet it. A source on a mounted ref is keyed by the blob id its tree names, through `vouched` of the store's reader, with no file read: a load lists the ref once, at one tip, with its ids under the mount's prefix, and reads every source it reads at the commit it listed, so the bytes it reads are the content of the id it keys them by. A source on a directory is read on every load and keyed by the keeper's digest of its bytes, so a source tracked or not, staged or not, flagged, reached through a link, in a submodule or in a directory in no repository is keyed by its bytes alike. The two kinds of key are told apart in the key. No store is asked to confirm bytes.
 
 ## The registry index
 
 The registry index is what is derived from the sources. It is an entry per source, one record holding the raw rows its carrier read of the source's bytes, and the registry gathered from those entries and from the sources carried, and closed. Typing, the rules over the whole set, the resolver and its edges run over the entries on every load, exactly as over a fresh read, since they are the same function of the same raw rows. An entry spares a load the carrier's parse of its source, and on a mounted ref its read as well.
 
-`load_registry_kept` loads a registry through the index. It takes the stores, the kinds, the kinds wanted or all of them, and a keeper, a `VerdictCache` its caller implements, or none. With a keeper it asks for each source's entry under its key, and a kept entry is gathered through `Registry::gather_carried` without the source being carried. A source with no kept entry is read, carried and gathered, and its entry is kept, under the key of the bytes read, once its carrier refused nothing. A source whose read gives nothing, or whose read the carrier refused, one its form cannot read or that holds a top-level key that is no array of tables, has no entry and is carried on every load. A record that does not decode is no entry. With no keeper a load computes no key, reads and carries every source, and keeps nothing.
+`load_registry_kept` loads a registry through the index. It takes the stores, the kinds, the kinds wanted or all of them, and a keeper or none. The keeper is this crate's contract, implemented by its caller: the digest of a key under the keeper's own salt, the replay of a record as bytes, and the keep of one. With a keeper a load asks for each source's entry under its key, and a kept entry is gathered through `Registry::gather_carried` without the source being carried. A source with no kept entry is read, carried and gathered, and its entry is kept under its key once its carrier refused nothing. A source whose read gives nothing, or whose read the carrier refused, one its form cannot read or that holds a top-level key that is no array of tables, has no entry and is carried on every load. A record that does not decode is no entry. With no keeper a load computes no key, reads and carries every source, and keeps nothing.
 
-A record is the source's raw rows encoded by postcard, and a keeper takes and gives it as bytes, through the byte form of the keeper's `replay` and `remember`.
+A record is the source's raw rows encoded by postcard, bytes that may hold any byte.
 
 What a load did is `Reads`: the sources it listed, those it read from their store, those it carried, those it took from the index, and those it passed over by their kinds. A `Reads` is made only by a load. `loads` says how many loads the process has made, through any function: each counts once when it lists the registry's sources.
 
 A kept entry is found again only under the same four things, and a change of any one carries the source again. This is the one list of what stales the index:
 
-- the source's content, by its blob id;
+- the source's content, by the blob id its ref's tree names or the digest of its bytes on a directory;
 - the path the carrier is handed, which is where a row's place points;
 - the carrier's form;
 - the code that made the entry, by the keeper's own salt.
@@ -109,17 +109,7 @@ The index is a function of its sources, held as a law over generated worlds, on 
 
 ## Building the index, and reading through it
 
-The verb `mock registry-index` builds the index whole, an entry for every source the host holds, and brings it current: it loads the registry through the index, keeps what it carries, and says how many sources it carried of those it listed and how many it took from the index. Every call that reads the index brings it current the same way. The index is kept in a store of its own, the code of the store of saved verdicts opened in a directory of its own beside the lints', so a run of the lints opens no record of it.
-
-A run of the engine, a query, the rows gate and a tool load through the index where, and only where, a constant of the engine names a run of the bench `registry-cold` that the gate accepts, and the gate is a test of the engine. Each takes its keeper from one function of the engine, `registry::keeper_for_run`, which answers none unless the constant names a run. The gate counts the newest run of the bench made at a commit from which no file of the registry crate, the store crate, the keeper's seam or the store's code differs in the tree it runs in, and never a run of a tree that was not committed. It accepts that run where:
-
-- the bench declares a bound on the machine of at most 50 per cent of cpu pressure and at most two `cargo` and `rustc` processes, and every cell of the run met it;
-- at every point the bench declares, the upper bound of the 95 per cent interval of `registry_index_warm`, the warm check with the index's store opened inside its timing, is at or below the median of `registry_check`, the check from nothing;
-- at every point, a first run through the index, `index_cold`, costs no more over the check from nothing than `first_run_payback_max` warm runs save, a key of the bench's config, 10 where it declares none.
-
-The constant names no run. Where it names none, each of them loads the registry from nothing, once, through `load_registry_for` and the partial load, and neither reads nor writes the index.
-
-A run that reads through the index takes from it only the carrier's read of a source whose entry is kept, and the config, the kinds, the typing, the close, the view and the check run as in a run from nothing. Where the run asks for timings (`MOCKSPACE_TIMINGS`), it says what its load did on one line: the sources carried of those listed, those taken from the index, and those passed over where there are any.
+The crate keeps no entry itself and decides nothing of when a caller builds or reads its index. A caller builds the index whole by loading the registry through a keeper of its own: every source it carries is kept, so the first load carries every source and every later one only those whose key has no entry, and every load through the keeper brings the index current over the sources it reads. A caller that loads with no keeper neither reads nor writes the index. When the engine builds the index and when its runs read through it is the engine's to say, in its guide.
 
 ## Reading part of a registry
 

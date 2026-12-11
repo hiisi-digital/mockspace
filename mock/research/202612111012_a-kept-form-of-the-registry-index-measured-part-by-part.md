@@ -35,7 +35,7 @@ Medians in ms, with the 95 per cent interval.
 - A record decoded through `toml_edit` costs 3.9 to 5.3 times the parse it stands in for, at every point and with intervals that do not meet the parse's. A kept form in that encoding loses at every point by its decode alone.
 - JSON decodes in 0.35 to 0.43 of the parse, postcard in 0.21 to 0.31. Postcard is the lowest at every point; at 30000 rows the upper bound of postcard's interval (25.433) is below the lower bound of JSON's (30.338), and at 100 rows its median is 0.029 ms below JSON's.
 - Git's blob id, computed in the process with SHA-1 and its collision detection, costs 0.10 to 0.21 of the parse; SHA-256 a third to a seventh of that. A length and a time asked of the filesystem cost about a twentieth of a read and a blob id. One listing of a tree costs about 2 ms at every point, the start of one process of git, and names every file's blob id without a read.
-- Of the parse a directory's entry could spare, read and key and decode left at most, by medians, with git's blob id and postcard: 0.121 ms at 100 rows, 1.68 at 1000, 5.19 at 3000, 17.14 at 10000 and 47.14 at 30000.
+- Of the parse a directory's entry could spare, key and decode leave, by medians, with git's blob id and postcard: 0.121 ms at 100 rows, 1.68 at 1000, 5.19 at 3000, 17.14 at 10000 and 47.14 at 30000; with SHA-256 and postcard: 0.158, 1.871, 5.744, 18.794 and 52.588. Each is a difference of three arms' medians with no interval of its own; the arms' intervals bound the second set by 0.130 to 0.290, 1.620 to 2.989, 5.460 to 6.040, 17.737 to 19.554 and 48.766 to 61.594. At 100 rows the parse's own interval, 0.198 to 0.338, is wider than what is left, so that point is within the noise of the parse.
 
 ## What it does not decide
 
