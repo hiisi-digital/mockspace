@@ -253,6 +253,64 @@ fn a_committed_run_is_read_into_the_cells_the_gate_judges() {
     assert_eq!(p.cells["registry_check"], cell(5.0, 6.0));
 }
 
+/// The reading the gate relies on, over the results this repository commits and not over a run
+/// planted in the reader's own pointers: the reader finds a committed run, its five points, every
+/// arm of the run at each, the two bounds it declared and what the harness said of the machine.
+#[test]
+fn the_committed_results_are_read_into_the_run_the_gate_judges() {
+    let results = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("mock/benches/results");
+    let runs = read_runs(&results, "registry-cold");
+    let run = runs
+        .iter()
+        .find(|r| r.name == "20261211T135338Z-28f5016a")
+        .expect("the committed run is read");
+    assert!(!run.dirty);
+    assert_eq!(
+        run.points.keys().copied().collect::<Vec<_>>(),
+        [100, 1000, 3000, 10000, 30000]
+    );
+    let arms = [
+        "cold_part_check",
+        "cold_part_close",
+        "cold_part_config",
+        "cold_part_gather",
+        "cold_part_parse",
+        "cold_part_read",
+        "cold_part_view",
+        "index_cold",
+        "index_open",
+        "index_warm_churned",
+        "index_warm_open",
+        "index_warm_rollover",
+        "ref_check",
+        "ref_index_warm",
+        "registry_check",
+        "registry_index_warm",
+    ];
+    for (n, p) in &run.points {
+        assert_eq!(
+            p.cells.keys().map(String::as_str).collect::<Vec<_>>(),
+            arms,
+            "the arms at {n}"
+        );
+        assert!(
+            p.cells
+                .values()
+                .all(|c| c.median_ns > 0.0 && c.ci_hi_ns >= c.median_ns),
+            "a cell at {n} holds a median and an upper bound"
+        );
+        assert_eq!(p.cpu_pressure, Some(CPU_PRESSURE_MAX), "the bound at {n}");
+        assert_eq!(p.processes_max, Some(PROCESSES_MAX), "the bound at {n}");
+    }
+    let met: Vec<usize> = run
+        .points
+        .iter()
+        .filter(|(_, p)| p.quiet == Quiet::Met)
+        .map(|(n, _)| *n)
+        .collect();
+    assert_eq!(met, [1000], "the one point the machine was quiet enough at");
+}
+
 #[test]
 fn a_run_with_no_declared_bounds_and_no_verdict_is_read_as_undeclared() {
     let dir = mockspace_manifest::scratch::tempdir().unwrap();
