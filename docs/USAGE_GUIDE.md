@@ -447,6 +447,18 @@ The registry index is what is derived from the registry's sources: for each sour
 
 The index has a store of its own, the code of the store of saved verdicts opened beside the lints' store, in a directory named like it with `-registry-index` after it. A run of the lints opens no record of the index, and a record of the index is bytes of any byte, which the store keeps whole. `MOCKSPACE_NO_VERDICTS=1` turns the index's store off with the lints', and the verb then says it carried every source and kept none. A rebuilt engine is a new salt, so it finds nothing kept until the verb has built the index again.
 
+A run of the engine, a query, the rows gate and a tool read through the index only where a constant of the engine, `KEEPER_RUN`, names a run of the bench `registry-cold`. Every load of the engine takes its keeper from `registry::keeper_for_run`, which answers none unless the constant names a run, and for a project that mounts a ref only where that run also holds `ref_check` and `ref_index_warm` and they passed. Where it answers none, a load carries every source and neither reads nor writes the index, so the index is as current as the last call of the verb, and the next call that reads it carries what changed and says so.
+
+The gate is a test of the engine, `the_constant_names_a_run_where_and_only_where_the_committed_runs_pass_the_gate`, and the constant names a run only where it passes. It holds every run of `registry-cold` made from the code the tree holds: a run marked `-dirty` never counts, and one counts only where none of the bench's build inputs differs between its commit and the tree. Those are the inputs of that one bench, the files its arms compile in by `#[path]` among them, with the lock entries of the packages its crates resolve to in place of the locks whole, so another bench or a bump of a crate it does not build is no change. A run made again does not replace one that failed: every run that counts must pass. At every point the bench declares a run passes where:
+
+- every cell is `met` under a declared `cpu_pressure_max` of at most 10 and `processes_max` of at most 2;
+- the upper bound of the 95 per cent interval of `registry_index_warm`, `index_warm_churned` and `index_warm_rollover`, each, is at or below the median of `registry_check`;
+- a first run, `index_cold`, costs over the check from nothing at most ten warm runs' saving, the bound being the gate's own and no key of a bench's config.
+
+Where the constant names a run and the tree changed an input of that bench since, the test is red, names the inputs that changed, and says the two ways on: run `registry-cold` again and commit the run, or name no run. Nothing else reports it, and a run of the engine says nothing of it.
+
+The constant names none. The run committed from the built form, `20261211T135338Z-28f5016a`, passes neither the cells nor the machine: at 100 rows every warm arm's upper bound is above the check's median and at 1000 rows `registry_index_warm` and `index_warm_rollover` are, and at 100, 3000, 10000 and 30000 rows the machine was busier than the bench declared. The numbers are in `mock/research/202612111440_the-registry-index-on-its-built-form-measured-against-the-check-from-nothing.md`.
+
 ### Directories on a git ref
 
 A directory of the mock directory other than the registry can be kept on a git ref too, so its files move without a commit on any branch. Each is a `[[data_ref]]` table in `mockspace.toml`:

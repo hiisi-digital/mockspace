@@ -143,7 +143,7 @@ pub(crate) fn run(
             ));
         }
     }
-    let registry = match crate::registry::load_registry_for(cfg) {
+    let registry = match crate::registry::load_for_run(cfg, &cfg.repo_root) {
         Ok(r) => r,
         Err(e) => {
             eprintln!("error: {e}");
