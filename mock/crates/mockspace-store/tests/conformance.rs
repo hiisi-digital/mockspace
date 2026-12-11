@@ -251,6 +251,16 @@ fn suite(store: &dyn Store, first_refresh: Freshness) {
         )
         .unwrap_err();
     assert!(matches!(err, StoreError::InvalidPath { .. }), "{err}");
+    assert_eq!(
+        store.read("p").unwrap(),
+        None,
+        "the file half of the refused edit was written"
+    );
+    assert_eq!(
+        store.read("p/q").unwrap(),
+        None,
+        "the directory half of the refused edit was written"
+    );
 
     // a path that begins with a double quote is that path, and removing it removes only it
     store
