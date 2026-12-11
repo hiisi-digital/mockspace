@@ -56,7 +56,7 @@ const BUILD_LOCKFILE: &str = "Cargo.lock";
 
 /// What the digest is made of, bumped when that changes so a record kept under
 /// the old makeup never equals one taken under the new.
-const SCHEME: &str = "2";
+const SCHEME: &str = "3";
 
 /// A manifest or source `mock bench` generates under `target/`, which no file
 /// listing sees.
@@ -161,7 +161,8 @@ fn label(repo_root: &Path, f: &Path) -> String {
 ///   them (a workspace-inherited path included), wherever in the repository
 ///   they sit;
 /// - the files those sources compile in by `#[path]`, and the files those name
-///   in turn, wherever in the repository they sit;
+///   in turn, plain modules of the included files among them, wherever in the
+///   repository they sit;
 /// - the files every build in the workspace reads, which the members'
 ///   fingerprints are salted with ([`WORKSPACE_INPUTS`]);
 /// - the text of what `mock bench` generates: the manifests of arms that have
@@ -362,28 +363,92 @@ fn path_dependencies(text: &str, dir: &Path, inherited: &[(PathBuf, String)]) ->
 /// turn, wherever in the repository they sit. A path is read relative to the directory of the
 /// file that holds it, as the compiler reads one on a module declared outside any inline module;
 /// one that names no file is no input until the file exists. A line in a comment names nothing.
+///
+/// A plain `mod x;` in a file compiled in by `#[path]` is followed too: the compiler reads an
+/// included file as a `mod.rs` file, so the module is `x.rs` or `x/mod.rs` in the directory of the
+/// included file, and the modules of that file in the directory named for it.
 fn path_included(files: &BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
+    /// A file to read, and the directory its own plain `mod x;` declarations are read in: none for
+    /// a source of the tree itself, whose modules are listed with it.
+    struct Source {
+        file:    PathBuf,
+        modules: Option<PathBuf>,
+    }
     let mut found: BTreeSet<PathBuf> = BTreeSet::new();
-    let mut queue: Vec<PathBuf> = files
+    let mut seen: BTreeSet<PathBuf> = BTreeSet::new();
+    let mut queue: Vec<Source> = files
         .iter()
         .filter(|f| f.extension().is_some_and(|e| e == "rs"))
-        .cloned()
+        .map(|f| {
+            Source {
+                file:    f.clone(),
+                modules: None,
+            }
+        })
         .collect();
-    while let Some(file) = queue.pop() {
+    while let Some(Source { file, modules }) = queue.pop() {
         let (Some(dir), Ok(text)) = (file.parent(), std::fs::read_to_string(&file)) else {
             continue;
         };
+        let mut named_by_path = false;
         for line in text.lines() {
-            let Some(named) = path_attribute(line) else {
+            if let Some(named) = path_attribute(line) {
+                named_by_path = true;
+                let target = normalise(&dir.join(named));
+                if target.is_file() && seen.insert(target.clone()) {
+                    if !files.contains(&target) {
+                        found.insert(target.clone());
+                    }
+                    queue.push(Source {
+                        modules: target.parent().map(Path::to_path_buf),
+                        file:    target,
+                    });
+                }
+                continue;
+            }
+            let plain = module_declared(line);
+            // A declaration the attribute above it names is read from that path, not from here.
+            let by_path = std::mem::replace(&mut named_by_path, false);
+            let (Some(name), Some(base), false) = (plain, modules.as_ref(), by_path) else {
                 continue;
             };
-            let target = normalise(&dir.join(named));
-            if target.is_file() && !files.contains(&target) && found.insert(target.clone()) {
-                queue.push(target);
+            let beside = base.join(format!("{name}.rs"));
+            let (target, below) = if beside.is_file() {
+                (beside, base.join(name))
+            } else {
+                let inner = base.join(name).join("mod.rs");
+                (inner, base.join(name))
+            };
+            if target.is_file() && seen.insert(target.clone()) {
+                if !files.contains(&target) {
+                    found.insert(target.clone());
+                }
+                queue.push(Source {
+                    file:    target,
+                    modules: Some(below),
+                });
             }
         }
     }
     found
+}
+
+/// The name a line declares as a module whose body is a file, `mod x;` with or without a
+/// visibility, when it opens with that.
+fn module_declared(line: &str) -> Option<&str> {
+    let mut rest = line.trim_start();
+    if let Some(after) = rest.strip_prefix("pub") {
+        rest = match after.trim_start().strip_prefix('(') {
+            Some(inside) => inside.split_once(')')?.1,
+            None => after,
+        };
+    }
+    let rest = rest.trim_start().strip_prefix("mod")?;
+    if !rest.starts_with(char::is_whitespace) {
+        return None;
+    }
+    let name = rest.trim().strip_suffix(';')?.trim();
+    (!name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_')).then_some(name)
 }
 
 /// The path a line of Rust names by `#[path = "..."]`, when it opens with that attribute.
