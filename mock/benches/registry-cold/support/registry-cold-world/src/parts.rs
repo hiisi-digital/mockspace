@@ -17,7 +17,6 @@ use mockspace_registry::{
     Origin,
     Registry,
     RegistryEnv,
-    RegistrySource,
     RegistryStores,
     Table,
     TextView,
@@ -79,17 +78,6 @@ pub fn gather(kinds: &Kinds, carried: &[Carried]) -> Registry<Gathering> {
 /// The closing part: the rules over the whole set.
 pub fn close(reg: Registry<Gathering>) -> Registry<Closed> {
     reg.close()
-}
-
-/// The listing of every source with the id git's index vouches for it by: the files listed and the
-/// ids asked of git, as a load through an index asks them.
-pub fn sources(stores: &RegistryStores) -> Vec<RegistrySource> {
-    stores.sources().expect("the world's sources")
-}
-
-/// 1 where every file of the world is a source and each is vouched for by an id.
-pub fn whole_sources(w: &World, sources: &[RegistrySource]) -> u64 {
-    u64::from(sources.len() == w.files && sources.iter().all(|s| s.id.is_some()))
 }
 
 /// The view part: the text of every row, as the check and the citations read it.

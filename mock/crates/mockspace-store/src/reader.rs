@@ -38,18 +38,11 @@ pub trait Reader {
     /// `read` gives `None` for it; `snapshot` leaves it out.
     fn list(&self, prefix: &str) -> Result<Vec<String>, StoreError>;
 
-    /// The files at or under `prefix` the store vouches for by the id of their content, each with
-    /// that id, given without the caller reading them; `None` where it vouches for none, which is
-    /// the default. A file listed and not here is a file like any other, with no id to say it has
-    /// not changed.
+    /// The files at or under `prefix` the store names by the id of their content, each with that
+    /// id, given without the caller reading them: the blob ids a commit's tree names. `None` where
+    /// the store names none, which is the default, and holds for a directory.
     fn vouched(&self, _prefix: &str) -> Result<Option<BTreeMap<String, Oid>>, StoreError> {
         Ok(None)
-    }
-
-    /// For each of `claims`, whether its bytes are the content of its id. A store that cannot
-    /// tell answers no to every claim, which is the default.
-    fn confirm(&self, claims: &[(&Oid, &[u8])]) -> Result<Vec<bool>, StoreError> {
-        Ok(vec![false; claims.len()])
     }
 
     /// The files at one of `paths`, at a parent of one, or under one: what the check of an edit

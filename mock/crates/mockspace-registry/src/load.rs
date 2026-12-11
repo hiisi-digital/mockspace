@@ -27,12 +27,12 @@ pub fn load_registry_from(
     kinds: &Kinds,
     wanted: Option<&BTreeSet<String>>,
 ) -> Result<Registry<Closed>, RegistryStoreError> {
-    Ok(crate::index::load_registry_kept(stores, kinds, wanted, None)?.0)
+    Ok(crate::index::load_registry_kept(stores, kinds, wanted)?.0)
 }
 
 /// The registry of `files`, each a path under the registry `root` and its bytes (`None` for a file
 /// that could not be read), gathered under the space's own origin and closed: what the writer reads
-/// back, each file carried and typed as the loader does a source it holds no entry of.
+/// back, each file carried and typed as the loader does a source.
 ///
 /// A row's place names its file joined to `root`, as a finding points at it.
 pub(crate) fn gathered(
@@ -75,7 +75,7 @@ pub fn load_registry_for_expr_from(
     expr: &str,
 ) -> Result<Registry<Closed>, RegistryStoreError> {
     // one pass for every round of the fixed point: the sources listed once, each read at most once
-    let mut pass = crate::index::Pass::open(stores, None)?;
+    let mut pass = crate::index::Pass::open(stores)?;
     if expr.contains("refsto") || expr.contains("sourcesof") {
         return Ok(pass.load(kinds, None)?.0);
     }

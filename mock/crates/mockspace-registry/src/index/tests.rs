@@ -3,16 +3,13 @@
 // SPDX-License-Identifier: MPL-2.0     https://mozilla.org/MPL/2.0        contact@hiisi.digital
 //--------------------------------------------------------------------------------------------------
 
-//! What a load reads, counted: a second load over unchanged sources, each thing that stales an
-//! entry, the two that do not, a query over a warm index, a refused read. The helpers here serve
-//! the tests of each kind of file as well.
+//! What a load reads, counted: every source on every load, a changed source, a changed schema, a
+//! query over one kind, a refused read. The helpers here serve the tests of each kind of file as
+//! well.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Arc, Mutex};
-
-use mockspace_verdicts::VerdictCache;
 
 use super::{Reads, load_registry_kept};
 use crate::{Kinds, Layer, RegistryStores, TextView};
@@ -34,50 +31,6 @@ title = "Kind one"
 name = "title"
 type = "string"
 "#;
-
-/// A keeper in memory, its digest the parts as written under a salt that stands for the code
-/// that made an entry. Two keepers may share one map, as two builds of one engine share a store.
-pub(super) struct Keeper {
-    salt:             String,
-    pub(super) saved: Arc<Mutex<BTreeMap<String, String>>>,
-}
-
-impl Keeper {
-    pub(super) fn new(salt: &str) -> Self {
-        Keeper {
-            salt:  salt.to_string(),
-            saved: Arc::default(),
-        }
-    }
-
-    fn rebuilt(&self, salt: &str) -> Self {
-        Keeper {
-            salt:  salt.to_string(),
-            saved: Arc::clone(&self.saved),
-        }
-    }
-}
-
-impl VerdictCache for Keeper {
-    fn digest(&self, parts: &[&[u8]]) -> String {
-        let mut out = format!("{}:{}", self.salt.len(), self.salt);
-        for p in parts {
-            out.push_str(&format!("|{}:{}", p.len(), String::from_utf8_lossy(p)));
-        }
-        out
-    }
-
-    fn replay(&self, key: &str) -> Option<String> {
-        self.saved.lock().unwrap().get(key).cloned()
-    }
-
-    fn remember(&self, key: &str, encoded: &str) {
-        self.saved
-            .lock()
-            .unwrap()
-            .insert(key.to_string(), encoded.to_string());
-    }
-}
 
 pub(super) fn git(dir: &Path, args: &[&str]) {
     let out = Command::new("git")
@@ -124,20 +77,15 @@ pub(super) fn kinds(text: &str) -> Kinds {
 }
 
 /// What a load gave: the ids of its rows, the kinds of its refusals, and what it read.
-pub(super) fn load(
-    top: &Path,
-    kinds: &Kinds,
-    keeper: Option<&dyn VerdictCache>,
-) -> (Vec<String>, Vec<String>, Reads) {
-    load_from(&RegistryStores::directory(&top.join("mock")), kinds, keeper)
+pub(super) fn load(top: &Path, kinds: &Kinds) -> (Vec<String>, Vec<String>, Reads) {
+    load_from(&RegistryStores::directory(&top.join("mock")), kinds)
 }
 
 pub(super) fn load_from(
     stores: &RegistryStores,
     kinds: &Kinds,
-    keeper: Option<&dyn VerdictCache>,
 ) -> (Vec<String>, Vec<String>, Reads) {
-    let (reg, reads) = load_registry_kept(stores, kinds, None, keeper).unwrap();
+    let (reg, reads) = load_registry_kept(stores, kinds, None).unwrap();
     let ids = TextView::of(&reg).ids().map(String::from).collect();
     let refusals = reg
         .refusals()
@@ -148,98 +96,43 @@ pub(super) fn load_from(
 }
 
 #[test]
-fn a_second_load_over_unchanged_sources_reads_none() {
+fn a_load_reads_every_source_each_time_and_takes_none_from_an_index() {
     let (_d, top) = tree();
     let k = kinds(KINDS);
-    let keeper = Keeper::new("one");
-    let (first, _, cold) = load(&top, &k, Some(&keeper));
-    assert_eq!((cold.listed(), cold.read(), cold.kept()), (3, 3, 0));
-    let (second, _, warm) = load(&top, &k, Some(&keeper));
-    assert_eq!(
-        (warm.listed(), warm.read(), warm.kept()),
-        (3, 0, 3),
-        "{warm}"
-    );
+    let (first, _, one) = load(&top, &k);
+    let (second, _, two) = load(&top, &k);
+    for reads in [one, two] {
+        assert_eq!(
+            (reads.listed(), reads.read(), reads.kept(), reads.passed()),
+            (3, 3, 0, 0),
+            "{reads}"
+        );
+    }
     assert_eq!(first, second);
+    assert_eq!(first, ["k0::a", "k0::b", "k1::c"]);
 }
 
 #[test]
-fn with_no_keeper_a_load_reads_every_source_each_time() {
+fn a_changed_source_is_read_as_it_stands() {
     let (_d, top) = tree();
     let k = kinds(KINDS);
-    let (_, _, one) = load(&top, &k, None);
-    let (_, _, two) = load(&top, &k, None);
-    assert_eq!((one.read(), two.read()), (3, 3));
-}
-
-#[test]
-fn a_changed_and_staged_source_is_the_one_read_again() {
-    let (_d, top) = tree();
-    let k = kinds(KINDS);
-    let keeper = Keeper::new("one");
-    load(&top, &k, Some(&keeper));
+    load(&top, &k);
     put(&top, "sub/b.toml", "[[k0]]\nid = \"b2\"\ntitle = \"B\"\n");
-    git(&top, &["add", "-A"]);
-    let (ids, _, reads) = load(&top, &k, Some(&keeper));
-    assert_eq!((reads.read(), reads.kept()), (1, 2), "{reads}");
+    let (ids, _, reads) = load(&top, &k);
+    assert_eq!(reads.read(), 3, "{reads}");
     assert!(
         ids.contains(&"k0::b2".to_string()) && !ids.contains(&"k0::b".to_string()),
         "{ids:?}"
     );
-    let (_, _, again) = load(&top, &k, Some(&keeper));
-    assert_eq!((again.read(), again.kept()), (0, 3), "{again}");
 }
 
 #[test]
-fn a_source_at_another_path_is_read_again() {
-    let (d, top) = tree();
-    let k = kinds(KINDS);
-    let keeper = Keeper::new("one");
-    load(&top, &k, Some(&keeper));
-    let moved = d.path().join("moved");
-    std::fs::rename(&top, &moved).unwrap();
-    let (_, _, reads) = load(&moved, &k, Some(&keeper));
-    assert_eq!(
-        reads.read(),
-        3,
-        "a row's place points at its path, so the path keys its entry"
-    );
-}
-
-#[test]
-fn another_build_of_the_code_reads_every_source_again() {
+fn a_changed_schema_types_the_rows_again() {
     let (_d, top) = tree();
-    let k = kinds(KINDS);
-    let keeper = Keeper::new("one");
-    load(&top, &k, Some(&keeper));
-    let (_, _, reads) = load(&top, &k, Some(&keeper.rebuilt("two")));
-    assert_eq!(reads.read(), 3);
-}
-
-#[test]
-fn the_form_and_the_record_are_part_of_what_an_entry_is_kept_under() {
-    let keeper = Keeper::new("one");
-    let id = mockspace_store::Oid::parse(&"a".repeat(40)).unwrap();
-    let table = super::entry::key(&keeper, "rows", "table", "x.toml", &id);
-    let other = super::entry::key(&keeper, "rows", "header", "x.toml", &id);
-    let headers = super::entry::key(&keeper, "headers", "table", "x.toml", &id);
-    assert_ne!(table, other);
-    assert_ne!(table, headers);
-}
-
-#[test]
-fn a_changed_schema_reads_none_and_types_the_kept_rows_again() {
-    let (_d, top) = tree();
-    let keeper = Keeper::new("one");
-    let (_, before, _) = load(&top, &kinds(KINDS), Some(&keeper));
+    let (_, before, _) = load(&top, &kinds(KINDS));
     assert!(before.is_empty(), "{before:?}");
     let stricter = KINDS.replace("type = \"string\"\n", "type = \"integer\"\n");
-    let (ids, after, reads) = load(&top, &kinds(&stricter), Some(&keeper));
-    assert_eq!(
-        reads.read(),
-        0,
-        "a schema cannot change what a carrier reads"
-    );
+    let (ids, after, _) = load(&top, &kinds(&stricter));
     assert_eq!(
         after.iter().filter(|k| *k == "wrong-type").count(),
         3,
@@ -252,12 +145,11 @@ fn a_changed_schema_reads_none_and_types_the_kept_rows_again() {
 }
 
 #[test]
-fn a_kind_declared_in_the_configuration_reads_none_and_takes_its_rows() {
+fn a_kind_declared_in_the_configuration_takes_its_rows() {
     let (_d, top) = tree();
     put(&top, "d.toml", "[[k2]]\nid = \"d\"\ntitle = \"D\"\n");
     git(&top, &["add", "-A"]);
-    let keeper = Keeper::new("one");
-    let (ids, refused, _) = load(&top, &kinds(KINDS), Some(&keeper));
+    let (ids, refused, _) = load(&top, &kinds(KINDS));
     assert!(!ids.contains(&"k2::d".to_string()));
     assert!(
         refused.contains(&"undeclared-kind".to_string()),
@@ -266,59 +158,38 @@ fn a_kind_declared_in_the_configuration_reads_none_and_takes_its_rows() {
     let wider = format!(
         "{KINDS}\n[[registry.namespace]]\nkey = \"k2\"\ntitle = \"Two\"\n\n[[registry.namespace.field]]\nname = \"title\"\ntype = \"string\"\n"
     );
-    let (ids, refused, reads) = load(&top, &kinds(&wider), Some(&keeper));
-    assert_eq!(reads.read(), 0);
+    let (ids, refused, _) = load(&top, &kinds(&wider));
     assert!(ids.contains(&"k2::d".to_string()), "{ids:?}");
     assert!(refused.is_empty(), "{refused:?}");
 }
 
 #[test]
-fn a_query_naming_one_kind_opens_no_source_on_a_warm_index() {
+fn a_query_naming_one_kind_carries_the_rows_of_that_kind_only() {
     let (_d, top) = tree();
     let k = kinds(KINDS);
-    let keeper = Keeper::new("one");
-    load(&top, &k, Some(&keeper));
     let stores = RegistryStores::directory(&top.join("mock"));
     let wanted: BTreeSet<String> = ["k1".to_string()].into();
-    let (reg, reads) = load_registry_kept(&stores, &k, Some(&wanted), Some(&keeper)).unwrap();
+    let (reg, reads) = load_registry_kept(&stores, &k, Some(&wanted)).unwrap();
     assert_eq!(
-        (reads.read(), reads.kept(), reads.passed()),
-        (0, 1, 2),
+        (reads.listed(), reads.read(), reads.kept(), reads.passed()),
+        (3, 3, 0, 0),
         "{reads}"
     );
     assert_eq!(TextView::of(&reg).ids().collect::<Vec<_>>(), ["k1::c"]);
 }
 
 #[test]
-fn a_source_whose_read_was_refused_is_read_on_every_load() {
+fn a_source_whose_read_was_refused_is_reported_on_every_load() {
     let (_d, top) = tree();
     put(&top, "bad.toml", "[[k0]\nid = ");
     git(&top, &["add", "-A"]);
     let k = kinds(KINDS);
-    let keeper = Keeper::new("one");
-    let (_, refused, _) = load(&top, &k, Some(&keeper));
-    assert!(
-        refused.contains(&"unreadable-source".to_string()),
-        "{refused:?}"
-    );
-    let (_, refused, reads) = load(&top, &k, Some(&keeper));
-    assert_eq!((reads.read(), reads.kept()), (1, 3), "{reads}");
-    assert!(
-        refused.contains(&"unreadable-source".to_string()),
-        "reported again: {refused:?}"
-    );
-}
-
-#[test]
-fn a_kept_entry_that_does_not_decode_is_read_again() {
-    let (_d, top) = tree();
-    let k = kinds(KINDS);
-    let keeper = Keeper::new("one");
-    load(&top, &k, Some(&keeper));
-    for v in keeper.saved.lock().unwrap().values_mut() {
-        *v = "not an entry".to_string();
+    for _ in 0 .. 2 {
+        let (_, refused, reads) = load(&top, &k);
+        assert!(
+            refused.contains(&"unreadable-source".to_string()),
+            "{refused:?}"
+        );
+        assert_eq!((reads.read(), reads.kept()), (4, 0), "{reads}");
     }
-    let (ids, _, reads) = load(&top, &k, Some(&keeper));
-    assert_eq!(reads.read(), 3);
-    assert_eq!(ids.len(), 3);
 }

@@ -1,27 +1,17 @@
-# One generated registry checked two ways: from nothing, every file read, gathered, closed and
-# checked with no index kept; and through the registry index the engine's verdict store keeps,
-# warmed by one load in the untimed setup, the store opened inside the timed run as a run of the
-# engine opens it. Points are rows: 100, 1000 and 10000 over three kinds, 3000 over fifteen, and
+# One generated registry checked from nothing: every file read, gathered, closed and checked, with
+# no index kept. Points are rows: 100, 1000 and 10000 over three kinds, 3000 over fifteen, and
 # 30000 over three, the largest the harness and the disk carried when the arms below were added.
-# The row files are staged in a work tree, so git's index vouches for every one. The arms output 1
-# where each checked what it should, and the warm arms only where they read no source, so they
-# agree by construction and a wrong check fails validation. The world is generated on disk in the
-# untimed setup. A run of an arm since withdrawn stays under the bench's results as it was written.
+# The row files are staged in a work tree. The arm outputs 1 where it checked what it should, so a
+# wrong check fails validation. The world is generated on disk in the untimed setup. A run of an
+# arm since withdrawn stays under the bench's results as it was written.
 #
-# The arms that follow the first two time one part each and name what they time:
+# The arms after `registry_check` time one part each and name what they time:
 #   cold_part_*         the parts of the cold check, each made from what the part before it gave in
 #                       the untimed setup: config, read, parse, gather, close, view and check.
-#   index_part_sources  the listing a load through the index begins with, files and vouched ids.
-#   index_warm_open     the warm check with the store already open, as a run of the lints has it.
-#   index_cold          the check through the index from an empty store, a first run's.
-#   lint_open_index     the open of the store alone, with the registry's index in it.
-#   lint_open_bare      the same open with nothing in the store, the open's own cost.
-# `registry_index_warm` is the warm check with the store opened inside the timed run.
-title = "registry-cold: the registry check from nothing and through a warm index"
+title = "registry-cold: the registry check from nothing, part by part"
 workload = "default"
 arms = [
     "registry_check",
-    "registry_index_warm",
     "cold_part_config",
     "cold_part_read",
     "cold_part_parse",
@@ -29,11 +19,6 @@ arms = [
     "cold_part_close",
     "cold_part_view",
     "cold_part_check",
-    "index_part_sources",
-    "index_warm_open",
-    "index_cold",
-    "lint_open_index",
-    "lint_open_bare",
 ]
 points = [100, 1000, 3000, 10000, 30000]
 baseline = "registry_check"

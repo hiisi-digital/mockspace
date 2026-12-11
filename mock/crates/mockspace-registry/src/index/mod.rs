@@ -3,10 +3,8 @@
 // SPDX-License-Identifier: MPL-2.0     https://mozilla.org/MPL/2.0        contact@hiisi.digital
 //--------------------------------------------------------------------------------------------------
 
-//! The registry index: what is derived from the registry's sources, an entry per source its store
-//! vouches for, holding what its carrier read and the headers its text writes, kept through the
-//! keeper a caller hands in, and the registry gathered from those entries and the sources read and
-//! closed on every load.
+//! A load of the registry: its sources listed, each read, carried and typed, and the registry
+//! gathered from them and closed. A load carries every source it opens and keeps nothing.
 //!
 //! What does not build, each guarantee with its refusal.
 //!
@@ -17,8 +15,8 @@
 //! let forged = Reads { listed: 3, read: 0, kept: 3, passed: 0 };
 //! ```
 //!
-//! The index's module is private to the crate, so nothing outside it reaches an entry, to make
-//! one or to read one, but through a load.
+//! The index's module is private to the crate, so nothing outside it reaches a load's parts but
+//! through a load.
 //!
 //! ```compile_fail,E0603
 //! use mockspace_registry::index;
@@ -33,25 +31,20 @@
 //!     &RegistryStores::directory(&dir),
 //!     &Kinds::from_layers(&[]).0,
 //!     None,
-//!     None,
 //! )
 //! .unwrap();
 //! assert_eq!(reads.listed(), 0);
 //! ```
 
-mod entry;
 mod headers;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use mockspace_store::Oid;
-use mockspace_verdicts::VerdictCache;
-
 use self::headers::Headers;
-use crate::stores::{RegistrySource, RegistryStoreError, RegistryStores};
-use crate::typed::{Carried, Carrier, Closed, Kinds, Origin, Registry, Table};
+use crate::stores::{RegistryStoreError, RegistryStores};
+use crate::typed::{Carrier, Closed, Kinds, Origin, Registry, Table};
 
 /// What one load did with the sources of a registry: how many it listed, read from their store,
 /// took from the index, and passed over unopened. Made only by a load.
@@ -107,12 +100,11 @@ pub fn loads() -> usize {
     LOADS.load(Ordering::Relaxed)
 }
 
-/// Load the registry of `stores` through its index: the rows of the kinds in `wanted`, or every
-/// row where it is `None`, typed against `kinds`, with what the load read.
+/// Load the registry of `stores`: the rows of the kinds in `wanted`, or every row where it is
+/// `None`, typed against `kinds`, with what the load read.
 ///
-/// A source its store vouches for whose entry `kept` holds is gathered from the entry and not
-/// opened; any other source is read, carried and gathered, and a vouched one is kept once its
-/// store confirms the bytes read. With no keeper no id is asked for and nothing is kept.
+/// Every source is listed, read and carried; a source whose headers name none of `wanted` is read
+/// and not carried.
 ///
 /// # Errors
 ///
@@ -121,54 +113,25 @@ pub fn load_registry_kept(
     stores: &RegistryStores,
     kinds: &Kinds,
     wanted: Option<&BTreeSet<String>>,
-    kept: Option<&dyn VerdictCache>,
 ) -> Result<(Registry<Closed>, Reads), RegistryStoreError> {
-    Pass::open(stores, kept)?.load(kinds, wanted)
+    Pass::open(stores)?.load(kinds, wanted)
 }
 
 /// One call's pass over the sources: listed once, each read at most once however many loads of
 /// the call ask for it.
 pub(crate) struct Pass<'a> {
     stores:  &'a RegistryStores,
-    keeper:  Option<&'a dyn VerdictCache>,
-    sources: Vec<RegistrySource>,
+    sources: Vec<String>,
     bytes:   BTreeMap<String, Option<Vec<u8>>>,
 }
 
-/// A read of a vouched source waiting for its store to confirm it, and what it would keep.
-struct Waiting {
-    at:      usize,
-    place:   String,
-    headers: Headers,
-    rows:    Option<Carried>,
-}
-
 impl<'a> Pass<'a> {
-    /// List the sources of `stores`, with their ids where a keeper will be asked for entries.
-    pub(crate) fn open(
-        stores: &'a RegistryStores,
-        keeper: Option<&'a dyn VerdictCache>,
-    ) -> Result<Self, RegistryStoreError> {
+    /// List the sources of `stores`.
+    pub(crate) fn open(stores: &'a RegistryStores) -> Result<Self, RegistryStoreError> {
         LOADS.fetch_add(1, Ordering::Relaxed);
-        let sources = match keeper {
-            Some(_) => stores.sources()?,
-            None => {
-                stores
-                    .files()?
-                    .into_iter()
-                    .map(|path| {
-                        RegistrySource {
-                            path,
-                            id: None,
-                        }
-                    })
-                    .collect()
-            },
-        };
         Ok(Self {
             stores,
-            keeper,
-            sources,
+            sources: stores.files()?,
             bytes: BTreeMap::new(),
         })
     }
@@ -179,7 +142,6 @@ impl<'a> Pass<'a> {
         kinds: &Kinds,
         wanted: Option<&BTreeSet<String>>,
     ) -> Result<(Registry<Closed>, Reads), RegistryStoreError> {
-        let form = Table.form();
         let mut reads = Reads {
             listed: self.sources.len(),
             read:   0,
@@ -187,87 +149,22 @@ impl<'a> Pass<'a> {
             passed: 0,
         };
         let mut reg = Registry::new(kinds.clone());
-        let mut waiting: Vec<Waiting> = Vec::new();
-        for at in 0 .. self.sources.len() {
-            let source = &self.sources[at];
-            let place = self
-                .stores
-                .source_of(&source.path)
-                .to_string_lossy()
-                .into_owned();
-            let vouched = self.keeper.zip(source.id.as_ref());
-            if let Some((keeper, id)) = vouched
-                && let Some(headers) = entry::kept_headers(keeper, form, &place, id)
-            {
-                if wanted.is_some_and(|w| !headers.name_any(w)) {
-                    reads.passed += 1;
-                    continue;
-                }
-                if let Some(rows) = entry::kept_rows(keeper, form, &place, id) {
-                    reads.kept += 1;
-                    reg.gather_carried(&Origin::Own, Carried {
-                        rows,
-                        refusals: Vec::new(),
-                    });
-                    continue;
-                }
-            }
-            let path = source.path.clone();
-            if !self.bytes.contains_key(&path) {
-                let read = self.stores.read(&path)?;
+        for path in &self.sources {
+            if !self.bytes.contains_key(path) {
+                let read = self.stores.read(path)?;
                 if read.is_some() {
                     reads.read += 1;
                 }
                 self.bytes.insert(path.clone(), read);
             }
-            let Some(Some(bytes)) = self.bytes.get(&path) else { continue };
-            let headers = Headers::of(bytes);
-            let carried = match wanted {
-                Some(w) if !headers.name_any(w) => None,
-                _ => Some(Table.read(&place, bytes)),
-            };
-            if let Some(c) = &carried {
-                reg.gather_carried(&Origin::Own, c.clone());
+            let Some(Some(bytes)) = self.bytes.get(path) else { continue };
+            if wanted.is_some_and(|w| !Headers::of(bytes).name_any(w)) {
+                continue;
             }
-            let refused = carried.as_ref().is_some_and(|c| !c.refusals.is_empty());
-            if vouched.is_some() && !refused {
-                waiting.push(Waiting {
-                    at,
-                    place,
-                    headers,
-                    rows: carried,
-                });
-            }
+            let place = self.stores.source_of(path).to_string_lossy().into_owned();
+            reg.gather_carried(&Origin::Own, Table.read(&place, bytes));
         }
-        self.keep(form, waiting)?;
         Ok((reg.close(), reads))
-    }
-
-    /// Keep every waiting read its store confirms as the content of the id it was listed with.
-    fn keep(&self, form: &str, waiting: Vec<Waiting>) -> Result<(), RegistryStoreError> {
-        let Some(keeper) = self.keeper else { return Ok(()) };
-        let claims: Vec<(&str, &Oid, &[u8])> = waiting
-            .iter()
-            .filter_map(|w| {
-                let source = &self.sources[w.at];
-                let id = source.id.as_ref()?;
-                let bytes = self.bytes.get(&source.path)?.as_deref()?;
-                Some((source.path.as_str(), id, bytes))
-            })
-            .collect();
-        if claims.len() != waiting.len() {
-            return Ok(());
-        }
-        let confirmed = self.stores.confirm(&claims)?;
-        for ((w, (_, id, _)), yes) in waiting.iter().zip(&claims).zip(confirmed) {
-            if yes {
-                entry::keep(keeper, form, &w.place, id, entry::Read {
-                    headers: &w.headers,
-                    rows:    w.rows.as_ref().map(|c| c.rows.as_slice()),
-                });
-            }
-        }
-        Ok(())
     }
 }
 

@@ -159,10 +159,6 @@ impl Reader for RefStore {
     ) -> Result<Option<std::collections::BTreeMap<String, crate::ids::Oid>>, StoreError> {
         self.committed()?.vouched(prefix)
     }
-
-    fn confirm(&self, claims: &[(&crate::ids::Oid, &[u8])]) -> Result<Vec<bool>, StoreError> {
-        self.committed()?.confirm(claims)
-    }
 }
 
 impl Store for RefStore {

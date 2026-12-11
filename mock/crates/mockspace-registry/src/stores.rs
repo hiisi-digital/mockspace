@@ -16,11 +16,10 @@
 //! Reading asks the stores, and a ref store that cannot be fetched is an error. It is never read
 //! as a registry with no rows in it, which is how a fetch that failed would otherwise look.
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use mockspace_store::{DirStore, Edit, Oid, RefPair, RefStore, RemoteForm, Store, StoreError};
+use mockspace_store::{DirStore, Edit, RefPair, RefStore, RemoteForm, Store, StoreError};
 use serde::Deserialize;
 
 /// Why a registry could not be read or written.
@@ -66,14 +65,6 @@ impl std::fmt::Display for RegistryStoreError {
 }
 
 impl std::error::Error for RegistryStoreError {}
-
-/// One source of a registry: its path under the registry's root, and the id of its content its
-/// store vouches for without reading it, or none.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RegistrySource {
-    pub path: String,
-    pub id:   Option<Oid>,
-}
 
 struct Mount {
     dir:   String,
@@ -225,72 +216,6 @@ impl RegistryStores {
         out.retain(|p| is_registry_file(p));
         out.sort_by(|a, b| a.split('/').cmp(b.split('/')));
         Ok(out)
-    }
-
-    /// Every source of the registry, as [`Self::files`] lists them, each with the id its store
-    /// vouches for, or none.
-    pub fn sources(&self) -> Result<Vec<RegistrySource>, RegistryStoreError> {
-        let files = self.files()?;
-        let fail = |held: &str| {
-            let held = held.to_string();
-            move |source| {
-                RegistryStoreError::Store {
-                    held,
-                    source,
-                }
-            }
-        };
-        let mut ids: BTreeMap<String, Oid> = self
-            .default
-            .vouched("")
-            .map_err(fail("."))?
-            .unwrap_or_default();
-        ids.retain(|p, _| self.mount_of(p).is_none());
-        for m in &self.mounts {
-            let held = m.store.vouched("").map_err(fail(&m.dir))?;
-            ids.extend(
-                held.unwrap_or_default()
-                    .into_iter()
-                    .map(|(p, id)| (format!("{}/{p}", m.dir), id)),
-            );
-        }
-        Ok(files
-            .into_iter()
-            .map(|path| {
-                RegistrySource {
-                    id: ids.remove(&path),
-                    path,
-                }
-            })
-            .collect())
-    }
-
-    /// For each of `claims`, a path under the root, the id its source was listed with and the
-    /// bytes read of it, whether the store holding the path confirms the bytes as the id's.
-    pub(crate) fn confirm(
-        &self,
-        claims: &[(&str, &Oid, &[u8])],
-    ) -> Result<Vec<bool>, RegistryStoreError> {
-        let mut answers = vec![false; claims.len()];
-        let mut by_store: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-        for (i, (path, ..)) in claims.iter().enumerate() {
-            by_store.entry(self.route(path).1).or_default().push(i);
-        }
-        for (held, at) in by_store {
-            let store = self.route(claims[at[0]].0).0;
-            let asked: Vec<(&Oid, &[u8])> =
-                at.iter().map(|i| (claims[*i].1, claims[*i].2)).collect();
-            let said = store.confirm(&asked).map_err(|source| {
-                RegistryStoreError::Store {
-                    held,
-                    source,
-                }
-            })?;
-            for (i, yes) in at.into_iter().zip(said) {
-                answers[i] = yes;
-            }
-        }
-        Ok(answers)
     }
 
     /// The bytes of the file at `rel`, or `None` where there is none.

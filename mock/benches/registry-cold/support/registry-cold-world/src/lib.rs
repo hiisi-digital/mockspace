@@ -1,40 +1,21 @@
 //! The world the arms of `registry-cold` read: a project with a generated registry on disk, its row
-//! files staged in a work tree, made once per point and process in the untimed setup, and the two
-//! checks of it, from nothing and through a warm index.
+//! files staged in a work tree, made once per point and process in the untimed setup, and the
+//! check of it from nothing.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Mutex, OnceLock};
 
-/// The engine's verdict store, its own source compiled here, so the warm arm opens and reads the
-/// store a run of the engine does. The bench tree is rerun when the files of a crate a bench
-/// manifest takes by path move, and the engine's file named below is in none of them: a change to the engine's store alone
-/// does not rerun the bench tree, and `cargo mock test --benches` asks for it.
-#[path = "../../../../../../src/lint/verdicts.rs"]
-pub mod verdicts;
-
-use mockspace_registry::{
-    Env,
-    Kinds,
-    Reads,
-    RegistryEnv,
-    TextView,
-    check,
-    load_registry_for,
-    load_registry_kept,
-};
-use mockspace_verdicts::VerdictCache;
-use verdicts::DiskVerdicts;
+use mockspace_registry::{Env, TextView, check, load_registry_for};
 
 pub mod parts;
 
-/// A generated project: its repository, its mock directory, where its verdict store is kept, the
-/// config's text, how many rows the registry holds, and how many files and bytes they are in.
+/// A generated project: its repository, its mock directory, the config's text, how many rows the
+/// registry holds, and how many files and bytes they are in.
 pub struct World {
     pub repo:     PathBuf,
     pub mock_dir: PathBuf,
-    pub store:    PathBuf,
     pub config:   String,
     pub rows:     usize,
     pub files:    usize,
@@ -117,7 +98,6 @@ fn make(n: usize) -> World {
     World {
         repo,
         mock_dir,
-        store: root.join("verdicts"),
         config,
         rows: n,
         files,
@@ -125,99 +105,12 @@ fn make(n: usize) -> World {
     }
 }
 
-/// The check of the registry from nothing: every file read, gathered, closed and checked, with no
-/// index kept. 1 where it gave every row and found nothing.
+/// The check of the registry from nothing: every file read, gathered, closed and checked. 1 where
+/// it gave every row and found nothing.
 pub fn registry_check(w: &World) -> u64 {
     let env = Env::from_dir(&w.mock_dir).expect("the world's config reads");
     let reg = load_registry_for(&env).expect("the world's registry loads");
     let view = TextView::of(&reg);
     let checked = check(&env, &reg, &view, &[], Some(&w.config));
     u64::from(view.len() == w.rows && checked.findings.is_empty())
-}
-
-/// The store of the world, opened as a run of the engine opens it.
-pub fn open_store(w: &World) -> Option<DiskVerdicts> {
-    DiskVerdicts::open_in(&w.store, &w.repo, PACK)
-}
-
-/// The identity of the pack the world's store is opened under.
-const PACK: &str = "registry-cold";
-
-/// The check through the registry index kept in `store`: the registry loaded through it, closed
-/// and checked. Whether it gave every row and found nothing, and what the load did.
-fn through(w: &World, store: Option<&DiskVerdicts>) -> (bool, Reads) {
-    let env = Env::from_dir(&w.mock_dir).expect("the world's config reads");
-    let kinds = Kinds::from_layers(&env.declarations()).0;
-    let stores = env.registry_stores().expect("the world's stores");
-    let kept = store.map(|s| s as &dyn VerdictCache);
-    let (reg, reads) =
-        load_registry_kept(&stores, &kinds, None, kept).expect("the world's registry loads");
-    let view = TextView::of(&reg);
-    let checked = check(&env, &reg, &view, &[], Some(&w.config));
-    (view.len() == w.rows && checked.findings.is_empty(), reads)
-}
-
-/// The same check through the registry index the engine's verdict store keeps: the store opened,
-/// the registry loaded through it, closed and checked. 1 where it gave every row, found nothing,
-/// and read no source, which holds once a load has warmed the store.
-pub fn registry_index_warm(w: &World) -> u64 {
-    let store = open_store(w);
-    let (ok, reads) = through(w, store.as_ref());
-    u64::from(ok && reads.read() == 0)
-}
-
-/// The same check over a store already open, as a run of the lints has it. 1 where it gave every
-/// row, found nothing and read no source.
-pub fn registry_index_open(w: &World, store: &Option<DiskVerdicts>) -> u64 {
-    let (ok, reads) = through(w, store.as_ref());
-    u64::from(store.is_some() && ok && reads.read() == 0)
-}
-
-/// Makes the store of the world hold the index of its registry, and leaves it closed. The first
-/// store opened in a process hashes the executable for its identity, which this takes out of any
-/// timed part that follows.
-pub fn warm(w: &World) {
-    drop(open_store(w));
-    registry_index_warm(w);
-}
-
-/// Empties the store of the world: its directory removed, so no entry of any kind is in it.
-pub fn empty(w: &World) {
-    drop(open_store(w));
-    let _ = std::fs::remove_dir_all(&w.store);
-}
-
-/// The check through the registry index from an empty store: the store opened, every source read
-/// and confirmed, the registry loaded, closed and checked, and what a first run writes kept. 1
-/// where it gave every row, found nothing, and read every source from its store, taking none from
-/// the index.
-pub fn registry_index_cold(w: &World) -> u64 {
-    cold_over(w, &open_store(w))
-}
-
-/// The same over a store already open and empty. 1 where it gave every row, found nothing, and
-/// read every source, taking none from the index.
-pub fn cold_over(w: &World, store: &Option<DiskVerdicts>) -> u64 {
-    let (ok, reads) = through(w, store.as_ref());
-    u64::from(
-        store.is_some()
-            && ok
-            && reads.listed() == w.files
-            && reads.read() == reads.listed()
-            && reads.kept() == 0,
-    )
-}
-
-/// The store a lint run opens when nothing of the registry is in it: another directory of the
-/// world, emptied. The executable is hashed for its identity first, out of any timed part.
-pub fn bare(w: &World) -> PathBuf {
-    drop(open_store(w));
-    let dir = w.store.with_file_name("verdicts-bare");
-    let _ = std::fs::remove_dir_all(&dir);
-    dir
-}
-
-/// The open of a store holding nothing, at `dir`.
-pub fn lint_open_bare(w: &World, dir: &Path) -> Option<DiskVerdicts> {
-    DiskVerdicts::open_in(dir, &w.repo, PACK)
 }
