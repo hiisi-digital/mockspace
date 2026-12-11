@@ -12,7 +12,7 @@ use std::process::Command;
 
 use super::gate::{Run, gate, read_runs};
 use super::gate_tie::{changed_since, narrowed_lock};
-use super::keeper::{KEEPER_RUN, KEEPER_RUN_HOLDS_REF_ARMS};
+use super::keeper::KEEPER_RUN;
 
 const LOCK: &str = r#"version = 4
 
@@ -275,19 +275,20 @@ fn the_constant_names_a_run_where_and_only_where_the_committed_runs_pass_the_gat
                 "a run that counts passes the gate, so the constant names it: {runs:?}"
             );
         },
-        Some(name) => {
+        Some(named) => {
             let run = runs
                 .iter()
-                .find(|r| r.name == name)
+                .find(|r| r.name == named.name)
                 .expect("the named run is committed");
             assert!(
                 run.counts(),
-                "the run {name} no longer counts: these inputs of the registry bench changed since it, {:?}. \
+                "the run {} no longer counts: these inputs of the registry bench changed since it, {:?}. \
                  Run `registry-cold` again and commit the run, or name no run in the constant.",
+                named.name,
                 run.changed
             );
             let accepted = verdict.expect("the named run passes the gate");
-            assert_eq!(accepted.ref_arms, KEEPER_RUN_HOLDS_REF_ARMS);
+            assert_eq!(accepted.ref_arms, named.holds_ref_arms);
         },
     }
 }

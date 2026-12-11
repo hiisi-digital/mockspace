@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 use super::Env;
 use super::keeper::{
     KEEPER_RUN,
+    KeeperRun,
+    Mount,
     asked,
     handed,
     keeper_for_run,
@@ -21,26 +23,44 @@ use super::keeper::{
 use crate::entry::registry_index::index;
 use crate::lint::verdicts::{DiskVerdicts, IndexStore, test_base};
 
+const RUN_OF_THE_DIRECTORY: KeeperRun = KeeperRun {
+    name:           "run",
+    holds_ref_arms: false,
+};
+
+const RUN_OF_BOTH: KeeperRun = KeeperRun {
+    name:           "run",
+    holds_ref_arms: true,
+};
+
 #[test]
 fn no_keeper_is_handed_where_no_run_is_named_and_none_is_opened() {
-    let mut opened = false;
-    let got = handed(None, true, false, || {
-        opened = true;
-        Some(1)
-    });
-    assert_eq!((got, opened), (None, false));
-    assert_eq!(handed(None, false, false, || Some(1)), None);
+    for mount in [Mount::Directory, Mount::Ref] {
+        let mut opened = false;
+        let got = handed(None, mount, || {
+            opened = true;
+            Some(1)
+        });
+        assert_eq!((got, opened), (None, false), "{mount:?}");
+    }
 }
 
 #[test]
 fn a_named_run_hands_a_keeper_to_a_directory() {
-    assert_eq!(handed(Some("run"), false, false, || Some(1)), Some(1));
+    assert_eq!(
+        handed(Some(RUN_OF_THE_DIRECTORY), Mount::Directory, || Some(1)),
+        Some(1)
+    );
+    assert_eq!(handed(Some(RUN_OF_BOTH), Mount::Directory, || Some(1)), Some(1));
 }
 
 #[test]
 fn a_load_over_a_ref_is_handed_a_keeper_only_where_the_run_holds_the_ref_arms() {
-    assert_eq!(handed(Some("run"), false, true, || Some(1)), None);
-    assert_eq!(handed(Some("run"), true, true, || Some(1)), Some(1));
+    assert_eq!(
+        handed(Some(RUN_OF_THE_DIRECTORY), Mount::Ref, || Some(1)),
+        None
+    );
+    assert_eq!(handed(Some(RUN_OF_BOTH), Mount::Ref, || Some(1)), Some(1));
 }
 
 #[test]
@@ -49,7 +69,7 @@ fn the_keeper_a_load_is_handed_follows_the_constant() {
     let repo = dir.path().join("repo");
     test_base::with(dir.path().join("store"), || {
         assert_eq!(
-            keeper_for_run(&repo, false).is_some(),
+            keeper_for_run(&repo, Mount::Directory).is_some(),
             KEEPER_RUN.is_some(),
             "the constant names a run exactly where a keeper is handed"
         );

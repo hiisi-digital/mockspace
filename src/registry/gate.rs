@@ -30,12 +30,36 @@ pub(crate) struct Cell {
     pub ci_hi_ns:  f64,
 }
 
+/// What the harness said of a point's quiet: whether the machine was as quiet as the bench's
+/// config declared.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Quiet {
+    Met,
+    Unmet,
+    /// The harness could not tell, or said something this reading does not know.
+    Unknown,
+    /// The bench declared no quiet, or the record holds no verdict.
+    Undeclared,
+}
+
+impl Quiet {
+    /// A verdict as the harness writes it. Anything it does not write is [`Quiet::Unknown`], and
+    /// so is never met.
+    pub(crate) fn of_verdict(verdict: Option<&str>) -> Self {
+        match verdict {
+            None | Some("undeclared") => Self::Undeclared,
+            Some("met") => Self::Met,
+            Some("unmet") => Self::Unmet,
+            Some(_) => Self::Unknown,
+        }
+    }
+}
+
 /// One point of a run: its arms, and what the harness said of the machine.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Point {
     pub cells:         BTreeMap<String, Cell>,
-    /// `met`, `unmet`, `unknown` or `undeclared`.
-    pub quiet:         String,
+    pub quiet:         Quiet,
     pub cpu_pressure:  Option<f64>,
     pub processes_max: Option<u64>,
 }
@@ -95,7 +119,7 @@ fn judge(run: &Run, points: &[usize]) -> (Vec<Refusal>, Vec<Refusal>) {
             dir.push(Refusal::PointMissing(n));
             continue;
         };
-        if p.quiet != "met" {
+        if p.quiet != Quiet::Met {
             dir.push(Refusal::CellUnmet(n));
         }
         let loose = p.cpu_pressure.is_none_or(|c| c > CPU_PRESSURE_MAX)
@@ -225,11 +249,10 @@ fn read_point(meta: &Path) -> Option<Point> {
             ci_hi_ns:  w.get("ci_hi_ns")?.as_f64()?,
         });
     }
-    let quiet = v
-        .pointer("/execution/quiet/verdict")
-        .and_then(|q| q.as_str())
-        .unwrap_or("undeclared")
-        .to_string();
+    let quiet = Quiet::of_verdict(
+        v.pointer("/execution/quiet/verdict")
+            .and_then(|q| q.as_str()),
+    );
     Some(Point {
         cells,
         quiet,

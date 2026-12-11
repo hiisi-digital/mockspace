@@ -21,43 +21,63 @@ use mockspace_registry::{
 
 use crate::lint::verdicts::IndexStore;
 
-/// The run of the registry bench the keeper is handed for, as the run's directory is named,
-/// `<UTC start>-<commit>`. None where no run passes the gate on cells that are committed: every
-/// load then reads from nothing, as before, and neither reads nor writes the index.
-pub(crate) const KEEPER_RUN: Option<&str> = None;
+/// A run of the registry bench the keeper is handed for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct KeeperRun {
+    /// The run's directory name, `<UTC start>-<commit>`.
+    pub name:           &'static str,
+    /// Whether the run also holds `ref_check` and `ref_index_warm` and they passed, so a load over
+    /// a mounted ref is handed the keeper too.
+    pub holds_ref_arms: bool,
+}
 
-/// Whether the run [`KEEPER_RUN`] names also holds `ref_check` and `ref_index_warm` and they
-/// passed, so a load over a mounted ref is handed the keeper too.
-pub(crate) const KEEPER_RUN_HOLDS_REF_ARMS: bool = false;
+/// The run the keeper is handed for. None where no run passes the gate on cells that are
+/// committed: every load then reads from nothing, as before, and neither reads nor writes the
+/// index.
+pub(crate) const KEEPER_RUN: Option<KeeperRun> = None;
 
-/// `keeper` where `run` names a run and, for a project that mounts a ref, the run's ref arms
-/// passed; none otherwise, without opening anything.
+/// Where a project's registry is kept.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Mount {
+    /// In a directory of the tree.
+    Directory,
+    /// On a ref of a remote the project mounts.
+    Ref,
+}
+
+impl Mount {
+    /// A project that declares a store mounts a ref.
+    fn of(cfg: &dyn RegistryEnv) -> Self {
+        if cfg.stores().is_empty() { Self::Directory } else { Self::Ref }
+    }
+}
+
+/// `keeper` where `run` names a run and, for a project that mounts a ref, the run holds the ref
+/// arms; none otherwise, without opening anything.
 pub(crate) fn handed<K>(
-    run: Option<&str>,
-    ref_arms: bool,
-    mounts_ref: bool,
+    run: Option<KeeperRun>,
+    mount: Mount,
     keeper: impl FnOnce() -> Option<K>,
 ) -> Option<K> {
-    match run {
-        Some(_) if ref_arms || !mounts_ref => keeper(),
+    match (run, mount) {
+        (Some(_), Mount::Directory) => keeper(),
+        (Some(r), Mount::Ref) if r.holds_ref_arms => keeper(),
         _ => None,
     }
 }
 
 /// The keeper for a load of the project at `repo`: its index's store where the constant names a
 /// run, else none.
-pub(crate) fn keeper_for_run(repo: &Path, mounts_ref: bool) -> Option<IndexStore> {
+pub(crate) fn keeper_for_run(repo: &Path, mount: Mount) -> Option<IndexStore> {
     #[cfg(test)]
     asked::note();
-    handed(KEEPER_RUN, KEEPER_RUN_HOLDS_REF_ARMS, mounts_ref, || {
-        IndexStore::open(repo)
-    })
+    handed(KEEPER_RUN, mount, || IndexStore::open(repo))
 }
 
 /// The keeper of a load of the project `cfg` describes, at `repo`: [`keeper_for_run`]'s answer for
 /// the stores it declares.
 fn keeper_of(cfg: &dyn RegistryEnv, repo: &Path) -> Option<IndexStore> {
-    keeper_for_run(repo, !cfg.stores().is_empty())
+    keeper_for_run(repo, Mount::of(cfg))
 }
 
 /// The registry of the project at `repo`, loaded as every load of the engine is: through the

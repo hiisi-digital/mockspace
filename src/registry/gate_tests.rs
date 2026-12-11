@@ -30,7 +30,7 @@ fn point() -> Point {
     cells.insert("ref_index_warm".to_string(), cell(400.0, 500.0));
     Point {
         cells,
-        quiet: "met".to_string(),
+        quiet: Quiet::Met,
         cpu_pressure: Some(CPU_PRESSURE_MAX),
         processes_max: Some(PROCESSES_MAX),
     }
@@ -111,7 +111,7 @@ fn an_arm_a_point_lacks_is_refused() {
 #[test]
 fn a_cell_the_machine_was_too_busy_for_is_refused() {
     let mut r = run("a");
-    r.points.get_mut(&100).unwrap().quiet = "unmet".to_string();
+    r.points.get_mut(&100).unwrap().quiet = Quiet::Unmet;
     assert_eq!(refused(&[r]), vec![Refusal::CellUnmet(100)]);
 }
 
@@ -150,14 +150,14 @@ fn a_run_of_other_code_does_not_count_and_a_run_of_this_code_is_still_asked_for(
         Refusal::NoCountingRun
     ]);
     let mut failing = run("new");
-    failing.points.get_mut(&100).unwrap().quiet = "unmet".to_string();
+    failing.points.get_mut(&100).unwrap().quiet = Quiet::Unmet;
     assert_eq!(refused(&[old, failing]), vec![Refusal::CellUnmet(100)]);
 }
 
 #[test]
 fn any_failing_run_among_the_runs_of_the_same_code_refuses_whichever_is_newer() {
     let mut failing = run("b");
-    failing.points.get_mut(&1000).unwrap().quiet = "unmet".to_string();
+    failing.points.get_mut(&1000).unwrap().quiet = Quiet::Unmet;
     for runs in [[run("a"), failing.clone()], [failing, run("a")]] {
         assert_eq!(refused(&runs), vec![Refusal::CellUnmet(1000)]);
     }
@@ -247,7 +247,7 @@ fn a_committed_run_is_read_into_the_cells_the_gate_judges() {
     assert_eq!(runs.len(), 1);
     assert!(!runs[0].dirty);
     let p = &runs[0].points[&100];
-    assert_eq!(p.quiet, "met");
+    assert_eq!(p.quiet, Quiet::Met);
     assert_eq!(p.cpu_pressure, Some(10.0));
     assert_eq!(p.processes_max, Some(2));
     assert_eq!(p.cells["registry_check"], cell(5.0, 6.0));
@@ -269,7 +269,22 @@ fn a_run_with_no_declared_bounds_and_no_verdict_is_read_as_undeclared() {
     assert!(runs[0].dirty);
     let p = &runs[0].points[&100];
     assert_eq!(
-        (p.quiet.as_str(), p.cpu_pressure, p.processes_max),
-        ("undeclared", None, None)
+        (p.quiet, p.cpu_pressure, p.processes_max),
+        (Quiet::Undeclared, None, None)
     );
+}
+
+#[test]
+fn a_verdict_the_reading_does_not_know_is_unknown_and_never_met() {
+    assert_eq!(Quiet::of_verdict(Some("met")), Quiet::Met);
+    assert_eq!(Quiet::of_verdict(Some("unmet")), Quiet::Unmet);
+    assert_eq!(Quiet::of_verdict(Some("unknown")), Quiet::Unknown);
+    assert_eq!(Quiet::of_verdict(Some("undeclared")), Quiet::Undeclared);
+    assert_eq!(Quiet::of_verdict(None), Quiet::Undeclared);
+    for other in ["Met", "met ", "mostly", ""] {
+        assert_eq!(Quiet::of_verdict(Some(other)), Quiet::Unknown, "{other:?}");
+    }
+    let mut r = run("a");
+    r.points.get_mut(&100).unwrap().quiet = Quiet::of_verdict(Some("Met"));
+    assert_eq!(refused(&[r]), vec![Refusal::CellUnmet(100)]);
 }
