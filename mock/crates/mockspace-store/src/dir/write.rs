@@ -99,7 +99,17 @@ fn plan<'a>(store: &DirStore, edit: &'a Edit) -> Result<Plan<'a>, StoreError> {
         if bytes.is_none() {
             continue;
         }
-        let land = through_links(&store.file(path));
+        // a directory is taken away only on the store's own path, never where a link leads
+        let own = store.file(path);
+        if fs::symlink_metadata(&own).is_ok_and(|m| m.file_type().is_symlink())
+            && fs::metadata(&own).is_ok_and(|m| m.is_dir())
+        {
+            return Err(StoreError::InvalidPath {
+                path: path.to_owned(),
+                why:  "is a link to a directory",
+            });
+        }
+        let land = through_links(&own);
         if is_real_dir(&land) {
             let (mut dirs, mut names) = (Vec::new(), Vec::new());
             under(&land, &mut dirs, &mut names)?;
