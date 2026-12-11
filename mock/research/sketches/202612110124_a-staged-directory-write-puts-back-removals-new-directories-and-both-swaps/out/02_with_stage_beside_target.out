@@ -1,0 +1,66 @@
+warning: unused config key `build.fingerprint` in `<cargo-home>/config.toml`
+   Compiling sketch-a-staged-directory-write-puts-back-removals-new-directories-and-both-swaps v0.0.0 (mock/research/sketches/202612110124_a-staged-directory-write-puts-back-removals-new-directories-and-both-swaps)
+    Finished `test` profile [unoptimized] target(s) in 0.77s
+     Running unittests src/lib.rs (target/debug/deps/sketch_a_staged_directory_write_puts_back_removals_new_directories_and_both_swaps-df1e90849498417e)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/staged.rs (target/debug/deps/staged-9b6ad79df2385f72)
+
+running 8 tests
+test a_kill_at_any_step_is_finished_by_the_next_call_one_way_or_the_other ... FAILED
+test a_running_call_s_record_is_left_alone_and_a_dead_one_s_is_cleared ... ok
+test an_undo_that_also_fails_names_what_it_left_and_a_later_call_puts_it_back ... FAILED
+test a_failure_at_any_step_leaves_the_tree_as_it_was ... FAILED
+test a_file_changed_between_the_stage_and_the_rename_is_refused ... FAILED
+test the_edit_lands_whole_and_leaves_nothing_in_flight ... FAILED
+test every_swap_case_of_the_store_suite_passes ... FAILED
+test modes_follow_one_rule ... ok
+
+failures:
+
+---- a_kill_at_any_step_is_finished_by_the_next_call_one_way_or_the_other stdout ----
+
+thread 'a_kill_at_any_step_is_finished_by_the_next_call_one_way_or_the_other' (25152) panicked at tests/staged.rs:129:46:
+called `Result::unwrap()` on an `Err` value: Io { step: "stage", not_put_back: [] }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- an_undo_that_also_fails_names_what_it_left_and_a_later_call_puts_it_back stdout ----
+
+thread 'an_undo_that_also_fails_names_what_it_left_and_a_later_call_puts_it_back' (25155) panicked at tests/staged.rs:129:46:
+called `Result::unwrap()` on an `Err` value: Io { step: "stage", not_put_back: [] }
+
+---- a_failure_at_any_step_leaves_the_tree_as_it_was stdout ----
+
+thread 'a_failure_at_any_step_leaves_the_tree_as_it_was' (25150) panicked at tests/staged.rs:129:46:
+called `Result::unwrap()` on an `Err` value: Io { step: "stage", not_put_back: [] }
+
+---- a_file_changed_between_the_stage_and_the_rename_is_refused stdout ----
+
+thread 'a_file_changed_between_the_stage_and_the_rename_is_refused' (25151) panicked at tests/staged.rs:308:5:
+Err(Io { step: "stage", not_put_back: [] })
+
+---- the_edit_lands_whole_and_leaves_nothing_in_flight stdout ----
+
+thread 'the_edit_lands_whole_and_leaves_nothing_in_flight' (25160) panicked at tests/staged.rs:129:46:
+called `Result::unwrap()` on an `Err` value: Io { step: "stage", not_put_back: [] }
+
+---- every_swap_case_of_the_store_suite_passes stdout ----
+
+thread 'every_swap_case_of_the_store_suite_passes' (25157) panicked at tests/staged.rs:165:49:
+called `Result::unwrap()` on an `Err` value: Io { step: "stage", not_put_back: [] }
+
+
+failures:
+    a_failure_at_any_step_leaves_the_tree_as_it_was
+    a_file_changed_between_the_stage_and_the_rename_is_refused
+    a_kill_at_any_step_is_finished_by_the_next_call_one_way_or_the_other
+    an_undo_that_also_fails_names_what_it_left_and_a_later_call_puts_it_back
+    every_swap_case_of_the_store_suite_passes
+    the_edit_lands_whole_and_leaves_nothing_in_flight
+
+test result: FAILED. 2 passed; 6 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+error: test failed, to rerun pass `--test staged`

@@ -28,22 +28,26 @@ fn root() -> io::Result<PathBuf> {
     }
     let cache = match std::env::var_os("XDG_CACHE_HOME").filter(|v| Path::new(v).is_absolute()) {
         Some(dir) => PathBuf::from(dir),
-        None => match std::env::var_os("HOME").filter(|v| Path::new(v).is_absolute()) {
-            Some(home) => PathBuf::from(home).join(".cache"),
-            None => {
-                return Err(io::Error::new(
-                    io::ErrorKind::NotFound,
-                    "neither XDG_CACHE_HOME nor HOME names an absolute directory, so no copy of the file can be kept \
+        None => {
+            match std::env::var_os("HOME").filter(|v| Path::new(v).is_absolute()) {
+                Some(home) => PathBuf::from(home).join(".cache"),
+                None => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::NotFound,
+                        "neither XDG_CACHE_HOME nor HOME names an absolute directory, so no copy of the file can be kept \
                      before it is written; set one",
-                ));
-            },
+                    ));
+                },
+            }
         },
     };
     Ok(cache.join("mockspace").join("kept"))
 }
 
 fn now() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 /// This run's directory, once it is made.
@@ -96,10 +100,14 @@ pub fn prune(root: &Path, now: u64) {
     let Ok(entries) = std::fs::read_dir(root) else { return };
     for e in entries.flatten() {
         let name = e.file_name();
-        let Some(started) = name.to_str().and_then(|n| n.split_once('-')).and_then(|(s, pid)| {
-            pid.parse::<u32>().ok()?;
-            s.parse::<u64>().ok()
-        }) else {
+        let Some(started) = name
+            .to_str()
+            .and_then(|n| n.split_once('-'))
+            .and_then(|(s, pid)| {
+                pid.parse::<u32>().ok()?;
+                s.parse::<u64>().ok()
+            })
+        else {
             continue;
         };
         if now.saturating_sub(started) > KEPT_FOR {
@@ -115,11 +123,21 @@ pub fn keep(path: &Path) -> io::Result<Option<PathBuf>> {
     let meta = match std::fs::symlink_metadata(path) {
         Ok(m) => m,
         // a path below a file names nothing either, as a removal there finds nothing
-        Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) => return Ok(None),
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            ) =>
+        {
+            return Ok(None);
+        },
         Err(e) => return Err(e),
     };
     let abs = std::path::absolute(path)?;
-    let rel: PathBuf = abs.components().filter(|c| matches!(c, std::path::Component::Normal(_))).collect();
+    let rel: PathBuf = abs
+        .components()
+        .filter(|c| matches!(c, std::path::Component::Normal(_)))
+        .collect();
     // each copy of a run under a number of its own, so a second copy of a path, or of a path below
     // a file copied before, never meets the first
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -139,7 +157,12 @@ pub fn copies_under(root: &Path, path: &Path) -> io::Result<Vec<PathBuf>> {
     };
     let mut runs: Vec<(u64, PathBuf)> = runs
         .flatten()
-        .filter_map(|r| Some((r.file_name().to_str()?.split_once('-')?.0.parse().ok()?, r.path())))
+        .filter_map(|r| {
+            Some((
+                r.file_name().to_str()?.split_once('-')?.0.parse().ok()?,
+                r.path(),
+            ))
+        })
         .collect();
     runs.sort();
     let mut out = Vec::new();
@@ -157,15 +180,49 @@ pub fn copies_of(path: &Path) -> io::Result<Vec<PathBuf>> {
     }
 }
 
+/// The copies this process kept of files at or below `root`, each the directory of one copy. For a
+/// test that makes many writes in a directory of its own and takes the copies out when it is done.
+#[cfg(test)]
+pub(crate) fn copies_below(root: &Path) -> io::Result<Vec<PathBuf>> {
+    let Some(Ok(run)) = RUN.get() else { return Ok(Vec::new()) };
+    let rel: PathBuf = std::path::absolute(root)?
+        .components()
+        .filter(|c| matches!(c, std::path::Component::Normal(_)))
+        .collect();
+    let mut found = Vec::new();
+    for copy in std::fs::read_dir(run)?.flatten() {
+        if std::fs::symlink_metadata(copy.path().join(&rel)).is_ok() {
+            found.push(copy.path());
+        }
+    }
+    found.sort();
+    Ok(found)
+}
+
+/// Takes out the copies [`copies_below`] names. How many there were.
+#[cfg(test)]
+pub(crate) fn forget_below(root: &Path) -> io::Result<usize> {
+    let found = copies_below(root)?;
+    for copy in &found {
+        std::fs::remove_dir_all(copy)?;
+    }
+    Ok(found.len())
+}
+
 /// The copies of `path` in the run directory `run`, by the number of each copy.
 fn copies_in_run(run: &Path, path: &Path) -> io::Result<Vec<PathBuf>> {
-    let rel: PathBuf = std::path::absolute(path)?.components().filter(|c| matches!(c, std::path::Component::Normal(_))).collect();
+    let rel: PathBuf = std::path::absolute(path)?
+        .components()
+        .filter(|c| matches!(c, std::path::Component::Normal(_)))
+        .collect();
     let mut found: Vec<(u64, PathBuf)> = match std::fs::read_dir(run) {
-        Ok(copies) => copies
-            .flatten()
-            .filter_map(|n| Some((n.file_name().to_str()?.parse().ok()?, n.path().join(&rel))))
-            .filter(|(_, p)| std::fs::symlink_metadata(p).is_ok())
-            .collect(),
+        Ok(copies) => {
+            copies
+                .flatten()
+                .filter_map(|n| Some((n.file_name().to_str()?.parse().ok()?, n.path().join(&rel))))
+                .filter(|(_, p)| std::fs::symlink_metadata(p).is_ok())
+                .collect()
+        },
         Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
         Err(e) => return Err(e),
     };
@@ -184,7 +241,11 @@ fn copy(from: &Path, to: &Path, meta: &std::fs::Metadata) -> io::Result<()> {
         std::fs::create_dir_all(to)?;
         for e in std::fs::read_dir(from)? {
             let e = e?;
-            copy(&e.path(), &to.join(e.file_name()), &std::fs::symlink_metadata(e.path())?)?;
+            copy(
+                &e.path(),
+                &to.join(e.file_name()),
+                &std::fs::symlink_metadata(e.path())?,
+            )?;
         }
         Ok(())
     } else if kind.is_file() {
@@ -223,14 +284,26 @@ mod tests {
     fn a_run_older_than_a_day_is_taken_out_and_nothing_else() {
         let dir = mockspace_manifest::scratch::tempdir().unwrap();
         let now = 10 * KEPT_FOR;
-        for name in [format!("{}-1", now - KEPT_FOR - 1), format!("{}-2", now - KEPT_FOR + 60), "notes".into(), format!("{}-x", now - 2 * KEPT_FOR)] {
+        for name in [
+            format!("{}-1", now - KEPT_FOR - 1),
+            format!("{}-2", now - KEPT_FOR + 60),
+            "notes".into(),
+            format!("{}-x", now - 2 * KEPT_FOR),
+        ] {
             std::fs::create_dir_all(dir.path().join(&name).join("a")).unwrap();
         }
         prune(dir.path(), now);
-        let mut left: Vec<String> =
-            std::fs::read_dir(dir.path()).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        let mut left: Vec<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
         left.sort();
-        let mut want = vec![format!("{}-2", now - KEPT_FOR + 60), "notes".to_string(), format!("{}-x", now - 2 * KEPT_FOR)];
+        let mut want = vec![
+            format!("{}-2", now - KEPT_FOR + 60),
+            "notes".to_string(),
+            format!("{}-x", now - 2 * KEPT_FOR),
+        ];
         want.sort();
         assert_eq!(left, want);
     }
@@ -275,9 +348,17 @@ mod tests {
         std::fs::write(src.join("d/e/f"), b"deep").unwrap();
         std::os::unix::fs::symlink("e/f", src.join("d/link")).unwrap();
         let to = dir.path().join("to");
-        copy(&src.join("d"), &to, &std::fs::symlink_metadata(src.join("d")).unwrap()).unwrap();
+        copy(
+            &src.join("d"),
+            &to,
+            &std::fs::symlink_metadata(src.join("d")).unwrap(),
+        )
+        .unwrap();
         assert_eq!(std::fs::read(to.join("e/f")).unwrap(), b"deep");
-        assert_eq!(std::fs::read_link(to.join("link")).unwrap(), Path::new("e/f"));
+        assert_eq!(
+            std::fs::read_link(to.join("link")).unwrap(),
+            Path::new("e/f")
+        );
     }
 
     // Mutation: put the shell's copy under another layout, or follow its links; `copies_under`
@@ -299,7 +380,11 @@ mod tests {
             .env(KEPT_DIR, &root)
             .output()
             .unwrap();
-        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
         let copies = copies_under(&root, &src.join("d/f")).unwrap();
         assert_eq!(copies.len(), 1, "{copies:?}");
         assert_eq!(std::fs::read(&copies[0]).unwrap(), b"the edit");
@@ -315,6 +400,9 @@ mod tests {
             .env(KEPT_DIR, dir.path().join("blocked"))
             .output()
             .unwrap();
-        assert!(!blocked.status.success() && String::from_utf8_lossy(&blocked.stderr).contains("could not be copied"));
+        assert!(
+            !blocked.status.success()
+                && String::from_utf8_lossy(&blocked.stderr).contains("could not be copied")
+        );
     }
 }

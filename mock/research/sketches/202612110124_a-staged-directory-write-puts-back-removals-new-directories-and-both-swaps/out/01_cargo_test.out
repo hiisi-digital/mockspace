@@ -1,0 +1,38 @@
+warning: unused config key `build.fingerprint` in `<cargo-home>/config.toml`
+   Compiling sketch-a-staged-directory-write-puts-back-removals-new-directories-and-both-swaps v0.0.0 (mock/research/sketches/202612110124_a-staged-directory-write-puts-back-removals-new-directories-and-both-swaps)
+    Finished `test` profile [unoptimized] target(s) in 0.53s
+     Running unittests src/lib.rs (target/debug/deps/sketch_a_staged_directory_write_puts_back_removals_new_directories_and_both_swaps-ba7e4ce174533853)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/staged.rs (target/debug/deps/staged-fc814b1059c07f00)
+
+running 8 tests
+test a_running_call_s_record_is_left_alone_and_a_dead_one_s_is_cleared ... ok
+test a_file_changed_between_the_stage_and_the_rename_is_refused ... ok
+test every_swap_case_of_the_store_suite_passes ... ok
+test modes_follow_one_rule ... ok
+test the_edit_lands_whole_and_leaves_nothing_in_flight ... ok
+test a_failure_at_any_step_leaves_the_tree_as_it_was ... ok
+test a_kill_at_any_step_is_finished_by_the_next_call_one_way_or_the_other ... ok
+test an_undo_that_also_fails_names_what_it_left_and_a_later_call_puts_it_back ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/today.rs (target/debug/deps/today-c304301c5b036fca)
+
+running 3 tests
+test a_link_to_a_directory_holding_files_is_refused_before_anything_today ... ok
+test a_directory_holding_only_a_file_in_flight_fails_a_put_after_the_check_today ... ok
+test the_same_fault_under_the_design_leaves_the_tree_as_it_was ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests sketch_a_staged_directory_write_puts_back_removals_new_directories_and_both_swaps
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

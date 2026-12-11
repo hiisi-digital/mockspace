@@ -1,0 +1,27 @@
+[package]
+name = "sketch-a-directory-write-without-a-record-leaves-each-file-old-or-new"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "MPL-2.0"
+description = "Sketch: a directory write staged whole in directories the edit keeps and then renamed, with no record and no undo, leaves every file as it was or as the edit makes it after a fault at any step, leaves no state a later call must finish, and a rerun reaches the whole edit"
+
+# Its own workspace root, so neither `mock/` nor the repository root claims it.
+[workspace]
+
+[features]
+# Each of these breaks one step of the design on purpose, so the test that holds it is shown
+# failing. None is on by default.
+stage_beside_target = []
+write_as_it_goes = []
+keep_staged_on_failure = []
+no_directory_check = []
+no_second_check = []
+
+[dependencies]
+mockspace-store = { path = "../../../crates/mockspace-store" }
+
+[dev-dependencies]
+# The model of the earlier sketch, with a record and an undo, run here for what it does when an
+# undo stops part way and when a file is written between a kill and the next call.
+recorded = { package = "sketch-a-staged-directory-write-puts-back-removals-new-directories-and-both-swaps", path = "../202612110124_a-staged-directory-write-puts-back-removals-new-directories-and-both-swaps" }

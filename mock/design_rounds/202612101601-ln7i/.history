@@ -1,0 +1,50 @@
+a90c1a9b docs: name the topic that takes up the put back sentence
+e29c7785 docs: file the refusals a link brings for a later round
+8fdcd19e chore: lock src changelist 202612101601-ln7i
+2d777a44 docs: make the source changelist true of the refusals
+6d5ed062 fix: skip only the put itself when looking for landing bytes
+82435a9b fix: refuse a put over a directory reached through a link
+08e6753d test: record the test history of the mock workspace members
+b18541a1 docs: make the source changelist true of the source
+f54deed1 docs: make the rustdoc of the directory write true of the source
+9020e00f test: make each test assert its sentence or take it out
+3089bf55 test: add two writers on nested roots to the directory backend
+703237af fix: leave a removal that found its path gone out of the changed paths
+759f79e9 fix: refuse bytes landing in a directory the edit makes a file of
+c252cfe2 fix: refuse a directory in the way before the guards are checked
+e2132601 fix: refuse a put at a link to a directory as invalid
+987b48e3 test: split the single cases of the directory write from its matrices
+681b214e feat: make an edit of the ranges of a file as a splice
+c94bdeba test: assert a refused file and directory edit writes neither
+e050cb7f test: run the backend tests of the guard from one helper
+a185541c test: take the copies a write kept out when a matrix run ends
+13144c18 feat: check the guards again between staging and renaming
+2d7d895b feat: let a replace keep the mode of the file it replaces
+53b8263e feat: guard an entry of an edit by the bytes it replaces
+453a306a test: split the seam of the directory write tests into a file
+c9f560c7 feat: stage every directory write and rename it with no undo
+0a102763 feat: check an edit against the state of its own paths
+1367c7c8 feat: write one rule of modes on both backends
+844dc670 docs: make the source changelist of the edit round
+b6862b71 chore: regenerate generated files after merge
+1579b83c Merge remote-tracking branch 'origin/dev' into work/an-edit-at-the-bytes-of-many-files
+ffdb4feb chore: lock doc changelist 202612101601-ln7i
+a454db83 research: add the findings of the write without a record
+20b5f90f docs: decide the directory write again with no record and no undo
+6c1a6223 research: record the runs of the sketch with no record
+ff98e815 research: sketch a directory write with no record over every fault
+b8759976 research: add the findings of the staged write sketches
+bc33132b docs: scope the store design and split the source half into parts
+58ea6706 docs: design the staged directory write, guard and modes again
+bf6db7f7 research: rerecord the sketch outputs against its formatted source
+45f013fd research: sketch a directory write put back from what the disk keeps
+3ae13e5b feat: record how quiet the machine was in a bench run
+e19f4861 chore: close design round 202612101300-xz1g
+e2782ab7 chore: lock src changelist 202612101300-xz1g
+860e741d docs: make the source changelist true of the tree after the fix
+dedcda09 refactor: remove the routine report writer nothing calls
+270b2f96 test: work the verdict out from fixed records and hand verdicts
+18cc52fe test: name a mutation each law test of the interval fails under
+7c675248 fix: take the bound correction out of the interval entry
+447df27f docs: make the source changelist and the observe module doc true
+96a9dfba refactor: move the interval and quiet config tests to their own files

@@ -1,0 +1,80 @@
+# mockspace-store
+
+Where the data of one namespace lives, behind one contract: a directory, or a git ref. Both read as files through `Reader` and take a write as one `Edit`. Plain git only: the crate runs the `git` command and asks no forge anything.
+
+This document covers the write of an edit: the edit, its guard, the splice, the one rule of modes, and how each backend writes an edit. The rest of the crate, the instance and the copy it holds, history, ids, identity, attributes, the copy kept before a write, and the scope of the crate against the earlier specification, is described by its module texts and is outside this document.
+
+## What this crate provides for a write
+
+| Item | Role |
+|---|---|
+| `Reader` | Read access to one state: `read`, `list`, `vouched`, `confirm`, `snapshot`. |
+| `Store` | A `Reader` that also refreshes and applies one `Edit`. |
+| `DirStore` | The directory backend: files under a root, no history, no remote, no merge hook. |
+| `RefStore` | The ref backend: a commit on the tip, pushed with a lease, a lost race answered by the `MergeHook`. |
+| `Edit` | The set of files one write puts or removes, each with its mode and, where the caller gives one, its guard. |
+| `MergeHook` | What an edit becomes on the tip that won a race. `Reapply` writes it again, `Refuse` never rebases. |
+| `StoreError` | The one error type; each variant names what failed and carries git's own words. |
+
+It leaves out merging the contents of files, validating what they hold, deleting or rewriting history, signing, and any knowledge of what a registry, a round or a test history is.
+
+## The edit
+
+An edit holds whole files: a path with the bytes to put, or a path to remove. Two unguarded entries on one path, a `put`, a `put_exec` or a `remove`, leave the later, and `put` and `remove` clear the executable mark an earlier `put_exec` set. A guarded entry is the only entry of its path: a guarded entry after any entry on its path, or any entry after a guarded one, makes the edit invalid. `entries` gives the entries in path order.
+
+`validate` refuses a path that is not a store path, a put that lies under another put of the same edit, and a path given twice where one of the two is guarded, naming the path. `check_against` takes the state the edit is written on and refuses a put where a directory of files stands or below a path that is a file, unless the same edit removes what is in the way. It asks the state only about the edit's own paths, their parents and what lies under a path a put replaces with a file, so its cost follows the edit and not the store. A path is refused as invalid before anything else is refused. Both backends call both, so the same edits are refused on both.
+
+## The guard
+
+An entry of an edit may carry a guard: the file holds exactly these bytes, or is absent. replace carries the bytes it replaces and the bytes it puts, create carries the guard that the file is absent, and remove-holding removes a file only if it holds given bytes. A write is guarded where, and only where, its entry is made by one of these or by a splice: `put`, `put_exec` and `remove` carry no guard, and the store cannot tell whether bytes written with `put` were computed from a read.
+
+`check_against` compares every guard with the state the edit is written on and refuses with a variant of `StoreError`, Moved, that names every guarded path that does not hold, each as changed, gone or appeared. The comparison is of whole bytes: a file that changed anywhere is moved, because the edit was computed from the whole file and the store does not merge. A write whose result is the bytes it replaced changes nothing and still refuses where its guard fails.
+
+A merge hook that returns a fresh edit takes over from the guards, and its entries have the guards and modes it gives them; the fresh edit is validated as any edit is. `Reapply` returns the edit as it was, so a tip that moved over other files lets it through and one that moved over a guarded file refuses it. A hook may read the guard of an entry as the base of a three-way merge.
+
+## Modes
+
+An entry asks for one of three modes: plain, the mode of a `put`; executable, the mode of a `put_exec`; or the mode of the file it replaces, the mode of a replace and a splice, plain for a file that is new. One rule turns the first two into the bits of a file: executable adds the bit to each class that can read, plain clears it on every class, and the other bits stay as the file had them.
+
+On a ref, plain is 100644, executable 100755, and the third the mode of the entry in the tip the commit is built on. On a directory, a written file starts from the bits of the file it replaces, or the bits a new file gets, and takes the rule; the third keeps them. So a plain `put` over an executable file leaves it plain on both backends, and on a directory keeps its other bits. A put of the same bytes in another mode changes the mode on both backends.
+
+## The splice
+
+A splice is one file's path, the whole bytes its ranges were computed from, and the ranges. A range is a half-open span of byte offsets and the bytes that replace it; an insert has an empty span and a delete an empty replacement. The splice knows bytes and nothing of text: a caller that cuts text keeps to character boundaries.
+
+- Ranges that touch are allowed. Ranges that overlap, or are the same span, are refused.
+- Two inserts at one position are refused, since which came first would be the order they were given in.
+- An insert at the start or the end of a non-empty range is allowed and lands before or after its replacement; an insert strictly inside one is refused.
+- A range that ends past the bytes or starts after it ends is refused.
+- The order the ranges are given in does not matter: the result is a function of the bytes and the set of ranges.
+
+The refusals are made when a range is added, and a splice that exists holds only ranges in bounds, sorted and not in conflict, so producing its bytes cannot fail. Its fields are private and every way to make one takes the bytes its ranges are computed from, so a splice cannot be had without them. An edit takes a splice by value as a replace of the whole file, guarded by the bytes the splice was built on. That is the only way a range reaches an edit. A splice with no ranges adds no entry; a splice whose ranges give back its bytes adds a replace of the same bytes, which holds the file still. Ranges of one file found twice are added to one splice: two splices of one file in one edit are a path given twice. A file that is to be made is a create, and a splice over a file that is gone is refused as gone.
+
+## The ref backend
+
+One commit holds the whole edit and is pushed with a lease on the tip it was built on, so an edit lands whole or not at all, and a tip that moved first is never overwritten. When the tip is not the one the edit was built on, the hook returns the edit for the tip that won. `check_against` runs on that edit against the tip being built on, so a guard is checked against the bytes the commit replaces, and a tip that moves between the check and the push is a lost lease, after which the check runs again. A guarded edit is exact on this backend.
+
+## The directory backend
+
+An edit is validated and checked whole, then planned, staged, checked again and renamed. It keeps no record and undoes nothing: each file is written whole, and an edit is whole on this backend where nothing fails, as the next paragraphs say.
+
+- Each changed path has a keeping directory: the deepest directory above where its bytes land that exists and that the edit leaves a directory. A file that is a link is written through to what it points at, and its bytes land there. A put's bytes are staged in its keeping directory under a name the listing hides and a store path cannot be. Staging makes no directory.
+- A put that makes a file of a directory is refused as invalid, naming the path, where the directory holds any name the edit does not remove, one the listing does not show among them.
+- The renames come after every file is staged and every guard checked again: the removals first, then each put in path order with the directories it takes away and the directories it makes. A directory becomes a file by its files being removed, the directory being removed and the staged file renamed into its place; a file becomes a directory by the file being removed, the directory being made and the staged file renamed into it.
+- A failure before the renames changes nothing a reader sees. A failure in them stops there and changes nothing back: each path of the edit is as it was or as the edit makes it, and the error names each path already changed. Either way the names in flight it staged are taken away.
+- A call that is killed leaves what it had done and the names in flight it had staged, which no reader sees and no later call reads. A later put that makes a file of a directory holding such a name is refused, naming the path, until a person removes it.
+- Directories a removal empties are pruned once the renames are done, as before.
+
+So an edit of a directory is refused whole or written whole, a fault of the filesystem before the first rename writes nothing, and a fault or a kill during the renames writes the edit in part, each file whole. A writer that computes its edit from what the files hold, run again, finishes it. An edit whole across any fault is the ref backend's.
+
+What this backend does not promise: an edit whole across a fault or a kill in its renames; that a reader during the renames sees the edit whole; that a writer outside the store that changes a file between the second check and its rename is seen, for which a caller uses the ref backend; that anything is synced to the disk, so a power loss keeps what the disk kept; and that names in flight a killed call left are taken away. Two writers through the store, on one root or on roots one under the other, are not ordered; a guarded write refuses a file the other changed since it was read. `refresh` reads and writes nothing. The hook is never called.
+
+## What this crate does not do
+
+- Merge the contents of two files, or retry a refused edit, or compute it again.
+- Know text, a reference, a row or a group of ranges that belong together.
+- Make one write whole across several stores: an edit is whole over the one store it is applied to.
+- Rename a file as one entry: a rename through an edit is a removal and a create.
+- Make an executable file guarded as absent: create makes a plain file, and `put_exec` carries no guard.
+- Make an edit of a directory whole across a fault in its renames, or keep a record of one that stopped.
+- Read back what it wrote: the answer of `apply` is the answer, and a caller that wants more reads the file.

@@ -1,0 +1,13 @@
+[package]
+name = "sketch-a-put-over-an-executable-file-keeps-its-mode"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "MPL-2.0"
+description = "Sketch: whether a write of new bytes over an executable file, on the directory backend and the ref backend of the store, leaves the file executable"
+
+# Its own workspace root, so neither `mock/` nor the repository root claims it.
+[workspace]
+
+[dependencies]
+mockspace-store = { path = "../../../crates/mockspace-store", features = ["test-support"] }

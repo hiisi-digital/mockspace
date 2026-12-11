@@ -1,0 +1,52 @@
+warning: unused config key `build.fingerprint` in `<cargo-home>/config.toml`
+   Compiling sketch-a-staged-directory-write-puts-back-removals-new-directories-and-both-swaps v0.0.0 (mock/research/sketches/202612110124_a-staged-directory-write-puts-back-removals-new-directories-and-both-swaps)
+    Finished `test` profile [unoptimized] target(s) in 0.48s
+     Running unittests src/lib.rs (target/debug/deps/sketch_a_staged_directory_write_puts_back_removals_new_directories_and_both_swaps-53e2cb7cb8c958d8)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/staged.rs (target/debug/deps/staged-b44ed2b3c4496002)
+
+running 8 tests
+test a_running_call_s_record_is_left_alone_and_a_dead_one_s_is_cleared ... FAILED
+test a_file_changed_between_the_stage_and_the_rename_is_refused ... ok
+test a_kill_at_any_step_is_finished_by_the_next_call_one_way_or_the_other ... FAILED
+test modes_follow_one_rule ... ok
+test every_swap_case_of_the_store_suite_passes ... ok
+test the_edit_lands_whole_and_leaves_nothing_in_flight ... ok
+test an_undo_that_also_fails_names_what_it_left_and_a_later_call_puts_it_back ... FAILED
+test a_failure_at_any_step_leaves_the_tree_as_it_was ... ok
+
+failures:
+
+---- a_running_call_s_record_is_left_alone_and_a_dead_one_s_is_cleared stdout ----
+
+thread 'a_running_call_s_record_is_left_alone_and_a_dead_one_s_is_cleared' (32612) panicked at tests/staged.rs:333:5:
+a dead call's files were left
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- a_kill_at_any_step_is_finished_by_the_next_call_one_way_or_the_other stdout ----
+
+thread 'a_kill_at_any_step_is_finished_by_the_next_call_one_way_or_the_other' (32611) panicked at tests/staged.rs:260:13:
+assertion `left == right` failed: step 1 of 23: the tree is neither as it was nor as the edit makes it
+  left: {".sketch-tmp-edit-32606-89": in flight, "a": "a0" 755, "d": "d0" 644, "e": -> d, "l": -> z, "s": dir, "s/dir": dir, "s/dir/x": "x" 644, "t": dir, "t/f": "f0" 644, "z": "z0" 644}
+ right: {"a": "a1" 755, "b": dir, "b/c": "bc" 644, "l": -> z, "s": dir, "s/dir": "now a file" 644, "t": dir, "t/f": dir, "t/f/y": "y" 644, "z": "z1" 644}
+
+---- an_undo_that_also_fails_names_what_it_left_and_a_later_call_puts_it_back stdout ----
+
+thread 'an_undo_that_also_fails_names_what_it_left_and_a_later_call_puts_it_back' (32613) panicked at tests/staged.rs:285:17:
+assertion `left == right` failed: step 11 of 23: named ["d"]
+  left: {".sketch-tmp-aside-32606-333": in flight, ".sketch-tmp-aside-32606-337": in flight, ".sketch-tmp-aside-32606-340": in flight, ".sketch-tmp-edit-32606-344": in flight, ".sketch-tmp-staged-32606-338": in flight, ".sketch-tmp-staged-32606-339": in flight, ".sketch-tmp-staged-32606-341": in flight, "a": "a0" 755, "e": -> d, "l": -> z, "s": dir, "s/.sketch-tmp-staged-32606-342": in flight, "s/dir": dir, "s/dir/x": "x" 644, "t": dir, "t/.sketch-tmp-staged-32606-343": in flight, "t/f": "f0" 644, "z": "z0" 644}
+ right: {"a": "a0" 755, "d": "d0" 644, "e": -> d, "l": -> z, "s": dir, "s/dir": dir, "s/dir/x": "x" 644, "t": dir, "t/f": "f0" 644, "z": "z0" 644}
+
+
+failures:
+    a_kill_at_any_step_is_finished_by_the_next_call_one_way_or_the_other
+    a_running_call_s_record_is_left_alone_and_a_dead_one_s_is_cleared
+    an_undo_that_also_fails_names_what_it_left_and_a_later_call_puts_it_back
+
+test result: FAILED. 5 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+error: test failed, to rerun pass `--test staged`

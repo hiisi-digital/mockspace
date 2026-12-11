@@ -1,0 +1,36 @@
+warning: unused config key `build.fingerprint` in `<cargo-home>/config.toml`
+   Compiling sketch-a-staged-directory-write-puts-back-removals-new-directories-and-both-swaps v0.0.0 (mock/research/sketches/202612110124_a-staged-directory-write-puts-back-removals-new-directories-and-both-swaps)
+    Finished `test` profile [unoptimized] target(s) in 0.61s
+     Running unittests src/lib.rs (target/debug/deps/sketch_a_staged_directory_write_puts_back_removals_new_directories_and_both_swaps-0f4d7c0a362b14e4)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/staged.rs (target/debug/deps/staged-69092bba03d97d32)
+
+running 8 tests
+test a_running_call_s_record_is_left_alone_and_a_dead_one_s_is_cleared ... ok
+test a_file_changed_between_the_stage_and_the_rename_is_refused ... FAILED
+test every_swap_case_of_the_store_suite_passes ... ok
+test modes_follow_one_rule ... ok
+test the_edit_lands_whole_and_leaves_nothing_in_flight ... ok
+test an_undo_that_also_fails_names_what_it_left_and_a_later_call_puts_it_back ... ok
+test a_kill_at_any_step_is_finished_by_the_next_call_one_way_or_the_other ... ok
+test a_failure_at_any_step_leaves_the_tree_as_it_was ... ok
+
+failures:
+
+---- a_file_changed_between_the_stage_and_the_rename_is_refused stdout ----
+
+thread 'a_file_changed_between_the_stage_and_the_rename_is_refused' (3970) panicked at tests/staged.rs:308:5:
+Ok(true)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_file_changed_between_the_stage_and_the_rename_is_refused
+
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+error: test failed, to rerun pass `--test staged`
