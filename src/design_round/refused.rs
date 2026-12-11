@@ -86,6 +86,7 @@ mod a_tree_checked_for_another_phase_does_not_compile {}
 ///
 /// fn a_plan_nobody_found() -> KeptPlan {
 ///     KeptPlan {
+///         round:      std::path::PathBuf::new(),
 ///         changelist: parse_changelist("202612010000_changelist.src.md").unwrap(),
 ///     }
 /// }
