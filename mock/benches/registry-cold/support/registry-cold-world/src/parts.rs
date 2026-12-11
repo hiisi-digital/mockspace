@@ -80,6 +80,25 @@ pub fn close(reg: Registry<Gathering>) -> Registry<Closed> {
     reg.close()
 }
 
+/// The listing of every source of the registry, the listing a load begins with: each file of the
+/// stores found once, in the order the load reads them.
+pub fn sources(stores: &RegistryStores) -> Vec<String> {
+    stores.files().expect("the world's sources")
+}
+
+/// 1 where every file of the world is a source, once, in the order the walk has always met them,
+/// and each is a table file.
+pub fn whole_sources(w: &World, sources: &[String]) -> u64 {
+    let mut sorted = sources.to_vec();
+    sorted.sort_by(|a, b| a.split('/').cmp(b.split('/')));
+    sorted.dedup();
+    u64::from(
+        sources.len() == w.files
+            && sorted == sources
+            && sources.iter().all(|s| s.ends_with(".toml")),
+    )
+}
+
 /// The view part: the text of every row, as the check and the citations read it.
 pub fn view(reg: &Registry<Closed>) -> TextView {
     TextView::of(reg)

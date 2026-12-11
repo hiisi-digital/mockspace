@@ -18,7 +18,7 @@ use mockspace_registry::{
     load_registry_for,
     load_registry_kept,
 };
-use verdicts::IndexStore;
+use verdicts::{DiskVerdicts, IndexStore};
 
 /// The engine's store of the index, its own source compiled here, so the warm arms open and read
 /// the store a run of the engine does. The files this module and the modules it names by `#[path]`
@@ -119,12 +119,51 @@ fn make(n: usize) -> World {
     World {
         repo,
         mock_dir,
-        store: root.join("index"),
+        store: DiskVerdicts::index_directory(&root.join("lints")),
         config,
         rows: n,
         files,
         bytes,
     }
+}
+
+/// The pack identity the lints' store of the world is opened under.
+const PACK: &str = "lints";
+
+/// Where a run of the lints keeps its own store, the one the registry index is kept beside: the
+/// index's directory is named from it, as the engine names it.
+fn lints_base(w: &World) -> PathBuf {
+    let own = w
+        .store
+        .file_name()
+        .expect("the index directory's name")
+        .to_string_lossy();
+    w.store
+        .with_file_name(own.trim_end_matches("-registry-index"))
+}
+
+/// The directory of the lints' store with nothing in it, made in the untimed setup: the store
+/// opened once so the executable is hashed for its identity out of any timed part, and its
+/// directory then removed.
+pub fn bare_lints(w: &World) -> PathBuf {
+    let base = lints_base(w);
+    drop(DiskVerdicts::open_in(&base, &w.repo, PACK));
+    let _ = std::fs::remove_dir_all(&base);
+    base
+}
+
+/// The open of the lints' store at `base`, as a run of the lints opens it.
+pub fn open_lints(w: &World, base: &Path) -> Option<DiskVerdicts> {
+    DiskVerdicts::open_in(base, &w.repo, PACK)
+}
+
+/// 1 where the lints' store opened sits in a directory apart from the index's, the one the index's
+/// is named from, and left the index beside it as it was: a load through the index carries no
+/// source.
+pub fn lints_beside_index(w: &World, lints: &Option<DiskVerdicts>) -> u64 {
+    let apart =
+        lints_base(w) != w.store && DiskVerdicts::index_directory(&lints_base(w)) == w.store;
+    u64::from(lints.is_some() && apart && registry_index_open(w, &open_store(w)) == 1)
 }
 
 /// The check of the registry from nothing: every file read, gathered, closed and checked. 1 where

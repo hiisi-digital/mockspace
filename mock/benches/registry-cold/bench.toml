@@ -18,7 +18,9 @@
 #                   tenth of the sources, so it holds a record for every version read.
 #   index_warm_rollover  the warm check in the first open of a new generation, where every record
 #                   is found in the generation before and written again.
+#   index_part_sources  the listing a load through the index begins with: every file listed once.
 #   index_open      the open of the index's own store alone, holding the world's records.
+#   lint_open_bare  the open of the lints' store alone with nothing in it, the index kept beside.
 #   ref_check       the check from nothing over the refs.
 #   ref_index_warm  the check over the refs through the warm index, which reads no source.
 # `registry_index_warm` is the warm check with the store opened inside the timed run.
@@ -38,7 +40,9 @@ arms = [
     "index_cold",
     "index_warm_churned",
     "index_warm_rollover",
+    "index_part_sources",
     "index_open",
+    "lint_open_bare",
     "ref_check",
     "ref_index_warm",
 ]
