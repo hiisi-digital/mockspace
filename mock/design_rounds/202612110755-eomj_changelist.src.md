@@ -3,7 +3,7 @@
 **Date:** 2026-12-11
 **Doc changelist:** `202612110755-eomj_changelist.doc.lock.md`
 
-The doc changelist's parts 0 to 6 are built in this half in that order, each part its own commits, each green alone and pushed before the next begins. A section below is written when its part lands and says of the tree only what is true of it at that commit. Parts 0 to 5 have landed; part 6 has not.
+The doc changelist's parts 0 to 6 are built in this half in that order, each part its own commits, each green alone and pushed before the next begins. A section below is written when its part lands and says of the tree only what is true of it at that commit. Parts 0 to 6 have landed.
 
 ## Where the tests run
 
@@ -193,3 +193,31 @@ It does not reach the engine at all. `cargo mock test` runs the members of the `
 - In `src/design_round/tests/reopen.rs`, `an_unlock_over_uncommitted_source_moves_nothing_and_names_the_files`, `an_unlock_over_an_untracked_source_file_moves_nothing` and `a_transition_over_an_uncommitted_changelist_edit_moves_nothing` lose their `ignore` here and pass.
 - Shown failing under a mutant, then restored: the check returning nothing (the five refusal tests, the three tests of part 0, and the seal tests over a template), and the gates asked with TOPIC whatever the verb leads to (the test of what the gates of the phase let through).
 - A test of the seal changed: `a_src_lock_does_not_ask_about_templates` held that a src lock over an uncommitted template succeeds. The design asks the gates with the phase the verb leads to, and the doc gate refuses a template in CLOSED as it does in IMPL, so it is `a_src_lock_is_refused_over_a_template_the_doc_gate_refuses_in_closed` and holds the refusal and that nothing moves.
+
+## Part 6: `undocumented-type` asks a crate's own design documents
+
+A type defined in a crate must be named in that crate's own `README.md.tmpl`, `DESIGN.md.tmpl` or a `DEEPDIVE_*.md.tmpl`, the three as one set. A name in another crate's documents documents nothing, and nor does one in `SHAME.md.tmpl`.
+
+### CHANGE: `lint-rules/src/undocumented_type.rs`
+
+- The documented names are gathered per crate, from the crate's own `doc_templates()`, where they were gathered once over every crate handed to the lint, `SHAME.md.tmpl` included. A type that was named only in another crate's document, or only in a `SHAME.md.tmpl`, is now refused.
+- The `SHAME.md.tmpl` entry is asked for the type as its own entry: fifty words or more downgrade the finding to a warning and a shorter one is an error. Before, a `## <Type>` header in the shame document counted as naming the type, so neither branch of the entry check could be reached.
+- It still reads structs, enums and traits of a crate's `src/lib.rs`, as it did. A function, a constant, a macro or a method that a correction gave up and left standing is refused by nothing, and a type taken out of one document and still named in another document of the same crate passes. The module documentation says both.
+
+### CHANGE: `src/lint/scope_tests.rs`
+
+Three tests held that a scoped run must read the design documents of every crate so that a type another crate's document names is not refused. The lint no longer reads another crate's documents, so each now holds the law that the scoped and the unscoped run agree over the crate's own documents: `a_type_documented_in_an_unscoped_crate_is_documented` is `a_type_is_documented_by_its_own_crates_design_whatever_the_scope`, `a_doc_only_scoped_run_reads_the_documents_of_every_crate` is `a_doc_only_scoped_run_reads_the_documents_of_its_crate`, and in `every_scope_reaches_the_verdict_of_the_unscoped_run_in_every_mode` each crate's own document names its type. Each keeps the control that the lint is live where nothing names the type, and gains the case of a name only in another crate's document.
+
+### Tests of part 6
+
+- `lint-rules/src/undocumented_type.rs`: `a_type_named_only_in_another_crates_design_is_reported`, `a_type_named_in_its_own_crates_design_passes` (the three documents as one set), `a_type_a_correction_gave_up_and_left_standing_is_reported` (with the two things it does not hold) and `a_shame_entry_makes_the_finding_advisory` (and a short entry does not).
+- Shown failing under a mutant, then restored: the names gathered over every crate and the shame document as before (the first, the third and the fourth test; the second holds a case that passes under both).
+
+### Every crate of this repository the narrowing finds
+
+None. Three crates under `mock/crates` define structs, enums or traits in their `src/lib.rs` outside test modules, `mockspace-builtin-lints`, `mockspace-refnames` and `mockspace-test-fixtures`, and each names every one in its own design documents. The engine built from this tree, run on this repository with `--dir mock --lint-only --strict`, the push severity, passes. The repository's own launcher pins the engine to its trunk and so did not run the narrowed lint: the pass above is the engine of this tree run directly.
+
+### What the runs gave
+
+- `cargo test -p mockspace-lint-rules` whole: 663 passed, 8 ignored; doc tests 4 passed, 4 ignored; integration 3 passed.
+- `cargo test -p mockspace --lib` whole: 2012 passed, 4 failed, 32 ignored; the four are the known ones outside this round, as at part 4. `cargo test -p mockspace --doc design_round`: 4 passed. The three ignored tests of part 0 that part 5 turned green are no longer among the ignored.
