@@ -285,10 +285,8 @@ pub(crate) fn builtin_write_guard(cfg: &Config) -> String {
     let ask_phase_gate =
         super::helpers::ask_check_edit("changelist-required", "changelist-required", "REPO_ROOT");
     let phase_detection = super::guard_phase::phase_detection();
-    let frozen_name_ere = super::guard_phase::frozen_name_ere();
-    let active_name_ere = super::guard_phase::active_name_ere();
-    let active_end = mockspace_lint_rules::changelist_helpers::ClStatus::Active.name_end_ere();
-    let locked_end = mockspace_lint_rules::changelist_helpers::ClStatus::Locked.name_end_ere();
+    let name_flags = super::guard_phase::name_flags();
+    let kind_patterns = super::guard_phase::kind_patterns();
     format!(
         r##"#!/usr/bin/env bash
 # Built-in mockspace hook: phase gate enforcement
@@ -447,18 +445,7 @@ if echo "$REL_PATH" | grep -qE '^design_rounds/'; then
     IS_SRC_CHANGELIST=false
     IS_LOCKED=false
     IS_DEPRECATED=false
-    if echo "$BASENAME" | grep -qE '{frozen_name_ere}'; then
-        IS_CHANGELIST=true
-        echo "$BASENAME" | grep -q '\.doc\.' && IS_DOC_CHANGELIST=true
-        echo "$BASENAME" | grep -q '\.src\.' && IS_SRC_CHANGELIST=true
-        echo "$BASENAME" | grep -q '\.lock\.' && IS_LOCKED=true
-        echo "$BASENAME" | grep -q '\.deprecated\.' && IS_DEPRECATED=true
-    elif echo "$BASENAME" | grep -qE '{active_name_ere}'; then
-        IS_CHANGELIST=true
-        echo "$BASENAME" | grep -q '\.doc\.' && IS_DOC_CHANGELIST=true
-        echo "$BASENAME" | grep -q '\.src\.' && IS_SRC_CHANGELIST=true
-    fi
-    if git -C "$REPO_ROOT" ls-files --error-unmatch "$FULL_GIT_PATH" >/dev/null 2>&1; then
+{name_flags}    if git -C "$REPO_ROOT" ls-files --error-unmatch "$FULL_GIT_PATH" >/dev/null 2>&1; then
         if $IS_CHANGELIST && $IS_LOCKED; then
             deny "BLOCKED: locked changelist '${{BASENAME}}' is FROZEN.\\n\\nCurrent phase: ${{PHASE}}\\nLint: changelist-immutability (HARD_ERROR)"
         fi
@@ -490,9 +477,9 @@ if echo "$REL_PATH" | grep -qE '^design_rounds/'; then
     if $IS_CHANGELIST && ! $IS_LOCKED && ! $IS_DEPRECATED; then
         CL_KIND=doc
         if $IS_SRC_CHANGELIST; then CL_KIND=src; fi
-        OTHER_CL=$(ls "${{REPO_ROOT}}/${{MOCK_ROOT}}/design_rounds" 2>/dev/null \
-            | grep -E "_changelist\.${{CL_KIND}}{active_end}$" | grep -vxF "$BASENAME" | head -n 1 || true)
-        if [[ -n "$OTHER_CL" ]] && ls "${{REPO_ROOT}}/${{MOCK_ROOT}}/design_rounds" 2>/dev/null | grep -qE "_changelist\.${{CL_KIND}}{locked_end}$"; then
+{kind_patterns}        OTHER_CL=$(ls "${{REPO_ROOT}}/${{MOCK_ROOT}}/design_rounds" 2>/dev/null \
+            | grep -E "$CL_ACTIVE_RE" | grep -vxF "$BASENAME" | head -n 1 || true)
+        if [[ -n "$OTHER_CL" ]] && ls "${{REPO_ROOT}}/${{MOCK_ROOT}}/design_rounds" 2>/dev/null | grep -qE "$CL_LOCKED_RE"; then
             deny "BLOCKED: cannot create ${{CL_KIND}} changelist '${{BASENAME}}' -- '${{OTHER_CL}}' sits unlocked beside a locked ${{CL_KIND}} changelist.\\n\\nThat is a stray, and it is frozen from here. Run \`cargo mock deprecate\` to retire it (a bare title only), then write to the locked round's record or reopen the round with \`cargo mock unlock\`.\\n\\nPhase: ${{PHASE}}."
         fi
         if [[ -n "$OTHER_CL" ]]; then

@@ -49,8 +49,22 @@ pub fn is_tag(s: &str) -> bool {
         && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
 }
 
+/// Digits of a stamp.
+pub const STAMP_LEN: usize = 12;
+
 fn is_stamp(s: &str) -> bool {
-    s.len() == 12 && s.bytes().all(|b| b.is_ascii_digit())
+    s.len() == STAMP_LEN && s.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// The pattern, in extended regular expressions and with no anchor, for an id as
+/// [`split_prefix`] reads it at the start of a name: the stamp and, where one follows, a `-tag`.
+/// Written from [`STAMP_LEN`] and [`TAG_LEN`], so the patterns of other readers cannot differ from
+/// the parser's.
+pub fn id_ere() -> String {
+    format!(
+        "[0-9]{{{STAMP_LEN}}}(-[a-z][a-z0-9]{{{}}})?",
+        TAG_LEN - 1
+    )
 }
 
 /// The id at the start of `name` and what follows it.
@@ -58,17 +72,17 @@ fn is_stamp(s: &str) -> bool {
 /// Reads the twelve-digit stamp and, directly after it, a `-tag` if there is
 /// one. Anything after that is the rest, which for a round file starts with `_`.
 pub fn split_prefix(name: &str) -> Option<(&str, &str)> {
-    let stamp = name.get(.. 12)?;
+    let stamp = name.get(.. STAMP_LEN)?;
     if !is_stamp(stamp) {
         return None;
     }
-    if let Some(tagged) = name.get(.. 12 + 1 + TAG_LEN) {
+    if let Some(tagged) = name.get(.. STAMP_LEN + 1 + TAG_LEN) {
         let closes = matches!(name.as_bytes().get(tagged.len()), None | Some(b'_' | b'-'));
-        if tagged.as_bytes()[12] == b'-' && is_tag(&tagged[13 ..]) && closes {
+        if tagged.as_bytes()[STAMP_LEN] == b'-' && is_tag(&tagged[STAMP_LEN + 1 ..]) && closes {
             return Some((tagged, &name[tagged.len() ..]));
         }
     }
-    Some((stamp, &name[12 ..]))
+    Some((stamp, &name[STAMP_LEN ..]))
 }
 
 /// The id a round directory's name starts with, `-2` and `-abandoned` dropped.

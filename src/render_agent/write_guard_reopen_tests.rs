@@ -182,6 +182,21 @@ fn the_guards_pattern_and_the_parser_read_every_name_alike() {
         "202612010000_changelist.doc.deprecated.2.2.md",
         "202612010000_changelist.doc.deprecated..md",
         "202612010000_changelist.doc.lock.2.md",
+        // Names the guard once read as changelists and the parser refuses, or the other way: a
+        // number past the parser's bound (and the bound itself), a stamp of the wrong length, a
+        // name with no round id, a tag the grammar has no letter first or lowercase in, and a
+        // name with something before its id.
+        "202612010000_changelist.doc.deprecated.4294967295.md",
+        "202612010000_changelist.src.deprecated.4294967296.md",
+        "202612010000_changelist.doc.deprecated.4999999999.md",
+        "202612010000_changelist.doc.deprecated.99999999999.md",
+        "202612010000_changelist.src.deprecated.1234567890123.md",
+        "20261201000_changelist.doc.lock.md",
+        "notes_changelist.doc.lock.md",
+        "202612010000-KX3F_changelist.doc.lock.md",
+        "202612010000-3x3f_changelist.src.lock.md",
+        "x202612010000_changelist.doc.deprecated.md",
+        "202612010000_changelist.docs.lock.md",
     ];
     let repo = repo_with_rounds("alike", &names);
     let guard = guard_for(&repo);
@@ -196,6 +211,42 @@ fn the_guards_pattern_and_the_parser_read_every_name_alike() {
             frozen_by_the_guard(&repo, &guard, file),
             Some(expected),
             "{file}: the guard and the parser read it differently"
+        );
+    }
+}
+
+/// A new active changelist is sorted by the guard as the parser sorts it: by kind, and a name the
+/// grammar does not spell is a topic. In CLOSED each of the three is refused with its own words.
+#[test]
+fn the_guard_sorts_a_new_active_name_by_kind_as_the_parser_does() {
+    let doc_lock = name(ClKind::Doc, ClStatus::Locked);
+    let src_lock = name(ClKind::Src, ClStatus::Locked);
+    let repo = repo_with_rounds("active-alike", &[&doc_lock, &src_lock]);
+    let guard = guard_for(&repo);
+    let names = [
+        "202612020000_changelist.doc.md",
+        "202612020000_changelist.src.md",
+        "202612020000-kx3f_changelist.doc.md",
+        "202612020000-kx3f_changelist.src.md",
+        "notes_changelist.doc.md",
+        "20261202000_changelist.src.md",
+        "202612020000-KX3F_changelist.doc.md",
+        "202612020000-3x3f_changelist.src.md",
+        "202612020000_changelist.docs.md",
+        "x202612020000_changelist.src.md",
+    ];
+    for file in names {
+        let expected = match parse_changelist(file).map(|cl| (cl.kind, cl.status)) {
+            Some((ClKind::Doc, ClStatus::Active)) => "cannot create doc changelist",
+            Some((ClKind::Src, ClStatus::Active)) => "cannot create source changelist",
+            Some(_) => unreachable!("{file}"),
+            None => "cannot create topic",
+        };
+        let path = repo.join("mock/design_rounds").join(file);
+        let out = run_from(&repo, &guard, &write_payload(&path));
+        assert!(
+            refused(&out) && out.contains(expected),
+            "{file}: the guard and the parser read it differently, wanted `{expected}`: {out}"
         );
     }
 }

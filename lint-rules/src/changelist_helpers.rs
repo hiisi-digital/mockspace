@@ -65,6 +65,36 @@ impl DeprecationNo {
     pub const fn is_first(self) -> bool {
         self.0.get() == 1
     }
+
+    /// The pattern, in extended regular expressions and with no anchor, for the number a name
+    /// spells after `deprecated.`: every decimal number from two up to the largest this type
+    /// holds, written with no leading zero. [`ChangelistName::parse`] reads exactly these, so the
+    /// bound is the type's own and no reader keeps a bound of its own.
+    pub fn name_number_ere() -> String {
+        let max = NonZeroU32::MAX.get().to_string();
+        let digits = max.as_bytes();
+        let mut alternatives = vec!["[2-9]".to_string()];
+        for len in 2 .. digits.len() {
+            alternatives.push(format!("[1-9][0-9]{{{}}}", len - 1));
+        }
+        // The numbers of the longest length below the bound: the bound's own digits up to one
+        // place, a smaller digit there, and any digits after it.
+        for (at, &digit) in digits.iter().enumerate() {
+            let lowest = if at == 0 { b'1' } else { b'0' };
+            if digit > lowest {
+                let smaller = if digit - 1 == lowest {
+                    (lowest as char).to_string()
+                } else {
+                    format!("[{}-{}]", lowest as char, (digit - 1) as char)
+                };
+                let after = digits.len() - at - 1;
+                let rest = if after == 0 { String::new() } else { format!("[0-9]{{{after}}}") };
+                alternatives.push(format!("{}{smaller}{rest}", &max[.. at]));
+            }
+        }
+        alternatives.push(max);
+        format!("({})", alternatives.join("|"))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -87,11 +117,13 @@ impl ClStatus {
     /// after its kind, for this status: `.md`, `.lock.md`, or `.deprecated.md` with the number a
     /// deprecated name may carry. A deprecated status matches every number its grammar allows,
     /// whatever number this one holds.
-    pub const fn name_end_ere(self) -> &'static str {
+    pub fn name_end_ere(self) -> String {
         match self {
-            ClStatus::Active => r"\.md",
-            ClStatus::Locked => r"\.lock\.md",
-            ClStatus::Deprecated(_) => r"\.deprecated(\.[2-9]|\.[1-9][0-9]+)?\.md",
+            ClStatus::Active => r"\.md".to_string(),
+            ClStatus::Locked => r"\.lock\.md".to_string(),
+            ClStatus::Deprecated(_) => {
+                format!(r"\.deprecated(\.{})?\.md", DeprecationNo::name_number_ere())
+            },
         }
     }
 
@@ -162,6 +194,20 @@ impl ChangelistName {
             kind,
             status: ClStatus::from_name_end(end)?,
         })
+    }
+
+    /// The pattern, in extended regular expressions and with no anchor, for the whole file name of
+    /// a changelist of `kind` and `status`: [`ChangelistName::parse`] reads a name as that kind and
+    /// status exactly where it matches, and a deprecated status matches every number its grammar
+    /// allows. Another reader of a changelist's name, the write guard's script among them, takes
+    /// its pattern from here and keeps none of its own.
+    pub fn ere(kind: ClKind, status: ClStatus) -> String {
+        format!(
+            r"{}_changelist\.{}{}",
+            crate::round_id::id_ere(),
+            kind.word(),
+            status.name_end_ere()
+        )
     }
 
     pub fn id(&self) -> &str {
