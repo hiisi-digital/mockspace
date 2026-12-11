@@ -29,21 +29,35 @@ pub(crate) fn owed_note(deprecated_text: &str) -> Option<String> {
     }
     if !owed.names.is_empty() {
         let names: Vec<String> = owed.names.iter().map(|n| format!("`{n}`")).collect();
-        note.push_str(&format!("  and the section must mention each of: {}\n", names.join(", ")));
+        note.push_str(&format!(
+            "  and the section must mention each of: {}\n",
+            names.join(", ")
+        ));
     }
     if !owed.met_by_the_section.is_empty() {
-        let met: Vec<String> = owed.met_by_the_section.iter().map(|n| format!("`{n}`")).collect();
+        let met: Vec<String> = owed
+            .met_by_the_section
+            .iter()
+            .map(|n| format!("`{n}`"))
+            .collect();
         note.push_str(&format!(
             "  the lint counts {} as mentioned by the subheaders alone, and the comparison still owes them a word\n",
             met.join(", ")
         ));
     }
+    note.push_str(
+        "  a changelist of the kind that comes after this one answers it, and the live changelist answers every deprecated changelist of its kind that none came after, in its one section\n",
+    );
     Some(note)
 }
 
 /// Say what the replacement of the changelist now at `deprecated` owes.
 pub(super) fn say_what_the_replacement_owes(deprecated: &std::path::Path) {
-    if let Some(note) = std::fs::read_to_string(deprecated).ok().as_deref().and_then(owed_note) {
+    if let Some(note) = std::fs::read_to_string(deprecated)
+        .ok()
+        .as_deref()
+        .and_then(owed_note)
+    {
         eprint!("{note}");
     }
 }

@@ -46,12 +46,7 @@ impl WorkspaceLint for DeprecationComparison {
         let design_rounds = workspace_root.join("design_rounds");
         let all_cls = changelist_helpers::find_changelists(view, &design_rounds);
 
-        let deprecated: Vec<&ParsedChangelist> = all_cls
-            .iter()
-            .filter(|cl| cl.status.is_deprecated())
-            .collect();
-
-        if deprecated.is_empty() {
+        if !all_cls.iter().any(|cl| cl.status.is_deprecated()) {
             return Vec::new();
         }
 
@@ -67,48 +62,92 @@ impl WorkspaceLint for DeprecationComparison {
 
         let mut errors = Vec::new();
 
-        for dep_cl in &deprecated {
-            // Find the active (non-deprecated, non-locked) CL of the same kind.
-            // Also accept locked CLs: they should have had the comparison when active.
-            let active_cl = all_cls
+        for kind in [ClKind::Doc, ClKind::Src] {
+            // The live changelist of the kind answers; no live changelist, no violation.
+            let Some(live) = live_of_kind(&all_cls, kind) else {
+                continue;
+            };
+
+            // SHAME check: keyed by the live CL filename.
+            if shame_entry_with_min_words(&shame_blobs, &live.filename, 50) {
+                continue;
+            }
+
+            let Some(live_content) = view.text(design_rounds.join(&live.filename)) else {
+                continue;
+            };
+            // The texts of the deprecated changelists of the kind, in the order of their numbers.
+            let texts: Vec<(String, &str)> =
+                changelist_helpers::deprecated_in_order(&all_cls, kind)
+                    .into_iter()
+                    .filter_map(|cl| {
+                        let text = view.text(design_rounds.join(&cl.filename))?;
+                        Some((cl.filename, text))
+                    })
+                    .collect();
+            let ordered: Vec<(&str, &str)> = texts
                 .iter()
-                .find(|cl| cl.kind == dep_cl.kind && !cl.status.is_deprecated());
+                .map(|(name, text)| (name.as_str(), *text))
+                .collect();
 
-            let active_cl = match active_cl {
-                Some(cl) => cl,
-                None => continue, // no active CL of same kind: not a violation
-            };
-
-            // SHAME check: keyed by active CL filename.
-            if shame_entry_with_min_words(&shame_blobs, &active_cl.filename, 50) {
-                continue;
-            }
-
-            // Read both files
-            let dep_path = design_rounds.join(&dep_cl.filename);
-            let active_path = design_rounds.join(&active_cl.filename);
-
-            let Some(dep_content) = view.text(&dep_path) else {
-                continue;
-            };
-            if !owes_a_comparison(dep_content, active_cl.status) {
-                continue;
-            }
-            let Some(active_content) = view.text(&active_path) else {
-                continue;
-            };
-
-            errors.extend(check_comparison(
-                &dep_cl.filename,
-                dep_content,
-                &active_cl.filename,
-                active_content,
-                dep_cl.kind,
-            ));
+            errors.extend(errors_of_kind(kind, &ordered, &live.filename, live_content));
         }
 
         errors
     }
+}
+
+/// The live changelist of a kind: the active one, or else the locked one.
+pub(crate) fn live_of_kind(cls: &[ParsedChangelist], kind: ClKind) -> Option<&ParsedChangelist> {
+    let of_status = |status: ClStatus| cls.iter().find(|cl| cl.kind == kind && cl.status == status);
+    of_status(ClStatus::Active).or_else(|| of_status(ClStatus::Locked))
+}
+
+/// The deprecated changelists no later one answered, given as `(file name, text)` in the order of
+/// their numbers and then their ids. One is answered once a changelist of its kind after it holds a
+/// comparison section passing the comparison check against it, and one that says nothing but a bare
+/// title owes nothing and answers nothing. Only frozen texts are read, so an answer, once given,
+/// holds.
+pub(crate) fn unanswered<'a>(ordered: &[(&'a str, &'a str)]) -> Vec<(&'a str, &'a str)> {
+    ordered
+        .iter()
+        .enumerate()
+        .filter(|(_, (_, text))| owes_a_comparison(text, ClStatus::Active))
+        .filter(|(i, (name, text))| {
+            !ordered[i + 1 ..].iter().any(|(later_name, later_text)| {
+                check_comparison(name, text, later_name, later_text, ClKind::Doc).is_empty()
+            })
+        })
+        .map(|(_, pair)| *pair)
+        .collect()
+}
+
+/// What the live changelist of `kind` is refused for: its one comparison section must answer every
+/// deprecated changelist of the kind that no later one answered.
+pub(crate) fn errors_of_kind(
+    kind: ClKind,
+    ordered: &[(&str, &str)],
+    live_filename: &str,
+    live_content: &str,
+) -> Vec<LintError> {
+    let owed = unanswered(ordered);
+    if owed.len() > 1 && find_comparison_section(live_content).is_none() {
+        let kind_label = if kind == ClKind::Doc { "doc" } else { "src" };
+        let names: Vec<String> = owed.iter().map(|(name, _)| format!("`{name}`")).collect();
+        return vec![LintError::push_error(
+            "workspace".to_string(),
+            0,
+            LINT_NAME,
+            format!(
+                "{kind_label} changelist `{live_filename}` replaces deprecated {} but is missing a \
+                 `## Comparison to deprecated changelist` section. One section answers every one of them.",
+                names.join(", "),
+            ),
+        )];
+    }
+    owed.iter()
+        .flat_map(|(name, text)| check_comparison(name, text, live_filename, live_content, kind))
+        .collect()
 }
 
 /// True if any of the SHAME blobs contains a `## <key>` entry with at
@@ -697,3 +736,7 @@ Different design.
         assert_eq!(errors[0].severity, crate::Severity::PUSH_GATE);
     }
 }
+
+#[cfg(test)]
+#[path = "deprecation_comparison_tests.rs"]
+mod answered_tests;

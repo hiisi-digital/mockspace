@@ -3,7 +3,7 @@
 **Date:** 2026-12-11
 **Doc changelist:** `202612110755-eomj_changelist.doc.lock.md`
 
-The doc changelist's parts 0 to 6 are built in this half in that order, each part its own commits, each green alone and pushed before the next begins. A section below is written when its part lands and says of the tree only what is true of it at that commit. Parts 0 to 2 have landed; parts 3 to 6 have not.
+The doc changelist's parts 0 to 6 are built in this half in that order, each part its own commits, each green alone and pushed before the next begins. A section below is written when its part lands and says of the tree only what is true of it at that commit. Parts 0 to 3 have landed; parts 4 to 6 have not.
 
 ## Where the tests run
 
@@ -102,3 +102,22 @@ Every transition (`lock`, `deprecate`, `unlock`) now plans its renames, checks t
 - Shown failing under a mutant: the rename made by `std::fs::rename` (the target made after the check), the move back over no renames (the part-way and the move-back tests), the check of an existing target switched off (the first test), and the highest number read from the first deprecated changelists only (the next-number test).
 - In `src/design_round/tests/reopen.rs`, `a_second_deprecate_in_doc_keeps_the_first_deprecated_text`, `a_second_unlock_keeps_the_first_deprecated_src_text` and `an_unlock_with_a_src_stray_beside_the_src_lock_keeps_both_texts` lose their `ignore` here and pass.
 - Not held by a test: the macOS and Windows calls, and the hard link fallback, which no filesystem of this machine needs.
+
+## Part 3: the comparison
+
+A deprecated changelist is answered by a later one, and the live changelist of a kind answers the rest in one section. Only the texts of the changelists are read.
+
+### CHANGE: `lint-rules/src/deprecation_comparison.rs`, `deprecation_comparison_tests.rs`
+
+- `live_of_kind`: the active changelist of a kind, or else the locked one. The lint took the first one that was not deprecated, in the order of the listing.
+- `unanswered`: the deprecated changelists of a kind in the order of their numbers and then their ids, less each that says nothing but a bare title and each for which a changelist after it holds a comparison section that passes the comparison check against it. A stub holds no section, so one deprecated after a text answers nothing, and a stub owes nothing.
+- `errors_of_kind`: the live changelist is checked against every unanswered deprecated changelist, so its one section holds a `###` subheader for each `##` header and each backticked name of each. With no section and more than one owed, one error names them all.
+- The lint runs this per kind over the round's changelists and keeps its `SHAME` escape keyed by the live changelist's name.
+
+### CHANGE: `src/design_round/owed.rs`
+
+The note a deprecation prints says that a later changelist of the kind answers the deprecated text and that the live changelist answers every one nothing came after.
+
+### Tests of part 3
+
+`a_deprecated_changelist_answered_by_a_later_one_is_owed_nothing_more`, `the_live_changelist_answers_every_unanswered_deprecated_changelist_of_its_kind`, `a_stub_deprecated_beside_a_lock_is_no_way_round_the_comparison` and `the_live_changelist_of_a_kind_is_the_active_one_before_the_locked_one`, in `deprecation_comparison_tests.rs`. Shown failing under a mutant: no later changelist read as answering (the first and the live-selection tests, with the live changelist chosen locked first), a later stub read as answering (the stub test), and only the last owed changelist checked (the one-section test). The whole lint crate passes, and the earlier tests of the lint are unchanged. No test of part 0 changes in this part.
