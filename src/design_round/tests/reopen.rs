@@ -86,6 +86,11 @@ fn unlock_from_draft_impl_and_closed_lands_in_the_phase_the_design_gives() {
         );
         assert_eq!(scratch.files(), expected(&after), "{phase}");
         assert_eq!(scratch.texts(), texts, "{phase}: no text is lost");
+        assert!(
+            run.said.contains(&format!("{phase} → TOPIC")),
+            "{phase}: the verb says where it lands: {}",
+            run.said
+        );
     }
 }
 
@@ -204,30 +209,12 @@ fn a_transition_over_an_uncommitted_changelist_edit_moves_nothing() {
     }
 }
 
-#[test]
-fn an_unlock_in_impl_keeps_the_src_changelist_active() {
-    let scratch = Scratch::new(&[(DOC_LOCK, "D\n"), (SRC, "S\n")]);
-    let run = scratch.drive(Verb::Unlock);
-    assert!(run.ok, "{}", run.said);
-    assert_eq!(scratch.files(), expected(&[(DOC_DEP, "D\n"), (SRC, "S\n")]));
-    assert_eq!(scratch.phase(), Phase::Topic);
-}
-
 // --- the verbs per phase ----------------------------------------------------------------------
 
-/// The doc lock of a round is deprecated whole, and the round reads TOPIC.
-#[test]
-fn an_unlock_in_draft_deprecates_the_doc_lock_and_goes_to_topic() {
-    let scratch = Scratch::new(&[(DOC_LOCK, "D\n")]);
-    let run = scratch.drive(Verb::Unlock);
-    assert!(run.ok, "{}", run.said);
-    assert_eq!(scratch.files(), expected(&[(DOC_DEP, "D\n")]));
-    assert_eq!(scratch.phase(), Phase::Topic);
-    assert!(run.said.contains("DRAFT → TOPIC"), "{}", run.said);
-}
-
 /// An open src changelist stays, so what the unlock says of deprecated texts is the doc lock's
-/// alone, and the kept plan is named in no deprecation.
+/// alone, and the kept plan is named in no deprecation or note of what a replacement owes. The
+/// round is in IMPL before and in TOPIC after, with the plan beside it, as the table of phases
+/// above holds; what is held here is what is said.
 #[test]
 fn an_unlock_in_impl_keeps_the_src_changelist_active_and_owes_nothing_for_it() {
     let scratch = Scratch::new(&[(DOC_LOCK, "D\n"), (SRC, "S\n")]);
@@ -239,30 +226,11 @@ fn an_unlock_in_impl_keeps_the_src_changelist_active_and_owes_nothing_for_it() {
         "the kept src changelist is no part of what was deprecated: {}",
         run.said
     );
-    assert_eq!(scratch.files(), expected(&[(DOC_DEP, "D\n"), (SRC, "S\n")]));
-    // A later unlock-and-lock leaves the plan with no comparison owed: the src changelist is not
-    // deprecated, so no deprecated src text exists for a replacement to answer.
     assert!(
-        !scratch
-            .files()
-            .keys()
-            .any(|name| name.contains("src.deprecated")),
-        "{:?}",
-        scratch.files().keys()
+        !run.said.contains("deprecated src CL"),
+        "no deprecated src text exists for a replacement to answer: {}",
+        run.said
     );
-}
-
-/// Both locks are withdrawn, since the src lock says the source matches the design withdrawn.
-#[test]
-fn an_unlock_from_closed_deprecates_both_locks() {
-    let scratch = Scratch::new(&[(DOC_LOCK, "D\n"), (SRC_LOCK, "S\n")]);
-    let run = scratch.drive(Verb::Unlock);
-    assert!(run.ok, "{}", run.said);
-    assert_eq!(
-        scratch.files(),
-        expected(&[(DOC_DEP, "D\n"), (SRC_DEP, "S\n")])
-    );
-    assert_eq!(scratch.phase(), Phase::Topic);
 }
 
 /// The lock is renamed and its text is not touched, which is what git reads as a rename.

@@ -186,7 +186,7 @@ const CHILD: &str =
 /// directory it names, and ends the process with the verb's status, so nothing but the verb's own
 /// words reaches standard error. Run alone, with neither named, it has nothing to run and holds.
 #[test]
-#[ignore = "started by the harness in a child process, which names the verb and the directory"]
+#[ignore = "not a test: the entry of the child process the harness starts, which names the verb and the directory in its environment and ends the process with the verb's status; run alone it has nothing to run"]
 fn the_child_of_the_harness_runs_the_verb_it_is_given() {
     let (Ok(verb), Ok(mock)) = (std::env::var(VERB), std::env::var(MOCK)) else {
         return;
