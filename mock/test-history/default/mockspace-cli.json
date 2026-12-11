@@ -2,31 +2,7 @@
   "version": 2,
   "flavour": "",
   "member": "mockspace-cli",
-  "green": {
-    "full": "9226f3050d71c9ecdbb18f8bdeb106d6788e3d245b982723fca61922a992973c",
-    "own": {
-      "mockspace-cli": "e9d15496b2465db8a3c71c3659f3691bb3b435dcdc23c711fb38876480d919c5",
-      "mockspace-config": "437ed265c24d77625dfbc82568772d76aeaa869d951a1792a682aaf288fa29f2",
-      "mockspace-core": "ae371672bf1223c3c92a6e19e4c3d5472a270d188ab9e695ec0502ea0961f696",
-      "mockspace-refnames": "198b4d67edafe8b3e1e79fe5426dc13b56445a928ad111671cd4e511205dab8a",
-      "mockspace-rs": "d2f0d36134555c2adc1797bd8c8fc5c406fe10e7c9ff82dd827d3b49aa14224d",
-      "mockspace-rs-attrs": "e17c4b0728ab4a2acf47fd1e1bea28be79ed24f41a259269b059578735c18283",
-      "mockspace-template": "cab02451ac69fc82461067cc830d049cb6160d345a852c3370453b255bf92e8a",
-      "mockspace-test-fixtures": "2f76e19a028df05764c910ac28ca23cd10a57a03f212737678924d0a3431061d"
-    }
-  },
+  "green": null,
   "tests": {},
-  "bins": {
-    "mockspace-cli::bin/mock": "0e5f6981be0b67825fe30ab6294817d354874f0223de5a698f356bdec4afceac",
-    "mockspace-cli::cli": "3da4dac929b1575f20fdd498d28b3943c37245b8b326394b7fe64f4bf5dee258",
-    "mockspace-cli::e2e_check": "21b90ba38f56e77d62a7a385c4fbde83de63668c386fdffd1afe9a30c9dd9553",
-    "mockspace-cli::e2e_close": "2acfb69ff602cd82ea4c9096dd3642030bebb53dc1063f8fd88bd07d198adf28",
-    "mockspace-cli::e2e_explain": "4ba1b194ab25a21f80eadb8eadc7cfa556c31ae1d4b4101850fde032f72ecfe7",
-    "mockspace-cli::e2e_install": "dcda4c70ac40ca8ca7720b61431197017654bcc0b81d211acc67e83b8b6f0787",
-    "mockspace-cli::e2e_migrate": "6c919d6b1932feb2e1cffa04a59ace17b1177b487178ad5fb82d9c313702c67e",
-    "mockspace-cli::e2e_phase": "29b9eac3f3277016c50c183905c57d7411f0215968bcd2c2bfee89465dd13536",
-    "mockspace-cli::e2e_regenerate": "d49d424a1daec6ba5c96fd52a24320d8683e327c183b09c1f60f876400985f32",
-    "mockspace-cli::e2e_task": "aa1e7930ecd03224b1b07290aba4fa09bfb73575f9ef3e0100afc5cc0a40b5bb",
-    "mockspace-cli::e2e_tree_of_refs": "0e15f471af37ce56ab1fb115267ccbe0e42a95bfa708b09dab684cf4516e495f"
-  }
+  "bins": {}
 }

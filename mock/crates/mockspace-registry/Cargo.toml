@@ -34,6 +34,9 @@ toml_edit = { version = "0.22", features = ["serde"] }
 tempfile = "3"
 mockspace-store = { path = "../mockspace-store", features = ["test-support"] }
 mockspace-manifest = { path = "../../../mockspace-manifest", features = ["_internal-test-scratch"] }
+# The crate itself with `test-support` on, so a test target that imports a module that feature
+# gates builds when the crate's tests are built alone, with no feature flag given.
+mockspace-registry = { path = ".", features = ["test-support"] }
 
 # The world the registry-on-a-ref tests share, for the crates that test against a registry.
 [features]

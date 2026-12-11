@@ -365,6 +365,7 @@ dependencies = [
  "letkajenkka",
  "mockspace-manifest",
  "mockspace-refnames",
+ "mockspace-registry",
  "mockspace-store",
  "mockspace-verdicts",
  "notko",

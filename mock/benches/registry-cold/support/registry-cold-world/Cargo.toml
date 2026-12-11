@@ -17,4 +17,11 @@ mockspace-verdicts = { path = "../../../../../verdicts" }
 mockspace-lint-rules = { path = "../../../../../lint-rules" }
 sha2 = "0.10"
 
+# The tests of that verdict store come along with its source, and they name these two.
+[dev-dependencies]
+mockspace-manifest = { path = "../../../../../mockspace-manifest", features = ["_internal-test-scratch"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+libc = "0.2"
+
 [workspace]

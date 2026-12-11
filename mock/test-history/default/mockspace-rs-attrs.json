@@ -2,14 +2,7 @@
   "version": 2,
   "flavour": "",
   "member": "mockspace-rs-attrs",
-  "green": {
-    "full": "c2600223479ef450f959fd0880b43375f71441fa1fa30c7df9acf938f8ab8d47",
-    "own": {
-      "mockspace-rs-attrs": "09c3cf32befc55078783a23da078563b3009df41304b25aa9e684318df5d48af"
-    }
-  },
+  "green": null,
   "tests": {},
-  "bins": {
-    "mockspace-rs-attrs": "fdfee98c2807a52d70b7fd9a760e7383883ed0027e9ac98b3c6b5d04f98f3fa4"
-  }
+  "bins": {}
 }

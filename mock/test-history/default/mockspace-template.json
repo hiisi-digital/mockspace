@@ -2,16 +2,7 @@
   "version": 2,
   "flavour": "",
   "member": "mockspace-template",
-  "green": {
-    "full": "4157d094adc9c494ef4c90ec584c119ad13e12e7e892a9a1165992c807d5092c",
-    "own": {
-      "mockspace-template": "54d5fbe51ed328d7408a79b62ee7507b7dcebef9100f88398706b86e0972e45d"
-    }
-  },
+  "green": null,
   "tests": {},
-  "bins": {
-    "mockspace-template": "83e096a770fc17c078e594b043e0e9d2846672c1590e083470b652344913553b",
-    "mockspace-template::agent_render": "40df3af66828f3fd7abcd8f0d48fef143ddad70f612b684e91ac5f440039f328",
-    "mockspace-template::smoke": "8143f49686184468dcff20eb0718e593ec9c6eb1757813098c2ffac868151783"
-  }
+  "bins": {}
 }
