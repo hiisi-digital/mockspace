@@ -183,7 +183,7 @@ mod gate_tie_tests;
 mod keeper;
 #[cfg(test)]
 mod keeper_tests;
-pub(crate) use keeper::load_for_run;
+pub(crate) use keeper::{links_for_run, load_for_run, query_for_run};
 #[cfg(test)]
 mod parity_tests;
 

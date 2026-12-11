@@ -47,9 +47,17 @@ pub(crate) fn handed<K>(
 /// The keeper for a load of the project at `repo`: its index's store where the constant names a
 /// run, else none.
 pub(crate) fn keeper_for_run(repo: &Path, mounts_ref: bool) -> Option<IndexStore> {
+    #[cfg(test)]
+    asked::note();
     handed(KEEPER_RUN, KEEPER_RUN_HOLDS_REF_ARMS, mounts_ref, || {
         IndexStore::open(repo)
     })
+}
+
+/// The keeper of a load of the project `cfg` describes, at `repo`: [`keeper_for_run`]'s answer for
+/// the stores it declares.
+fn keeper_of(cfg: &dyn RegistryEnv, repo: &Path) -> Option<IndexStore> {
+    keeper_for_run(repo, !cfg.stores().is_empty())
 }
 
 /// The registry of the project at `repo`, loaded as every load of the engine is: through the
@@ -60,7 +68,7 @@ pub(crate) fn load_for_run(
 ) -> Result<Registry<Closed>, RegistryStoreError> {
     let (kinds, _) = Kinds::from_layers(&cfg.declarations());
     let stores = cfg.registry_stores()?;
-    let keeper = keeper_for_run(repo, !cfg.stores().is_empty());
+    let keeper = keeper_of(cfg, repo);
     let (registry, _) = load_registry_kept(
         &stores,
         &kinds,
@@ -68,4 +76,46 @@ pub(crate) fn load_for_run(
         keeper.as_ref().map(|k| k as &dyn IndexKeeper),
     )?;
     Ok(registry)
+}
+
+/// `mock query`, over a registry loaded as every load of the engine is. The registry crate's
+/// entry point takes the keeper as a parameter, since the crate cannot reach the engine's
+/// function; this is the engine's call of it.
+pub(crate) fn query_for_run(
+    cfg: &dyn RegistryEnv,
+    repo: &Path,
+    expr: &str,
+) -> std::process::ExitCode {
+    let keeper = keeper_of(cfg, repo);
+    mockspace_registry::cmd_query(cfg, expr, keeper.as_ref().map(|k| k as &dyn IndexKeeper))
+}
+
+/// `mock links`, over a registry loaded as every load of the engine is, as [`query_for_run`] is.
+pub(crate) fn links_for_run(
+    cfg: &dyn RegistryEnv,
+    repo: &Path,
+    id: &str,
+) -> std::process::ExitCode {
+    let keeper = keeper_of(cfg, repo);
+    mockspace_registry::cmd_links(cfg, id, keeper.as_ref().map(|k| k as &dyn IndexKeeper))
+}
+
+/// How many times [`keeper_for_run`] was asked on this thread, so a test can show that a load asked
+/// it and no other way of getting a keeper was taken.
+#[cfg(test)]
+pub(crate) mod asked {
+    use std::cell::Cell;
+
+    thread_local! {
+        static ASKED: Cell<usize> = const { Cell::new(0) };
+    }
+
+    pub(super) fn note() {
+        ASKED.with(|a| a.set(a.get() + 1));
+    }
+
+    /// The number of questions asked so far on this thread.
+    pub(crate) fn count() -> usize {
+        ASKED.with(Cell::get)
+    }
 }

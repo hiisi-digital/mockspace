@@ -916,7 +916,7 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
                     .nth(1)
                     .map(String::as_str)
                     .unwrap_or("");
-                return registry::cmd_query(&cfg, expr);
+                return registry::query_for_run(&cfg, &cfg.repo_root, expr);
             },
             "links" => {
                 let id = args
@@ -925,7 +925,7 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
                     .nth(1)
                     .map(String::as_str)
                     .unwrap_or("");
-                return registry::cmd_links(&cfg, id);
+                return registry::links_for_run(&cfg, &cfg.repo_root, id);
             },
             "check" => {
                 return cmd_check(&cfg);

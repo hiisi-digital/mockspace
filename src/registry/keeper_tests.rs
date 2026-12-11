@@ -9,7 +9,15 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use super::Env;
-use super::keeper::{KEEPER_RUN, handed, keeper_for_run, load_for_run};
+use super::keeper::{
+    KEEPER_RUN,
+    asked,
+    handed,
+    keeper_for_run,
+    links_for_run,
+    load_for_run,
+    query_for_run,
+};
 use crate::entry::registry_index::index;
 use crate::lint::verdicts::{DiskVerdicts, IndexStore, test_base};
 
@@ -46,6 +54,119 @@ fn the_keeper_a_load_is_handed_follows_the_constant() {
             "the constant names a run exactly where a keeper is handed"
         );
     });
+}
+
+/// A project of one row, whose engine-side environment the query and the links are run over.
+fn project(dir: &Path) -> (PathBuf, Env) {
+    let repo = dir.join("repo");
+    let mock = repo.join("mock");
+    std::fs::create_dir_all(mock.join("registry")).unwrap();
+    std::fs::write(mock.join("mockspace.toml"), CONFIG).unwrap();
+    write(&mock, "a.toml", "T");
+    (repo, Env::from_dir(&mock).unwrap())
+}
+
+#[test]
+fn a_query_takes_its_keeper_from_the_one_function() {
+    let dir = mockspace_manifest::scratch::tempdir().unwrap();
+    let (repo, env) = project(dir.path());
+    test_base::with(dir.path().join("store"), || {
+        let before = asked::count();
+        query_for_run(&env, &repo, "ticket");
+        assert_eq!(asked::count(), before + 1);
+    });
+}
+
+#[test]
+fn links_take_their_keeper_from_the_one_function() {
+    let dir = mockspace_manifest::scratch::tempdir().unwrap();
+    let (repo, env) = project(dir.path());
+    test_base::with(dir.path().join("store"), || {
+        let before = asked::count();
+        links_for_run(&env, &repo, "ticket::a.toml");
+        assert_eq!(asked::count(), before + 1);
+    });
+}
+
+#[test]
+fn a_load_takes_its_keeper_from_the_one_function() {
+    let dir = mockspace_manifest::scratch::tempdir().unwrap();
+    let (repo, env) = project(dir.path());
+    test_base::with(dir.path().join("store"), || {
+        let before = asked::count();
+        load_for_run(&env, &repo).unwrap();
+        assert_eq!(asked::count(), before + 1);
+    });
+}
+
+/// The files of the engine's source, less the tests, with their text.
+fn engine_sources() -> Vec<(PathBuf, String)> {
+    let mut out = Vec::new();
+    let mut todo = vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("src")];
+    while let Some(d) = todo.pop() {
+        for e in std::fs::read_dir(&d).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                todo.push(p);
+            } else if p.extension().is_some_and(|x| x == "rs")
+                && !p.to_string_lossy().ends_with("_tests.rs")
+            {
+                let text = std::fs::read_to_string(&p).unwrap();
+                out.push((p, text));
+            }
+        }
+    }
+    out
+}
+
+/// The entry points of the engine that load a registry each call the one function's wrapper, and
+/// no other file of the engine calls a loader of the registry crate: `query` and `links` are shown
+/// above to ask it, and a run, the rows gate and a tool are shown here to be the callers that do,
+/// since each is a whole process or a git repository of its own.
+#[test]
+fn every_entry_point_of_the_engine_that_loads_calls_the_one_function() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let text_of = |rel: &str| std::fs::read_to_string(src.join(rel)).unwrap();
+    for (file, call) in [
+        ("entry/dispatch.rs", "registry::load_for_run(&cfg"),
+        ("entry/dispatch.rs", "registry::query_for_run(&cfg"),
+        ("entry/dispatch.rs", "registry::links_for_run(&cfg"),
+        ("entry/rows_gate.rs", "registry::load_for_run(cfg"),
+        ("entry/tool.rs", "registry::load_for_run(cfg"),
+    ] {
+        assert!(text_of(file).contains(call), "{file} calls `{call}`");
+    }
+    const LOADERS: [&str; 7] = [
+        "load_registry_for(",
+        "load_registry_from(",
+        "load_registry_in_dir(",
+        "load_registry_kept(",
+        "load_registry_for_expr_from(",
+        "cmd_query(",
+        "cmd_links(",
+    ];
+    let mut found = Vec::new();
+    for (file, text) in engine_sources() {
+        let name = file
+            .strip_prefix(&src)
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        // The verb that builds the index loads through the keeper it opens itself, whatever the
+        // constant says; the keeper's own file is the one place that hands one to a load.
+        if name == "registry/keeper.rs" || name == "entry/registry_index.rs" {
+            continue;
+        }
+        for l in LOADERS {
+            if text.contains(l) {
+                found.push(format!("{name}: {l}"));
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "these files of the engine load a registry without asking the one function: {found:?}"
+    );
 }
 
 const CONFIG: &str = "project_name = \"fixture\"\ncrate_prefix = \"fixture\"\n\n\

@@ -114,7 +114,14 @@ pub const GENERATED_MARKER: &str = "AUTO-GENERATED: DO NOT EDIT DIRECTLY";
 ///
 /// The alternative, a query path with a syntax of its own, would be two
 /// languages to learn and two resolvers to keep in agreement.
-pub fn cmd_query(cfg: &dyn RegistryEnv, expr: &str) -> std::process::ExitCode {
+///
+/// The registry loads through `keeper`, as [`load_registry_kept`] does, or from nothing where it
+/// is `None`.
+pub fn cmd_query(
+    cfg: &dyn RegistryEnv,
+    expr: &str,
+    keeper: Option<&dyn IndexKeeper>,
+) -> std::process::ExitCode {
     use std::process::ExitCode;
 
     if expr.trim().is_empty() {
@@ -137,7 +144,7 @@ pub fn cmd_query(cfg: &dyn RegistryEnv, expr: &str) -> std::process::ExitCode {
     let (kinds, _) = Kinds::from_layers(&cfg.declarations());
     let registry = match cfg
         .registry_stores()
-        .and_then(|s| load_registry_for_expr_from(&s, &kinds, expr))
+        .and_then(|s| load_registry_for_expr_from(&s, &kinds, expr, keeper))
     {
         Ok(r) => r,
         Err(e) => {
