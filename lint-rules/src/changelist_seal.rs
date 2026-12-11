@@ -108,7 +108,10 @@ pub fn active_round_findings(view: &View<'_>, design_rounds: &Path) -> Vec<Strin
                  leaves the locked changelists as they are; where its text was meant \
                  for the round, `cargo mock unlock` deprecates it and the lock of its \
                  kind and returns the round to TOPIC, and the text is carried into \
-                 the changelist of that kind which is opened next.",
+                 the changelist of that kind which is opened next. A changelist that is \
+                 not committed cannot be, while it sits beside the lock, and `unlock` \
+                 refuses it: copy its text aside and remove the file first, then run \
+                 `cargo mock unlock`, then write the text into the changelist opened next.",
                 active = active.filename,
                 lock = lock.filename,
             ));

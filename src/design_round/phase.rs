@@ -313,6 +313,26 @@ fn refusal_over(cfg: &Config, led_to: Phase) -> Result<Option<String>, String> {
         "the tree is not fit for a transition to {}, and nothing is moved",
         led_to.label()
     );
+    // A changelist unlocked beside the lock of its kind cannot be committed first: the seal lint
+    // refuses every commit while the two sit together. It is told how to leave the tree instead.
+    let strays: Vec<String> =
+        changelist_helpers::stray_active_changelists(&view, &design_rounds_dir(cfg))
+            .into_iter()
+            .map(|cl| cl.filename)
+            .collect();
+    let (beside_a_lock, differing): (Vec<_>, Vec<_>) = differing
+        .iter()
+        .partition(|(file, _)| strays.iter().any(|s| file.rsplit('/').next() == Some(s.as_str())));
+    for (file, how) in &beside_a_lock {
+        said.push_str(&format!(
+            "\n  {file} ({how}) differs from HEAD and is unlocked beside a locked changelist of its kind"
+        ));
+    }
+    if !beside_a_lock.is_empty() {
+        said.push_str(
+            "\n  changelist-seal refuses every commit while it sits beside the lock, so it cannot be committed first: copy its text aside, remove the file (`rm` where it is untracked, `git rm` and a commit of the removal where it is tracked), run the verb again, and write the text into the changelist of its kind that is opened next",
+        );
+    }
     for (file, how) in &differing {
         said.push_str(&format!("\n  {file} ({how}) differs from HEAD"));
     }

@@ -134,7 +134,7 @@ pub fn cmd_deprecate(cfg: &Config, opts: &SubcmdOpts) -> ExitCode {
             "  it may be this round's work and the lock an earlier round's, so it is not retired unread"
         );
         eprintln!(
-            "  read both; `cargo mock unlock` reopens the round, or `git rm` the one that is not this round's"
+            "  read both; `cargo mock unlock` reopens the round, and says what to do with a changelist not committed yet, or remove the one that is not this round's"
         );
         return ExitCode::FAILURE;
     }

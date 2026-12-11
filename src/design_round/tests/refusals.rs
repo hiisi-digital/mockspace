@@ -142,6 +142,69 @@ fn a_lock_refuses_a_changelist_edit_not_committed() {
     assert_eq!(scratch.phase(), Phase::SrcPlan);
 }
 
+/// A changelist unlocked beside the lock of its kind that is not committed cannot be committed
+/// first, since the seal lint refuses every commit while the two sit together. The refusal says what
+/// to do with the text and the file, and the round moves when that is done: untracked, and tracked
+/// with an edit in it.
+#[test]
+fn a_changelist_beside_its_lock_that_is_not_committed_is_told_how_to_leave_and_the_round_then_moves()
+{
+    use crate::design_round::reading_of;
+
+    let stray = "202612120901_changelist.doc.md";
+    let text = "# doc changelist: the corrected design\n\nthe text of it\n";
+    for how in ["untracked", "tracked and edited"] {
+        let scratch = if how == "untracked" {
+            let scratch = Scratch::new(&[(DOC_LOCK, "D\n")]);
+            scratch.put(&format!("design_rounds/{stray}"), text);
+            scratch
+        } else {
+            let scratch = Scratch::new(&[(DOC_LOCK, "D\n"), (stray, "# doc changelist: first\n\nold\n")]);
+            scratch.put(&format!("design_rounds/{stray}"), text);
+            scratch
+        };
+        let before = scratch.files();
+        let refused = scratch.drive(Verb::Unlock);
+        assert!(!refused.ok, "{how}: {}", refused.said);
+        assert_eq!(scratch.files(), before, "{how}: nothing moved");
+        for words in [
+            "unlocked beside a locked changelist of its kind",
+            "changelist-seal refuses every commit",
+            "copy its text aside, remove the file",
+        ] {
+            assert!(refused.said.contains(words), "{how}: {words}: {}", refused.said);
+        }
+        assert!(
+            !refused.said.contains("commit the changelist first"),
+            "{how}: told to commit what no commit takes: {}",
+            refused.said
+        );
+
+        // What the refusal says to do: the text copied aside, the file removed.
+        let aside = std::fs::read_to_string(scratch.rounds().join(stray)).unwrap();
+        if how == "untracked" {
+            std::fs::remove_file(scratch.rounds().join(stray)).unwrap();
+        } else {
+            git(scratch.root(), &["rm", "-q", "-f", &format!("mock/design_rounds/{stray}")]);
+            scratch.commit("chore: remove the changelist beside the lock");
+        }
+        let moved = scratch.drive(Verb::Unlock);
+        assert!(moved.ok, "{how}: the round does not move: {}", moved.said);
+        assert_eq!(scratch.phase(), Phase::Topic, "{how}");
+
+        // The text goes into the changelist opened next, and the round holds no finding.
+        scratch.put("design_rounds/202612120902_changelist.doc.md", &aside);
+        assert_eq!(scratch.phase(), Phase::Doc, "{how}");
+        let rounds = scratch.rounds();
+        assert_eq!(
+            mockspace_lint_rules::active_round_findings(&reading_of(&rounds).view(), &rounds),
+            Vec::<String>::new(),
+            "{how}"
+        );
+        assert!(scratch.texts().contains(&aside), "{how}: the text is kept");
+    }
+}
+
 #[test]
 fn a_renaming_verb_lets_through_what_the_gates_of_the_phase_it_leads_to_take() {
     // Source edited and not committed, and a lock from DOC that leads to IMPL, which takes it.
