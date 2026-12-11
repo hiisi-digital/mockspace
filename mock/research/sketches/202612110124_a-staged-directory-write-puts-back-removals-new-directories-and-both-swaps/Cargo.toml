@@ -1,0 +1,21 @@
+[package]
+name = "sketch-a-staged-directory-write-puts-back-removals-new-directories-and-both-swaps"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "MPL-2.0"
+description = "Sketch: a directory write planned whole, staged in directories the edit keeps, recorded, then renamed, puts back removals, new directories and both swaps from what it kept on the disk, and a later call finishes a write that was killed"
+
+# Its own workspace root, so neither `mock/` nor the repository root claims it.
+[workspace]
+
+[features]
+# Each of these breaks one step of the design on purpose, so the test that holds it is shown
+# failing. None is on by default.
+stage_beside_target = []
+no_rollback = []
+no_recovery = []
+no_second_check = []
+
+[dependencies]
+mockspace-store = { path = "../../../crates/mockspace-store" }

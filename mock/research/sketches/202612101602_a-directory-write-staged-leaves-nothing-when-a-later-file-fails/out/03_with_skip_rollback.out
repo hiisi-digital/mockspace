@@ -39,7 +39,7 @@ test the_store_today_leaves_the_earlier_files_written_when_a_later_one_fails ...
 failures:
 
 ---- a_staged_write_puts_back_what_the_renames_before_a_failed_one_had_changed stdout ----
-renaming into `/tmp/sketch-staged-rollback-22578/dir`: Is a directory (os error 21)
+renaming into `<tmp>/sketch-staged-rollback-22578/dir`: Is a directory (os error 21)
 
 thread 'a_staged_write_puts_back_what_the_renames_before_a_failed_one_had_changed' (22582) panicked at tests/staged.rs:73:5:
 assertion `left == right` failed
