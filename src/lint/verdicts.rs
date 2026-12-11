@@ -68,8 +68,11 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use mockspace_lint_rules::verdict::VerdictCache;
 use sha2::{Digest, Sha256};
 
+#[path = "verdicts_index.rs"]
+mod index;
 #[path = "verdicts_live.rs"]
 mod live;
+pub use index::IndexStore;
 #[path = "verdicts_record.rs"]
 mod record;
 use record::{encode, parse};
@@ -133,6 +136,30 @@ impl DiskVerdicts {
             return None;
         }
         Self::open_in(&base_dir()?, repo, pack_identity)
+    }
+
+    /// The directory of the registry index's store for a verdict store kept at `base`: beside it,
+    /// under the same name with a suffix, so a lint run opens no record of the index and the sweep
+    /// of one never meets the other's files.
+    #[must_use]
+    pub fn index_directory(base: &Path) -> PathBuf {
+        let mut name = base.file_name().unwrap_or_default().to_os_string();
+        name.push("-registry-index");
+        base.with_file_name(name)
+    }
+
+    /// [`Self::open`] in the index's own directory, as the store of the registry index is opened:
+    /// switched off by the same variable, and moved by the same one.
+    #[must_use]
+    pub fn open_beside(repo: &Path, pack_identity: &str) -> Option<Self> {
+        #[cfg(test)]
+        if let Some(base) = test_base::get() {
+            return Self::open_in(&Self::index_directory(&base), repo, pack_identity);
+        }
+        if std::env::var_os(OFF).is_some_and(|v| !v.is_empty() && v != "0") {
+            return None;
+        }
+        Self::open_in(&Self::index_directory(&base_dir()?), repo, pack_identity)
     }
 
     /// The store of `repo` under `pack_identity` for this run: opened by the first ask in the
