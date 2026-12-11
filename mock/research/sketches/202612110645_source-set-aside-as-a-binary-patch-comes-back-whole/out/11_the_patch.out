@@ -1,0 +1,34 @@
+diff --git a/mock/crates/x/blob.bin b/mock/crates/x/blob.bin
+new file mode 100644
+index 0000000000000000000000000000000000000000..f971a5e28b6c4cb237ca3c7349e33bb600dbc907
+GIT binary patch
+literal 4
+LcmZQzWcm*P0SW;F
+
+literal 0
+HcmV?d00001
+
+diff --git a/mock/crates/x/run.sh b/mock/crates/x/run.sh
+new file mode 100755
+index 0000000000000000000000000000000000000000..85ba14df52f8c72688537de6e7555fb402217b1e
+--- /dev/null
++++ b/mock/crates/x/run.sh
+@@ -0,0 +1,2 @@
++#!/bin/sh
++echo run
+diff --git a/mock/crates/x/src/lib.rs b/mock/crates/x/src/lib.rs
+index 4cb29ea38f70d7c61b2a3a25b02e3bdf44905402..d2cffea5ef95cf9dbc1c68370599bcf470540ef8 100644
+--- a/mock/crates/x/src/lib.rs
++++ b/mock/crates/x/src/lib.rs
+@@ -1,3 +1,3 @@
+ one
+-two
++TWO EDITED
+ three
+diff --git a/mock/crates/x/src/new.rs b/mock/crates/x/src/new.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..e762c116d68acac7dd1e7c008d83ccdb2a80b7d3
+--- /dev/null
++++ b/mock/crates/x/src/new.rs
+@@ -0,0 +1 @@
++pub struct New;

@@ -1,0 +1,4 @@
+$ git -C <sketch>/work/reverse-refused apply -R --check --binary <sketch>/work/other.patch
+error: patch failed: mock/crates/x/src/lib.rs:1
+error: mock/crates/x/src/lib.rs: patch does not apply
+exit: 1

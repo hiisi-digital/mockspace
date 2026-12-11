@@ -1,0 +1,20 @@
+== git status --porcelain
+A  mock/crates/x/blob.bin
+A  mock/crates/x/run.sh
+M  mock/crates/x/src/lib.rs
+A  mock/crates/x/src/new.rs
+== mock/crates/x/DESIGN.md.tmpl 644
+# x
+== mock/crates/x/blob.bin 644
+ 00 01 02 ff
+== mock/crates/x/run.sh 755
+#!/bin/sh
+echo run
+== mock/crates/x/src/lib.rs 644
+one
+TWO EDITED
+three
+== mock/crates/x/src/new.rs 644
+pub struct New;
+== mock/crates/x/target/ignored.txt 644
+built

@@ -1,0 +1,10 @@
+== git status --porcelain
+?? mock/design_rounds/r_parked.1.patch
+== mock/crates/x/DESIGN.md.tmpl 644
+# x
+== mock/crates/x/src/lib.rs 644
+one
+two
+three
+== mock/crates/x/target/ignored.txt 644
+built
