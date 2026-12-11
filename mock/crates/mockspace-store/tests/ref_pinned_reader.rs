@@ -1,6 +1,5 @@
 //! A ref store gives a reader of the tip it has now, which reads that tip whatever is written
 //! after; a directory has no such state and gives none.
-#![allow(unused_imports)]
 #[path = "../../../../tests/common/ambient.rs"]
 mod ambient;
 
