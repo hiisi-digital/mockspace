@@ -37,7 +37,12 @@ pub(crate) fn of_commit(
     commit: &str,
     prefix: &str,
 ) -> Result<BTreeMap<String, Oid>, StoreError> {
-    let out = git.must(&["ls-tree", "-r", "-z", commit], &[], None)?;
+    // a prefix is given to `ls-tree` as a path, so a tree is listed under it and not whole
+    let mut args = vec!["ls-tree", "-r", "-z", commit];
+    if !prefix.is_empty() {
+        args.extend(["--", prefix]);
+    }
+    let out = git.must(&args, &[], None)?;
     let mut ids = BTreeMap::new();
     for entry in entries(&out.stdout)? {
         // `<mode> SP <type> SP <object> TAB <path>`

@@ -45,6 +45,14 @@ pub trait Reader {
         Ok(None)
     }
 
+    /// A reader of the state the store is in now, which goes on reading that state whatever the
+    /// store does after: what a caller that lists and then reads reads through, so its reads are
+    /// of the state it listed. `None` where the store has no such state to hold, which is the
+    /// default and holds for a directory; a ref gives its fetched tip.
+    fn pinned(&self) -> Result<Option<Box<dyn Reader>>, StoreError> {
+        Ok(None)
+    }
+
     /// The files at one of `paths`, at a parent of one, or under one: what the check of an edit
     /// asks of the state it is written on, and nothing of the rest of the store. The default is
     /// the listing of the whole store, cut to that; a backend that can look at the paths alone

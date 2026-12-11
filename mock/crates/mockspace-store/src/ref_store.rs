@@ -159,6 +159,10 @@ impl Reader for RefStore {
     ) -> Result<Option<std::collections::BTreeMap<String, crate::ids::Oid>>, StoreError> {
         self.committed()?.vouched(prefix)
     }
+
+    fn pinned(&self) -> Result<Option<Box<dyn Reader>>, StoreError> {
+        Ok(Some(Box::new(self.committed()?)))
+    }
 }
 
 impl Store for RefStore {
