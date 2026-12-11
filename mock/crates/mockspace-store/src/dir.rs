@@ -242,5 +242,9 @@ fn prune_empty_dirs(root: &Path, mut dir: Option<&Path>) {
 }
 
 #[cfg(test)]
+#[path = "dir_tests_seam.rs"]
+mod tests_seam;
+
+#[cfg(test)]
 #[path = "dir_tests.rs"]
 mod tests;
