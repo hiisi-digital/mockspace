@@ -361,12 +361,13 @@ mod a_rename_back_to_active {
     };
     use super::in_a_merge::must;
 
-    /// A frozen changelist renamed to active is no transition: the entry carries what the rename
-    /// was, so no phase admits it, in the phase where an active changelist of its kind is editable
-    /// included, DOC for a doc changelist and IMPL for a src changelist, where only the mark
-    /// refuses. The three names a frozen changelist has are each renamed.
+    /// A locked changelist renamed to active is refused, and so is a deprecated one, bare or
+    /// numbered: a frozen changelist renamed to active is no transition. The entry carries what
+    /// the rename was, so no phase admits it, the phase where an active changelist of its kind is
+    /// editable included, DOC for a doc changelist and IMPL for a src changelist, where only the
+    /// mark refuses. The three names a frozen changelist has are each renamed.
     #[test]
-    fn a_frozen_changelist_renamed_to_active_is_refused_in_the_phase_that_edits_its_kind() {
+    fn a_locked_changelist_renamed_to_active_is_refused() {
         let cases = [
             (ClKind::Doc, "doc", Phase::Doc),
             (ClKind::Src, "src", Phase::Src),
@@ -404,6 +405,94 @@ mod a_rename_back_to_active {
                 let said = refusal(&cl, phase, files[0].change).expect("refused");
                 assert!(said.contains("cannot be active again"), "{cell}: {said}");
             }
+        }
+    }
+}
+
+/// The removal a refusal advises for a changelist unlocked beside the lock of its kind: the text
+/// copied aside, then `rm` where the file is untracked, `git rm` and a commit of the removal where
+/// it is tracked. The lints that gate a commit of the round, run over the tree as that commit
+/// would find it, refuse the changelist beside the lock and hold nothing against its removal.
+mod the_removal_of_a_changelist_beside_its_lock {
+    use std::collections::BTreeSet;
+    use std::path::Path;
+
+    use super::super::ChangelistImmutability;
+    use super::in_a_merge::must;
+    use crate::changelist_doc_gate::ChangelistDocGate;
+    use crate::changelist_lock::ChangelistLock;
+    use crate::changelist_required::ChangelistRequired;
+    use crate::changelist_seal::ChangelistSeal;
+    use crate::{Lint, RepoLint};
+
+    const LOCK: &str = "design_rounds/202612120900_changelist.doc.lock.md";
+    const STRAY: &str = "design_rounds/202612120901_changelist.doc.md";
+
+    /// What each of the lints that gate the round says over the repository at `root`, one line per
+    /// finding.
+    fn the_gate_says(root: &Path) -> Vec<String> {
+        let crates = BTreeSet::new();
+        let lints: [(&str, &dyn RepoLint); 5] = [
+            (ChangelistSeal.name(), &ChangelistSeal),
+            (ChangelistImmutability.name(), &ChangelistImmutability),
+            (ChangelistRequired.name(), &ChangelistRequired),
+            (ChangelistDocGate.name(), &ChangelistDocGate),
+            (ChangelistLock.name(), &ChangelistLock),
+        ];
+        lints
+            .into_iter()
+            .flat_map(|(name, lint)| {
+                crate::testkit::check_repo(lint, crate::RepoInput {
+                    mock_dir:    root,
+                    repo_root:   root,
+                    all_crates:  &crates,
+                    src_dirs:    &[],
+                    invocation:  None,
+                    canon_paths: &[],
+                    open_panels: &[],
+                    ref_files:   &crate::src_layout::NO_REF_FILES,
+                    registry:    &Default::default(),
+                })
+                .into_iter()
+                .map(move |finding| format!("{name}: {}", finding.message))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_gate_refuses_the_changelist_beside_the_lock_and_holds_nothing_against_its_removal() {
+        for how in ["untracked", "tracked", "tracked and edited"] {
+            let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+            let root = tmp.path();
+            must(root, &["init", "-q", "-b", "trunk"]);
+            must(root, &["config", "user.email", "t@example.com"]);
+            must(root, &["config", "user.name", "t"]);
+            must(root, &["config", "commit.gpgsign", "false"]);
+            std::fs::create_dir_all(root.join("design_rounds")).unwrap();
+            std::fs::write(root.join("mockspace.toml"), "").unwrap();
+            std::fs::write(root.join(LOCK), "# doc changelist: the design\n\nwhat it says\n").unwrap();
+            if how != "untracked" {
+                std::fs::write(root.join(STRAY), "# doc changelist: first\n\nold\n").unwrap();
+            }
+            must(root, &["add", "-A"]);
+            must(root, &["commit", "-q", "-m", "seed"]);
+            if how != "tracked" {
+                std::fs::write(root.join(STRAY), "# doc changelist: the corrected design\n\nnew\n")
+                    .unwrap();
+            }
+
+            let beside = the_gate_says(root);
+            assert!(
+                beside.iter().any(|said| said.starts_with("changelist-seal:")),
+                "{how}: the seal refuses the changelist beside its lock: {beside:?}"
+            );
+
+            if how == "untracked" {
+                std::fs::remove_file(root.join(STRAY)).unwrap();
+            } else {
+                must(root, &["rm", "-q", "-f", STRAY]);
+            }
+            assert_eq!(the_gate_says(root), Vec::<String>::new(), "{how}: the removal");
         }
     }
 }
