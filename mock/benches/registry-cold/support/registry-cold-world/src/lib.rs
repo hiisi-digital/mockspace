@@ -21,13 +21,13 @@ use mockspace_registry::{
 use verdicts::IndexStore;
 
 /// The engine's store of the index, its own source compiled here, so the warm arms open and read
-/// the store a run of the engine does. The bench tree is rerun when the files of a crate a bench
-/// manifest takes by path move, and the engine's files named below are in none of them: a change
-/// to the engine's store alone does not rerun the bench tree, and `cargo mock test --benches`
-/// asks for it.
+/// the store a run of the engine does. The files this module and the modules it names by `#[path]`
+/// are, are build inputs of the bench tree: a change to any of them marks a run `-dirty` and
+/// reruns the tree's tests.
 #[path = "../../../../../../src/lint/verdicts.rs"]
 pub mod verdicts;
 
+pub mod ageing;
 pub mod parts;
 
 /// A generated project: its repository, its mock directory, where its index is kept, the

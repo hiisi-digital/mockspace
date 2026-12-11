@@ -14,6 +14,10 @@
 #                   untimed setup: config, read, parse, gather, close, view and check.
 #   index_warm_open the warm check with the store already open, as a run that holds it has.
 #   index_cold      the check through the index from an empty store, a first run's.
+#   index_warm_churned   the warm check over a store after ten rounds of runs that each edited a
+#                   tenth of the sources, so it holds a record for every version read.
+#   index_warm_rollover  the warm check in the first open of a new generation, where every record
+#                   is found in the generation before and written again.
 #   index_open      the open of the index's own store alone, holding the world's records.
 #   ref_check       the check from nothing over the refs.
 #   ref_index_warm  the check over the refs through the warm index, which reads no source.
@@ -32,6 +36,8 @@ arms = [
     "cold_part_check",
     "index_warm_open",
     "index_cold",
+    "index_warm_churned",
+    "index_warm_rollover",
     "index_open",
     "ref_check",
     "ref_index_warm",
@@ -49,3 +55,7 @@ harness_runs = 1
 cooldowns_ms = [0]
 validation_seeds = 2
 determinism_check_seeds = 1
+
+[quiet]
+cpu_pressure_max = 10
+processes_max = 2
