@@ -139,6 +139,106 @@ Latest: `20261209T003825Z-bcdb739`
 
 - [20261209T003825Z-bcdb739](registry-cold/registry-cold_n30000/linux-x86_64-c4-container-intel/20261209T003825Z-bcdb739/report.md)
 
+## registry-index-form/registry-index-form_n100
+
+### linux-x86_64-c4-container-intel, 1 run(s)
+
+Latest: `20261211T095357Z-fa65ab0c`
+
+| variant | median | vs best |
+|---|---|---|
+| decode_json | 72.22 us | 22.36x |
+| decode_postcard | 43.23 us | 13.38x |
+| decode_toml | 1.09 ms | 339.00x |
+| key_git_blob | 43.33 us | 13.41x |
+| key_sha256 | 6.40 us | 1.98x |
+| key_stat | 3.23 us | 1.00x |
+| key_tree | 1.87 ms | 578.94x |
+| parse | 207.38 us | 64.20x |
+| read | 25.85 us | 8.00x |
+
+- [20261211T095357Z-fa65ab0c](registry-index-form/registry-index-form_n100/linux-x86_64-c4-container-intel/20261211T095357Z-fa65ab0c/report.md)
+
+## registry-index-form/registry-index-form_n1000
+
+### linux-x86_64-c4-container-intel, 1 run(s)
+
+Latest: `20261211T095357Z-fa65ab0c`
+
+| variant | median | vs best |
+|---|---|---|
+| decode_json | 1.02 ms | 53.58x |
+| decode_postcard | 551.07 us | 29.08x |
+| decode_toml | 10.93 ms | 576.80x |
+| key_git_blob | 262.17 us | 13.83x |
+| key_sha256 | 68.70 us | 3.63x |
+| key_stat | 18.95 us | 1.00x |
+| key_tree | 1.87 ms | 98.58x |
+| parse | 2.49 ms | 131.44x |
+| read | 139.74 us | 7.37x |
+
+- [20261211T095357Z-fa65ab0c](registry-index-form/registry-index-form_n1000/linux-x86_64-c4-container-intel/20261211T095357Z-fa65ab0c/report.md)
+
+## registry-index-form/registry-index-form_n10000
+
+### linux-x86_64-c4-container-intel, 1 run(s)
+
+Latest: `20261211T095357Z-fa65ab0c`
+
+| variant | median | vs best |
+|---|---|---|
+| decode_json | 10.05 ms | 55.71x |
+| decode_postcard | 6.13 ms | 34.00x |
+| decode_toml | 100.68 ms | 558.32x |
+| key_git_blob | 2.53 ms | 14.05x |
+| key_sha256 | 881.59 us | 4.89x |
+| key_stat | 180.32 us | 1.00x |
+| key_tree | 2.17 ms | 12.02x |
+| parse | 25.81 ms | 143.11x |
+| read | 1.42 ms | 7.88x |
+
+- [20261211T095357Z-fa65ab0c](registry-index-form/registry-index-form_n10000/linux-x86_64-c4-container-intel/20261211T095357Z-fa65ab0c/report.md)
+
+## registry-index-form/registry-index-form_n3000
+
+### linux-x86_64-c4-container-intel, 1 run(s)
+
+Latest: `20261211T095357Z-fa65ab0c`
+
+| variant | median | vs best |
+|---|---|---|
+| decode_json | 3.04 ms | 68.45x |
+| decode_postcard | 1.74 ms | 39.32x |
+| decode_toml | 30.86 ms | 695.60x |
+| key_git_blob | 771.42 us | 17.39x |
+| key_sha256 | 221.24 us | 4.99x |
+| key_stat | 44.36 us | 1.00x |
+| key_tree | 1.75 ms | 39.55x |
+| parse | 7.71 ms | 173.80x |
+| read | 426.24 us | 9.61x |
+
+- [20261211T095357Z-fa65ab0c](registry-index-form/registry-index-form_n3000/linux-x86_64-c4-container-intel/20261211T095357Z-fa65ab0c/report.md)
+
+## registry-index-form/registry-index-form_n30000
+
+### linux-x86_64-c4-container-intel, 1 run(s)
+
+Latest: `20261211T095357Z-fa65ab0c`
+
+| variant | median | vs best |
+|---|---|---|
+| decode_json | 34.15 ms | 53.27x |
+| decode_postcard | 24.78 ms | 38.66x |
+| decode_toml | 326.09 ms | 508.65x |
+| key_git_blob | 8.27 ms | 12.90x |
+| key_sha256 | 2.82 ms | 4.40x |
+| key_stat | 641.09 us | 1.00x |
+| key_tree | 2.22 ms | 3.46x |
+| parse | 80.19 ms | 125.08x |
+| read | 5.02 ms | 7.83x |
+
+- [20261211T095357Z-fa65ab0c](registry-index-form/registry-index-form_n30000/linux-x86_64-c4-container-intel/20261211T095357Z-fa65ab0c/report.md)
+
 ## registry-load/registry-load_n100
 
 ### linux-x86_64-c4-container-intel, 1 run(s)
