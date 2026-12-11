@@ -48,11 +48,26 @@ fn put_exec_makes_an_executable_file_on_a_directory() {
         0,
         "the owner of an executable file can execute it"
     );
-    assert_eq!(
-        run,
-        new | ((new & 0o444) >> 2),
-        "executable adds the bit to each class that can read"
-    );
+    // executable adds the bit to each class that can read, over files of known bits
+    for (n, (before, want)) in
+        [(0o644, 0o755), (0o640, 0o750), (0o600, 0o700), (0o444, 0o555), (0o664, 0o775)]
+            .into_iter()
+            .enumerate()
+    {
+        set_mode(&root.join("plain"), before);
+        store
+            .apply(
+                &Edit::new().put_exec("plain", format!("run {n}")),
+                "m",
+                &Reapply,
+            )
+            .unwrap();
+        assert_eq!(
+            mode_of(&root.join("plain")),
+            want,
+            "an executable put over {before:o}"
+        );
+    }
 }
 
 // Mutation: write the staged file with the bits of a new file instead of those of the file it

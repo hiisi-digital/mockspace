@@ -139,6 +139,7 @@ fn conflict(new: Span, old: Span) -> Option<SpliceError> {
 /// so a struct literal outside the crate does not compile:
 ///
 /// ```compile_fail,E0451
+/// # // a_splice_cannot_be_built_by_a_literal
 /// let splice = mockspace_store::Splice {
 ///     path:   String::from("a"),
 ///     base:   Vec::new(),

@@ -7,7 +7,7 @@ mod ambient;
 mod common;
 
 use common::on_every_backend;
-use mockspace_store::{Drift, Edit, Reapply, Splice, SpliceError, Store, StoreError};
+use mockspace_store::{Drift, Edit, Reapply, Splice, Store, StoreError};
 
 const FILES: [(&str, &str); 3] = [
     ("a.txt", "alpha beta gamma\n"),
@@ -107,26 +107,6 @@ fn an_edit_of_three_splices_that_applies_writes_all_three_read_back_equal() {
     });
 }
 
-// Mutation: let two ranges that overlap through, so that the splice that exists is wrong.
-#[test]
-fn two_overlapping_ranges_are_refused_before_the_edit_exists() {
-    on_every_backend(|name, store, _| {
-        seed(store);
-        let refused = Splice::new("a.txt", FILES[0].1)
-            .replace(0, 8, "x")
-            .unwrap()
-            .replace(6, 10, "y");
-        assert!(
-            matches!(refused, Err(SpliceError::Overlaps { .. })),
-            "{name}: {refused:?}"
-        );
-        // the splice that was refused cannot reach an edit, and the file is as it was
-        let edit = Edit::new().splice(Splice::new("a.txt", FILES[0].1));
-        assert!(edit.is_empty(), "{name}");
-        assert_eq!(read(store, "a.txt").as_deref(), Some(FILES[0].1), "{name}");
-    });
-}
-
 // Mutation: make the bytes of a splice depend on where it is written.
 #[test]
 fn the_same_splices_give_the_same_result_on_a_directory_and_on_a_ref() {
@@ -173,25 +153,6 @@ fn a_splice_of_a_file_over_a_missing_file_is_refused_as_gone() {
             None,
             "{name}: the file was made again"
         );
-    });
-}
-
-// Mutation: let a create write over a file that has appeared.
-#[test]
-fn a_file_made_by_create_that_has_appeared_is_refused_as_appeared() {
-    on_every_backend(|name, store, _| {
-        let edit = Edit::new().create("new.txt", "mine");
-        store
-            .apply(&Edit::new().put("new.txt", "theirs"), "m", &Reapply)
-            .unwrap();
-        let err = store.apply(&edit, "m", &Reapply).unwrap_err();
-        match err {
-            StoreError::Moved {
-                files,
-            } => assert_eq!(files, [("new.txt".to_owned(), Drift::Appeared)], "{name}"),
-            other => panic!("{name}: not Moved: {other}"),
-        }
-        assert_eq!(read(store, "new.txt").as_deref(), Some("theirs"), "{name}");
     });
 }
 

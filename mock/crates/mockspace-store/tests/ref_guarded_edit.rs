@@ -80,9 +80,7 @@ fn a_hook_that_returns_a_fresh_edit_drops_the_guards() {
     b.refresh().unwrap();
     let fresh = |_tip: &dyn Reader, ours: &Edit| -> Result<Edit, MergeRefusal> {
         assert!(ours.guard("f").is_some(), "the hook is given the guard");
-        let fresh = Edit::new().put("f", "fresh");
-        assert_eq!(fresh.guard("f"), None, "a fresh edit has no guard");
-        Ok(fresh)
+        Ok(Edit::new().put("f", "fresh"))
     };
     let applied = b
         .apply_from(

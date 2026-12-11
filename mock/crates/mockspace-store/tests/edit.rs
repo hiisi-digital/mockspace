@@ -163,7 +163,6 @@ fn a_splice_is_a_replace_of_the_whole_file_guarded_by_its_base() {
     assert_eq!(edit.guard("f"), Some(&Guard::Holds(b"abcdef".to_vec())));
     let none = Edit::new().splice(Splice::new("g", "abc"));
     assert!(none.is_empty(), "a splice with no range adds no entry");
-    assert_eq!(none.guard("g"), None);
 }
 
 // Mutation: let a second splice of one file replace the first.

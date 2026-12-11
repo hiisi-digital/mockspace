@@ -234,13 +234,17 @@ fn a_range_out_of_bounds_or_reversed_is_refused_naming_it() {
     assert!(splice().replace(0, 10, "all").is_ok(), "the whole file");
     assert!(splice().insert(10, "end").is_ok(), "an insert at the end");
     assert!(Splice::new("f", "").insert(0, "x").is_ok(), "an empty file");
-    assert!(
+    assert_eq!(
         splice()
             .replace(2, 3, "x")
             .unwrap()
             .replace(11, 12, "y")
-            .is_err(),
-        "a refused range leaves the others as they were"
+            .map(|_| ()),
+        Err(SpliceError::PastTheEnd {
+            range: span(11, 12),
+            len:   10,
+        }),
+        "a range past the end is refused after a range that was accepted"
     );
 }
 
