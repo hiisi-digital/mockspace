@@ -87,18 +87,6 @@ pub(crate) fn entries(
     Ok(named(repo_root, &files, generated))
 }
 
-/// The named byte strings of the bench's own crates only: what [`entries`] holds less the files
-/// every build in the workspace reads. A manifest among these is one of a crate the bench builds,
-/// where one among the others may be the workspace's own.
-pub(crate) fn own_entries(
-    repo_root: &Path,
-    mock_dir: &Path,
-    bench_dir: &Path,
-) -> Result<Vec<(String, Vec<u8>)>, String> {
-    let (files, generated) = own_inputs(repo_root, mock_dir, bench_dir)?;
-    Ok(named(repo_root, &files, generated))
-}
-
 fn named(
     repo_root: &Path,
     files: &[PathBuf],
@@ -174,15 +162,38 @@ pub(crate) fn inputs(
 ) -> Result<(Vec<PathBuf>, Vec<Generated>), String> {
     let (own, generated) = own_inputs(repo_root, mock_dir, bench_dir)?;
     let mut out: BTreeSet<PathBuf> = own.into_iter().collect();
-    for base in [mock_dir, repo_root] {
-        for name in WORKSPACE_INPUTS {
-            let p = base.join(name);
-            if p.is_file() {
-                out.insert(p);
-            }
-        }
-    }
+    out.extend(workspace_files(repo_root, mock_dir));
     Ok((out.into_iter().collect(), generated))
+}
+
+/// The files every build in the workspace reads, those of them that exist.
+fn workspace_files(repo_root: &Path, mock_dir: &Path) -> Vec<PathBuf> {
+    [mock_dir, repo_root]
+        .iter()
+        .flat_map(|base| WORKSPACE_INPUTS.iter().map(|name| base.join(name)))
+        .filter(|p| p.is_file())
+        .collect()
+}
+
+/// [`own_entries_of`] with the files every build in the workspace reads.
+pub(crate) fn entries_of(
+    repo_root: &Path,
+    mock_dir: &Path,
+    tree_dir: &Path,
+    bench: &str,
+) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let mut out = own_entries_of(repo_root, mock_dir, tree_dir, bench)?;
+    out.extend(named(repo_root, &workspace_files(repo_root, mock_dir), Vec::new()));
+    Ok(out)
+}
+
+/// Which generated texts a listing holds: those of the tree at `plan_dir` whole, or, where `only`
+/// names a bench of it, the manifests of that bench's arms and nothing of the driver, which is
+/// the tree's.
+#[derive(Clone, Copy)]
+pub(crate) struct Scope<'a> {
+    pub plan_dir: &'a Path,
+    pub only:     Option<&'a str>,
 }
 
 /// [`inputs`] less the files every build in the workspace reads: the files of the bench's own
@@ -191,6 +202,33 @@ fn own_inputs(
     repo_root: &Path,
     mock_dir: &Path,
     bench_dir: &Path,
+) -> Result<(Vec<PathBuf>, Vec<Generated>), String> {
+    own_inputs_in(repo_root, mock_dir, bench_dir, Scope {
+        plan_dir: bench_dir,
+        only:     None,
+    })
+}
+
+/// [`own_inputs`] for the one bench `bench` of the tree at `tree_dir`: its files and crates, and
+/// the manifests generated for its arms.
+pub(crate) fn own_entries_of(
+    repo_root: &Path,
+    mock_dir: &Path,
+    tree_dir: &Path,
+    bench: &str,
+) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let (files, generated) = own_inputs_in(repo_root, mock_dir, &tree_dir.join(bench), Scope {
+        plan_dir: tree_dir,
+        only:     Some(bench),
+    })?;
+    Ok(named(repo_root, &files, generated))
+}
+
+fn own_inputs_in(
+    repo_root: &Path,
+    mock_dir: &Path,
+    bench_dir: &Path,
+    scope: Scope<'_>,
 ) -> Result<(Vec<PathBuf>, Vec<Generated>), String> {
     let tracked = fingerprint::tracked_files(repo_root)?;
     let committed: BTreeSet<PathBuf> = fingerprint::committed_files(repo_root)?
@@ -227,7 +265,7 @@ fn own_inputs(
         .filter(|f| f.file_name().is_some_and(|n| n == "Cargo.toml"))
         .filter_map(|f| Some((f.parent()?.to_path_buf(), std::fs::read_to_string(f).ok()?)))
         .collect();
-    let generated = generated(mock_dir, bench_dir);
+    let generated = generated(mock_dir, scope);
     manifests.extend(
         generated
             .iter()
@@ -272,13 +310,18 @@ fn own_inputs(
 /// What `mock bench` writes under `target/`: a manifest for each arm that has
 /// none, and the driver's manifest and source. Digested as text because what they say depends on this build of
 /// mockspace as much as on any file the consumer keeps.
-fn generated(mock_dir: &Path, bench_dir: &Path) -> Vec<Generated> {
+fn generated(mock_dir: &Path, scope: Scope<'_>) -> Vec<Generated> {
+    let bench_dir = scope.plan_dir;
     let mut out = Vec::new();
     let Ok(plan) = crate::bench_gen::plan(bench_dir) else {
         return out;
     };
     let dep = crate::bench_gen::mockspace_dep(&plan.manifest);
-    for arm in plan.arms.iter().filter(|a| !a.has_manifest) {
+    for arm in plan
+        .arms
+        .iter()
+        .filter(|a| !a.has_manifest && scope.only.is_none_or(|b| a.bench == b))
+    {
         if let Ok(text) = crate::bench_gen::arm_cargo_toml(arm, &dep, &plan.support) {
             out.push(Generated {
                 dir: Some(crate::bench_gen::arm_gen_dir(mock_dir, arm)),
@@ -286,6 +329,9 @@ fn generated(mock_dir: &Path, bench_dir: &Path) -> Vec<Generated> {
                 text,
             });
         }
+    }
+    if scope.only.is_some() {
+        return out;
     }
     if let Ok(text) = crate::bench_gen::driver_cargo_toml(
         &dep,

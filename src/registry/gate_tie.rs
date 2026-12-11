@@ -27,11 +27,19 @@ pub(crate) fn measured(
     mock_dir: &Path,
     bench_dir: &Path,
 ) -> Result<BTreeMap<String, Vec<u8>>, String> {
-    let entries = test_benches::entries(repo_root, mock_dir, bench_dir)?;
+    // The bench is a member of the tree beside it, and the manifests generated for its arms are
+    // planned from that tree.
+    let (Some(tree_dir), Some(bench)) = (
+        bench_dir.parent(),
+        bench_dir.file_name().and_then(|n| n.to_str()),
+    ) else {
+        return Err(format!("{} is no bench of a tree", bench_dir.display()));
+    };
+    let entries = test_benches::entries_of(repo_root, mock_dir, tree_dir, bench)?;
     // The seeds are the names the bench's own crates take, never those of the manifests every
     // build reads: the repository's own package at the root is no crate of the bench.
     let mut seeds = BTreeSet::new();
-    for (label, bytes) in test_benches::own_entries(repo_root, mock_dir, bench_dir)? {
+    for (label, bytes) in test_benches::own_entries_of(repo_root, mock_dir, tree_dir, bench)? {
         if Path::new(&label).file_name().is_some_and(|n| n == "Cargo.toml") {
             manifest_names(&String::from_utf8_lossy(&bytes), &mut seeds);
         }

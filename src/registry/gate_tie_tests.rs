@@ -254,6 +254,90 @@ fn declared_points(bench_toml: &str) -> Vec<usize> {
         .collect()
 }
 
+#[test]
+fn the_tie_of_the_repositorys_bench_holds_the_manifests_generated_for_its_arms() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let held = super::gate_tie::measured(
+        root,
+        &root.join("mock"),
+        &root.join("mock/benches/registry-cold"),
+    )
+    .unwrap();
+    let labels: Vec<&String> = held.keys().filter(|l| l.starts_with("generated/")).collect();
+    assert!(
+        labels.iter().any(|l| l.contains("registry-cold")),
+        "the generated manifests of the bench's arms are among its inputs: {labels:?}"
+    );
+}
+
+/// What git itself reports as changed under `repo`, as paths relative to it.
+fn reported_by_git(repo: &Path) -> Vec<String> {
+    let out = git(repo, &["status", "--porcelain"]);
+    out.lines()
+        .filter_map(|l| l.get(3 ..))
+        .map(|p| p.trim_matches('"').to_string())
+        .collect()
+}
+
+/// The tie's list of changes since the commit this tree is at names only what git reports: over
+/// the repository's own bench, a file among the changes is one git lists as changed, and where git
+/// lists nothing the list is empty, so the copy of a commit taken out for the comparison and the
+/// texts generated from it cannot differ on their own.
+#[test]
+fn the_changes_since_a_commit_name_only_what_git_reports_as_changed() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let reported = reported_by_git(root);
+    let changed = changed_since(
+        root,
+        Path::new("mock"),
+        Path::new("mock/benches/registry-cold"),
+        "HEAD",
+    )
+    .unwrap();
+    if reported.is_empty() {
+        assert_eq!(changed, Vec::<String>::new(), "git reports no change");
+    }
+    // A clone of the commit is clean by construction, whatever state this tree is in, and sits at
+    // another path than the copy the comparison takes out.
+    let there = mockspace_manifest::scratch::tempdir().unwrap();
+    let clone = there.path().join("clone");
+    let cloned = Command::new("git")
+        .args(["clone", "-q"])
+        .arg(root)
+        .arg(&clone)
+        .status()
+        .unwrap();
+    assert!(cloned.success(), "git clones the repository");
+    assert_eq!(reported_by_git(&clone), Vec::<String>::new(), "control: a clone is clean");
+    assert_eq!(
+        changed_since(
+            &clone,
+            Path::new("mock"),
+            Path::new("mock/benches/registry-cold"),
+            "HEAD"
+        )
+        .unwrap(),
+        Vec::<String>::new(),
+        "nothing differs between a clean clone and the commit it is at"
+    );
+    for label in &changed {
+        let is_text_or_lock = label.starts_with("generated/") || label.contains(": ");
+        if is_text_or_lock {
+            assert!(
+                !reported.is_empty(),
+                "{label} differs while git reports no change"
+            );
+        } else {
+            assert!(
+                reported
+                    .iter()
+                    .any(|p| p == label || (p.ends_with('/') && label.starts_with(p.as_str()))),
+                "{label} is named as changed and git does not report it: {reported:?}"
+            );
+        }
+    }
+}
+
 /// The constant of the engine names a run exactly where the runs committed pass the gate: where it
 /// names none, no run that counts passes, and where it names one, that run still counts and the
 /// gate passes it, the ref arms as the constant says.
