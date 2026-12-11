@@ -72,9 +72,9 @@ fn the_phase_table_and_the_generated_guard_table_agree_over_every_combination() 
     }
 }
 
-/// After an `unlock`, committed, the write guard reads TOPIC and lets a topic be written, whichever
-/// phase the round was unlocked from, and an open src changelist kept in IMPL does not hold the
-/// round in another phase.
+/// After an `unlock`, committed, the write guard reads TOPIC and lets a topic and a new doc
+/// changelist be written, whichever phase the round was unlocked from, and an open src changelist
+/// kept in IMPL does not hold the round in another phase; it is itself refused a write.
 #[test]
 fn the_write_guard_lets_a_topic_be_written_after_unlock() {
     use crate::design_round::{Act, CheckedTree, ReadRound, Topic};
@@ -121,6 +121,23 @@ fn the_write_guard_lets_a_topic_be_written_after_unlock() {
             !refused(&out),
             "{from}: a topic is written after the unlock: {out}"
         );
+
+        let new_doc = repo
+            .join("mock/design_rounds")
+            .join(name(ClKind::Doc, ClStatus::Active));
+        let out = run_from(&repo, &guard, &write_payload(&new_doc));
+        assert!(
+            !refused(&out),
+            "{from}: a doc changelist is written after the unlock: {out}"
+        );
+
+        if from == "IMPL" {
+            let kept_src = repo.join("mock/design_rounds").join(&src);
+            assert!(
+                refused(&run_from(&repo, &guard, &write_payload(&kept_src))),
+                "{from}: the src changelist kept by the unlock is refused a write"
+            );
+        }
     }
 }
 
