@@ -1,0 +1,16 @@
+== 202601010000-abcd_changelist.doc.md
+# doc changelist: x
+
+## D
+The design.
+== 202601010000-abcd_changelist.src.deprecated.md
+# src changelist: second plan
+
+## S2
+Builds `Two`.
+== git status --porcelain
+ D mock/design_rounds/202601010000-abcd_changelist.doc.lock.md
+ M mock/design_rounds/202601010000-abcd_changelist.src.deprecated.md
+ D mock/design_rounds/202601010000-abcd_changelist.src.md
+?? .gitignore
+?? mock/design_rounds/202601010000-abcd_changelist.doc.md

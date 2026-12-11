@@ -1,0 +1,18 @@
+$ mock <sketch>/work/unlock-over-uncommitted-source --lint-only --commit
+--- cargo check skipped (lint-only mode) ---
+--- parsing crates ---
+--- running lints ---
+--- registry ---
+  generated 2 schema files
+  0 rows across 0 namespaces
+  warning: could not read <sketch>/work/unlock-over-uncommitted-source/mock/mockspace.toml to check for unknown config keys: No such file or directory (os error 2)
+
+--- lint warnings (1) ---
+  [undocumented-type] x:2: [build-gate] `Y` not mentioned in any design doc. BLOCKS BUILD AND PUSH. Fix: add to DESIGN.md.tmpl via a design round, or create a SHAME.md.tmpl entry (50+ words) to unblock temporarily.
+
+--- lint errors (2) ---
+  [changelist-required] x:0: [error] source file `crates/x/src/lib.rs` (unstaged) cannot be modified: phase DOC: docs window open, source blocked. Lock the doc changelist and create a src changelist to open the source window. Revert this change before committing.
+  [changelist-required] x:0: [error] source file `crates/x/src/z.rs` (untracked) cannot be modified: phase DOC: docs window open, source blocked. Lock the doc changelist and create a src changelist to open the source window. Revert this change before committing.
+
+lint check failed: 2 violation(s)
+exit: 1

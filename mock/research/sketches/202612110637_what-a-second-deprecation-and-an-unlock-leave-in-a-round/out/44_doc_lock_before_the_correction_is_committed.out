@@ -1,0 +1,5 @@
+$ mock <sketch>/work/unlock-over-uncommitted-source lock
+error: doc templates are not committed, and the lock ends the window they can be
+  crates/x/DESIGN.md.tmpl (staged)
+  commit them, then lock
+exit: 1
