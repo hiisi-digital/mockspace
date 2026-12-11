@@ -30,6 +30,7 @@ use std::collections::HashSet;
 
 use tree_sitter::Node;
 
+use crate::shame_entry::find_shame_entry;
 use crate::{Lint, LintContext, LintError, WorkspaceLint};
 
 const LINT_NAME: &str = "undocumented-type";
@@ -197,42 +198,6 @@ fn collect_defs(node: Node, source: &str, out: &mut Vec<(String, usize)>) {
             collect_defs(child, source, out);
         }
     }
-}
-
-/// Find a SHAME.md.tmpl entry for a type and return its explanation text.
-///
-/// Expected format:
-/// ```markdown
-/// ## TypeName
-///
-/// Explanation paragraph (50+ words)...
-/// ```
-///
-/// The heading is the whole of a line: `## <type>` and nothing after it. A longer name that begins
-/// with the type's, and a deeper heading (`### <type>`) that holds `## <type>` inside it, are not
-/// the entry. It runs to the next heading of the entry's level or above, or to the end of file.
-fn find_shame_entry<'a>(shame_content: &'a str, type_name: &str) -> Option<&'a str> {
-    let header = format!("## {type_name}");
-    let mut offset = 0;
-    let mut from = None;
-    for line in shame_content.split_inclusive('\n') {
-        let at = offset;
-        offset += line.len();
-        let line = line.trim_end();
-        match from {
-            None if line == header => from = Some(offset),
-            Some(start) if line.starts_with("## ") || line.starts_with("# ") => {
-                return non_empty(&shame_content[start .. at]);
-            },
-            _ => {},
-        }
-    }
-    from.and_then(|start| non_empty(&shame_content[start ..]))
-}
-
-fn non_empty(entry: &str) -> Option<&str> {
-    let entry = entry.trim();
-    if entry.is_empty() { None } else { Some(entry) }
 }
 
 #[cfg(test)]

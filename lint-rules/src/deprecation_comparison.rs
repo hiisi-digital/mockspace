@@ -15,6 +15,7 @@
 //! Severity: PUSH_GATE (warn on commit, warn on build, error on push).
 
 use crate::changelist_helpers::{self, ClKind, ClStatus, ParsedChangelist};
+use crate::shame_entry::has_entry_with_min_words;
 use crate::{Lint, LintContext, LintError, WorkspaceLint, type_scanner};
 
 const LINT_NAME: &str = "deprecation-comparison";
@@ -73,7 +74,7 @@ impl WorkspaceLint for DeprecationComparison {
 
             // SHAME check: keyed by the live CL filename.
             let live_filename = live.name().file_name();
-            if shame_entry_with_min_words(&shame_blobs, &live_filename, 50) {
+            if has_entry_with_min_words(&shame_blobs, &live_filename, 50) {
                 continue;
             }
 
@@ -161,25 +162,6 @@ pub(crate) fn errors_of_kind(
         .collect()
 }
 
-/// True if any of the SHAME blobs contains a `## <key>` entry with at
-/// least `min_words` of body text after the header and before the next
-/// `## ` header. Matches the SHAME format used by `undocumented_type` and
-/// `design_doc_source_mismatch`.
-fn shame_entry_with_min_words(shame_blobs: &[&str], key: &str, min_words: usize) -> bool {
-    let header = format!("## {key}");
-    for blob in shame_blobs {
-        if let Some(start) = blob.find(&header) {
-            let after = &blob[start + header.len() ..];
-            let end = after.find("\n## ").unwrap_or(after.len());
-            let body = after[.. end].trim();
-            if body.split_whitespace().count() >= min_words {
-                return true;
-            }
-        }
-    }
-    false
-}
-
 /// Check that the active CL has a proper comparison section for the deprecated CL.
 pub(crate) fn check_comparison(
     dep_filename: &str,
@@ -261,11 +243,13 @@ fn find_comparison_section(content: &str) -> Option<String> {
 
     for (i, line) in lines.iter().enumerate() {
         let trimmed = line.trim();
-        if trimmed.starts_with("## ")
-            && trimmed[3 ..]
-                .trim()
-                .to_lowercase()
-                .starts_with("comparison to deprecated changelist")
+        // The heading is the whole of the line: the name of the section, in the singular as the lint
+        // asks for it or the plural older rounds wrote, in any case, and nothing after it.
+        if let Some(title) = trimmed.strip_prefix("## ")
+            && matches!(
+                title.trim().to_lowercase().as_str(),
+                "comparison to deprecated changelist" | "comparison to deprecated changelists"
+            )
         {
             start = Some(i);
             break;

@@ -105,6 +105,7 @@ pub use lints_read_through_the_view::{
     bypasses_under,
 };
 mod registrable_completeness;
+mod shame_entry;
 mod repr_c_abi_safety;
 mod single_source;
 pub use single_source::declared::{DeclaredMember, DeclaredParts, DeclaredType, declared_types};
