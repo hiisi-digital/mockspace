@@ -26,16 +26,26 @@ pub struct NoReplace;
 
 impl Renamer for NoReplace {
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
-        match rename_by_the_system(from, to) {
-            Err(e) if the_call_is_not_offered(&e) => link_then_remove(from, to),
-            other => other,
-        }
+        rename_or_fall_back(rename_by_the_system, from, to)
+    }
+}
+
+/// The rename `call` makes, or, where it answers that it is not offered, a hard link and a removal
+/// in its place. Any other answer, a target in the way included, is the call's own.
+pub(crate) fn rename_or_fall_back(
+    call: impl FnOnce(&Path, &Path) -> io::Result<()>,
+    from: &Path,
+    to: &Path,
+) -> io::Result<()> {
+    match call(from, to) {
+        Err(e) if the_call_is_not_offered(&e) => link_then_remove(from, to),
+        other => other,
     }
 }
 
 /// A hard link to the new name, then the old name removed. The link refuses an existing target the
 /// same way, and a process killed between the two leaves the text under both names and loses none.
-fn link_then_remove(from: &Path, to: &Path) -> io::Result<()> {
+pub(crate) fn link_then_remove(from: &Path, to: &Path) -> io::Result<()> {
     fs::hard_link(from, to)?;
     fs::remove_file(from)
 }
@@ -43,14 +53,20 @@ fn link_then_remove(from: &Path, to: &Path) -> io::Result<()> {
 /// Whether a refusal says the filesystem or system has no such call (`ENOSYS` and `ENOTSUP` read as
 /// unsupported, `EINVAL` for a flag the filesystem lacks as invalid input), as against the target
 /// being in the way or any other failure.
-fn the_call_is_not_offered(e: &io::Error) -> bool {
+pub(crate) fn the_call_is_not_offered(e: &io::Error) -> bool {
     matches!(
         e.kind(),
         io::ErrorKind::Unsupported | io::ErrorKind::InvalidInput
     )
 }
 
-#[cfg(target_os = "linux")]
+/// Linux on the two C libraries whose `libc` crate numbers the call for every architecture it
+/// serves: glibc and musl. The crate declares the wrapper `renameat2` for glibc only, so the call
+/// is made by its number, which both declare. Any other Linux environment takes the fallback.
+#[cfg(all(
+    target_os = "linux",
+    any(target_env = "gnu", target_env = "musl")
+))]
 fn rename_by_the_system(from: &Path, to: &Path) -> io::Result<()> {
     use std::ffi::CString;
     use std::os::unix::ffi::OsStrExt;
@@ -59,9 +75,11 @@ fn rename_by_the_system(from: &Path, to: &Path) -> io::Result<()> {
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "a path holds a NUL"))?;
     let to = CString::new(to.as_os_str().as_bytes())
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "a path holds a NUL"))?;
-    // SAFETY: two valid NUL-terminated paths, resolved against the working directory.
+    // SAFETY: two valid NUL-terminated paths, resolved against the working directory, and the
+    // arguments `renameat2` takes, in its order.
     let rc = unsafe {
-        libc::renameat2(
+        libc::syscall(
+            libc::SYS_renameat2,
             libc::AT_FDCWD,
             from.as_ptr(),
             libc::AT_FDCWD,
@@ -101,7 +119,14 @@ fn rename_by_the_system(from: &Path, to: &Path) -> io::Result<()> {
     if rc != 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+#[cfg(not(any(
+    all(
+        target_os = "linux",
+        any(target_env = "gnu", target_env = "musl")
+    ),
+    target_os = "macos",
+    target_os = "windows"
+)))]
 fn rename_by_the_system(from: &Path, to: &Path) -> io::Result<()> {
     link_then_remove(from, to)
 }

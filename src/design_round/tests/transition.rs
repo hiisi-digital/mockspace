@@ -11,7 +11,14 @@ use std::path::Path;
 use std::{fs, io};
 
 use super::harness::{Scratch, Verb};
-use crate::design_round::{NoReplace, RenamePlan, Renamer};
+use crate::design_round::{
+    NoReplace,
+    RenamePlan,
+    Renamer,
+    link_then_remove,
+    rename_or_fall_back,
+    the_call_is_not_offered,
+};
 
 const DOC: &str = "202612120900_changelist.doc.md";
 const DOC_LOCK: &str = "202612120900_changelist.doc.lock.md";
@@ -66,8 +73,9 @@ impl Renamer for Failing {
     }
 }
 
-/// No plan is made over a target that exists or one two renames share, and the verb that would
-/// make one moves nothing and names the file in the way.
+/// No plan is made over a target that exists or one two renames share, and the plan that would
+/// make one is refused with the file in the way named. An unlock over a doc changelist beside the
+/// lock keeps both texts, each under a name that does not exist.
 #[test]
 fn no_transition_renames_onto_a_file_that_exists_and_nothing_moves_when_one_would() {
     let dir = dir_with(&[("a", "A\n"), ("b", "B\n"), ("c", "C\n")]);
@@ -150,9 +158,7 @@ fn a_move_back_that_fails_names_every_file_and_where_its_text_is() {
 
     // The third rename fails, and so does moving the first back onto its old name.
     let said = plan.apply(&Failing(&["z", "a"])).err().unwrap();
-    for name in ["a", "b", "c", "x", "z"] {
-        assert!(said.contains(name), "{name} is named: {said}");
-    }
+    assert!(said.contains("rename c → z"), "{said}");
     assert!(said.contains("x holds the text of a"), "{said}");
     assert!(said.contains("b holds its own text"), "{said}");
     assert!(said.contains("c holds its own text"), "{said}");
@@ -164,5 +170,112 @@ fn a_move_back_that_fails_names_every_file_and_where_its_text_is() {
     assert_eq!(
         texts(dir.path()),
         of(&[("x", "A\n"), ("b", "B\n"), ("c", "C\n")])
+    );
+}
+
+/// The fallback by itself: a hard link to the new name and the old one removed moves the text, and
+/// a target in the way is refused with both texts left.
+#[test]
+fn the_fallback_moves_by_a_link_and_a_removal_and_refuses_a_target_in_the_way() {
+    let dir = dir_with(&[("a", "A\n")]);
+    link_then_remove(&dir.path().join("a"), &dir.path().join("b")).unwrap();
+    assert_eq!(texts(dir.path()), of(&[("b", "A\n")]));
+
+    let dir = dir_with(&[("a", "A\n"), ("b", "B\n")]);
+    let refused = link_then_remove(&dir.path().join("a"), &dir.path().join("b")).unwrap_err();
+    assert_eq!(refused.kind(), io::ErrorKind::AlreadyExists);
+    assert_eq!(texts(dir.path()), of(&[("a", "A\n"), ("b", "B\n")]));
+}
+
+/// What counts as the call not being offered: the kinds a system without the call or a filesystem
+/// without the flag answers with, and nothing else.
+#[test]
+fn only_an_answer_that_says_the_call_is_not_offered_is_read_so() {
+    for kind in [io::ErrorKind::Unsupported, io::ErrorKind::InvalidInput] {
+        assert!(the_call_is_not_offered(&io::Error::from(kind)), "{kind:?}");
+    }
+    for kind in [
+        io::ErrorKind::AlreadyExists,
+        io::ErrorKind::NotFound,
+        io::ErrorKind::PermissionDenied,
+        io::ErrorKind::Interrupted,
+        io::ErrorKind::Other,
+    ] {
+        assert!(!the_call_is_not_offered(&io::Error::from(kind)), "{kind:?}");
+    }
+    // The errors the system itself gives: no such call, no such operation, a flag the filesystem
+    // lacks, against a target in the way, a missing source and a refused permission.
+    #[cfg(target_os = "linux")]
+    {
+        for errno in [libc::ENOSYS, libc::EOPNOTSUPP, libc::EINVAL] {
+            let e = io::Error::from_raw_os_error(errno);
+            assert!(the_call_is_not_offered(&e), "errno {errno}: {e}");
+        }
+        for errno in [libc::EEXIST, libc::ENOENT, libc::EACCES, libc::ENOTEMPTY] {
+            let e = io::Error::from_raw_os_error(errno);
+            assert!(!the_call_is_not_offered(&e), "errno {errno}: {e}");
+        }
+    }
+}
+
+/// The rename falls back to the link and the removal where its call is not offered, and only there:
+/// a target in the way, or any other failure, is the call's answer and moves nothing; a call that
+/// succeeds leaves the fallback unused.
+#[test]
+fn the_rename_falls_back_where_the_call_is_not_offered_and_only_there() {
+    for kind in [io::ErrorKind::Unsupported, io::ErrorKind::InvalidInput] {
+        let dir = dir_with(&[("a", "A\n")]);
+        rename_or_fall_back(
+            |_, _| Err(io::Error::from(kind)),
+            &dir.path().join("a"),
+            &dir.path().join("b"),
+        )
+        .unwrap();
+        assert_eq!(texts(dir.path()), of(&[("b", "A\n")]), "{kind:?}");
+
+        // Not offered, and a target in the way: the link refuses it as the call would have.
+        let dir = dir_with(&[("a", "A\n"), ("b", "B\n")]);
+        let refused = rename_or_fall_back(
+            |_, _| Err(io::Error::from(kind)),
+            &dir.path().join("a"),
+            &dir.path().join("b"),
+        )
+        .unwrap_err();
+        assert_eq!(refused.kind(), io::ErrorKind::AlreadyExists, "{kind:?}");
+        assert_eq!(texts(dir.path()), of(&[("a", "A\n"), ("b", "B\n")]));
+    }
+
+    for kind in [io::ErrorKind::AlreadyExists, io::ErrorKind::PermissionDenied] {
+        let dir = dir_with(&[("a", "A\n")]);
+        let refused = rename_or_fall_back(
+            |_, _| Err(io::Error::from(kind)),
+            &dir.path().join("a"),
+            &dir.path().join("b"),
+        )
+        .unwrap_err();
+        assert_eq!(refused.kind(), kind);
+        assert_eq!(
+            texts(dir.path()),
+            of(&[("a", "A\n")]),
+            "{kind:?} is the call's answer: the fallback made no link"
+        );
+    }
+
+    let dir = dir_with(&[("a", "A\n")]);
+    let used = std::cell::Cell::new(false);
+    rename_or_fall_back(
+        |_, _| {
+            used.set(true);
+            Ok(())
+        },
+        &dir.path().join("a"),
+        &dir.path().join("b"),
+    )
+    .unwrap();
+    assert!(used.get());
+    assert_eq!(
+        texts(dir.path()),
+        of(&[("a", "A\n")]),
+        "a call that succeeded is the whole of the rename; the fallback did not run"
     );
 }
