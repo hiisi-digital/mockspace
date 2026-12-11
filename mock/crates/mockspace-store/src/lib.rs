@@ -18,8 +18,10 @@
 //! before a reset (spec section 24, step 12c); a [`Refuse`] drops it. Both are owed by
 //! whoever ports rounds, and neither is decided here.
 //!
-//! What a store offers: read, list, the files it vouches for by the id of their content, the
-//! check of bytes against an id, snapshot, refresh, apply. What it leaves
+//! What a store offers: read, list, the files at some paths and their parents, the files it
+//! vouches for by the id of their content, the check of bytes against an id, snapshot, refresh,
+//! apply, which writes an edit whole on a ref and, on a directory, each file whole, staged
+//! before any is renamed into place. What it leaves
 //! out: merging file contents (the hook's, per namespace), validating what the
 //! files hold (the writer's), deleting or rewriting history, signing, and any
 //! knowledge of what a registry, a round or a test history is.

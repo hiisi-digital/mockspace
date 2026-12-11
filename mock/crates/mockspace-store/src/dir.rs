@@ -1,14 +1,15 @@
 //! The directory backend: files under a root, no history, no remote.
 
+mod seam;
+mod write;
+
 use std::collections::BTreeSet;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
 use crate::edit::Edit;
 use crate::error::StoreError;
 use crate::merge::MergeHook;
-use crate::mode::with_exec_bit;
 use crate::path::{under, validate_path};
 use crate::reader::Reader;
 use crate::store::{Applied, Freshness, Store};
@@ -19,8 +20,14 @@ static TMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64:
 
 /// A store that is a directory. The merge hook is never called: a directory has
 /// one state, and whoever shares it shares the filesystem's own ordering. An edit is
-/// validated whole before anything is written, but the files are then written one
-/// by one, each by rename: an I/O failure part way leaves the earlier files in place.
+/// validated and checked whole, then every changed file is written whole under a name in
+/// flight beside where it lands, and only then are the files renamed into place, removals first.
+/// A failure before the first rename changes nothing a reader sees. A failure in the renames
+/// leaves each path of the edit as it was or as the edit makes it, and its error names the paths
+/// already changed; a call that is killed leaves the same, and names in flight the listing never
+/// shows. Nothing is undone and nothing is kept to finish a write, so a writer that computes its
+/// edit from what the files hold finishes a part write by running again. A write whole across any
+/// fault is the ref backend's.
 ///
 /// A symlinked directory is walked into and a symlinked file is written through, as the walk and
 /// the `fs::write` of the registry did before it used a store. The test history wrote a temporary
@@ -195,91 +202,7 @@ impl Store for DirStore {
         _message: &str,
         _hook: &dyn MergeHook,
     ) -> Result<Applied, StoreError> {
-        edit.validate()?;
-        edit.check_against(self)?;
-        let mut changed = false;
-        // removals first, so a file can take the place of a directory it empties
-        let removals = edit.entries().filter(|e| e.1.is_none());
-        let puts = edit.entries().filter(|e| e.1.is_some());
-        for (path, bytes) in removals.chain(puts) {
-            let file = self.file(path);
-            // a symlinked file is written through to what it points at, as `fs::write` did, and
-            // the link stays; removal takes the link itself
-            let link = file.clone();
-            let file = if bytes.is_some() { through_links(&file) } else { file };
-            match bytes {
-                Some(bytes) => {
-                    let exec = edit.is_exec(path);
-                    // the bits the file stands with, which a write of the same bytes in another mode changes
-                    let stands = fs::metadata(&file)
-                        .ok()
-                        .filter(|m| m.is_file())
-                        .map(|m| m.permissions().mode() & 0o7777);
-                    if self.read(path)?.as_deref() == Some(bytes)
-                        && stands.is_some_and(|m| with_exec_bit(m, exec) == m)
-                    {
-                        continue;
-                    }
-                    // directories are made for the store's own path, never for where a link leads, which
-                    // `fs::write` did not make either
-                    if let Some(parent) = link.parent() {
-                        fs::create_dir_all(parent)
-                            .map_err(io_err(format!("creating `{}`", parent.display())))?;
-                    }
-                    crate::kept::keep(&file).map_err(io_err(format!(
-                        "keeping a copy of `{}` before writing over it",
-                        file.display()
-                    )))?;
-                    // written beside the target and renamed over it, so a reader never sees half a file
-                    let tmp = file.with_file_name(format!(
-                        "{TMP_PREFIX}{}-{}",
-                        std::process::id(),
-                        TMP_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-                    ));
-                    fs::write(&tmp, bytes)
-                        .map_err(io_err(format!("writing `{}`", tmp.display())))?;
-                    // from the bits of the file it replaces, or of a new file, by the one rule of modes
-                    let base = match stands {
-                        Some(m) => m,
-                        None => {
-                            fs::metadata(&tmp)
-                                .map_err(io_err(format!("reading `{}`", tmp.display())))?
-                                .permissions()
-                                .mode()
-                                & 0o7777
-                        },
-                    };
-                    fs::set_permissions(
-                        &tmp,
-                        fs::Permissions::from_mode(with_exec_bit(base, exec)),
-                    )
-                    .map_err(io_err(format!("setting the mode of `{}`", tmp.display())))?;
-                    fs::rename(&tmp, &file)
-                        .map_err(io_err(format!("renaming into `{}`", file.display())))?;
-                    changed = true;
-                },
-                None => {
-                    crate::kept::keep(&file).map_err(io_err(format!(
-                        "keeping a copy of `{}` before removing it",
-                        file.display()
-                    )))?;
-                    match fs::remove_file(&file) {
-                        Ok(()) => {
-                            changed = true;
-                            prune_empty_dirs(&self.root, file.parent());
-                        },
-                        Err(e)
-                            if matches!(
-                                e.kind(),
-                                io::ErrorKind::NotFound
-                                    | io::ErrorKind::NotADirectory
-                                    | io::ErrorKind::IsADirectory
-                            ) => {},
-                        Err(e) => return Err(io_err(format!("removing `{}`", file.display()))(e)),
-                    }
-                },
-            }
-        }
+        let changed = write::apply_with(self, edit, &seam::Fs)?;
         Ok(Applied {
             commit: None,
             changed,
@@ -317,3 +240,7 @@ fn prune_empty_dirs(root: &Path, mut dir: Option<&Path>) {
         dir = d.parent();
     }
 }
+
+#[cfg(test)]
+#[path = "dir_tests.rs"]
+mod tests;
