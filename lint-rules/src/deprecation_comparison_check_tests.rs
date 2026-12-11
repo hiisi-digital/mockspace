@@ -45,18 +45,18 @@ fn no_comparison_section() {
     assert!(find_comparison_section(content).is_none());
 }
 
-/// The section is found by the whole of its heading, the plural older rounds wrote included, and
-/// not by a heading that only begins with its name or holds it deeper.
+/// The section is found by the whole of its heading, the one the lint asks for, and not by the
+/// plural of it, by a heading that only begins with its name or by one that holds it deeper.
 #[test]
 fn the_comparison_section_is_a_whole_heading_and_no_prefix_or_deeper_heading_of_it() {
     for found in [
         "## Comparison to deprecated changelist\nx\n",
-        "## Comparison to deprecated changelists\nx\n",
         "  ## Comparison To Deprecated Changelist  \nx\n",
     ] {
         assert!(find_comparison_section(found).is_some(), "{found:?}");
     }
     for other in [
+        "## Comparison to deprecated changelists\nx\n",
         "## Comparison to deprecated changelist and more\nx\n",
         "## Comparison to deprecated changelistsx\nx\n",
         "### Comparison to deprecated changelist\nx\n",

@@ -243,13 +243,10 @@ fn find_comparison_section(content: &str) -> Option<String> {
 
     for (i, line) in lines.iter().enumerate() {
         let trimmed = line.trim();
-        // The heading is the whole of the line: the name of the section, in the singular as the lint
-        // asks for it or the plural older rounds wrote, in any case, and nothing after it.
+        // The heading is the whole of the line: the name of the section as the lint asks for it, in
+        // any case, and nothing after it.
         if let Some(title) = trimmed.strip_prefix("## ")
-            && matches!(
-                title.trim().to_lowercase().as_str(),
-                "comparison to deprecated changelist" | "comparison to deprecated changelists"
-            )
+            && title.trim().to_lowercase() == "comparison to deprecated changelist"
         {
             start = Some(i);
             break;
