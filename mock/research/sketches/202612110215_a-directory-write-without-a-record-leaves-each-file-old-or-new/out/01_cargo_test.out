@@ -1,0 +1,101 @@
+warning: unused config key `build.fingerprint` in `<cargo-home>/config.toml`
+     Locking 19 packages to latest compatible versions
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling serde_core v1.0.230
+   Compiling serde v1.0.230
+   Compiling hashbrown v0.17.2
+   Compiling equivalent v1.0.3
+   Compiling indexmap v2.14.2
+   Compiling syn v3.0.10
+   Compiling serde_derive v1.0.230
+   Compiling toml_datetime v0.6.11
+   Compiling serde_spanned v0.6.9
+   Compiling toml_edit v0.22.27
+   Compiling toml v0.8.23
+   Compiling mockspace-manifest v0.0.2 (mockspace-manifest)
+   Compiling mockspace-store v0.1.0 (mock/crates/mockspace-store)
+   Compiling sketch-a-staged-directory-write-puts-back-removals-new-directories-and-both-swaps v0.0.0 (mock/research/sketches/202612110124_a-staged-directory-write-puts-back-removals-new-directories-and-both-swaps)
+   Compiling sketch-a-directory-write-without-a-record-leaves-each-file-old-or-new v0.0.0 (mock/research/sketches/202612110215_a-directory-write-without-a-record-leaves-each-file-old-or-new)
+    Finished `test` profile [unoptimized] target(s) in 7.80s
+     Running unittests src/lib.rs (target/debug/deps/sketch_a_directory_write_without_a_record_leaves_each_file_old_or_new-6499db92c8bab118)
+
+running 0 tests
+
+successes:
+
+successes:
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/laws.rs (target/debug/deps/laws-93c2496b9ee18d96)
+
+running 9 tests
+test a_failed_rename_after_two_replaces_leaves_nothing_that_refuses_a_later_call ... ok
+test a_file_changed_between_the_stage_and_the_rename_is_refused ... ok
+test a_put_over_a_directory_holding_a_name_the_edit_does_not_remove_is_refused_before_anything ... ok
+test modes_follow_one_rule ... ok
+test every_swap_case_of_the_store_suite_passes ... ok
+test nested_roots_share_no_state_and_a_guard_sees_the_other_root_s_write ... ok
+test the_edit_lands_whole_and_leaves_nothing_in_flight ... ok
+test a_fault_at_any_step_leaves_each_path_old_or_new_and_nothing_a_later_call_must_finish ... ok
+test a_fault_in_the_write_again_after_a_fault_at_any_step ... ok
+
+successes:
+
+---- a_fault_at_any_step_leaves_each_path_old_or_new_and_nothing_a_later_call_must_finish stdout ----
+single faults: 17 steps, 34 paths, each followed by a later call and the write again
+
+---- a_fault_in_the_write_again_after_a_fault_at_any_step stdout ----
+a fault, then a fault in the write again: 1156 paths, each followed by a clean call
+
+
+successes:
+    a_failed_rename_after_two_replaces_leaves_nothing_that_refuses_a_later_call
+    a_fault_at_any_step_leaves_each_path_old_or_new_and_nothing_a_later_call_must_finish
+    a_fault_in_the_write_again_after_a_fault_at_any_step
+    a_file_changed_between_the_stage_and_the_rename_is_refused
+    a_put_over_a_directory_holding_a_name_the_edit_does_not_remove_is_refused_before_anything
+    every_swap_case_of_the_store_suite_passes
+    modes_follow_one_rule
+    nested_roots_share_no_state_and_a_guard_sees_the_other_root_s_write
+    the_edit_lands_whole_and_leaves_nothing_in_flight
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.00s
+
+     Running tests/recorded.rs (target/debug/deps/recorded-191481da08bc8221)
+
+running 2 tests
+test a_later_call_puts_back_over_a_file_written_after_the_kill ... ok
+test an_undo_that_stops_part_way_leaves_a_record_that_refuses_every_later_call ... ok
+
+successes:
+
+successes:
+    a_later_call_puts_back_over_a_file_written_after_the_kill
+    an_undo_that_stops_part_way_leaves_a_record_that_refuses_every_later_call
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/today.rs (target/debug/deps/today-4d348fee6fda76a0)
+
+running 1 test
+test a_directory_holding_only_a_file_in_flight_fails_a_put_after_the_check_today ... ok
+
+successes:
+
+successes:
+    a_directory_holding_only_a_file_in_flight_fails_a_put_after_the_check_today
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests sketch_a_directory_write_without_a_record_leaves_each_file_old_or_new
+
+running 0 tests
+
+successes:
+
+successes:
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
