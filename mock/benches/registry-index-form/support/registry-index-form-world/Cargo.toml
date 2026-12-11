@@ -1,0 +1,26 @@
+[package]
+name = "registry-index-form-world"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MPL-2.0"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+# The generated world, its config and its parts, shared with the bench that checks it whole.
+registry-cold-world = { path = "../../../registry-cold/support/registry-cold-world" }
+mockspace-registry = { path = "../../../../crates/mockspace-registry" }
+serde = { version = "1", features = ["derive"] }
+# The three encodings a kept record is weighed in: the one the index writes, JSON, and a binary
+# form that only a seam taking bytes could keep.
+toml_edit = { version = "0.22", features = ["serde"] }
+serde_json = "1"
+postcard = { version = "1", features = ["use-std"] }
+# The two digests a source's bytes are weighed under: git's blob id with the collision detection
+# git applies, and the SHA-256 the store of saved verdicts already digests with.
+sha1-checked = "0.10"
+sha2 = "0.10"
+
+[workspace]
