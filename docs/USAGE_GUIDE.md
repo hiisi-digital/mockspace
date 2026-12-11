@@ -485,7 +485,7 @@ The gate is a test of the engine, `the_constant_names_a_run_where_and_only_where
 
 Where the constant names a run and the tree changed an input of that bench since, the test is red, names the inputs that changed, and says the two ways on: run `registry-cold` again and commit the run, or name no run. Nothing else reports it, and a run of the engine says nothing of it.
 
-The constant names none. The comparisons of a point whose cell is `unmet` for the machine's load decide nothing, and are kept as results.
+The constant names none. A run that counts and has a cell `unmet` for the machine's load is refused by the gate; the comparisons of that point are kept as results and say nothing of the index.
 
 ### Directories on a git ref
 

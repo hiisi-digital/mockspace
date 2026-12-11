@@ -12,7 +12,7 @@
 //! manifest under the build directory, since each carries a `[workspace]` header of its own; no
 //! commit holds it, so the tie cannot compare it. The locks a commit does hold, the repository's,
 //! the mock directory's and the ones under the bench tree, are compared narrowed to the packages
-//! the bench's own crates resolve to, which is what that lock is made of.
+//! the bench's own crates resolve to. The lock a build resolved is not compared.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -40,13 +40,19 @@ pub(crate) fn measured(
     // build reads: the repository's own package at the root is no crate of the bench.
     let mut seeds = BTreeSet::new();
     for (label, bytes) in test_benches::own_entries_of(repo_root, mock_dir, tree_dir, bench)? {
-        if Path::new(&label).file_name().is_some_and(|n| n == "Cargo.toml") {
+        if Path::new(&label)
+            .file_name()
+            .is_some_and(|n| n == "Cargo.toml")
+        {
             manifest_names(&String::from_utf8_lossy(&bytes), &mut seeds);
         }
     }
     let mut out = BTreeMap::new();
     for (label, bytes) in entries {
-        if Path::new(&label).file_name().is_some_and(|n| n == "Cargo.lock") {
+        if Path::new(&label)
+            .file_name()
+            .is_some_and(|n| n == "Cargo.lock")
+        {
             for (entry, text) in narrowed_lock(&String::from_utf8_lossy(&bytes), &seeds) {
                 out.insert(format!("{label}: {entry}"), text.into_bytes());
             }
