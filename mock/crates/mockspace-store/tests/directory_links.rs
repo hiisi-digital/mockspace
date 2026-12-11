@@ -107,6 +107,50 @@ fn a_put_at_a_link_to_a_directory_outside_the_root_leaves_it_standing() {
     );
 }
 
+// Mutation: look only at the last part of the path for a link, as the refusal first did; the
+// directory a link earlier in the path leads to, outside the root, is then taken away and the
+// bytes are staged beside it.
+#[test]
+fn a_put_over_a_directory_reached_through_a_link_out_of_the_root_is_refused_before_anything() {
+    let (keep, store, root) = directory();
+    std::fs::create_dir_all(keep.path().join("outside/sub")).unwrap();
+    symlink("../outside", root.join("l")).unwrap();
+    let before = tree(keep.path());
+    let err = store
+        .apply(&Edit::new().put("ok", "1").put("l/sub", "2"), "m", &Reapply)
+        .unwrap_err();
+    assert!(
+        matches!(&err, StoreError::InvalidPath { path, .. } if path == "l/sub"),
+        "{err:?}"
+    );
+    assert!(
+        is_dir(&keep.path().join("outside/sub")),
+        "the directory outside the root was taken away"
+    );
+    assert_eq!(
+        tree(keep.path()),
+        before,
+        "something was staged beside the directory outside, or written in the root"
+    );
+}
+
+// Mutation: as above, with the directory inside the root.
+#[test]
+fn a_put_over_a_directory_reached_through_a_link_in_the_root_is_refused_before_anything() {
+    let (keep, store, root) = directory();
+    std::fs::create_dir_all(root.join("real/sub")).unwrap();
+    symlink("real", root.join("l")).unwrap();
+    let before = tree(keep.path());
+    let err = store
+        .apply(&Edit::new().put("ok", "1").put("l/sub", "2"), "m", &Reapply)
+        .unwrap_err();
+    assert!(
+        matches!(&err, StoreError::InvalidPath { path, .. } if path == "l/sub"),
+        "{err:?}"
+    );
+    assert_eq!(tree(keep.path()), before, "something was written or staged");
+}
+
 // Mutation: compare where bytes land by the paths as given, which see no link; the put through
 // the link is then staged and renamed into a directory the same edit has taken away, and the write
 // fails in its renames after the first put.

@@ -110,18 +110,19 @@ fn in_the_way<'a>(store: &DirStore, edit: &'a Edit) -> Result<Taken<'a>, StoreEr
         if bytes.is_none() {
             continue;
         }
-        // a directory is taken away only on the store's own path, never where a link leads
         let own = store.file(path);
-        if fs::symlink_metadata(&own).is_ok_and(|m| m.file_type().is_symlink())
-            && fs::metadata(&own).is_ok_and(|m| m.is_dir())
-        {
-            return Err(StoreError::InvalidPath {
-                path: path.to_owned(),
-                why:  "is a link to a directory",
-            });
-        }
         let land = through_links(&own);
         if is_real_dir(&land) {
+            // a directory is taken away only where the path on the store leads, so a put whose
+            // path has a link on the way to the directory, the last part of it included, is refused
+            if fs::canonicalize(&store.root).is_ok_and(|root| {
+                lands(&own) != path.split('/').fold(root, |at, part| at.join(part))
+            }) {
+                return Err(StoreError::InvalidPath {
+                    path: path.to_owned(),
+                    why:  "is a directory reached through a link",
+                });
+            }
             let (mut dirs, mut names) = (Vec::new(), Vec::new());
             under(&land, &mut dirs, &mut names)?;
             if names.iter().any(|name| !removed.contains(name)) {
