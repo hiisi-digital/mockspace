@@ -206,6 +206,12 @@ impl Edit {
     /// removes what is in the way. Both backends refuse the same edits, a path beginning with a double quote included.
     /// The state is asked once, about the paths of the puts only, so what it costs follows the edit.
     pub fn check_against(&self, base: &dyn crate::reader::Reader) -> Result<(), StoreError> {
+        self.check_shape(base)?;
+        self.check_guards(base)
+    }
+
+    /// The refusals of `check_against` that are about where the entries lie, before the guards.
+    pub(crate) fn check_shape(&self, base: &dyn crate::reader::Reader) -> Result<(), StoreError> {
         let puts: Vec<&str> = self
             .files
             .iter()
@@ -247,7 +253,7 @@ impl Edit {
                 return clash(path, "it is a directory holding files");
             }
         }
-        self.check_guards(base)
+        Ok(())
     }
 
     /// Each guard against the state the edit is written on, by the whole bytes the file holds

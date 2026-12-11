@@ -85,8 +85,18 @@ pub(super) fn keeping(from: &Path, gone: &BTreeSet<PathBuf>) -> PathBuf {
     }
 }
 
-/// What the write will do, from the disk alone. Nothing is changed.
-fn plan<'a>(store: &DirStore, edit: &'a Edit) -> Result<Plan<'a>, StoreError> {
+/// The directories the puts of an edit make files of.
+struct Taken<'a> {
+    /// Every one of them, and every directory under them.
+    gone:  BTreeSet<PathBuf>,
+    /// Per put, the directories it takes away, the deepest first.
+    taken: BTreeMap<&'a str, Vec<PathBuf>>,
+}
+
+/// The refusals of the plan, made from a read of the disk alone and before the guards are
+/// checked, since a path is refused as invalid before anything else is refused. Nothing is
+/// changed.
+fn in_the_way<'a>(store: &DirStore, edit: &'a Edit) -> Result<Taken<'a>, StoreError> {
     let removed: BTreeSet<PathBuf> = edit
         .entries()
         .filter(|entry| entry.1.is_none())
@@ -123,6 +133,18 @@ fn plan<'a>(store: &DirStore, edit: &'a Edit) -> Result<Plan<'a>, StoreError> {
             taken.insert(path, dirs);
         }
     }
+    Ok(Taken {
+        gone,
+        taken,
+    })
+}
+
+/// What the write will do, from the disk alone. Nothing is changed.
+fn plan<'a>(store: &DirStore, edit: &'a Edit, way: Taken<'_>) -> Result<Plan<'a>, StoreError> {
+    let Taken {
+        gone,
+        taken,
+    } = way;
     let mut steps = Vec::new();
     for (path, bytes) in edit.entries() {
         let file = store.file(path);
@@ -274,8 +296,10 @@ pub(super) fn apply_with(
     seam: &dyn Seam,
 ) -> Result<bool, StoreError> {
     edit.validate()?;
-    edit.check_against(store)?;
-    let plan = plan(store, edit)?;
+    edit.check_shape(store)?;
+    let way = in_the_way(store, edit)?;
+    edit.check_guards(store)?;
+    let plan = plan(store, edit, way)?;
     if plan.steps.is_empty() {
         return Ok(false);
     }
