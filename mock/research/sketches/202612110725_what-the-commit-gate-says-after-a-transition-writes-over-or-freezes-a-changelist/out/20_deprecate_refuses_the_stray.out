@@ -1,0 +1,5 @@
+$ mock <sketch>/work/doc-stray-beside-doc-lock deprecate
+error: 202601010000-abcd_changelist.doc.md holds text and sits beside a locked changelist of its kind
+  it may be this round's work and the lock an earlier round's, so it is not retired unread
+  read both; `cargo mock unlock` reopens the round, or `git rm` the one that is not this round's
+exit: 1
