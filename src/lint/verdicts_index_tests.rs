@@ -48,6 +48,34 @@ fn a_record_of_the_index_is_kept_whole_whatever_bytes_it_holds() {
 }
 
 #[test]
+fn the_first_open_of_a_new_generation_finds_the_records_and_writes_them_again() {
+    let dir = mockspace_manifest::scratch::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    let base = dir.path().join("store");
+    let key;
+    {
+        let store = IndexStore::open_in(&base, &repo).expect("the index's store opens");
+        key = store.digest(&[b"source"]);
+        store.keep(&key, b"a record");
+    }
+    assert_eq!(packs_under(&base).len(), 1, "one generation's file");
+    {
+        let later = IndexStore::open_in_the_next_generation(&base, &repo)
+            .expect("the store opens a generation on");
+        assert_eq!(later.replay(&key).as_deref(), Some(b"a record".as_slice()));
+    }
+    assert_eq!(
+        packs_under(&base).len(),
+        2,
+        "the record read from the generation before is written into the new one"
+    );
+    let again = IndexStore::open_in_the_next_generation(&base, &repo)
+        .expect("the store opens a generation on");
+    assert_eq!(again.replay(&key).as_deref(), Some(b"a record".as_slice()));
+    assert_eq!(packs_under(&base).len(), 2, "and no third file is made");
+}
+
+#[test]
 fn the_index_is_kept_in_a_directory_of_its_own_beside_the_verdict_store() {
     let dir = mockspace_manifest::scratch::tempdir().unwrap();
     let repo = dir.path().join("repo");

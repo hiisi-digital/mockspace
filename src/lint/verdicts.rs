@@ -195,6 +195,18 @@ impl DiskVerdicts {
         Self::open_at(base, repo, pack_identity, SystemTime::now())
     }
 
+    /// [`Self::open_in`] as it opens once the generation has turned: the generation after the
+    /// present one, in which every record the generation before holds is found and written again
+    /// as it is replayed. For a caller that weighs that first open, which waits a generation.
+    #[must_use]
+    pub fn open_in_the_next_generation(
+        base: &Path,
+        repo: &Path,
+        pack_identity: &str,
+    ) -> Option<Self> {
+        Self::open_at(base, repo, pack_identity, SystemTime::now() + KEPT)
+    }
+
     /// [`Self::open_in`] as it would open at `now`.
     fn open_at(base: &Path, repo: &Path, pack_identity: &str, now: SystemTime) -> Option<Self> {
         fs::create_dir_all(base).ok()?;

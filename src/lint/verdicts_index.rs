@@ -31,6 +31,13 @@ impl IndexStore {
     pub fn open_in(directory: &Path, repo: &Path) -> Option<Self> {
         DiskVerdicts::open_in(directory, repo, "").map(Self)
     }
+
+    /// [`Self::open_in`] as the store opens once the generation has turned, where every record the
+    /// generation before holds is written again as a load finds it.
+    #[must_use]
+    pub fn open_in_the_next_generation(directory: &Path, repo: &Path) -> Option<Self> {
+        DiskVerdicts::open_in_the_next_generation(directory, repo, "").map(Self)
+    }
 }
 
 impl IndexKeeper for IndexStore {
