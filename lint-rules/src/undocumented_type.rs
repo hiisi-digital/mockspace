@@ -10,6 +10,9 @@
 //! defines. A name in another crate's documents does not count, nor one in `SHAME.md.tmpl`.
 //! Only structs, enums and traits are read: a function, a constant, a macro or a method left
 //! standing is refused by nothing, and a type named in another document of the same crate passes.
+//! Only the crate's root source file, `src/lib.rs`, is read: a type defined in any other module
+//! file of the crate is not seen, whatever the documents name, and a crate with no `src/lib.rs`
+//! has nothing read.
 //!
 //! Types not found in the set block build and push. On commit, they warn
 //! prominently but do not block (to allow local iteration).
@@ -204,15 +207,31 @@ fn collect_defs(node: Node, source: &str, out: &mut Vec<(String, usize)>) {
 ///
 /// Explanation paragraph (50+ words)...
 /// ```
+///
+/// The heading is the whole of a line: `## <type>` and nothing after it. A longer name that begins
+/// with the type's, and a deeper heading (`### <type>`) that holds `## <type>` inside it, are not
+/// the entry. It runs to the next heading of the entry's level or above, or to the end of file.
 fn find_shame_entry<'a>(shame_content: &'a str, type_name: &str) -> Option<&'a str> {
     let header = format!("## {type_name}");
-    let start = shame_content.find(&header)?;
-    let after_header = &shame_content[start + header.len() ..];
+    let mut offset = 0;
+    let mut from = None;
+    for line in shame_content.split_inclusive('\n') {
+        let at = offset;
+        offset += line.len();
+        let line = line.trim_end();
+        match from {
+            None if line == header => from = Some(offset),
+            Some(start) if line.starts_with("## ") || line.starts_with("# ") => {
+                return non_empty(&shame_content[start .. at]);
+            },
+            _ => {},
+        }
+    }
+    from.and_then(|start| non_empty(&shame_content[start ..]))
+}
 
-    // Find the next `## ` header or end of file.
-    let end = after_header.find("\n## ").unwrap_or(after_header.len());
-
-    let entry = after_header[.. end].trim();
+fn non_empty(entry: &str) -> Option<&str> {
+    let entry = entry.trim();
     if entry.is_empty() { None } else { Some(entry) }
 }
 
@@ -441,6 +460,47 @@ mod cfg_test_module_tests {
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0].2, crate::Severity::BUILD_GATE);
         assert!(found[0].1.contains("too short"), "{found:?}");
+    }
+
+    /// An entry is a whole heading of the level the file gives a type. A longer name that begins
+    /// with the type's, and a deeper heading that holds the entry's heading inside it, make no
+    /// entry for the shorter name, and an entry ends where the next heading of its level begins.
+    #[test]
+    fn a_shame_entry_is_a_whole_heading_and_no_prefix_or_deeper_heading_of_it() {
+        let long = "It stays until the next round names it again, because the two crates that \
+                    build on it still read it and moving them takes a round of its own, which \
+                    is planned for after the present one lands, and until then the type is \
+                    kept exactly as it is and nothing new is built on top of it.";
+        assert!(long.split_whitespace().count() >= 50);
+        let verdict = |shame: String| {
+            let shame: &'static str = Box::leak(shame.into_boxed_str());
+            across(&[("a", "pub struct Old;\n", &[
+                ("DESIGN.md.tmpl", "# a\n\nNothing.\n"),
+                ("SHAME.md.tmpl", shame),
+            ])])
+        };
+
+        // The control: the entry for `Old` itself makes the finding advisory.
+        let found = verdict(format!("# shame\n\n## Old\n\n{long}\n"));
+        assert_eq!(found[0].2, crate::Severity::ADVISORY, "{found:?}");
+
+        // An entry for a longer name that begins with `Old` is no entry for `Old`.
+        let found = verdict(format!("# shame\n\n## OldThing\n\n{long}\n"));
+        assert_ne!(found[0].2, crate::Severity::ADVISORY, "{found:?}");
+        assert!(found[0].1.contains("not mentioned"), "{found:?}");
+
+        // Nor is a deeper heading that holds `## Old` inside its own.
+        let found = verdict(format!("# shame\n\n## Other\n\n### Old\n\n{long}\n"));
+        assert_ne!(found[0].2, crate::Severity::ADVISORY, "{found:?}");
+        assert!(found[0].1.contains("not mentioned"), "{found:?}");
+
+        // An entry ends at the next heading of its level, so the words of the entry after it are
+        // not its own.
+        let found = verdict(format!("# shame\n\n## Old\n\nToo short.\n\n## Next\n\n{long}\n"));
+        assert!(found[0].1.contains("too short"), "{found:?}");
+        // And a deeper heading inside the entry belongs to it.
+        let found = verdict(format!("# shame\n\n## Old\n\nBecause.\n\n### Why\n\n{long}\n"));
+        assert_eq!(found[0].2, crate::Severity::ADVISORY, "{found:?}");
     }
 
     #[test]
