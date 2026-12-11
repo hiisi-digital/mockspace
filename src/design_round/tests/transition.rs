@@ -15,6 +15,7 @@ use crate::design_round::{
     NoReplace,
     RenamePlan,
     Renamer,
+    link_then,
     link_then_remove,
     rename_or_fall_back,
     the_call_is_not_offered,
@@ -171,6 +172,66 @@ fn a_move_back_that_fails_names_every_file_and_where_its_text_is() {
         texts(dir.path()),
         of(&[("x", "A\n"), ("b", "B\n"), ("c", "C\n")])
     );
+}
+
+/// The fallback's rename onto `linked`, whose link is made and whose removal of the old name fails,
+/// and the system's own rename elsewhere, except onto the files named in `refuses`.
+struct LinkedNotRemoved {
+    linked:  &'static str,
+    refuses: &'static [&'static str],
+}
+
+impl Renamer for LinkedNotRemoved {
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        let name = to.file_name().unwrap().to_string_lossy().into_owned();
+        if self.refuses.contains(&name.as_str()) {
+            return Err(io::Error::other("refused by the seam"));
+        }
+        if name == self.linked {
+            return link_then(from, to, |_| Err(io::Error::other("busy")));
+        }
+        NoReplace.rename(from, to)
+    }
+}
+
+/// A rename that links and then fails to remove the old name leaves the text under both names, and
+/// says so, naming them, where it used to say that nothing is changed.
+#[test]
+fn a_fallback_rename_that_links_and_cannot_remove_says_the_text_stands_under_both_names() {
+    let dir = dir_with(&[("a", "A\n"), ("b", "B\n"), ("c", "C\n")]);
+    let plan = RenamePlan::check(dir.path(), moves(&[("a", "x"), ("b", "y"), ("c", "z")])).unwrap();
+    let said = plan
+        .apply(&LinkedNotRemoved {
+            linked:  "z",
+            refuses: &[],
+        })
+        .err()
+        .unwrap();
+    assert!(
+        said.contains("the text now stands under both names, c and z"),
+        "{said}"
+    );
+    assert!(said.contains("moved back"), "{said}");
+    assert!(!said.contains("nothing is changed"), "{said}");
+    assert_eq!(
+        texts(dir.path()),
+        of(&[("a", "A\n"), ("b", "B\n"), ("c", "C\n"), ("z", "C\n")])
+    );
+
+    // With moving the first back failing as well, the report puts the two names of the text in
+    // the line of the rename that failed.
+    let dir = dir_with(&[("a", "A\n"), ("b", "B\n"), ("c", "C\n")]);
+    let plan = RenamePlan::check(dir.path(), moves(&[("a", "x"), ("b", "y"), ("c", "z")])).unwrap();
+    let said = plan
+        .apply(&LinkedNotRemoved {
+            linked:  "z",
+            refuses: &["a"],
+        })
+        .err()
+        .unwrap();
+    assert!(said.contains("c and z both hold its text"), "{said}");
+    assert!(said.contains("x holds the text of a"), "{said}");
+    assert!(!said.contains("c holds its own text"), "{said}");
 }
 
 /// The fallback by itself: a hard link to the new name and the old one removed moves the text, and

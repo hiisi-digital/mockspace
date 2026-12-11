@@ -46,8 +46,40 @@ pub(crate) fn rename_or_fall_back(
 /// A hard link to the new name, then the old name removed. The link refuses an existing target the
 /// same way, and a process killed between the two leaves the text under both names and loses none.
 pub(crate) fn link_then_remove(from: &Path, to: &Path) -> io::Result<()> {
+    link_then(from, to, |old| fs::remove_file(old))
+}
+
+/// The link to the new name, then `remove` of the old one. Where the link is made and the removal
+/// fails, the error says so, for the text then stands under both names.
+pub(crate) fn link_then(
+    from: &Path,
+    to: &Path,
+    remove: impl FnOnce(&Path) -> io::Result<()>,
+) -> io::Result<()> {
     fs::hard_link(from, to)?;
-    fs::remove_file(from)
+    remove(from).map_err(|e| io::Error::new(e.kind(), TextUnderBothNames(e)))
+}
+
+/// The failure of a fallback rename whose link was made and whose removal of the old name was not.
+#[derive(Debug)]
+struct TextUnderBothNames(io::Error);
+
+impl std::fmt::Display for TextUnderBothNames {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "the link was made but the old name was not removed: {}",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for TextUnderBothNames {}
+
+/// Whether a rename failed after its link was made, so the text stands under both names.
+fn stands_under_both_names(why: &io::Error) -> bool {
+    why.get_ref()
+        .is_some_and(|inner| inner.is::<TextUnderBothNames>())
 }
 
 /// Whether a refusal says the filesystem or system has no such call (`ENOSYS` and `ENOTSUP` read as
@@ -63,10 +95,7 @@ pub(crate) fn the_call_is_not_offered(e: &io::Error) -> bool {
 /// Linux on the two C libraries whose `libc` crate numbers the call for every architecture it
 /// serves: glibc and musl. The crate declares the wrapper `renameat2` for glibc only, so the call
 /// is made by its number, which both declare. Any other Linux environment takes the fallback.
-#[cfg(all(
-    target_os = "linux",
-    any(target_env = "gnu", target_env = "musl")
-))]
+#[cfg(all(target_os = "linux", any(target_env = "gnu", target_env = "musl")))]
 fn rename_by_the_system(from: &Path, to: &Path) -> io::Result<()> {
     use std::ffi::CString;
     use std::os::unix::ffi::OsStrExt;
@@ -120,10 +149,7 @@ fn rename_by_the_system(from: &Path, to: &Path) -> io::Result<()> {
 }
 
 #[cfg(not(any(
-    all(
-        target_os = "linux",
-        any(target_env = "gnu", target_env = "musl")
-    ),
+    all(target_os = "linux", any(target_env = "gnu", target_env = "musl")),
     target_os = "macos",
     target_os = "windows"
 )))]
@@ -173,6 +199,12 @@ impl RenamePlan {
                     stuck.push((j, e));
                 }
             }
+            let both = stands_under_both_names(&why);
+            if stuck.is_empty() && both {
+                return Err(format!(
+                    "rename {from} → {to}: {why}; the text now stands under both names, {from} and {to}; the {i} renames made before it are moved back"
+                ));
+            }
             if stuck.is_empty() {
                 return Err(format!(
                     "rename {from} → {to}: {why}; the {i} renames made before it are moved back, nothing is changed"
@@ -201,6 +233,9 @@ impl RenamePlan {
             let line = match stuck.iter().find(|(k, _)| *k == j) {
                 Some((_, e)) => {
                     format!("{to} holds the text of {from} (moving it back failed: {e})")
+                },
+                None if j == at && stands_under_both_names(why) => {
+                    format!("{from} and {to} both hold its text")
                 },
                 None => format!("{from} holds its own text"),
             };
