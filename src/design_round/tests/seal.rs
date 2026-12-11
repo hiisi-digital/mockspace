@@ -399,16 +399,6 @@ fn deprecate_with_a_stub_leaves_the_round_sealed_enough_to_close() {
 }
 
 #[test]
-fn deprecate_without_a_stub_in_a_closed_round_still_refuses() {
-    let dir = mock(&[(DOC_LOCK, "# doc changelist: x\n"), (SRC_LOCK, "# src changelist: x\n")]);
-    assert_eq!(
-        cmd_deprecate(&Config::from_dir(dir.path()), &OPTS),
-        ExitCode::FAILURE
-    );
-    assert_eq!(listed(dir.path()), [DOC_LOCK, SRC_LOCK]);
-}
-
-#[test]
 fn reading_the_phase_writes_nothing() {
     // Nothing in the phase, status or finding readers may create or change a file: a changelist
     // stub that appeared "from a status call" would be one of them.

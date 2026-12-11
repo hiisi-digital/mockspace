@@ -21,6 +21,34 @@ fn in_impl() -> Scratch {
     Scratch::new(&[(DOC_LOCK, "D\n"), (SRC, "S\n")])
 }
 
+/// A deprecation in DRAFT or CLOSED with no stub beside a lock has nothing to withdraw: it is
+/// refused, the phase and `unlock` are named, and nothing moves.
+#[test]
+fn a_deprecate_in_draft_or_closed_with_no_stub_is_refused_naming_unlock() {
+    let src_lock = "202612120900_changelist.src.lock.md";
+    let cases: [(&str, Vec<(&str, &str)>); 2] = [
+        ("DRAFT", vec![(DOC_LOCK, "D\n")]),
+        ("CLOSED", vec![(DOC_LOCK, "D\n"), (src_lock, "S\n")]),
+    ];
+    for (phase, round) in cases {
+        let scratch = Scratch::new(&round);
+        let before = scratch.files();
+        let run = scratch.drive(Verb::Deprecate);
+        assert!(!run.ok, "{phase}: {}", run.said);
+        assert_eq!(scratch.files(), before, "{phase}: nothing moved");
+        assert!(
+            run.said.contains(&format!("({phase} phase)")),
+            "{phase}: the refusal names the phase: {}",
+            run.said
+        );
+        assert!(
+            run.said.contains("cargo mock unlock"),
+            "{phase}: the refusal names the verb that reopens the round: {}",
+            run.said
+        );
+    }
+}
+
 #[test]
 fn a_renaming_verb_refuses_a_staged_source_file_the_phase_it_leads_to_refuses() {
     // IMPL takes source; TOPIC, DRAFT and CLOSED, where these three verbs lead, do not.
