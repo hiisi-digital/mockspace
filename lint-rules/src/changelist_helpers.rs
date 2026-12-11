@@ -547,27 +547,6 @@ mod name_tests;
 mod tests {
     use super::*;
 
-    #[test]
-    fn parse_new_format_doc_active() {
-        let cl = parse_changelist("202603071430_changelist.doc.md").unwrap();
-        assert_eq!(cl.kind, ClKind::Doc);
-        assert_eq!(cl.status, ClStatus::Active);
-    }
-
-    #[test]
-    fn parse_new_format_doc_locked() {
-        let cl = parse_changelist("202603071430_changelist.doc.lock.md").unwrap();
-        assert_eq!(cl.kind, ClKind::Doc);
-        assert_eq!(cl.status, ClStatus::Locked);
-    }
-
-    #[test]
-    fn parse_new_format_src_deprecated() {
-        let cl = parse_changelist("202603071430_changelist.src.deprecated.md").unwrap();
-        assert_eq!(cl.kind, ClKind::Src);
-        assert_eq!(cl.status, ClStatus::FIRST_DEPRECATED);
-    }
-
     /// The six names of a changelist, one per kind and status, each read back as the kind and the
     /// status it spells and with the name it was read from, and none of the six read as another.
     #[test]

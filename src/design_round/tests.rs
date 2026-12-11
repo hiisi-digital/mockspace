@@ -28,29 +28,6 @@ mod tests {
         assert_eq!(got, "202606072000-4", "walks past every taken name");
     }
 
-    /// A changelist's file name under another status, as a transition writes it.
-    fn rewrite_filename(name: &str, status: ClStatus) -> Option<String> {
-        ChangelistName::parse(name).map(|name| name.with_status(status).file_name())
-    }
-
-    #[test]
-    fn rewrite_new_format_doc_to_locked() {
-        let result = rewrite_filename("202603071430_changelist.doc.md", ClStatus::Locked);
-        assert_eq!(result.unwrap(), "202603071430_changelist.doc.lock.md");
-    }
-
-    #[test]
-    fn rewrite_new_format_src_to_deprecated() {
-        let result = rewrite_filename("202603071430_changelist.src.md", ClStatus::FIRST_DEPRECATED);
-        assert_eq!(result.unwrap(), "202603071430_changelist.src.deprecated.md");
-    }
-
-    #[test]
-    fn rewrite_locked_to_active() {
-        let result = rewrite_filename("202603071430_changelist.doc.lock.md", ClStatus::Active);
-        assert_eq!(result.unwrap(), "202603071430_changelist.doc.md");
-    }
-
     #[test]
     fn round_name_from_new_format() {
         let cls = vec![
@@ -193,10 +170,13 @@ mod tests {
     // --- tagged round ids ---
 
     #[test]
-    fn rewrite_keeps_the_tag_of_a_tagged_changelist() {
+    fn a_transition_keeps_the_tag_of_a_tagged_changelist() {
         // Mutant: `ChangelistName` goes back to twelve digits.
-        let result = rewrite_filename("202610221529-kx3f_changelist.doc.md", ClStatus::Locked);
-        assert_eq!(result.unwrap(), "202610221529-kx3f_changelist.doc.lock.md");
+        let name = ChangelistName::parse("202610221529-kx3f_changelist.doc.md").unwrap();
+        assert_eq!(
+            name.with_status(ClStatus::Locked).file_name(),
+            "202610221529-kx3f_changelist.doc.lock.md"
+        );
     }
 
     #[test]

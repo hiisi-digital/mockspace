@@ -65,7 +65,7 @@ fn a_deprecated_changelist_answered_by_a_later_one_is_owed_nothing_more() {
             second_with_comparison.as_str(),
         ),
     ];
-    let owed: Vec<&str> = unanswered(&ordered).iter().map(|(name, _)| *name).collect();
+    let owed: Vec<&str> = unanswered(ClKind::Doc, &ordered).iter().map(|(name, _)| *name).collect();
     assert_eq!(owed, ["second.doc.deprecated.2.md"]);
 
     // The live changelist answers the second, and the second's own text, which holds the first's
@@ -124,7 +124,7 @@ fn the_live_changelist_answers_every_unanswered_deprecated_changelist_of_its_kin
 #[test]
 fn a_stub_deprecated_beside_a_lock_is_no_way_round_the_comparison() {
     let ordered = [("first.doc.deprecated.md", FIRST), ("stub.doc.deprecated.2.md", STUB)];
-    let owed: Vec<&str> = unanswered(&ordered).iter().map(|(name, _)| *name).collect();
+    let owed: Vec<&str> = unanswered(ClKind::Doc, &ordered).iter().map(|(name, _)| *name).collect();
     assert_eq!(owed, ["first.doc.deprecated.md"]);
 
     let errors = errors_of_kind(
