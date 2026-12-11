@@ -1156,6 +1156,24 @@ mod tests {
         assert!(p.contains("alpha"));
     }
 
+    /// A bench is timed unless it says otherwise, measures the default count of
+    /// seeds unless it names one, and refuses a count of none.
+    #[test]
+    fn a_bench_is_timed_by_default_and_names_its_seed_count() {
+        let c = manifest(BASE).for_size("b", 0, Path::new("/root")).unwrap();
+        assert!(c.timed);
+        assert_eq!((c.measure_seeds, c.seed_block), (crate::measure::DEFAULT_SEEDS, None));
+
+        let experiment = format!("{BASE}\ntimed = false\nseeds = 3\n");
+        let c = manifest(&experiment).for_size("b", 0, Path::new("/root")).unwrap();
+        assert!(!c.timed);
+        assert_eq!(c.measure_seeds, 3);
+
+        let none = format!("{BASE}\nseeds = 0\n");
+        let e = manifest(&none).for_size("b", 0, Path::new("/root")).unwrap_err().to_string();
+        assert!(e.contains("seeds = 0"), "{e}");
+    }
+
     #[test]
     fn per_size_variants_override_bench_level() {
         let m = manifest(

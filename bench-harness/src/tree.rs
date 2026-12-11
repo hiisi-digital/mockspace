@@ -881,6 +881,37 @@ mod tests {
         assert!(p.contains("target/mock-arms/hash/fnv/release/"), "{p}");
     }
 
+    /// `timed` and `seeds` are read at the top of a composed bench and in a
+    /// sweep, the sweep's own winning where it says one.
+    #[test]
+    fn a_sweep_inherits_timed_and_seeds_or_says_its_own() {
+        let t = Tree::new("measures");
+        t.write("bench.toml", EMPTY_ROOT);
+        t.write(
+            "sim/bench.toml",
+            r#"
+            title = "Settling"
+            arms = ["a"]
+            timed = false
+            seeds = 5
+
+            [sweep.coarse]
+            points = [1]
+
+            [sweep.fine]
+            points = [2]
+            timed = true
+            seeds = 9
+            "#,
+        );
+        t.mkdir("sim/arms/a/src");
+        let tree = load(&t.root).unwrap();
+        let coarse = tree.manifest.for_size("sim/coarse", 0, &t.root).unwrap();
+        assert_eq!((coarse.timed, coarse.measure_seeds), (false, 5));
+        let fine = tree.manifest.for_size("sim/fine", 0, &t.root).unwrap();
+        assert_eq!((fine.timed, fine.measure_seeds), (true, 9));
+    }
+
     #[test]
     fn the_regression_shape_an_undeclared_subdir_is_ignored_without_error() {
         // The exact shape the heuristic broke on: a self-contained
