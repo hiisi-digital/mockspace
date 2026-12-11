@@ -137,12 +137,26 @@ pub struct CheckedTree {
     led_to: Phase,
 }
 
+/// What a verb does to the round, which decides what a refusal tells the author to do with a file
+/// of the design.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Act {
+    /// `lock`: the open changelist is frozen.
+    Lock,
+    /// `deprecate`: the open changelist is withdrawn, or a stub retired.
+    Deprecate,
+    /// `unlock`: the locked design is withdrawn.
+    Unlock,
+}
+
 impl CheckedTree {
-    /// Check the tree for a transition that leads to `led_to`. It refuses, naming each file, a
-    /// changelist of the round that differs from `HEAD`, and every file the three design-round
-    /// gates would refuse with the round in `led_to`, asked of the gates themselves.
-    pub fn check(cfg: &Config, led_to: Phase) -> Result<Self, String> {
-        if let Some(refusal) = refusal_over(cfg, led_to)? {
+    /// Check the tree for `act`, made on a round read in `from`, which leads to `led_to`. It
+    /// refuses, naming each file, a changelist of the round that differs from `HEAD`, and every
+    /// file the three design-round gates would refuse with the round in `led_to`, asked of the
+    /// gates themselves. What it tells the author to do with a template says what `act` does to the
+    /// design, which the phase led to cannot.
+    pub fn check(cfg: &Config, act: Act, from: Phase, led_to: Phase) -> Result<Self, String> {
+        if let Some(refusal) = refusal_over(cfg, act, from, led_to)? {
             return Err(refusal);
         }
         Ok(Self {
@@ -299,7 +313,12 @@ fn refuse_an_empty_lock(dir: &Path, cl: &ParsedChangelist) -> Result<(), String>
 /// one renamed with an edit in it is what the next commit refuses, and each file the gates
 /// `changelist-required`, `changelist-doc-gate` and `changelist-lock` would refuse in `led_to`.
 /// Each file is named, and what to do with it depends on whose work it is.
-fn refusal_over(cfg: &Config, led_to: Phase) -> Result<Option<String>, String> {
+fn refusal_over(
+    cfg: &Config,
+    act: Act,
+    from: Phase,
+    led_to: Phase,
+) -> Result<Option<String>, String> {
     let refs = crate::data_refs::ref_files(cfg)?;
     let reading = reading_of(&cfg.mock_dir);
     let view = reading.view();
@@ -358,15 +377,32 @@ fn refusal_over(cfg: &Config, led_to: Phase) -> Result<Option<String>, String> {
         );
     }
     if !templates.is_empty() {
-        if matches!(led_to, Phase::SrcPlan | Phase::Src) {
-            said.push_str("\n  the lock ends the window doc templates can be committed in: commit them, then lock");
-        } else {
-            said.push_str(
-                "\n  template edits of a design being withdrawn are not committed: set aside, or written again in the next doc window",
-            );
-        }
+        said.push_str("\n  ");
+        said.push_str(template_advice(act, from));
     }
     Ok(Some(said))
+}
+
+/// What to do with a doc template the gates refuse, by what `act` does to the design on a round
+/// read in `from`:
+/// - the lock that ends the doc window leaves the design standing, and the edits are its own, so
+///   they are committed in the window it ends;
+/// - a verb that withdraws the doc design (`deprecate` in the doc window, `unlock`) leaves edits of
+///   a design that is gone, which are set aside or written again in the next doc window;
+/// - any other verb leaves the design standing with the doc window closed, where no template is
+///   committed: the edits are set aside.
+fn template_advice(act: Act, from: Phase) -> &'static str {
+    match (act, from) {
+        (Act::Lock, Phase::Doc) => {
+            "the lock ends the window doc templates can be committed in: commit them, then lock"
+        },
+        (Act::Deprecate, Phase::Doc) | (Act::Unlock, _) => {
+            "template edits of a design being withdrawn are not committed: set aside, or written again in the next doc window"
+        },
+        _ => {
+            "doc templates are committed only in the doc window, which is closed while the locked design stands: set these edits aside"
+        },
+    }
 }
 
 impl<M: Mark> Round<M> {

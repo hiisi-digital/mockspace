@@ -97,6 +97,100 @@ fn a_deprecate_from_doc_refuses_an_uncommitted_template_and_says_to_set_it_aside
     );
 }
 
+/// What the refusal tells the author to do with an uncommitted template is chosen by the verb and
+/// the case it is made in, and never by the phase it leads to alone. Three cases once told the
+/// wrong thing: a deprecation in IMPL, a lock in IMPL and the retiring of a stub in DRAFT or IMPL.
+/// The lock out of DOC and the verbs that withdraw the design keep their own words.
+#[test]
+fn the_advice_for_an_uncommitted_template_is_chosen_by_the_verb_and_the_case() {
+    const WINDOW_ENDS: &str = "commit them, then lock";
+    const WITHDRAWN: &str = "edits of a design being withdrawn";
+    const SET_ASIDE: &str = "set these edits aside";
+    let stub = "202612120901_changelist.doc.md";
+    let src_stub = "202612120901_changelist.src.md";
+    let src_lock = "202612120900_changelist.src.lock.md";
+
+    // (case, the round, the verb, what the advice says, what it must not say)
+    let cases: Vec<(&str, Scratch, Verb, &str, [&str; 2])> = vec![
+        (
+            "lock in DOC",
+            Scratch::new(&[(DOC, "# doc changelist: x\n")]),
+            Verb::Lock,
+            WINDOW_ENDS,
+            [WITHDRAWN, SET_ASIDE],
+        ),
+        (
+            "deprecate in DOC",
+            Scratch::new(&[(DOC, "# doc changelist: x\n")]),
+            Verb::Deprecate,
+            WITHDRAWN,
+            [WINDOW_ENDS, SET_ASIDE],
+        ),
+        (
+            "unlock in IMPL",
+            in_impl(),
+            Verb::Unlock,
+            WITHDRAWN,
+            [WINDOW_ENDS, SET_ASIDE],
+        ),
+        (
+            "deprecate in IMPL",
+            in_impl(),
+            Verb::Deprecate,
+            SET_ASIDE,
+            [WINDOW_ENDS, WITHDRAWN],
+        ),
+        (
+            "lock in IMPL",
+            in_impl(),
+            Verb::Lock,
+            SET_ASIDE,
+            [WINDOW_ENDS, WITHDRAWN],
+        ),
+        (
+            "retiring a stub in DRAFT",
+            Scratch::new(&[(DOC_LOCK, "D\n"), (stub, "# doc changelist\n\n")]),
+            Verb::Deprecate,
+            SET_ASIDE,
+            [WINDOW_ENDS, WITHDRAWN],
+        ),
+        (
+            "retiring a stub in IMPL",
+            Scratch::new(&[(DOC_LOCK, "D\n"), (SRC, "S\n"), (src_stub, "# src changelist\n\n")]),
+            Verb::Deprecate,
+            SET_ASIDE,
+            [WINDOW_ENDS, WITHDRAWN],
+        ),
+        (
+            "retiring a stub in CLOSED",
+            Scratch::new(&[
+                (DOC_LOCK, "D\n"),
+                (src_lock, "S\n"),
+                (src_stub, "# src changelist\n\n"),
+            ]),
+            Verb::Deprecate,
+            SET_ASIDE,
+            [WINDOW_ENDS, WITHDRAWN],
+        ),
+    ];
+    for (case, scratch, verb, says, never) in cases {
+        scratch.put(TEMPLATE, "# x, edited\n");
+        let before = scratch.files();
+        let run = scratch.drive(verb);
+        assert!(!run.ok, "{case}: {}", run.said);
+        assert_eq!(scratch.files(), before, "{case}: nothing moved");
+        assert!(run.said.contains(TEMPLATE), "{case}: {}", run.said);
+        assert!(run.said.contains(says), "{case}: wanted `{says}`: {}", run.said);
+        for words in never {
+            assert!(
+                !run.said.contains(words),
+                "{case}: said `{words}`, which is not so here: {}",
+                run.said
+            );
+        }
+    }
+}
+
 #[test]
 fn a_lock_refuses_a_changelist_edit_not_committed() {
     let edited = "# doc changelist: x\n\nan edit\n";

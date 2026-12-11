@@ -48,6 +48,7 @@ pub(crate) use transition::*;
 pub use transition::{NoReplace, RenamePlan, Renamer};
 mod phase;
 pub use phase::{
+    Act,
     CheckedTree,
     Closed,
     Doc,

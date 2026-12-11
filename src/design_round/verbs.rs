@@ -9,8 +9,8 @@
 use super::*;
 
 /// The tree checked for a transition to `led_to`, or the refusal said.
-fn tree_for(cfg: &Config, led_to: Phase) -> Option<CheckedTree> {
-    match CheckedTree::check(cfg, led_to) {
+fn tree_for(cfg: &Config, act: Act, from: Phase, led_to: Phase) -> Option<CheckedTree> {
+    match CheckedTree::check(cfg, act, from, led_to) {
         Ok(tree) => Some(tree),
         Err(e) => {
             eprintln!("error: {e}");
@@ -44,7 +44,7 @@ pub fn cmd_lock(cfg: &Config, opts: &SubcmdOpts) -> ExitCode {
     match ReadRound::read(&dr) {
         ReadRound::Doc(round) => {
             let led_to = round.lock_leads_to();
-            let Some(tree) = tree_for(cfg, led_to) else {
+            let Some(tree) = tree_for(cfg, Act::Lock, Phase::Doc, led_to) else {
                 return ExitCode::FAILURE;
             };
             let locked = round.lock(&tree);
@@ -66,7 +66,8 @@ pub fn cmd_lock(cfg: &Config, opts: &SubcmdOpts) -> ExitCode {
             })
         },
         ReadRound::Impl(round) => {
-            let Some(tree) = tree_for(cfg, Round::<Impl>::LOCK_LEADS_TO) else {
+            let Some(tree) = tree_for(cfg, Act::Lock, Phase::Src, Round::<Impl>::LOCK_LEADS_TO)
+            else {
                 return ExitCode::FAILURE;
             };
             let locked = round.lock(&tree);
@@ -139,7 +140,7 @@ pub fn cmd_deprecate(cfg: &Config, opts: &SubcmdOpts) -> ExitCode {
         return ExitCode::FAILURE;
     }
     if !stubs.is_empty() {
-        let Some(tree) = tree_for(cfg, round.phase()) else {
+        let Some(tree) = tree_for(cfg, Act::Deprecate, round.phase(), round.phase()) else {
             return ExitCode::FAILURE;
         };
         let retired = round.retire_stubs(&tree);
@@ -158,7 +159,9 @@ pub fn cmd_deprecate(cfg: &Config, opts: &SubcmdOpts) -> ExitCode {
 
     match round {
         ReadRound::Doc(round) => {
-            let Some(tree) = tree_for(cfg, Round::<Doc>::DEPRECATE_LEADS_TO) else {
+            let Some(tree) =
+                tree_for(cfg, Act::Deprecate, Phase::Doc, Round::<Doc>::DEPRECATE_LEADS_TO)
+            else {
                 return ExitCode::FAILURE;
             };
             let deprecated = round.deprecate(&tree);
@@ -180,7 +183,9 @@ pub fn cmd_deprecate(cfg: &Config, opts: &SubcmdOpts) -> ExitCode {
             })
         },
         ReadRound::Impl(round) => {
-            let Some(tree) = tree_for(cfg, Round::<Impl>::DEPRECATE_LEADS_TO) else {
+            let Some(tree) =
+                tree_for(cfg, Act::Deprecate, Phase::Src, Round::<Impl>::DEPRECATE_LEADS_TO)
+            else {
                 return ExitCode::FAILURE;
             };
             let deprecated = round.deprecate(&tree);
@@ -193,7 +198,9 @@ pub fn cmd_deprecate(cfg: &Config, opts: &SubcmdOpts) -> ExitCode {
             })
         },
         ReadRound::Topic(round) => {
-            let Some(tree) = tree_for(cfg, Round::<Topic>::DEPRECATE_LEADS_TO) else {
+            let Some(tree) =
+                tree_for(cfg, Act::Deprecate, Phase::Topic, Round::<Topic>::DEPRECATE_LEADS_TO)
+            else {
                 return ExitCode::FAILURE;
             };
             let deprecated = round.deprecate(&tree);
@@ -240,7 +247,7 @@ fn unlock_round<M: Unlockable>(cfg: &Config, round: Round<M>) -> Option<Result<L
         "  source changes are NOT reverted; the code under what the correction gives up is taken down by hand."
     );
     eprintln!();
-    let tree = tree_for(cfg, Round::<M>::UNLOCK_LEADS_TO)?;
+    let tree = tree_for(cfg, Act::Unlock, M::PHASE, Round::<M>::UNLOCK_LEADS_TO)?;
     Some(round.unlock(&tree))
 }
 
