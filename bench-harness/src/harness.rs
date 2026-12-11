@@ -942,7 +942,7 @@ pub fn run_orchestrator_with(
 /// file already present is refused rather than replaced: a run directory is
 /// written once.
 pub fn write_run(result: &BenchResult, dir: &std::path::Path, run: &str) -> Result<(), BenchError> {
-    write_run_with(result, dir, run, None, None)
+    write_run_with(result, dir, run, None, None, None)
 }
 
 /// [`write_run`] with the group `analysis` in the record, each arm's numbers, and
@@ -956,17 +956,23 @@ pub(crate) fn write_run_with(
     run: &str,
     analysis: Option<&crate::interval::Analysis>,
     quiet: Option<(&crate::quiet::Quiet, &crate::quiet::Execution)>,
+    measures: Option<&crate::measure::Group>,
 ) -> Result<(), BenchError> {
     std::fs::create_dir_all(dir).map_err(|e| BenchError::io("creating the run directory", e))?;
-    let csv = crate::sample::to_csv(&result.samples);
-    let samples = dir.join(mockspace_bench_layout::SAMPLES_FILE);
-    write_new(&samples, csv.as_bytes()).map_err(|e| BenchError::io("writing samples.csv", e))?;
-    eprintln!("  samples: {} ({} rows)", samples.display(), result.samples.len());
+    // A run that timed nothing has no samples file: an empty one would read as
+    // a timed run every worker of which failed.
+    if measures.is_none_or(|m| m.timed) {
+        let csv = crate::sample::to_csv(&result.samples);
+        let samples = dir.join(mockspace_bench_layout::SAMPLES_FILE);
+        write_new(&samples, csv.as_bytes()).map_err(|e| BenchError::io("writing samples.csv", e))?;
+        eprintln!("  samples: {} ({} rows)", samples.display(), result.samples.len());
+    }
 
     let profile = build_profile();
     let json = crate::record::Record::of(&result.env, run, profile.as_deref())
         .with_analysis(analysis)
         .with_quiet(result.env.observed.as_ref(), quiet)
+        .with_measures(measures)
         .to_json();
     let meta = dir.join(mockspace_bench_layout::META_FILE);
     write_new(&meta, json.as_bytes()).map_err(|e| BenchError::io("writing meta.json", e))?;

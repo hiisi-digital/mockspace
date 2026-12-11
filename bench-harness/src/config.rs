@@ -267,6 +267,16 @@ pub struct BenchSection {
     /// notes in the framework docs for what is and is not measured.
     #[serde(default)]
     pub threaded:    bool,
+    /// Whether the arms are timed. `true` (default): the timed passes run and
+    /// the run carries its samples and summary. `false`: an experiment, whose
+    /// arms report measures and nothing is timed; every arm then exports them.
+    #[serde(default = "yes")]
+    pub timed:       bool,
+    /// How many seeds each run measures the declared measures at, for arms
+    /// that declare any. Absent: [`crate::measure::DEFAULT_SEEDS`]. Zero is
+    /// refused.
+    #[serde(default)]
+    pub seeds:       Option<usize>,
     /// Declared role: the arm every delta is computed against. The
     /// flattened spelling of `[bench.<name>.normalise] baseline`;
     /// writing both forms is refused at load.
@@ -582,6 +592,10 @@ fn default_harness_runs() -> usize {
 fn default_cooldowns() -> Vec<u64> {
     vec![0, 100, 600]
 }
+fn yes() -> bool {
+    true
+}
+
 fn default_validation_seeds() -> usize {
     HarnessTuning::default().validation_seeds
 }
@@ -899,6 +913,15 @@ impl BenchManifest {
             ov.and_then(|t| t.determinism_check_seeds)
                 .or(self.timing.determinism_check_seeds),
         )?;
+        let measure_seeds = section.seeds.unwrap_or(crate::measure::DEFAULT_SEEDS);
+        if measure_seeds == 0 {
+            return Err(BenchError::InvalidConfig {
+                reason: format!(
+                    "bench `{bench_name}` declares `seeds = 0`, which measures nothing; an arm too \
+                     expensive for the default takes a small count, not none"
+                ),
+            });
+        }
         Ok(BenchConfig {
             bench_name: bench_name.to_string(),
             bench,
@@ -928,6 +951,9 @@ impl BenchManifest {
             may_differ: section.may_differ,
             required: section.required,
             threaded: section.threaded,
+            timed: section.timed,
+            measure_seeds,
+            seed_block: None,
             batch_k: 1,
             max_call_us: None,
             tuning,
@@ -995,6 +1021,15 @@ pub struct BenchConfig {
     pub required:           bool,
     /// Variants spawn threads; the worker skips its P-core self-pin.
     pub threaded:           bool,
+    /// The arms are timed. `false` for an experiment, whose arms only report
+    /// measures.
+    pub timed:              bool,
+    /// How many seeds a run measures the declared measures at.
+    pub measure_seeds:      usize,
+    /// The block of seed indices this run measures, `measure_seeds` wide, as
+    /// the command line gave it; `None` takes the first block no earlier run of
+    /// the cell at this commit measured.
+    pub seed_block:         Option<u64>,
     /// Batch-amortised mode. `1` = normal (one timed call per batch
     /// entry). `>1` = K calls between one outer counter pair, then
     /// per-call time = total / K. Useful when bridge overhead
@@ -1081,6 +1116,9 @@ impl Default for BenchConfig {
             may_differ:         false,
             required:           false,
             threaded:           false,
+            timed:              true,
+            measure_seeds:      crate::measure::DEFAULT_SEEDS,
+            seed_block:         None,
             batch_k:            1,
             max_call_us:        None,
             tuning:             HarnessTuning::default(),

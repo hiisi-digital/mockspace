@@ -227,6 +227,9 @@ pub(crate) const HELP: &str = concat!(
     "with no names, every bench in bench.toml runs\n",
     "`run` removes the arm and driver builds it made once the results are written;\n",
     "  mock bench run --keep-builds         keeps them for a second run\n",
+    "arms that declare measures report them at the seeds of one block per run:\n",
+    "  mock bench run --seed-block <k>      measures block k; without it, the first\n",
+    "                                       block no run of the commit measured\n",
     "\n",
     "`mock/benches/` layout (created by `init`):\n",
     "  bench.toml            globals: [timing] [dispatch] [build] [workload.*]\n",
@@ -286,9 +289,10 @@ fn cmd_run(cfg: &Config, args: &[&str]) -> ExitCode {
     bench_migrate::warn_if_legacy(&bench_dir);
 
     // Positional args are bench names: they restrict both the run
-    // (forwarded as --only) and the variant builds. `--seed` takes its
+    // (forwarded as --only) and the variant builds. `--seed` and
+    // `--seed-block` each take its
     // following token as its value, per split_positional_and_flags.
-    let (names, extra) = split_positional_and_flags(args, &["--seed"]);
+    let (names, extra) = split_positional_and_flags(args, &["--seed", "--seed-block"]);
     let (extra, keep) = bench_builds::take_keep_flag(&extra);
     run_generated(cfg, &bench_dir, &names, &extra, false, keep)
 }

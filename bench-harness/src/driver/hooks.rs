@@ -125,8 +125,13 @@ pub struct AfterCell<'a> {
     /// report are already in it, the meta holding the cell's record
     /// whole: the readings of the machine, the bounds the bench
     /// declared, the verdict and each arm's numbers. Anything the hook
-    /// writes here is promoted with them.
+    /// writes here is promoted with them. Where the arms declare measures,
+    /// the values file is in it too.
     pub out_dir:   &'a Path,
+    /// What the cell measured of its arms beside or instead of their time:
+    /// the catalogue, the seed range and each arm's numbers. `None` where no
+    /// arm declares a measure. An experiment's `result` holds no samples.
+    pub measures:  Option<&'a crate::measure::Group>,
 }
 
 /// `after_cell`'s answer.
@@ -208,6 +213,7 @@ mod tests {
             arm_paths: &[],
             dropped,
             out_dir: Path::new("/staged/out"),
+            measures: None,
         }
     }
 

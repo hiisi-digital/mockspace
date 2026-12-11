@@ -314,6 +314,7 @@ The `mockup-workflow` skill: gate boundaries and the validation pipeline. The `m
                 r#"## Benches: a number that feeds a decision comes from `{mock_dir}/benches/`
 
 - No timing of your own: no `Instant::now()` loop, criterion, `cargo bench`, or timer in a sketch or test.
+- A quantity other than time (an error, a count, memory, a simulated settle time) is a measure the arm reports per seed with `export_measures!`, never a loop or a file of your own; `timed = false` in `bench.toml` for an experiment that times nothing.
 - `cargo mock bench add <bench> <arm>`, code in `<bench>/arms/<arm>/src/lib.rs`, config in `<bench>/bench.toml`, then `cargo mock bench run [<bench>...]`.
 - The generated driver is the only runner; custom behaviour goes in `{mock_dir}/benches/src/lib.rs` (`pub fn hooks() -> Hooks`).
 - Results: `{mock_dir}/benches/results/<bench>/<sweep>_n<point>/<machine class>/<run>/`, committed, never replaced.

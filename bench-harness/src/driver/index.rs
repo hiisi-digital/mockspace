@@ -72,6 +72,12 @@ fn render_index(root: &Path) -> String {
         if (bench, cell) != (&last_cell.0, &last_cell.1) {
             md.push_str(&format!("\n## {bench}/{cell}\n"));
             last_cell = (bench.clone(), cell.clone());
+            let machines: Vec<&str> = groups
+                .keys()
+                .filter(|(b, c, _)| b == bench && c == cell)
+                .map(|(_, _, m)| m.as_str())
+                .collect();
+            md.push_str(&measures_section(root, bench, cell, &machines));
         }
         md.push_str(&format!("\n### {machine}, {} run(s)\n\n", group.len()));
         let latest = group.iter().rev().find_map(|r| {
@@ -101,6 +107,59 @@ fn render_index(root: &Path) -> String {
                 md.push_str(&format!("- [{}]({rel})\n", r.run));
             }
         }
+    }
+    md
+}
+
+/// The pooled measures of one cell at the commit of its newest run that
+/// recorded any: a measure of the seed alone pooled over every machine class,
+/// once, and a measure of the machine per class. Empty where no run of the cell
+/// recorded a measure; a line naming the fault where the runs do not read.
+fn measures_section(root: &Path, bench: &str, cell: &str, machines: &[&str]) -> String {
+    let Some(cell_v) = layout::Cell::parse(cell) else {
+        return String::new();
+    };
+    let mut pools = Vec::new();
+    for (i, machine) in machines.iter().enumerate() {
+        match crate::measure::pool(root, bench, &cell_v, machine) {
+            Ok(ps) => pools.extend(
+                ps.into_iter()
+                    .filter(|p| p.decl.depends == crate::measure::Depends::Machine || i == 0)
+                    .map(|p| (*machine, p)),
+            ),
+            Err(e) => return format!("\nMeasures: not pooled, a run does not read: {e}\n"),
+        }
+    }
+    let Some(commit) = pools.iter().max_by(|a, b| a.1.newest.cmp(&b.1.newest)).map(|(_, p)| p.commit.clone()) else {
+        return String::new();
+    };
+    let mut md = format!(
+        "\nMeasures at `{commit}`, pooled over its runs: a measure of the seed over every machine \
+         class, one of the machine within its class.\n\n\
+         | arm | measure | unit | depends | class | seeds | runs | median | 95% interval | conflicts |\n\
+         |---|---|---|---|---|---|---|---|---|---|\n"
+    );
+    let fmt = crate::measure::report::fmt_value;
+    for (machine, p) in pools.iter().filter(|(_, p)| p.commit == commit) {
+        let Some(e) = p.entry(0) else { continue };
+        let class = if p.decl.depends == crate::measure::Depends::Seed {
+            format!("{} class(es)", p.machines.len())
+        } else {
+            (*machine).to_string()
+        };
+        md.push_str(&format!(
+            "| {} | {} | {} | {} | {class} | {} | {} | {} | [{}, {}] | {} |\n",
+            p.variant,
+            p.decl.name,
+            p.decl.unit,
+            p.decl.depends.word(),
+            e.seeds,
+            p.runs,
+            fmt(e.median),
+            fmt(e.lo),
+            fmt(e.hi),
+            p.conflicts
+        ));
     }
     md
 }

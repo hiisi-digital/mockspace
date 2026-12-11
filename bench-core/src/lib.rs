@@ -55,6 +55,7 @@ extern crate std;
 
 pub mod byte_routine;
 pub mod counter;
+pub mod measure;
 
 pub use byte_routine::ByteRoutine;
 
@@ -491,6 +492,12 @@ pub const fn abi_hash() -> u64 {
         h = h.wrapping_mul(0x100000001B3);
         i += 1;
     }
+    // The measure an arm declares crosses the boundary too, as a list read
+    // through `bench_measures`; its size is folded in so an arm built against
+    // another layout of it is refused on load like one with another call
+    // struct.
+    h ^= core::mem::size_of::<measure::Measure>() as u64;
+    h = h.wrapping_mul(0x100000001B3);
     h
 }
 

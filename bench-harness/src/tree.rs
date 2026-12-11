@@ -127,6 +127,10 @@ struct ComposedBench {
     #[serde(default)]
     threaded:    bool,
     #[serde(default)]
+    timed:       Option<bool>,
+    #[serde(default)]
+    seeds:       Option<usize>,
+    #[serde(default)]
     baseline:    Option<String>,
     #[serde(default)]
     floor:       Option<String>,
@@ -165,6 +169,10 @@ struct SweepSection {
     required:    Option<bool>,
     #[serde(default)]
     threaded:    Option<bool>,
+    #[serde(default)]
+    timed:       Option<bool>,
+    #[serde(default)]
+    seeds:       Option<usize>,
     #[serde(default)]
     baseline:    Option<String>,
     #[serde(default)]
@@ -543,6 +551,8 @@ fn compose_composed_member(
             may_differ:  None,
             required:    None,
             threaded:    None,
+            timed:       None,
+            seeds:       None,
             baseline:    None,
             floor:       None,
             delta:       None,
@@ -608,6 +618,8 @@ fn compose_composed_member(
             may_differ:  sweep.may_differ.unwrap_or(parsed.may_differ),
             required:    sweep.required.unwrap_or(parsed.required),
             threaded:    sweep.threaded.unwrap_or(parsed.threaded),
+            timed:       sweep.timed.or(parsed.timed).unwrap_or(true),
+            seeds:       sweep.seeds.or(parsed.seeds),
             baseline:    sweep.baseline.clone().or_else(|| parsed.baseline.clone()),
             floor:       sweep.floor.clone().or_else(|| parsed.floor.clone()),
             delta:       sweep.delta.clone().or_else(|| parsed.delta.clone()),

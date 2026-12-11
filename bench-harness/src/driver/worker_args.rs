@@ -28,11 +28,23 @@ pub(super) struct WorkerArgs {
     pub threaded:    bool,
     /// The seeds a validate worker checks, and nothing in any other mode.
     pub seeds:       Option<Vec<u64>>,
+    /// The seed range and the recheck count a measure worker runs, and nothing
+    /// in any other mode.
+    pub measure:     Option<MeasureArgs>,
+}
+
+/// The seed range of a measure worker: `count` indices from `start` of the
+/// sequence `--seed` opens, the first `check` of them measured twice.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct MeasureArgs {
+    pub start: u64,
+    pub count: u64,
+    pub check: usize,
 }
 
 /// Reads `args`, refusing the first flag present with a value that does not
-/// parse, a flag given with no value after it, and a validate worker with no
-/// seeds.
+/// parse, a flag given with no value after it, a validate worker with no
+/// seeds, and a measure worker with no seed count.
 pub(super) fn worker_args(args: &[String]) -> Result<WorkerArgs, String> {
     let get = |flag: &str| -> Result<Option<&str>, String> {
         match args.iter().position(|a| a == flag) {
@@ -67,6 +79,22 @@ pub(super) fn worker_args(args: &[String]) -> Result<WorkerArgs, String> {
     } else {
         None
     };
+    let measure = if mode == "measure" {
+        let count: u64 = match get("--seed-count")? {
+            Some(_) => number("--seed-count", get("--seed-count")?, 0)?,
+            None => return Err("a measure worker wants `--seed-count`, and without one it measures nothing".into()),
+        };
+        if count == 0 {
+            return Err("`--seed-count 0` measures nothing".into());
+        }
+        Some(MeasureArgs {
+            start: number("--seed-start", get("--seed-start")?, 0)?,
+            count,
+            check: number("--check", get("--check")?, 0)?,
+        })
+    } else {
+        None
+    };
     Ok(WorkerArgs {
         dylib_path,
         bench_name: get("--bench-name")?.unwrap_or_default().to_string(),
@@ -80,6 +108,7 @@ pub(super) fn worker_args(args: &[String]) -> Result<WorkerArgs, String> {
         max_call_us: number("--max-call-us", get("--max-call-us")?, 0u64).map(|v| (v != 0).then_some(v))?,
         threaded: args.iter().any(|a| a == "--threaded"),
         seeds,
+        measure,
     })
 }
 

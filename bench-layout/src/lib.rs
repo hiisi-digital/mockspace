@@ -17,11 +17,15 @@
 //!                   samples and before the report and the `after_cell` hook
 //!     report.md     the findings rendered from the samples
 //!     summary.tsv   per-variant medians and bounds, the history rows
+//!     measures.csv  every value of every measure an arm declares, per seed
+//!     measures.tsv  per-variant, per-measure medians and bounds, their history
 //! ```
 //!
-//! A run directory holds those four and whatever an `after_cell` hook wrote
+//! A run directory holds those six and whatever an `after_cell` hook wrote
 //! beside them as the cell's evidence, and nothing deeper. `summary.tsv` is not
-//! there for a cell whose hook failed it or whose machine was not quiet enough.
+//! there for a cell whose hook failed it or whose machine was not quiet enough,
+//! nor for a bench that times nothing; the two measure files are there only
+//! where an arm declares measures.
 //!
 //! A run directory is written once and never replaced: the run id is the UTC
 //! start of the run and the commit it measured, and the machine class sits
@@ -51,8 +55,13 @@ pub const META_FILE: &str = "meta.json";
 pub const REPORT_FILE: &str = "report.md";
 /// A run's per-variant summary rows, which are its history.
 pub const SUMMARY_FILE: &str = "summary.tsv";
+/// A run's measured quantities: one row per arm, seed and measure.
+pub const MEASURES_FILE: &str = "measures.csv";
+/// A run's per-arm, per-measure rows, which are the history of its measures.
+pub const MEASURE_SUMMARY_FILE: &str = "measures.tsv";
 /// Every file a run directory may hold.
-pub const RUN_FILES: [&str; 4] = [SAMPLES_FILE, META_FILE, REPORT_FILE, SUMMARY_FILE];
+pub const RUN_FILES: [&str; 6] =
+    [SAMPLES_FILE, META_FILE, REPORT_FILE, SUMMARY_FILE, MEASURES_FILE, MEASURE_SUMMARY_FILE];
 /// The index of every run, derived from the runs.
 pub const INDEX_FILE: &str = "INDEX.md";
 /// Crash-borne runs, quarantined by the harness.
@@ -67,6 +76,14 @@ pub const DISASM_DIR: &str = "disasm";
 /// The header line of a [`SUMMARY_FILE`], the schema the old ledger used.
 pub const SUMMARY_HEADER: &str =
     "# schema_v1\ttimestamp\tgit_commit\tbenchmark\tvariant\tn\tmode\tmedian_ns\tci_lo_ns\tci_hi_ns";
+/// The header line of a [`MEASURES_FILE`].
+pub const MEASURES_HEADER: &str = "variant,measure,seed_index,seed,value";
+/// The header line of a [`MEASURE_SUMMARY_FILE`]: one row per arm and measure,
+/// its unit, what it depends on, which way is better, how many seeds it holds,
+/// the median with the bounds of its 95% interval, and the mean, least and
+/// greatest value.
+pub const MEASURE_SUMMARY_HEADER: &str = "# measures_v1\ttimestamp\tgit_commit\tbenchmark\tvariant\tn\t\
+                                          measure\tunit\tdepends\tbetter\tseeds\tmedian\tlo\thi\tmean\tmin\tmax";
 
 /// One cell of a bench: a sweep at one point, named `<sweep>_n<point>`.
 ///

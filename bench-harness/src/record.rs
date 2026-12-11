@@ -51,6 +51,10 @@ pub struct Record<'a> {
     config:        Option<ConfigGroup<'a>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     execution:     Option<ExecutionGroup<'a>>,
+    /// What the run measured of its arms beside or instead of their time, held
+    /// whole or left out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    measures:      Option<&'a crate::measure::Group>,
 }
 
 /// The record's `config`: what the cell was configured to, so far the bounds
@@ -89,7 +93,15 @@ impl<'a> Record<'a> {
             observed: None,
             config: None,
             execution: None,
+            measures: None,
         }
+    }
+
+    /// The record with the group `measures` in it.
+    #[must_use]
+    pub fn with_measures(mut self, measures: Option<&'a crate::measure::Group>) -> Self {
+        self.measures = measures;
+        self
     }
 
     /// The record with the readings of the machine, the bounds the bench

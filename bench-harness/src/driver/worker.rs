@@ -32,6 +32,7 @@ pub(super) fn drive_worker(spec: &DriverSpec, cli: &Cli) -> ExitCode {
         max_call_us,
         threaded,
         seeds,
+        measure,
     } = match worker_args(&cli.raw) {
         Ok(a) => a,
         Err(e) => {
@@ -84,6 +85,15 @@ pub(super) fn drive_worker(spec: &DriverSpec, cli: &Cli) -> ExitCode {
 
     if let Some(seeds) = seeds {
         harness::run_worker_validate(&routine, &dylib_path, &seeds, n, threaded);
+        return ExitCode::SUCCESS;
+    }
+    if let Some(m) = measure {
+        let range = crate::measure::Seeds {
+            master: seed,
+            start:  m.start,
+            count:  m.count,
+        };
+        crate::measure::worker::run_worker_measure(&routine, &dylib_path, range, n, m.check, threaded);
         return ExitCode::SUCCESS;
     }
 
