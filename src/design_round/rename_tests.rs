@@ -103,6 +103,45 @@ fn the_active_round_is_renamed_by_its_flat_files() {
 }
 
 #[test]
+fn every_changelist_name_is_carried_by_its_own_grammar_and_the_rest_by_the_id() {
+    // Mutants: a changelist is renamed with its number cut to the first, or its kind or its
+    // status written as another; a changelist of another round moves with this one; a name that
+    // is not a changelist's by the grammar stays behind under the old id.
+    let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+    let dr = tmp.path();
+    let own = [
+        "202610221529_changelist.doc.md",
+        "202610221529_changelist.doc.lock.md",
+        "202610221529_changelist.doc.deprecated.md",
+        "202610221529_changelist.doc.deprecated.7.md",
+        "202610221529_changelist.src.md",
+        "202610221529_changelist.src.lock.md",
+        "202610221529_changelist.src.deprecated.md",
+        "202610221529_changelist.src.deprecated.12.md",
+        "202610221529_topic.a.md",
+        // The grammar has no number one and no leading zero: not a changelist's name, and still
+        // a file of the round by its id.
+        "202610221529_changelist.doc.deprecated.1.md",
+        "202610221529_changelist.doc.deprecated.01.md",
+    ];
+    let other = [
+        "202610221529-abcd_changelist.doc.deprecated.3.md",
+        "202610221530_changelist.doc.deprecated.3.md",
+    ];
+    for name in own.iter().chain(&other) {
+        touch(dr, name, "x");
+    }
+    rename_round_on_disk(dr, "202610221529", "202610221529-kx3f").unwrap();
+    let mut want: Vec<String> = own
+        .iter()
+        .map(|n| n.replacen("202610221529", "202610221529-kx3f", 1))
+        .chain(other.iter().map(|n| n.to_string()))
+        .collect();
+    want.sort();
+    assert_eq!(listing(dr), want);
+}
+
+#[test]
 fn a_directory_wins_over_flat_files_with_the_same_id() {
     // Mutant: the flat branch runs first.
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();

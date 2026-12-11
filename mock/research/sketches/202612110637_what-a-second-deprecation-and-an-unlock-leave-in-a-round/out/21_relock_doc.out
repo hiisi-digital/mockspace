@@ -1,0 +1,8 @@
+$ mock <sketch>/work/two-unlocks lock
+locked doc changelist: 202601010000-abcd_changelist.doc.md → 202601010000-abcd_changelist.doc.lock.md
+  phase transition: DOC → DRAFT
+  next: create a src changelist, then `cargo mock lock` again
+
+  to commit:
+    git add mock/design_rounds && git commit -m "chore: lock doc changelist 202601010000-abcd"
+exit: 0

@@ -88,14 +88,17 @@ pub fn active_round_findings(view: &View<'_>, design_rounds: &Path) -> Vec<Strin
     let cls = changelist_helpers::find_changelists(view, design_rounds);
     let mut findings = Vec::new();
     for cl in &cls {
-        if cl.status == ClStatus::Locked && says_nothing(view, &design_rounds.join(&cl.filename)) {
-            findings.push(empty_lock(&format!("design_rounds/{}", cl.filename)));
+        let filename = cl.name().file_name();
+        if cl.name().status() == ClStatus::Locked
+            && says_nothing(view, &design_rounds.join(&filename))
+        {
+            findings.push(empty_lock(&format!("design_rounds/{filename}")));
         }
     }
     for kind in [ClKind::Doc, ClKind::Src] {
         let of = |status: ClStatus| -> Vec<&ParsedChangelist> {
             cls.iter()
-                .filter(|cl| cl.kind == kind && cl.status == status)
+                .filter(|cl| cl.name().kind() == kind && cl.name().status() == status)
                 .collect()
         };
         let locked = of(ClStatus::Locked);
@@ -106,11 +109,14 @@ pub fn active_round_findings(view: &View<'_>, design_rounds: &Path) -> Vec<Strin
                  a locked changelist of the same kind, so one of them is not this \
                  round's record. `cargo mock deprecate` retires the unlocked one and \
                  leaves the locked changelists as they are; where its text was meant \
-                 for the round, `cargo mock unlock` deprecates the src changelists \
-                 and unlocks the doc changelist, and the text is carried into the \
-                 changelist of that kind which is opened next.",
-                active = active.filename,
-                lock = lock.filename,
+                 for the round, `cargo mock unlock` deprecates it and the lock of its \
+                 kind and returns the round to TOPIC, and the text is carried into \
+                 the changelist of that kind which is opened next. A changelist that is \
+                 not committed cannot be, while it sits beside the lock, and `unlock` \
+                 refuses it: copy its text aside and remove the file first, then run \
+                 `cargo mock unlock`, then write the text into the changelist opened next.",
+                active = active.name(),
+                lock = lock.name(),
             ));
         }
     }
@@ -126,11 +132,12 @@ fn closed_round_findings(
 ) {
     let dir = design_rounds.join(round);
     for cl in changelist_helpers::find_changelists(view, &dir) {
-        if committed.contains(&cl.filename) {
+        let filename = cl.name().file_name();
+        if committed.contains(&filename) {
             continue;
         }
-        let rel = format!("design_rounds/{round}/{}", cl.filename);
-        match cl.status {
+        let rel = format!("design_rounds/{round}/{filename}");
+        match cl.name().status() {
             ClStatus::Active => {
                 findings.push(format!(
                     "`{rel}` is an unlocked changelist inside a closed round, so its text \
@@ -139,10 +146,10 @@ fn closed_round_findings(
                  close again."
                 ))
             },
-            ClStatus::Locked if says_nothing(view, &dir.join(&cl.filename)) => {
+            ClStatus::Locked if says_nothing(view, &dir.join(&filename)) => {
                 findings.push(empty_lock(&rel))
             },
-            ClStatus::Locked | ClStatus::Deprecated => {},
+            ClStatus::Locked | ClStatus::Deprecated(_) => {},
         }
     }
 }
@@ -151,10 +158,10 @@ fn empty_lock(rel: &str) -> String {
     format!(
         "`{rel}` is locked holding nothing but a bare title. A lock freezes what \
          the changelist says, and this one says nothing; the text it was for is \
-         usually in an unlocked sibling. `cargo mock unlock` deprecates the src \
-         changelists and unlocks the doc changelist; write what this one should \
-         have said into the changelist of its kind that is left or opened next, \
-         and lock back up to where the round was."
+         usually in an unlocked sibling. `cargo mock unlock` deprecates the locks \
+         and returns the round to TOPIC; write what this one should have said \
+         into the changelist of its kind that is opened next, and lock back up \
+         to where the round was."
     )
 }
 
@@ -219,7 +226,14 @@ use crate::round_id::is_round_dir;
 /// history.
 fn committed_files(view: &View<'_>, design_rounds: &Path) -> BTreeMap<String, BTreeSet<String>> {
     let mut by_round: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    let output = view.git_in(design_rounds, &["ls-tree", "-r", "--name-only", "HEAD", "--", "."]);
+    let output = view.git_in(design_rounds, &[
+        "ls-tree",
+        "-r",
+        "--name-only",
+        "HEAD",
+        "--",
+        ".",
+    ]);
     if !output.ok() {
         return by_round;
     }

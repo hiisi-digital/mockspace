@@ -127,7 +127,7 @@ fn born_in_the_open_round(view: &View<'_>, mock_dir: &Path, crate_name: &str) ->
     }
     changelist_helpers::find_active_doc_cl(view, &rounds)
         .or_else(|| changelist_helpers::find_locked_doc_cl(view, &rounds))
-        .and_then(|cl| view.text(rounds.join(cl.filename)))
+        .and_then(|cl| view.text(rounds.join(cl.name().file_name())))
         .is_some_and(|text| names_crate(text, crate_name))
 }
 

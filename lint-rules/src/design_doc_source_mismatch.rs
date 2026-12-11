@@ -17,6 +17,7 @@
 
 use tree_sitter::Node;
 
+use crate::shame_entry::find_shame_entry;
 use crate::{CrateLint, Lint, LintContext, LintError};
 
 const LINT_NAME: &str = "design-doc-source-mismatch";
@@ -141,25 +142,6 @@ impl CrateLint for DesignDocSourceMismatch {
 
         errors
     }
-}
-
-/// Find a SHAME.md.tmpl entry for a type and return its explanation text.
-///
-/// Expected format:
-/// ```markdown
-/// ## TypeName
-///
-/// Explanation paragraph (50+ words)...
-/// ```
-///
-/// Matches the layout documented in `undocumented_type`.
-fn find_shame_entry<'a>(shame_content: &'a str, type_name: &str) -> Option<&'a str> {
-    let header = format!("## {type_name}");
-    let start = shame_content.find(&header)?;
-    let after_header = &shame_content[start + header.len() ..];
-    let end = after_header.find("\n## ").unwrap_or(after_header.len());
-    let entry = after_header[.. end].trim();
-    if entry.is_empty() { None } else { Some(entry) }
 }
 
 /// Collect all named items from the AST.
@@ -330,5 +312,25 @@ mod whole_crate_tests {
     fn a_type_defined_nowhere_in_the_crate_is_still_reported() {
         let c = ctx("pub mod chest;\n", "pub struct SomethingElse;\n");
         assert_eq!(DesignDocSourceMismatch.check(&c).len(), 1);
+    }
+
+    /// A SHAME entry silences the type it is a whole heading of, and no other: not a longer name that
+    /// begins with it, and not a deeper heading that holds its heading inside it.
+    #[test]
+    fn a_shame_entry_silences_the_type_of_its_whole_heading_and_no_other() {
+        let words = "word ".repeat(50);
+        let with = |shame: String| {
+            let fixture = LintFixture::new("pub mod chest;\n")
+                .with_module("src/chest.rs", "pub struct SomethingElse;\n")
+                .with_design_doc(DESIGN)
+                .with_shame_doc(&shame);
+            Box::leak(Box::new(fixture)).ctx()
+        };
+        let whole = with(format!("# shame\n\n## OpenChest\n\n{words}\n"));
+        assert!(DesignDocSourceMismatch.check(&whole).is_empty());
+        for heading in ["## OpenChestLid", "### OpenChest"] {
+            let c = with(format!("# shame\n\n## Other\n\n{heading}\n\n{words}\n"));
+            assert_eq!(DesignDocSourceMismatch.check(&c).len(), 1, "{heading}");
+        }
     }
 }

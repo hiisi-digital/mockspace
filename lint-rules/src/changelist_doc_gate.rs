@@ -56,73 +56,88 @@ impl RepoLint for ChangelistDocGate {
         let design_rounds = workspace_root.join("design_rounds");
         let phase = changelist_helpers::current_phase(ctx.view(), &design_rounds);
 
-        // Doc templates are allowed only in Phase::Doc.
-        if phase == Phase::Doc {
-            return Vec::new();
-        }
+        refused_in(
+            ctx.view(),
+            workspace_root,
+            ctx.src_dirs(),
+            ctx.ref_files(),
+            phase,
+        )
+        .into_iter()
+        .map(|(file, source)| {
+            let crate_name = layout
+                .package_name(&file)
+                .unwrap_or_else(|| "unknown".to_string());
 
-        let violating_files = pending_doc_templates(ctx.view(), workspace_root, ctx.src_dirs(), ctx.ref_files());
-
-        violating_files
-            .into_iter()
-            .map(|(file, source)| {
-                let crate_name = layout
-                    .package_name(&file)
-                    .unwrap_or_else(|| "unknown".to_string());
-
-                let phase_hint = match phase {
-                    Phase::Topic => {
-                        "phase TOPIC: only topic files allowed. \
+            let phase_hint = match phase {
+                Phase::Topic => {
+                    "phase TOPIC: only topic files allowed. \
                          Create an unlocked doc changelist to open the docs window"
-                    },
-                    Phase::SrcPlan => {
-                        // The phase below is the user-visible label; the variant
-                        // name (SrcPlan) preserves the file-suffix machinery.
-                        "phase DRAFT: doc CL is locked. \
+                },
+                Phase::SrcPlan => {
+                    // The phase below is the user-visible label; the variant
+                    // name (SrcPlan) preserves the file-suffix machinery.
+                    "phase DRAFT: doc CL is locked. \
                          Doc edits are frozen after locking. \
                          Use SHAME.md.tmpl for gaps discovered during execution"
-                    },
-                    Phase::Src => {
-                        "phase IMPL: source window open, doc edits blocked. \
+                },
+                Phase::Src => {
+                    "phase IMPL: source window open, doc edits blocked. \
                          Doc edits are frozen after locking. \
                          Use SHAME.md.tmpl for gaps discovered during execution"
-                    },
-                    Phase::Done => {
-                        "phase CLOSED: round complete. \
+                },
+                Phase::Done => {
+                    "phase CLOSED: round complete. \
                          Start a new design round to make further doc changes"
-                    },
-                    Phase::Doc => unreachable!(),
-                };
+                },
+                Phase::Doc => unreachable!(),
+            };
 
-                LintError::error(
-                    crate_name,
-                    0,
-                    LINT_NAME,
-                    format!(
-                        "doc template `{file}` ({source}) changed outside DOC phase \
+            LintError::error(
+                crate_name,
+                0,
+                LINT_NAME,
+                format!(
+                    "doc template `{file}` ({source}) changed outside DOC phase \
                          ({phase_hint}). Revert this change before committing.",
-                    ),
-                )
-            })
-            .collect()
+                ),
+            )
+        })
+        .collect()
     }
+}
+
+/// The doc templates the gate refuses with the round in `phase`, each with how it differs from
+/// `HEAD`. The lint asks it with the phase the round is in, and a verb that renames changelists
+/// asks it with the phase it leads to, so both name the same files.
+pub(crate) fn refused_in(
+    view: &crate::View<'_>,
+    mock_dir: &Path,
+    src_dirs: &[PathBuf],
+    refs: &src_layout::RefFiles,
+    phase: Phase,
+) -> Vec<(String, src_layout::Differs)> {
+    // Doc templates are allowed only in Phase::Doc.
+    if phase == Phase::Doc {
+        return Vec::new();
+    }
+    pending_doc_templates(view, mock_dir, src_dirs, refs)
 }
 
 /// Every doc template that differs from `HEAD`, staged, unstaged or untracked,
 /// with which of the three it is.
 ///
-/// These are what the gate refuses once the phase leaves DOC. `cargo mock
-/// lock` asks for them before locking a doc changelist, because the lock is
-/// what ends the window they can still be committed in: after it, each one is
-/// either reverted or carried through a deprecation.
-pub fn pending_doc_templates(
+/// These are what the gate refuses once the phase leaves DOC.
+fn pending_doc_templates(
     view: &crate::View<'_>,
     mock_dir: &Path,
     src_dirs: &[PathBuf],
     refs: &src_layout::RefFiles,
-) -> Vec<(String, String)> {
+) -> Vec<(String, src_layout::Differs)> {
     let layout = SrcLayout::new(mock_dir, src_dirs);
-    src_layout::changed_files(view, mock_dir, &layout, refs, |f| is_doc_template(&layout, f))
+    src_layout::changed_files(view, mock_dir, &layout, refs, |f| {
+        is_doc_template(&layout, f)
+    })
 }
 
 /// A doc template is a `.md.tmpl` or `.md` file under a source directory, with

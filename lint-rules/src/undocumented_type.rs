@@ -3,15 +3,18 @@
 // SPDX-License-Identifier: MPL-2.0     https://mozilla.org/MPL/2.0        contact@hiisi.digital
 //--------------------------------------------------------------------------------------------------
 
-//! Cross-crate lint: every source type must appear in at least one doc file.
+//! Cross-crate lint: every source type must appear in its own crate's design documents.
 //!
-//! Two-pass lint:
-//! 1. Collect all type names (struct, enum, trait) from ALL doc files across
-//!    ALL crates (README.md.tmpl, DESIGN.md.tmpl, DEEPDIVE_*.md.tmpl).
-//! 2. For each crate's source, check that every defined type appears in
-//!    that collected set.
+//! For each crate, the type names written in its `README.md.tmpl`, `DESIGN.md.tmpl` and
+//! `DEEPDIVE_*.md.tmpl`, taken as one set, must hold every struct, enum and trait its source
+//! defines. A name in another crate's documents does not count, nor one in `SHAME.md.tmpl`.
+//! Only structs, enums and traits are read: a function, a constant, a macro or a method left
+//! standing is refused by nothing, and a type named in another document of the same crate passes.
+//! Only the crate's root source file, `src/lib.rs`, is read: a type defined in any other module
+//! file of the crate is not seen, whatever the documents name, and a crate with no `src/lib.rs`
+//! has nothing read.
 //!
-//! Types not found in any doc block build and push. On commit, they warn
+//! Types not found in the set block build and push. On commit, they warn
 //! prominently but do not block (to allow local iteration).
 //!
 //! If the crate has a SHAME.md.tmpl entry for the type (50+ word explanation),
@@ -27,6 +30,7 @@ use std::collections::HashSet;
 
 use tree_sitter::Node;
 
+use crate::shame_entry::find_shame_entry;
 use crate::{Lint, LintContext, LintError, WorkspaceLint};
 
 const LINT_NAME: &str = "undocumented-type";
@@ -49,23 +53,16 @@ impl Lint for UndocumentedType {
 
 impl WorkspaceLint for UndocumentedType {
     fn check_all(&self, crates: &[(&str, &LintContext)]) -> Vec<LintError> {
-        // Pass 1: collect all type names mentioned in ALL doc files.
-        let mut documented_types: HashSet<String> = HashSet::new();
-        for &(_, ctx) in crates {
+        let mut errors = Vec::new();
+        for &(crate_name, ctx) in crates {
+            // The crate's own design documents, as one set: a type is documented where its own
+            // crate's `README.md.tmpl`, `DESIGN.md.tmpl` or a `DEEPDIVE_*.md.tmpl` names it. A
+            // name in another crate's documents, or only in `SHAME.md.tmpl`, documents nothing.
+            let mut documented_types: HashSet<String> = HashSet::new();
             for doc in ctx.doc_templates() {
                 collect_type_names_from_docs(doc, &mut documented_types);
             }
-            if let Some(design) = ctx.design_doc() {
-                collect_type_names_from_docs(design, &mut documented_types);
-            }
-            if let Some(shame) = ctx.shame_doc() {
-                collect_type_names_from_docs(shame, &mut documented_types);
-            }
-        }
 
-        // Pass 2: check each crate's source types against the documented set.
-        let mut errors = Vec::new();
-        for &(crate_name, ctx) in crates {
             // Skip proc-macro crate source unless the project opted into
             // linting proc-macro source (mockspace.toml
             // `lint_proc_macro_source = true`).
@@ -80,22 +77,23 @@ impl WorkspaceLint for UndocumentedType {
                 }
 
                 // Check SHAME.md.tmpl for an entry.
-                if let Some(shame) = ctx.shame_doc() {
-                    if let Some(explanation) = find_shame_entry(shame, &type_name) {
-                        let word_count = explanation.split_whitespace().count();
-                        if word_count >= 50 {
-                            errors.push(LintError::warning(
-                                crate_name.to_string(),
-                                line,
-                                LINT_NAME,
-                                format!(
-                                    "`{type_name}` is in SHAME.md.tmpl ({word_count} words): \
+                if let Some(shame) = ctx.shame_doc()
+                    && let Some(explanation) = find_shame_entry(shame, &type_name)
+                {
+                    let word_count = explanation.split_whitespace().count();
+                    if word_count >= 50 {
+                        errors.push(LintError::warning(
+                            crate_name.to_string(),
+                            line,
+                            LINT_NAME,
+                            format!(
+                                "`{type_name}` is in SHAME.md.tmpl ({word_count} words): \
                                      add it to a design doc via a design round to resolve",
-                                ),
-                            ));
-                            continue;
-                        } else {
-                            errors.push(LintError::build_error(
+                            ),
+                        ));
+                        continue;
+                    } else {
+                        errors.push(LintError::build_error(
                                 crate_name.to_string(),
                                 line,
                                 LINT_NAME,
@@ -105,8 +103,7 @@ impl WorkspaceLint for UndocumentedType {
                                      BLOCKS BUILD AND PUSH until fixed.",
                                 ),
                             ));
-                            continue;
-                        }
+                        continue;
                     }
                 }
 
@@ -115,7 +112,7 @@ impl WorkspaceLint for UndocumentedType {
                     line,
                     LINT_NAME,
                     format!(
-                        "`{type_name}` not mentioned in any design doc. \
+                        "`{type_name}` not mentioned in this crate's design docs. \
                          BLOCKS BUILD AND PUSH. Fix: add to DESIGN.md.tmpl via a design round, \
                          or create a SHAME.md.tmpl entry (50+ words) to unblock temporarily.",
                     ),
@@ -201,26 +198,6 @@ fn collect_defs(node: Node, source: &str, out: &mut Vec<(String, usize)>) {
             collect_defs(child, source, out);
         }
     }
-}
-
-/// Find a SHAME.md.tmpl entry for a type and return its explanation text.
-///
-/// Expected format:
-/// ```markdown
-/// ## TypeName
-///
-/// Explanation paragraph (50+ words)...
-/// ```
-fn find_shame_entry<'a>(shame_content: &'a str, type_name: &str) -> Option<&'a str> {
-    let header = format!("## {type_name}");
-    let start = shame_content.find(&header)?;
-    let after_header = &shame_content[start + header.len() ..];
-
-    // Find the next `## ` header or end of file.
-    let end = after_header.find("\n## ").unwrap_or(after_header.len());
-
-    let entry = after_header[.. end].trim();
-    if entry.is_empty() { None } else { Some(entry) }
 }
 
 #[cfg(test)]
@@ -338,6 +315,157 @@ mod cfg_test_module_tests {
             reports.iter().any(|m| m.contains('S')),
             "an undocumented `S` went unreported: {reports:?}"
         );
+    }
+
+    /// The findings over several crates, each `(name, source, documents)` with its documents
+    /// `(file, text)`, as `(crate, message, severity)`.
+    fn across(crates: &[(&str, &str, &[(&str, &str)])]) -> Vec<(String, String, crate::Severity)> {
+        let ctxs: Vec<(&str, LintContext<'static>)> = crates
+            .iter()
+            .map(|&(name, source, docs)| {
+                let mut fixture = LintFixture::new(source);
+                for &(file, text) in docs {
+                    fixture = fixture.with_doc(file, text);
+                }
+                (name, Box::leak(Box::new(fixture)).ctx())
+            })
+            .collect();
+        let refs: Vec<(&str, &LintContext)> = ctxs.iter().map(|(n, c)| (*n, c)).collect();
+        UndocumentedType
+            .check_all(&refs)
+            .into_iter()
+            .map(|e| (e.crate_name, e.message, e.severity))
+            .collect()
+    }
+
+    #[test]
+    fn a_type_named_only_in_another_crates_design_is_reported() {
+        let found = across(&[
+            ("a", "pub struct Shared;\n", &[(
+                "DESIGN.md.tmpl",
+                "# a\n\nNothing here.\n",
+            )]),
+            ("b", "pub struct Other;\n", &[(
+                "DESIGN.md.tmpl",
+                "# b\n\n`Other` and `Shared`.\n",
+            )]),
+        ]);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].0, "a");
+        assert!(found[0].1.contains("Shared"), "{found:?}");
+        assert_eq!(found[0].2, crate::Severity::BUILD_GATE);
+    }
+
+    #[test]
+    fn a_type_named_in_its_own_crates_design_passes() {
+        // Each of the three documents names one type, and the three are one set; the other
+        // crate's document naming the same words is no part of it.
+        let found = across(&[
+            (
+                "a",
+                "pub struct InReadme;\npub enum InDesign { A }\npub trait InDeepdive {}\n",
+                &[
+                    ("README.md.tmpl", "`InReadme`\n"),
+                    ("DESIGN.md.tmpl", "`InDesign`\n"),
+                    ("DEEPDIVE_x.md.tmpl", "`InDeepdive`\n"),
+                ],
+            ),
+            ("b", "pub struct B;\n", &[("DESIGN.md.tmpl", "`B`\n")]),
+        ]);
+        assert!(found.is_empty(), "{found:?}");
+    }
+
+    #[test]
+    fn a_type_a_correction_gave_up_and_left_standing_is_reported() {
+        // The design was rewritten without `Old` and the source was not: nothing reads the
+        // history, and the type names no document of its crate, though another crate's document
+        // still does.
+        let found = across(&[
+            ("a", "pub struct Old;\npub struct Kept;\n", &[(
+                "DESIGN.md.tmpl",
+                "# a\n\nThe corrected design holds `Kept`.\n",
+            )]),
+            ("b", "pub struct B;\n", &[(
+                "DESIGN.md.tmpl",
+                "`B`, built on the old `Old`.\n",
+            )]),
+        ]);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].0, "a");
+        assert!(found[0].1.contains("Old"), "{found:?}");
+        // What it does not hold: a type taken out of one document and still named in another
+        // document of the same crate passes, and a function left standing is read by nothing.
+        let found = across(&[("a", "pub struct Old;\npub fn old_fn() {}\n", &[
+            ("DESIGN.md.tmpl", "# a\n\nThe corrected design.\n"),
+            ("DEEPDIVE_history.md.tmpl", "How `Old` came to be.\n"),
+        ])]);
+        assert!(found.is_empty(), "{found:?}");
+    }
+
+    #[test]
+    fn a_shame_entry_makes_the_finding_advisory() {
+        let long = "It stays until the next round names it again, because the two crates that \
+                    build on it still read it and moving them takes a round of its own, which \
+                    is planned for after the present one lands, and until then the type is \
+                    kept exactly as it is and nothing new is built on top of it.";
+        assert!(long.split_whitespace().count() >= 50);
+        let shame: &'static str =
+            Box::leak(format!("# shame\n\n## Old\n\n{long}\n").into_boxed_str());
+        let found = across(&[("a", "pub struct Old;\n", &[
+            ("DESIGN.md.tmpl", "# a\n\nNothing.\n"),
+            ("SHAME.md.tmpl", shame),
+        ])]);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].2, crate::Severity::ADVISORY);
+        // A short entry does not: the type is not documented by being named in SHAME.
+        let found = across(&[("a", "pub struct Old;\n", &[
+            ("DESIGN.md.tmpl", "# a\n\nNothing.\n"),
+            ("SHAME.md.tmpl", "# shame\n\n## Old\n\nToo short.\n"),
+        ])]);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].2, crate::Severity::BUILD_GATE);
+        assert!(found[0].1.contains("too short"), "{found:?}");
+    }
+
+    /// An entry is a whole heading of the level the file gives a type. A longer name that begins
+    /// with the type's, and a deeper heading that holds the entry's heading inside it, make no
+    /// entry for the shorter name, and an entry ends where the next heading of its level begins.
+    #[test]
+    fn a_shame_entry_is_a_whole_heading_and_no_prefix_or_deeper_heading_of_it() {
+        let long = "It stays until the next round names it again, because the two crates that \
+                    build on it still read it and moving them takes a round of its own, which \
+                    is planned for after the present one lands, and until then the type is \
+                    kept exactly as it is and nothing new is built on top of it.";
+        assert!(long.split_whitespace().count() >= 50);
+        let verdict = |shame: String| {
+            let shame: &'static str = Box::leak(shame.into_boxed_str());
+            across(&[("a", "pub struct Old;\n", &[
+                ("DESIGN.md.tmpl", "# a\n\nNothing.\n"),
+                ("SHAME.md.tmpl", shame),
+            ])])
+        };
+
+        // The control: the entry for `Old` itself makes the finding advisory.
+        let found = verdict(format!("# shame\n\n## Old\n\n{long}\n"));
+        assert_eq!(found[0].2, crate::Severity::ADVISORY, "{found:?}");
+
+        // An entry for a longer name that begins with `Old` is no entry for `Old`.
+        let found = verdict(format!("# shame\n\n## OldThing\n\n{long}\n"));
+        assert_ne!(found[0].2, crate::Severity::ADVISORY, "{found:?}");
+        assert!(found[0].1.contains("not mentioned"), "{found:?}");
+
+        // Nor is a deeper heading that holds `## Old` inside its own.
+        let found = verdict(format!("# shame\n\n## Other\n\n### Old\n\n{long}\n"));
+        assert_ne!(found[0].2, crate::Severity::ADVISORY, "{found:?}");
+        assert!(found[0].1.contains("not mentioned"), "{found:?}");
+
+        // An entry ends at the next heading of its level, so the words of the entry after it are
+        // not its own.
+        let found = verdict(format!("# shame\n\n## Old\n\nToo short.\n\n## Next\n\n{long}\n"));
+        assert!(found[0].1.contains("too short"), "{found:?}");
+        // And a deeper heading inside the entry belongs to it.
+        let found = verdict(format!("# shame\n\n## Old\n\nBecause.\n\n### Why\n\n{long}\n"));
+        assert_eq!(found[0].2, crate::Severity::ADVISORY, "{found:?}");
     }
 
     #[test]

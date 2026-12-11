@@ -96,8 +96,13 @@ mockspace-manifest = { path = "mockspace-manifest", features = ["_internal-test-
 # resolve.
 toml_edit = { version = "0.22", features = ["serde"] }
 
-# The cross-process verdict store tests cap a child's file size to cut a write part way.
-[target.'cfg(target_os = "linux")'.dev-dependencies]
+# A changelist is renamed by the call that refuses an existing target: `renameat2` with
+# `RENAME_NOREPLACE` on Linux, `renamex_np` with `RENAME_EXCL` on macOS. The cross-process
+# verdict store tests cap a child's file size to cut a write part way, through the same crate.
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
 libc = "0.2"
 
 # Release profile applies workspace-wide.

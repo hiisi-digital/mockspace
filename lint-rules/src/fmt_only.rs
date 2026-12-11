@@ -81,11 +81,15 @@ pub fn is_fmt_only_change(view: &View<'_>, dir: &Path, file: &str, current: &str
 /// Fails closed throughout: a missing `rustfmt`, an untracked file, content
 /// that cannot be resolved, or source `rustfmt` will not parse all leave the
 /// file in the list and the gate refuses exactly as before.
-pub fn drop_fmt_only(view: &View<'_>, workspace_root: &Path, files: Vec<(String, String)>) -> Vec<(String, String)> {
+pub fn drop_fmt_only(
+    view: &View<'_>,
+    workspace_root: &Path,
+    files: Vec<(String, crate::src_layout::Differs)>,
+) -> Vec<(String, crate::src_layout::Differs)> {
     files
         .into_iter()
         .filter(|(file, source)| {
-            let Some(current) = crate::changelist_required::staged_or_worktree(view, workspace_root, file, source)
+            let Some(current) = crate::changelist_required::staged_or_worktree(view, workspace_root, file, *source)
             else {
                 return true; // cannot resolve the content: refuse
             };

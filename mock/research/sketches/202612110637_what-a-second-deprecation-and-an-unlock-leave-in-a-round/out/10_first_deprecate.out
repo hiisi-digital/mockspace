@@ -1,0 +1,13 @@
+$ mock <sketch>/work/two-deprecates deprecate
+deprecated doc changelist: 202601010000-abcd_changelist.doc.md → 202601010000-abcd_changelist.doc.deprecated.md
+  phase transition: DOC → TOPIC
+  next: create new topic files, then a new changelist
+  the replacement changelist owes the `deprecation-comparison` lint this section, one subheader for each header of the deprecated text:
+    ## Comparison to deprecated changelist
+
+    ### a
+  and the section must mention each of: `Alpha`
+
+  to commit:
+    git add mock/design_rounds && git commit -m "chore: deprecate doc changelist 202601010000-abcd"
+exit: 0

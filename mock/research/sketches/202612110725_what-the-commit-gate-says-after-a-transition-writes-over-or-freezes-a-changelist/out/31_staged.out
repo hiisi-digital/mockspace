@@ -1,0 +1,11 @@
+== 202601010000-abcd_changelist.doc.deprecated.md
+# doc changelist: x
+
+## A
+Committed.
+
+## B
+Not committed.
+== git status --porcelain
+R  mock/design_rounds/202601010000-abcd_changelist.doc.md -> mock/design_rounds/202601010000-abcd_changelist.doc.deprecated.md
+?? .gitignore

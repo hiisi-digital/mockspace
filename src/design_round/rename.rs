@@ -192,6 +192,20 @@ fn names_in(dir: &Path) -> Vec<String> {
     names
 }
 
+/// The name `name` takes in the round `new_id`, where it is a file of the round `base`; `None`
+/// where it is not. A changelist's name is read and written by [`ChangelistName`], so its kind and
+/// its status, the number of a deprecated one included, carry over as they are. A name the grammar
+/// does not spell as a changelist still moves with the round when it starts with the round's id.
+fn name_in_round(name: &str, base: &str, new_id: &str) -> Option<String> {
+    match ChangelistName::parse(name) {
+        Some(cl) if cl.id() == base => {
+            ChangelistName::new(new_id, cl.kind(), cl.status()).map(|moved| moved.file_name())
+        },
+        Some(_) => None,
+        None => round_id::rename_prefix(name, base, new_id),
+    }
+}
+
 /// Rename the round `old` (a closed directory's name, or the id of the active
 /// round's flat files) to `new_id`, on disk. A directory named `old` wins over
 /// flat files that carry the same id.
@@ -217,7 +231,7 @@ pub(crate) fn rename_round_on_disk(dr: &Path, old: &str, new_id: &str) -> Result
         let renames: Vec<(String, String)> = names_in(&dir)
             .into_iter()
             .map(|n| {
-                let to = round_id::rename_prefix(&n, base, new_id).unwrap_or_else(|| n.clone());
+                let to = name_in_round(&n, base, new_id).unwrap_or_else(|| n.clone());
                 (n, to)
             })
             .collect();
@@ -241,7 +255,7 @@ pub(crate) fn rename_round_on_disk(dr: &Path, old: &str, new_id: &str) -> Result
 
     let renames: Vec<(String, String)> = names_in(dr)
         .into_iter()
-        .filter_map(|n| round_id::rename_prefix(&n, old, new_id).map(|m| (n, m)))
+        .filter_map(|n| name_in_round(&n, old, new_id).map(|m| (n, m)))
         .collect();
     if renames.is_empty() {
         return Err(format!(

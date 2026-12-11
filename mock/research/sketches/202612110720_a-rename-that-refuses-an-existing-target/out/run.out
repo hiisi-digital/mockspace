@@ -1,0 +1,10 @@
+$ cargo run --offline --quiet -- work
+std::fs::rename, target absent: ok; from = absent (entity not found); to = "the text being moved"
+renameat2 RENAME_NOREPLACE, target absent: ok; from = absent (entity not found); to = "the text being moved"
+hard_link then remove_file, target absent: ok; from = absent (entity not found); to = "the text being moved"
+std::fs::rename, target present: ok; from = absent (entity not found); to = "the text being moved"
+renameat2 RENAME_NOREPLACE, target present: refused: entity already exists (os error Some(17)); from = "the text being moved"; to = "the text already there"
+hard_link then remove_file, target present: refused: entity already exists (os error Some(17)); from = "the text being moved"; to = "the text already there"
+hard_link alone, the second call never made: ok; from = "the text being moved"; to = "the text being moved"
+exit: 0
+rustc 1.98.0-nightly (57d06900f 2026-05-27), Linux 6.18, a filesystem statfs reports as ext2/ext3

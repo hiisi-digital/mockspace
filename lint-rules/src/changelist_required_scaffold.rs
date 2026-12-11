@@ -103,7 +103,7 @@ fn nothing_at_head(view: &View<'_>, workspace_root: &Path, file: &str) -> bool {
 /// changed file of its own and is judged on its own text.
 fn crate_is_nuked(view: &View<'_>, workspace_root: &Path, layout: &SrcLayout, file: &str) -> bool {
     lib_of(layout, file).is_some_and(|(src, lib)| {
-        staged_or_worktree(view, workspace_root, &lib, "staged").is_some_and(is_stub)
+        staged_or_worktree(view, workspace_root, &lib, crate::src_layout::Differs::Staged).is_some_and(is_stub)
             && nothing_else_left(view, workspace_root, &src, &lib)
     })
 }

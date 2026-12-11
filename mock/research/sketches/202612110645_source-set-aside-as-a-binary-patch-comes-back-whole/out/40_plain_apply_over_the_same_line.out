@@ -1,0 +1,4 @@
+$ git -C <sketch>/work/same-line-moved apply --check --binary mock/design_rounds/r_parked.1.patch
+error: patch failed: mock/crates/x/src/lib.rs:1
+error: mock/crates/x/src/lib.rs: patch does not apply
+exit: 1

@@ -15,6 +15,7 @@
 //! Severity: PUSH_GATE (warn on commit, warn on build, error on push).
 
 use crate::changelist_helpers::{self, ClKind, ClStatus, ParsedChangelist};
+use crate::shame_entry::has_entry_with_min_words;
 use crate::{Lint, LintContext, LintError, WorkspaceLint, type_scanner};
 
 const LINT_NAME: &str = "deprecation-comparison";
@@ -46,12 +47,10 @@ impl WorkspaceLint for DeprecationComparison {
         let design_rounds = workspace_root.join("design_rounds");
         let all_cls = changelist_helpers::find_changelists(view, &design_rounds);
 
-        let deprecated: Vec<&ParsedChangelist> = all_cls
+        if !all_cls
             .iter()
-            .filter(|cl| cl.status == ClStatus::Deprecated)
-            .collect();
-
-        if deprecated.is_empty() {
+            .any(|cl| cl.name().status().is_deprecated())
+        {
             return Vec::new();
         }
 
@@ -60,71 +59,107 @@ impl WorkspaceLint for DeprecationComparison {
         // active CL filename (`## 202604191900_changelist.doc.lock.md`)
         // or the generic header `## deprecation-comparison` waives the
         // error for the CL in question.
-        let shame_blobs: Vec<&str> = crates.iter().filter_map(|(_, ctx)| ctx.shame_doc()).collect();
+        let shame_blobs: Vec<&str> = crates
+            .iter()
+            .filter_map(|(_, ctx)| ctx.shame_doc())
+            .collect();
 
         let mut errors = Vec::new();
 
-        for dep_cl in &deprecated {
-            // Find the active (non-deprecated, non-locked) CL of the same kind.
-            // Also accept locked CLs: they should have had the comparison when active.
-            let active_cl = all_cls
+        for kind in [ClKind::Doc, ClKind::Src] {
+            // The live changelist of the kind answers; no live changelist, no violation.
+            let Some(live) = live_of_kind(&all_cls, kind) else {
+                continue;
+            };
+
+            // SHAME check: keyed by the live CL filename.
+            let live_filename = live.name().file_name();
+            if has_entry_with_min_words(&shame_blobs, &live_filename, 50) {
+                continue;
+            }
+
+            let Some(live_content) = view.text(design_rounds.join(&live_filename)) else {
+                continue;
+            };
+            // The texts of the deprecated changelists of the kind, in the order of their numbers.
+            let texts: Vec<(String, &str)> =
+                changelist_helpers::deprecated_in_order(&all_cls, kind)
+                    .into_iter()
+                    .filter_map(|cl| {
+                        let filename = cl.name().file_name();
+                        let text = view.text(design_rounds.join(&filename))?;
+                        Some((filename, text))
+                    })
+                    .collect();
+            let ordered: Vec<(&str, &str)> = texts
                 .iter()
-                .find(|cl| cl.kind == dep_cl.kind && cl.status != ClStatus::Deprecated);
+                .map(|(name, text)| (name.as_str(), *text))
+                .collect();
 
-            let active_cl = match active_cl {
-                Some(cl) => cl,
-                None => continue, // no active CL of same kind: not a violation
-            };
-
-            // SHAME check: keyed by active CL filename.
-            if shame_entry_with_min_words(&shame_blobs, &active_cl.filename, 50) {
-                continue;
-            }
-
-            // Read both files
-            let dep_path = design_rounds.join(&dep_cl.filename);
-            let active_path = design_rounds.join(&active_cl.filename);
-
-            let Some(dep_content) = view.text(&dep_path) else {
-                continue;
-            };
-            if !owes_a_comparison(&dep_content, active_cl.status) {
-                continue;
-            }
-            let Some(active_content) = view.text(&active_path) else {
-                continue;
-            };
-
-            errors.extend(check_comparison(
-                &dep_cl.filename,
-                &dep_content,
-                &active_cl.filename,
-                &active_content,
-                dep_cl.kind,
-            ));
+            errors.extend(errors_of_kind(kind, &ordered, &live_filename, live_content));
         }
 
         errors
     }
 }
 
-/// True if any of the SHAME blobs contains a `## <key>` entry with at
-/// least `min_words` of body text after the header and before the next
-/// `## ` header. Matches the SHAME format used by `undocumented_type` and
-/// `design_doc_source_mismatch`.
-fn shame_entry_with_min_words(shame_blobs: &[&str], key: &str, min_words: usize) -> bool {
-    let header = format!("## {key}");
-    for blob in shame_blobs {
-        if let Some(start) = blob.find(&header) {
-            let after = &blob[start + header.len() ..];
-            let end = after.find("\n## ").unwrap_or(after.len());
-            let body = after[.. end].trim();
-            if body.split_whitespace().count() >= min_words {
-                return true;
-            }
-        }
+/// The live changelist of a kind: the active one, or else the locked one.
+pub(crate) fn live_of_kind(cls: &[ParsedChangelist], kind: ClKind) -> Option<&ParsedChangelist> {
+    let of_status = |status: ClStatus| {
+        cls.iter()
+            .find(|cl| cl.name().kind() == kind && cl.name().status() == status)
+    };
+    of_status(ClStatus::Active).or_else(|| of_status(ClStatus::Locked))
+}
+
+/// The deprecated changelists of `kind` that no later one answered, given as `(file name, text)` in
+/// the order of their numbers and then their ids. One is answered once a changelist of its kind
+/// after it holds a comparison section passing the comparison check against it, and one that says
+/// nothing but a bare title owes nothing and answers nothing. Only frozen texts are read, so an
+/// answer, once given, holds.
+pub(crate) fn unanswered<'a>(
+    kind: ClKind,
+    ordered: &[(&'a str, &'a str)],
+) -> Vec<(&'a str, &'a str)> {
+    ordered
+        .iter()
+        .enumerate()
+        .filter(|(_, (_, text))| owes_a_comparison(text))
+        .filter(|(i, (name, text))| {
+            !ordered[i + 1 ..].iter().any(|(later_name, later_text)| {
+                check_comparison(name, text, later_name, later_text, kind).is_empty()
+            })
+        })
+        .map(|(_, pair)| *pair)
+        .collect()
+}
+
+/// What the live changelist of `kind` is refused for: its one comparison section must answer every
+/// deprecated changelist of the kind that no later one answered.
+pub(crate) fn errors_of_kind(
+    kind: ClKind,
+    ordered: &[(&str, &str)],
+    live_filename: &str,
+    live_content: &str,
+) -> Vec<LintError> {
+    let owed = unanswered(kind, ordered);
+    if owed.len() > 1 && find_comparison_section(live_content).is_none() {
+        let kind_label = if kind == ClKind::Doc { "doc" } else { "src" };
+        let names: Vec<String> = owed.iter().map(|(name, _)| format!("`{name}`")).collect();
+        return vec![LintError::push_error(
+            "workspace".to_string(),
+            0,
+            LINT_NAME,
+            format!(
+                "{kind_label} changelist `{live_filename}` replaces deprecated {} but is missing a \
+                 `## Comparison to deprecated changelist` section. One section answers every one of them.",
+                names.join(", "),
+            ),
+        )];
     }
-    false
+    owed.iter()
+        .flat_map(|(name, text)| check_comparison(name, text, live_filename, live_content, kind))
+        .collect()
 }
 
 /// Check that the active CL has a proper comparison section for the deprecated CL.
@@ -208,11 +243,10 @@ fn find_comparison_section(content: &str) -> Option<String> {
 
     for (i, line) in lines.iter().enumerate() {
         let trimmed = line.trim();
-        if trimmed.starts_with("## ")
-            && trimmed[3 ..]
-                .trim()
-                .to_lowercase()
-                .starts_with("comparison to deprecated changelist")
+        // The heading is the whole of the line: the name of the section as the lint asks for it, in
+        // any case, and nothing after it.
+        if let Some(title) = trimmed.strip_prefix("## ")
+            && title.trim().to_lowercase() == "comparison to deprecated changelist"
         {
             start = Some(i);
             break;
@@ -268,433 +302,15 @@ fn extract_h3_headers_lowercase(content: &str) -> Vec<String> {
 ///
 /// A deprecated changelist holding nothing but a bare title was a stub retired beside a changelist
 /// that was already the round's record, so it was replaced by nothing and has no headers or names to
-/// compare. That holds whatever the status of the changelist beside it, which `unlock` can reopen.
-pub(crate) fn owes_a_comparison(deprecated_text: &str, _replacement: ClStatus) -> bool {
+/// compare. That holds whatever the status of the changelist beside it, which `unlock` can withdraw.
+pub(crate) fn owes_a_comparison(deprecated_text: &str) -> bool {
     !crate::changelist_seal::is_bare_title(deprecated_text)
 }
 
 #[cfg(test)]
-mod tests {
-    #[test]
-    fn a_stub_retired_beside_a_lock_owes_no_comparison() {
-        use super::*;
-        assert!(!owes_a_comparison("# src changelist\n\n", ClStatus::Locked));
-    }
+#[path = "deprecation_comparison_check_tests.rs"]
+mod check_tests;
 
-    #[test]
-    fn a_deprecated_changelist_with_content_still_owes_one() {
-        use super::*;
-        assert!(owes_a_comparison("# src changelist: x\n\nreal\n", ClStatus::Locked));
-        assert!(
-            !owes_a_comparison("# src changelist\n\n", ClStatus::Active),
-            "the lock beside the stub may be reopened by `unlock`, and the stub is still no replaced draft"
-        );
-    }
-
-    use std::fs;
-
-
-    use super::*;
-
-    fn write_cl(dir: &std::path::Path, name: &str, content: &str) {
-        fs::write(dir.join(name), content).unwrap();
-    }
-
-    // -----------------------------------------------------------------------
-    // find_comparison_section tests
-    // -----------------------------------------------------------------------
-
-    #[test]
-    fn finds_comparison_section() {
-        let content = "\
-## Overview
-Some overview.
-
-## Comparison to deprecated changelist
-
-### Overview
-Changes here.
-
-## Next section
-";
-        let section = find_comparison_section(content).unwrap();
-        assert!(section.contains("### Overview"));
-        assert!(section.contains("Changes here."));
-        assert!(!section.contains("## Next section"));
-    }
-
-    #[test]
-    fn finds_comparison_section_case_insensitive() {
-        let content = "## comparison to Deprecated Changelist\nSome text.\n";
-        assert!(find_comparison_section(content).is_some());
-    }
-
-    #[test]
-    fn no_comparison_section() {
-        let content = "## Overview\nJust overview.\n";
-        assert!(find_comparison_section(content).is_none());
-    }
-
-    #[test]
-    fn comparison_section_at_end_of_file() {
-        let content = "\
-## Comparison to deprecated changelist
-
-### Types
-All types covered.
-";
-        let section = find_comparison_section(content).unwrap();
-        assert!(section.contains("### Types"));
-        assert!(section.contains("All types covered."));
-    }
-
-    // -----------------------------------------------------------------------
-    // extract_h2_headers tests
-    // -----------------------------------------------------------------------
-
-    #[test]
-    fn extracts_h2_headers() {
-        let content = "\
-## Overview
-text
-## Storage types
-text
-### Not this one
-## Final notes
-";
-        let headers = extract_h2_headers(content);
-        assert_eq!(headers, vec!["Overview", "Storage types", "Final notes"]);
-    }
-
-    // -----------------------------------------------------------------------
-    // extract_h3_headers_lowercase tests
-    // -----------------------------------------------------------------------
-
-    #[test]
-    fn extracts_h3_lowercase() {
-        let content = "\
-### Overview
-### Storage Types
-### final notes
-";
-        let headers = extract_h3_headers_lowercase(content);
-        assert_eq!(headers, vec!["overview", "storage types", "final notes"]);
-    }
-
-    // -----------------------------------------------------------------------
-    // check_comparison tests
-    // -----------------------------------------------------------------------
-
-    #[test]
-    fn passes_when_comparison_is_complete() {
-        let deprecated = "\
-## Overview
-Uses `StorageRecord` and `Behavior`.
-## Types
-The `Marker` type.
-";
-        let active = "\
-## Changes
-New approach.
-
-## Comparison to deprecated changelist
-
-### Overview
-Changed approach to `StorageRecord` and `Behavior`.
-
-### Types
-The `Marker` type was redesigned.
-";
-        let errors = check_comparison(
-            "old.deprecated.md",
-            deprecated,
-            "new.doc.md",
-            active,
-            ClKind::Doc,
-        );
-        assert!(
-            errors.is_empty(),
-            "expected no errors, got: {:?}",
-            errors.iter().map(|e| &e.message).collect::<Vec<_>>()
-        );
-    }
-
-    #[test]
-    fn fails_when_comparison_section_missing() {
-        let deprecated = "## Overview\nSome text.\n";
-        let active = "## Changes\nNew approach.\n";
-        let errors = check_comparison(
-            "old.deprecated.md",
-            deprecated,
-            "new.doc.md",
-            active,
-            ClKind::Doc,
-        );
-        assert_eq!(errors.len(), 1);
-        assert!(
-            errors[0]
-                .message
-                .contains("missing a `## Comparison to deprecated changelist`")
-        );
-    }
-
-    #[test]
-    fn fails_when_subheader_missing() {
-        let deprecated = "\
-## Overview
-Text.
-## Types
-More text.
-";
-        let active = "\
-## Comparison to deprecated changelist
-
-### Overview
-Covered.
-";
-        let errors = check_comparison(
-            "old.deprecated.md",
-            deprecated,
-            "new.doc.md",
-            active,
-            ClKind::Doc,
-        );
-        // Missing ### Types
-        assert!(errors.iter().any(|e| e.message.contains("### Types")));
-    }
-
-    #[test]
-    fn fails_when_type_name_missing() {
-        let deprecated = "\
-## Overview
-Uses `StorageRecord` and `Behavior`.
-";
-        let active = "\
-## Comparison to deprecated changelist
-
-### Overview
-Only mentions `StorageRecord`.
-";
-        let errors = check_comparison(
-            "old.deprecated.md",
-            deprecated,
-            "new.doc.md",
-            active,
-            ClKind::Doc,
-        );
-        assert!(errors.iter().any(|e| e.message.contains("`Behavior`")));
-    }
-
-    #[test]
-    fn subheader_matching_is_case_insensitive() {
-        let deprecated = "\
-## Storage Types
-Text about `Foo`.
-";
-        let active = "\
-## Comparison to deprecated changelist
-
-### storage types
-Mentions `Foo`.
-";
-        let errors = check_comparison(
-            "old.deprecated.md",
-            deprecated,
-            "new.doc.md",
-            active,
-            ClKind::Doc,
-        );
-        assert!(
-            errors.is_empty(),
-            "expected no errors, got: {:?}",
-            errors.iter().map(|e| &e.message).collect::<Vec<_>>()
-        );
-    }
-
-    #[test]
-    fn src_kind_label_in_messages() {
-        let deprecated = "## Overview\nText.\n";
-        let active = "## Changes\nNew.\n";
-        let errors = check_comparison(
-            "old.deprecated.md",
-            deprecated,
-            "new.src.md",
-            active,
-            ClKind::Src,
-        );
-        assert!(errors[0].message.starts_with("src changelist"));
-    }
-
-    // -----------------------------------------------------------------------
-    // Integration test with filesystem
-    // -----------------------------------------------------------------------
-
-    #[test]
-    fn integration_no_deprecated_no_errors() {
-        let tmp = mockspace_manifest::scratch::tempdir().unwrap();
-        let dr = tmp.path().join("design_rounds");
-        fs::create_dir_all(&dr).unwrap();
-        write_cl(
-            &dr,
-            "202603071430_changelist.doc.md",
-            "## Overview\nText.\n",
-        );
-
-        let cls = changelist_helpers::find_changelists(&crate::Reading::new(&dr).view(), &dr);
-        let deprecated: Vec<_> = cls
-            .iter()
-            .filter(|c| c.status == ClStatus::Deprecated)
-            .collect();
-        assert!(deprecated.is_empty());
-    }
-
-    #[test]
-    fn integration_deprecated_with_active_missing_comparison() {
-        let tmp = mockspace_manifest::scratch::tempdir().unwrap();
-        let dr = tmp.path().join("design_rounds");
-        fs::create_dir_all(&dr).unwrap();
-
-        write_cl(
-            &dr,
-            "202603071430_changelist.doc.deprecated.md",
-            "## Overview\nUses `StorageRecord`.\n",
-        );
-        write_cl(
-            &dr,
-            "202603081000_changelist.doc.md",
-            "## New approach\nDifferent design.\n",
-        );
-
-        let all_cls = changelist_helpers::find_changelists(&crate::Reading::new(&dr).view(), &dr);
-        let deprecated: Vec<&ParsedChangelist> = all_cls
-            .iter()
-            .filter(|cl| cl.status == ClStatus::Deprecated)
-            .collect();
-
-        assert_eq!(deprecated.len(), 1);
-
-        // Simulate the lint check
-        let dep_cl = deprecated[0];
-        let active_cl = all_cls
-            .iter()
-            .find(|cl| cl.kind == dep_cl.kind && cl.status != ClStatus::Deprecated)
-            .unwrap();
-
-        let dep_content = fs::read_to_string(dr.join(&dep_cl.filename)).unwrap();
-        let active_content = fs::read_to_string(dr.join(&active_cl.filename)).unwrap();
-
-        let errors = check_comparison(
-            &dep_cl.filename,
-            &dep_content,
-            &active_cl.filename,
-            &active_content,
-            dep_cl.kind,
-        );
-
-        assert!(!errors.is_empty());
-        assert!(
-            errors[0]
-                .message
-                .contains("Comparison to deprecated changelist")
-        );
-    }
-
-    #[test]
-    fn integration_deprecated_with_complete_comparison() {
-        let tmp = mockspace_manifest::scratch::tempdir().unwrap();
-        let dr = tmp.path().join("design_rounds");
-        fs::create_dir_all(&dr).unwrap();
-
-        write_cl(
-            &dr,
-            "202603071430_changelist.doc.deprecated.md",
-            "## Overview\nUses `StorageRecord`.\n## Types\n`Marker` type.\n",
-        );
-        write_cl(
-            &dr,
-            "202603081000_changelist.doc.md",
-            "\
-## New approach
-Different design.
-
-## Comparison to deprecated changelist
-
-### Overview
-`StorageRecord` redesigned.
-
-### Types
-`Marker` type kept.
-",
-        );
-
-        let all_cls = changelist_helpers::find_changelists(&crate::Reading::new(&dr).view(), &dr);
-        let dep_cl = all_cls
-            .iter()
-            .find(|cl| cl.status == ClStatus::Deprecated)
-            .unwrap();
-        let active_cl = all_cls
-            .iter()
-            .find(|cl| cl.kind == dep_cl.kind && cl.status != ClStatus::Deprecated)
-            .unwrap();
-
-        let dep_content = fs::read_to_string(dr.join(&dep_cl.filename)).unwrap();
-        let active_content = fs::read_to_string(dr.join(&active_cl.filename)).unwrap();
-
-        let errors = check_comparison(
-            &dep_cl.filename,
-            &dep_content,
-            &active_cl.filename,
-            &active_content,
-            dep_cl.kind,
-        );
-
-        assert!(
-            errors.is_empty(),
-            "expected no errors, got: {:?}",
-            errors.iter().map(|e| &e.message).collect::<Vec<_>>()
-        );
-    }
-
-    #[test]
-    fn integration_deprecated_without_active_no_error() {
-        let tmp = mockspace_manifest::scratch::tempdir().unwrap();
-        let dr = tmp.path().join("design_rounds");
-        fs::create_dir_all(&dr).unwrap();
-
-        // Only a deprecated CL, no active replacement
-        write_cl(
-            &dr,
-            "202603071430_changelist.doc.deprecated.md",
-            "## Overview\nOld stuff.\n",
-        );
-
-        let all_cls = changelist_helpers::find_changelists(&crate::Reading::new(&dr).view(), &dr);
-        let deprecated: Vec<_> = all_cls
-            .iter()
-            .filter(|cl| cl.status == ClStatus::Deprecated)
-            .collect();
-
-        assert_eq!(deprecated.len(), 1);
-
-        // No active CL of same kind means no violation
-        let active = all_cls
-            .iter()
-            .find(|cl| cl.kind == deprecated[0].kind && cl.status != ClStatus::Deprecated);
-        assert!(active.is_none());
-    }
-
-    #[test]
-    fn severity_is_push_gate() {
-        let deprecated = "## Overview\nText.\n";
-        let active = "## Changes\nNew.\n";
-        let errors = check_comparison(
-            "old.deprecated.md",
-            deprecated,
-            "new.doc.md",
-            active,
-            ClKind::Doc,
-        );
-        assert!(!errors.is_empty());
-        assert_eq!(errors[0].severity, crate::Severity::PUSH_GATE);
-    }
-}
+#[cfg(test)]
+#[path = "deprecation_comparison_tests.rs"]
+mod answered_tests;
