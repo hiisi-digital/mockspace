@@ -5,13 +5,43 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::error::StoreError;
 use crate::path::validate_path;
 
-/// Files to put (`Some(bytes)`) or remove (`None`), keyed by store path.
-/// A later call on the same path replaces an earlier one.
+/// What a guarded entry says of the file at its path: it holds exactly these bytes, or it is
+/// absent. The whole bytes are compared, since the edit was computed from the whole file and the
+/// store does not merge.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Guard {
+    Holds(Vec<u8>),
+    Absent,
+}
+
+/// How a guarded file is not as its guard says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Drift {
+    /// The file is there and holds other bytes.
+    Changed,
+    /// The guard says the file holds bytes and it is not there.
+    Gone,
+    /// The guard says the file is absent and it is there.
+    Appeared,
+}
+
+/// One path of an edit: the bytes to put or `None` to remove, whether a put is executable, and
+/// the guard where the entry has one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Entry {
+    bytes: Option<Vec<u8>>,
+    exec:  bool,
+    guard: Option<Guard>,
+}
+
+/// Files to put or remove, keyed by store path. A later unguarded call on a path replaces an
+/// earlier unguarded one; a guarded entry is the only entry of its path, and a path given twice
+/// where one of the two is guarded makes the edit invalid.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Edit {
-    files: BTreeMap<String, Option<Vec<u8>>>,
-    /// The puts that are executable (mode 100755); every other put is a plain file (100644).
-    exec:  BTreeSet<String>,
+    files: BTreeMap<String, Entry>,
+    /// The paths given twice where one of the entries is guarded.
+    twice: BTreeSet<String>,
 }
 
 impl Edit {
@@ -19,33 +49,88 @@ impl Edit {
         Self::default()
     }
 
-    /// Put `bytes` at `path`.
-    pub fn put(mut self, path: impl Into<String>, bytes: impl Into<Vec<u8>>) -> Self {
-        let path = path.into();
-        self.exec.remove(&path);
-        self.files.insert(path, Some(bytes.into()));
+    fn entry(mut self, path: String, entry: Entry) -> Self {
+        let guarded = |e: &Entry| e.guard.is_some();
+        if self
+            .files
+            .get(&path)
+            .is_some_and(|old| guarded(old) || guarded(&entry))
+        {
+            self.twice.insert(path.clone());
+        }
+        self.files.insert(path, entry);
         self
     }
 
+    /// Put `bytes` at `path`.
+    pub fn put(self, path: impl Into<String>, bytes: impl Into<Vec<u8>>) -> Self {
+        self.entry(path.into(), Entry {
+            bytes: Some(bytes.into()),
+            exec:  false,
+            guard: None,
+        })
+    }
+
     /// Put `bytes` at `path` as an executable file.
-    pub fn put_exec(mut self, path: impl Into<String>, bytes: impl Into<Vec<u8>>) -> Self {
-        let path = path.into();
-        self.exec.insert(path.clone());
-        self.files.insert(path, Some(bytes.into()));
-        self
+    pub fn put_exec(self, path: impl Into<String>, bytes: impl Into<Vec<u8>>) -> Self {
+        self.entry(path.into(), Entry {
+            bytes: Some(bytes.into()),
+            exec:  true,
+            guard: None,
+        })
+    }
+
+    /// Put `to` at `path`, where the file holds exactly `from`: the write is refused, naming the
+    /// path, where it holds other bytes or is gone.
+    pub fn replace(
+        self,
+        path: impl Into<String>,
+        from: impl Into<Vec<u8>>,
+        to: impl Into<Vec<u8>>,
+    ) -> Self {
+        self.entry(path.into(), Entry {
+            bytes: Some(to.into()),
+            exec:  false,
+            guard: Some(Guard::Holds(from.into())),
+        })
+    }
+
+    /// Put `bytes` at `path`, where there is no file: the write is refused, naming the path, where
+    /// one has appeared. The file is plain.
+    pub fn create(self, path: impl Into<String>, bytes: impl Into<Vec<u8>>) -> Self {
+        self.entry(path.into(), Entry {
+            bytes: Some(bytes.into()),
+            exec:  false,
+            guard: Some(Guard::Absent),
+        })
+    }
+
+    /// Remove the file at `path`, where it holds exactly `from`.
+    pub fn remove_holding(self, path: impl Into<String>, from: impl Into<Vec<u8>>) -> Self {
+        self.entry(path.into(), Entry {
+            bytes: None,
+            exec:  false,
+            guard: Some(Guard::Holds(from.into())),
+        })
+    }
+
+    /// The guard of the entry at `path`, none for an entry with no guard and for no entry.
+    pub fn guard(&self, path: &str) -> Option<&Guard> {
+        self.files.get(path).and_then(|e| e.guard.as_ref())
     }
 
     /// Whether the put at `path` is executable.
     pub fn is_exec(&self, path: &str) -> bool {
-        self.exec.contains(path)
+        self.files.get(path).is_some_and(|e| e.exec)
     }
 
     /// Remove the file at `path`. Removing a file that is not there is not an error.
-    pub fn remove(mut self, path: impl Into<String>) -> Self {
-        let path = path.into();
-        self.exec.remove(&path);
-        self.files.insert(path, None);
-        self
+    pub fn remove(self, path: impl Into<String>) -> Self {
+        self.entry(path.into(), Entry {
+            bytes: None,
+            exec:  false,
+            guard: None,
+        })
     }
 
     pub fn is_empty(&self) -> bool {
@@ -54,7 +139,9 @@ impl Edit {
 
     /// The entries in path order.
     pub fn entries(&self) -> impl Iterator<Item = (&str, Option<&[u8]>)> {
-        self.files.iter().map(|(p, b)| (p.as_str(), b.as_deref()))
+        self.files
+            .iter()
+            .map(|(p, e)| (p.as_str(), e.bytes.as_deref()))
     }
 
     /// Every path must be a valid store path, and no path may sit under
@@ -63,16 +150,25 @@ impl Edit {
         for path in self.files.keys() {
             validate_path(path)?;
         }
+        if let Some(path) = self.twice.iter().next() {
+            return Err(StoreError::InvalidPath {
+                path: path.clone(),
+                why:  "is given twice in one edit, and one of the entries is guarded",
+            });
+        }
+        let put = |path: &str| {
+            matches!(
+                self.files.get(path),
+                Some(Entry {
+                    bytes: Some(_),
+                    ..
+                })
+            )
+        };
         let paths: Vec<&String> = self.files.keys().collect();
         for (i, a) in paths.iter().enumerate() {
             for b in &paths[i + 1 ..] {
-                let a_is_put = matches!(self.files.get(a.as_str()), Some(Some(_)));
-                let b_is_put = matches!(self.files.get(b.as_str()), Some(Some(_)));
-                if a_is_put
-                    && b_is_put
-                    && b.starts_with(a.as_str())
-                    && b[a.len() ..].starts_with('/')
-                {
+                if put(a) && put(b) && b.starts_with(a.as_str()) && b[a.len() ..].starts_with('/') {
                     return Err(StoreError::InvalidPath {
                         path: (*b).clone(),
                         why:  "lies under another path of the same edit",
@@ -93,19 +189,27 @@ impl Edit {
         let puts: Vec<&str> = self
             .files
             .iter()
-            .filter(|(_, bytes)| bytes.is_some())
+            .filter(|(_, e)| e.bytes.is_some())
             .map(|(path, _)| path.as_str())
             .collect();
         let existing = base.files_about(&puts)?;
-        let removed = |p: &str| matches!(self.files.get(p), Some(None));
+        let removed = |p: &str| {
+            matches!(
+                self.files.get(p),
+                Some(Entry {
+                    bytes: None,
+                    ..
+                })
+            )
+        };
         let clash = |path: &str, why| {
             Err(StoreError::InvalidPath {
                 path: path.to_owned(),
                 why,
             })
         };
-        for (path, bytes) in &self.files {
-            if bytes.is_none() {
+        for (path, entry) in &self.files {
+            if entry.bytes.is_none() {
                 continue;
             }
             for (i, _) in path.match_indices('/') {
@@ -123,6 +227,33 @@ impl Edit {
                 return clash(path, "it is a directory holding files");
             }
         }
-        Ok(())
+        self.check_guards(base)
+    }
+
+    /// Each guard against the state the edit is written on, by the whole bytes the file holds
+    /// there. Every guarded path that does not hold is named, in path order, as changed, gone or
+    /// appeared.
+    pub(crate) fn check_guards(&self, base: &dyn crate::reader::Reader) -> Result<(), StoreError> {
+        let mut files = Vec::new();
+        for (path, entry) in &self.files {
+            let Some(guard) = &entry.guard else { continue };
+            let drift = match (guard, base.read(path)?) {
+                (Guard::Holds(want), Some(held)) if *want == held => None,
+                (Guard::Holds(_), Some(_)) => Some(Drift::Changed),
+                (Guard::Holds(_), None) => Some(Drift::Gone),
+                (Guard::Absent, None) => None,
+                (Guard::Absent, Some(_)) => Some(Drift::Appeared),
+            };
+            if let Some(drift) = drift {
+                files.push((path.clone(), drift));
+            }
+        }
+        if files.is_empty() {
+            Ok(())
+        } else {
+            Err(StoreError::Moved {
+                files,
+            })
+        }
     }
 }

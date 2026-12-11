@@ -51,7 +51,7 @@ pub mod test_support;
 mod vouched;
 
 pub use dir::DirStore;
-pub use edit::Edit;
+pub use edit::{Drift, Edit, Guard};
 pub use error::StoreError;
 pub use git::{Git, Out};
 pub use identity::Identity;
