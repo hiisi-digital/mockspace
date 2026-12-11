@@ -61,37 +61,50 @@ fn a_verb_is_driven_over_a_committed_repository_and_what_it_said_is_read() {
 
 // --- the phases the verbs land in ---------------------------------------------------------------
 
+/// An unlock of a round in `from`, made over `round` and giving `after`: the round reads TOPIC,
+/// no text is lost, and the verb says where it lands.
+fn an_unlock_lands_in_topic(from: &str, round: &[(&str, &str)], after: &[(&str, &str)]) {
+    let scratch = Scratch::new(round);
+    let texts = scratch.texts();
+    let run = scratch.drive(Verb::Unlock);
+    assert!(run.ok, "{from}: {}", run.said);
+    assert_eq!(
+        scratch.phase(),
+        Phase::Topic,
+        "{from}: the round reads TOPIC after an unlock"
+    );
+    assert_eq!(scratch.files(), expected(after), "{from}");
+    assert_eq!(scratch.texts(), texts, "{from}: no text is lost");
+    assert!(
+        run.said.contains(&format!("{from} → TOPIC")),
+        "{from}: the verb says where it lands: {}",
+        run.said
+    );
+}
+
+/// The doc lock is withdrawn, and the round is in TOPIC.
 #[test]
-fn unlock_from_draft_impl_and_closed_lands_in_the_phase_the_design_gives() {
-    let cases: [(&str, Vec<(&str, &str)>, Vec<(&str, &str)>); 3] = [
-        ("DRAFT", vec![(DOC_LOCK, "D\n")], vec![(DOC_DEP, "D\n")]),
-        ("IMPL", vec![(DOC_LOCK, "D\n"), (SRC, "S\n")], vec![
-            (DOC_DEP, "D\n"),
-            (SRC, "S\n"),
-        ]),
-        ("CLOSED", vec![(DOC_LOCK, "D\n"), (SRC_LOCK, "S\n")], vec![
-            (DOC_DEP, "D\n"),
-            (SRC_DEP, "S\n"),
-        ]),
-    ];
-    for (phase, round, after) in cases {
-        let scratch = Scratch::new(&round);
-        let texts = scratch.texts();
-        let run = scratch.drive(Verb::Unlock);
-        assert!(run.ok, "{phase}: {}", run.said);
-        assert_eq!(
-            scratch.phase(),
-            Phase::Topic,
-            "{phase}: the round reads TOPIC after an unlock"
-        );
-        assert_eq!(scratch.files(), expected(&after), "{phase}");
-        assert_eq!(scratch.texts(), texts, "{phase}: no text is lost");
-        assert!(
-            run.said.contains(&format!("{phase} → TOPIC")),
-            "{phase}: the verb says where it lands: {}",
-            run.said
-        );
-    }
+fn an_unlock_in_draft_deprecates_the_doc_lock_and_goes_to_topic() {
+    an_unlock_lands_in_topic("DRAFT", &[(DOC_LOCK, "D\n")], &[(DOC_DEP, "D\n")]);
+}
+
+/// An open src changelist is no part of the withdrawal: it stays active, beside the doc lock now
+/// deprecated, and the round reads TOPIC with the plan kept.
+#[test]
+fn an_unlock_in_impl_keeps_the_src_changelist_active() {
+    an_unlock_lands_in_topic("IMPL", &[(DOC_LOCK, "D\n"), (SRC, "S\n")], &[
+        (DOC_DEP, "D\n"),
+        (SRC, "S\n"),
+    ]);
+}
+
+/// Both locks are withdrawn, since the src lock says the source matches the design withdrawn.
+#[test]
+fn an_unlock_from_closed_deprecates_both_locks() {
+    an_unlock_lands_in_topic("CLOSED", &[(DOC_LOCK, "D\n"), (SRC_LOCK, "S\n")], &[
+        (DOC_DEP, "D\n"),
+        (SRC_DEP, "S\n"),
+    ]);
 }
 
 #[test]
