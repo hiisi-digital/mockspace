@@ -82,8 +82,4 @@ impl Reader for CommitReader {
             None => Ok(Some(std::collections::BTreeMap::new())),
         }
     }
-
-    fn confirm(&self, claims: &[(&crate::ids::Oid, &[u8])]) -> Result<Vec<bool>, StoreError> {
-        crate::vouched::confirm(&self.git, claims)
-    }
 }

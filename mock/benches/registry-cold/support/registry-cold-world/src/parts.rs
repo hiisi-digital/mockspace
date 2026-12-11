@@ -17,7 +17,6 @@ use mockspace_registry::{
     Origin,
     Registry,
     RegistryEnv,
-    RegistrySource,
     RegistryStores,
     Table,
     TextView,
@@ -81,15 +80,23 @@ pub fn close(reg: Registry<Gathering>) -> Registry<Closed> {
     reg.close()
 }
 
-/// The listing of every source with the id git's index vouches for it by: the files listed and the
-/// ids asked of git, as a load through an index asks them.
-pub fn sources(stores: &RegistryStores) -> Vec<RegistrySource> {
-    stores.sources().expect("the world's sources")
+/// The listing of every source of the registry, the listing a load begins with: each file of the
+/// stores found once, in the order the load reads them.
+pub fn sources(stores: &RegistryStores) -> Vec<String> {
+    stores.files().expect("the world's sources")
 }
 
-/// 1 where every file of the world is a source and each is vouched for by an id.
-pub fn whole_sources(w: &World, sources: &[RegistrySource]) -> u64 {
-    u64::from(sources.len() == w.files && sources.iter().all(|s| s.id.is_some()))
+/// 1 where every file of the world is a source, once, in the order the walk has always met them,
+/// and each is a table file.
+pub fn whole_sources(w: &World, sources: &[String]) -> u64 {
+    let mut sorted = sources.to_vec();
+    sorted.sort_by(|a, b| a.split('/').cmp(b.split('/')));
+    sorted.dedup();
+    u64::from(
+        sources.len() == w.files
+            && sorted == sources
+            && sources.iter().all(|s| s.ends_with(".toml")),
+    )
 }
 
 /// The view part: the text of every row, as the check and the citations read it.

@@ -8,7 +8,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use super::record::HEAD;
 use super::*;
 
-fn store(base: &Path, pack: &str) -> DiskVerdicts {
+pub(super) fn store(base: &Path, pack: &str) -> DiskVerdicts {
     DiskVerdicts::open_in(base, Path::new("/repo"), pack)
         .expect("a store opens in a writable directory")
 }
@@ -140,7 +140,7 @@ fn record_bytes(parts: &[&[u8]], value: &str) -> Vec<u8> {
     fs::read(pack_path(&s)).unwrap()
 }
 
-fn pack_path(s: &DiskVerdicts) -> PathBuf {
+pub(super) fn pack_path(s: &DiskVerdicts) -> PathBuf {
     s.current.clone()
 }
 

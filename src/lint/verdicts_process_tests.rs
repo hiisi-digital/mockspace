@@ -14,8 +14,15 @@ use super::*;
 /// The variable naming the role a started copy of this binary plays.
 const ROLE: &str = "MOCKSPACE_VERDICTS_TEST_ROLE";
 
-/// The full name of [`child`], which the started copy runs alone.
-const CHILD_TEST: &str = "lint::verdicts::process_tests::child";
+/// The full name of [`child`], which the started copy runs alone: this module's path without its
+/// crate's name, as the test binary names a test, wherever the module is compiled.
+fn child_test() -> String {
+    let path = module_path!();
+    format!(
+        "{}::child",
+        path.split_once("::").map_or(path, |(_, rest)| rest)
+    )
+}
 
 /// The value writer `w` saves under its `n`th key: two lines, so a record holds a newline.
 fn value_of(w: u8, n: u16) -> String {
@@ -47,7 +54,7 @@ fn pack_of(s: &DiskVerdicts) -> PathBuf {
 /// A copy of this binary in `role`, with `vars` set, its output kept.
 fn command(role: &str, base: &Path, vars: &[(&str, String)]) -> Command {
     let mut c = Command::new(std::env::current_exe().expect("the test binary"));
-    c.args([CHILD_TEST, "--exact", "--ignored", "--test-threads=1", "--nocapture"])
+    c.args([child_test().as_str(), "--exact", "--ignored", "--test-threads=1", "--nocapture"])
         .env(ROLE, role)
         .env("MOCKSPACE_VERDICTS_TEST_BASE", base)
         .stdout(Stdio::piped())

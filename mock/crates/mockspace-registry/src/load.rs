@@ -32,7 +32,7 @@ pub fn load_registry_from(
 
 /// The registry of `files`, each a path under the registry `root` and its bytes (`None` for a file
 /// that could not be read), gathered under the space's own origin and closed: what the writer reads
-/// back, each file carried and typed as the loader does a source it holds no entry of.
+/// back, each file carried and typed as the loader does a source.
 ///
 /// A row's place names its file joined to `root`, as a finding points at it.
 pub(crate) fn gathered(
@@ -69,13 +69,17 @@ fn namespace_names_in(text: &str, keys: &BTreeSet<&str>) -> BTreeSet<String> {
 /// name of a declared kind written in the text of a loaded row, where a reference to it would sit.
 /// An expression asking what refers to or rests on a row (`refsto`, `sourcesof`) can be answered
 /// by any row, so it loads all of them.
+///
+/// Every round of the fixed point loads through `keeper`, as [`load_registry_kept`] does, or from
+/// nothing where it is `None`.
 pub fn load_registry_for_expr_from(
     stores: &RegistryStores,
     kinds: &Kinds,
     expr: &str,
+    keeper: Option<&dyn IndexKeeper>,
 ) -> Result<Registry<Closed>, RegistryStoreError> {
     // one pass for every round of the fixed point: the sources listed once, each read at most once
-    let mut pass = crate::index::Pass::open(stores, None)?;
+    let mut pass = crate::index::Pass::open(stores, keeper)?;
     if expr.contains("refsto") || expr.contains("sourcesof") {
         return Ok(pass.load(kinds, None)?.0);
     }

@@ -1,6 +1,6 @@
-//! `registry-cold`, arm `index_part_sources`: the listing a load through an index begins with,
-//! every file of the registry listed and the id git's index vouches for it by asked, with no file
-//! read. The config is made in the untimed setup.
+//! `registry-cold`, arm `index_part_sources`: the listing a load through the index begins with,
+//! every file of the registry listed once, with no file read. The config is made in the untimed
+//! setup.
 
 use mockspace_bench_core::{FfiBenchCall, abi_hash, timed};
 use registry_cold_world::parts::{config, sources, whole_sources};
@@ -30,7 +30,7 @@ pub extern "C" fn bench_abi_hash() -> u64 {
     abi_hash()
 }
 
-/// One `u64`: 1 where every file of the world is a source and each has an id.
+/// One `u64`: 1 where the files listed are every file of the world, once each, in the walk's order.
 #[unsafe(no_mangle)]
 pub extern "C" fn bench_output_size(_n: usize) -> usize {
     core::mem::size_of::<u64>()

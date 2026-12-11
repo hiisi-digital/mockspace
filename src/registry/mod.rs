@@ -173,6 +173,18 @@ mod config_keys;
 pub(crate) mod engine_world;
 pub use config_keys::{ROOT_KEYS, config_unknown_keys, root_unknown_keys};
 #[cfg(test)]
+mod gate;
+#[cfg(test)]
+mod gate_tests;
+#[cfg(test)]
+mod gate_tie;
+#[cfg(test)]
+mod gate_tie_tests;
+mod keeper;
+#[cfg(test)]
+mod keeper_tests;
+pub(crate) use keeper::{links_for_run, load_for_run, query_for_run};
+#[cfg(test)]
 mod parity_tests;
 
 #[cfg(test)]

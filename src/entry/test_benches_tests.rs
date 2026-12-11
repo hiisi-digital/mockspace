@@ -56,5 +56,8 @@ mod inputs;
 #[path = "test_benches_lockfile_tests.rs"]
 mod lockfile;
 
+#[path = "test_benches_path_tests.rs"]
+mod path_files;
+
 #[path = "test_benches_scheme_tests.rs"]
 mod scheme;

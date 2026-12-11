@@ -100,6 +100,27 @@ fn a_mounted_directory_hides_what_the_tree_still_holds_under_its_name() {
 }
 
 #[test]
+fn the_files_of_the_stores_are_the_paths_of_their_listing_over_a_mount_and_a_directory() {
+    let w = World::new();
+    let cfg = w.env_of("a", true);
+    std::fs::create_dir_all(cfg.mock_dir.join("registry")).unwrap();
+    std::fs::write(cfg.mock_dir.join("registry/other.toml"), row("kept", "K")).unwrap();
+    let s = stores(&cfg);
+    RegistryWriter::new(&cfg, &s)
+        .write(&put("ticket/new.toml", &row("fresh", "F")), "m")
+        .unwrap();
+    let listed: Vec<String> = s
+        .listing()
+        .unwrap()
+        .sources
+        .into_iter()
+        .map(|l| l.path)
+        .collect();
+    assert_eq!(listed, ["other.toml", "ticket/new.toml"]);
+    assert_eq!(s.files().unwrap(), listed);
+}
+
+#[test]
 fn one_write_may_not_span_two_stores() {
     let w = World::new();
     let cfg = w.env_of("a", true);

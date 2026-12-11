@@ -9,8 +9,8 @@ publish = false
 workspace = "../../.."
 
 # Usable without the mockspace engine: a tool that keeps a registry depends on this crate, and
-# through it on nothing else of mockspace but the store it writes through, the names of a reference
-# and the seam of saved verdicts its index is kept through.
+# through it on nothing else of mockspace but the store it writes through and the names of a
+# reference.
 [dependencies]
 mockspace-store = { path = "../mockspace-store" }
 regex = { version = "1", default-features = false, features = ["std", "unicode-gencat"] }
@@ -24,10 +24,9 @@ renki-config = "=0.0.3-rc.1"
 notko = "=0.0.1"
 # The names of a reference, folded and read plain, as every mockspace crate reads them.
 mockspace-refnames = { path = "../mockspace-refnames" }
-# The seam a store of saved verdicts is plugged in by: the registry index is kept through it, by
-# whichever keeper the caller implements.
-mockspace-verdicts = { path = "../../../verdicts" }
 serde = { version = "1", features = ["derive"] }
+# The encoding of an entry of the index: the lowest decode of the three measured.
+postcard = { version = "1", features = ["use-std"] }
 toml_edit = { version = "0.22", features = ["serde"] }
 
 [dev-dependencies]

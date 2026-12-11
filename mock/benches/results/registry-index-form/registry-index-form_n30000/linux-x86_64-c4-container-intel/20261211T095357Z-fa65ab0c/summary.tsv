@@ -1,0 +1,10 @@
+# schema_v1	timestamp	git_commit	benchmark	variant	n	mode	median_ns	ci_lo_ns	ci_hi_ns
+1796983858	fa65ab0c	registry-index-form_n30000	decode_json	30000	warm	34149400.6	30337961.9	34587227
+1796983858	fa65ab0c	registry-index-form_n30000	decode_postcard	30000	warm	24782752.4	18860689.7	25432650
+1796983858	fa65ab0c	registry-index-form_n30000	decode_toml	30000	warm	326088371.9	311365621.4	372085300.2
+1796983858	fa65ab0c	registry-index-form_n30000	key_git_blob	30000	warm	8271099.4	8191250.1	8808461
+1796983858	fa65ab0c	registry-index-form_n30000	key_sha256	30000	warm	2818643.5	2719538.3	2864620.9
+1796983858	fa65ab0c	registry-index-form_n30000	key_stat	30000	warm	641091	534621.3	766158.3
+1796983858	fa65ab0c	registry-index-form_n30000	key_tree	30000	warm	2221262.6	1997634.3	2708569.6
+1796983858	fa65ab0c	registry-index-form_n30000	parse	30000	warm	80189947.6	77064137.9	83174861.3
+1796983858	fa65ab0c	registry-index-form_n30000	read	30000	warm	5022726.4	4543805.4	6897513.5

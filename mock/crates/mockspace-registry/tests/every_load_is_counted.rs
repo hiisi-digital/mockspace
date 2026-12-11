@@ -48,7 +48,7 @@ fn every_load_through_any_function_is_counted_once() {
     load_registry_kept(&stores, &kinds, None, None).unwrap();
     assert_eq!(loads(), 4, "load_registry_kept");
     // a query that runs to a fixed point over two rounds is one load
-    let reg = load_registry_for_expr_from(&stores, &kinds, "k0").unwrap();
+    let reg = load_registry_for_expr_from(&stores, &kinds, "k0", None).unwrap();
     assert_eq!(loads(), 5, "load_registry_for_expr_from");
     assert_eq!(mockspace_registry::TextView::of(&reg).len(), 2);
 }

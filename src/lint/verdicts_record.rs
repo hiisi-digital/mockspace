@@ -4,11 +4,14 @@
 //--------------------------------------------------------------------------------------------------
 
 //! One record of a packed verdict file: a magic, the key's and the value's lengths, a checksum of
-//! all of them, then the key and the value; and the reading of a file of them.
+//! all of them, then the key and the value; and the reading of a file of them. A key is text and a
+//! value is any bytes.
 
 use sha2::{Digest, Sha256};
 
-/// The bytes every record starts with. `0xff` is no byte of UTF-8, so no key or value holds it.
+/// The bytes every record starts with. A value may hold them, as it may hold any bytes: the
+/// recovery after a damaged record rests on the checksum, which a magic found inside a value does
+/// not satisfy, and not on the magic being absent from what a record holds.
 pub(super) const MAGIC: [u8; 4] = [0xFF, b'v', b'r', b'1'];
 
 /// A record's head: the magic, the key's and the value's lengths, and the checksum.
@@ -28,8 +31,13 @@ fn checksum(key: &[u8], value: &[u8]) -> [u8; 16] {
 }
 
 /// One record, or `None` for a key or value too long for its length field.
-pub(super) fn encode(key: &str, value: &str) -> Option<Vec<u8>> {
-    let (k, v) = (key.as_bytes(), value.as_bytes());
+pub(super) fn encode(key: &str, value: &[u8]) -> Option<Vec<u8>> {
+    encode_bytes(key.as_bytes(), value)
+}
+
+/// [`encode`] over a key of any bytes, which only a damaged file or a foreign writer makes: the
+/// reading refuses such a record.
+pub(super) fn encode_bytes(k: &[u8], v: &[u8]) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(HEAD + k.len() + v.len());
     out.extend_from_slice(&MAGIC);
     out.extend_from_slice(&u32::try_from(k.len()).ok()?.to_le_bytes());
@@ -40,8 +48,9 @@ pub(super) fn encode(key: &str, value: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// The record starting at `at`, and where it ends, when it is whole and its checksum holds.
-fn record_at(bytes: &[u8], at: usize) -> Option<(String, String, usize)> {
+/// The record starting at `at`, and where it ends, when it is whole and its checksum holds: its
+/// key where that is text, and its value.
+fn record_at(bytes: &[u8], at: usize) -> Option<(Option<String>, Vec<u8>, usize)> {
     let head = bytes.get(at .. at.checked_add(HEAD)?)?;
     let len = |r: std::ops::Range<usize>| {
         Some(u32::from_le_bytes(head.get(r)?.try_into().ok()?) as usize)
@@ -53,16 +62,14 @@ fn record_at(bytes: &[u8], at: usize) -> Option<(String, String, usize)> {
     if head[12 ..] != checksum(k, v) {
         return None;
     }
-    Some((
-        String::from_utf8(k.to_vec()).ok()?,
-        String::from_utf8(v.to_vec()).ok()?,
-        end,
-    ))
+    Some((String::from_utf8(k.to_vec()).ok(), v.to_vec(), end))
 }
 
-/// Every record of a packed file whose checksum holds, in order. Past one that does not, the
-/// reading goes on from the next magic.
-pub(super) fn parse(bytes: &[u8]) -> Vec<(String, String)> {
+/// Every record of a packed file whose checksum holds and whose key is text, in order. A whole
+/// record is stepped over by its lengths, whatever its key, so no magic inside its value is looked
+/// at; past one that is not whole, or whose checksum does not hold, the reading goes on from the
+/// next magic.
+pub(super) fn parse(bytes: &[u8]) -> Vec<(String, Vec<u8>)> {
     let next_magic = |from: usize| {
         bytes
             .get(from ..)
@@ -74,7 +81,7 @@ pub(super) fn parse(bytes: &[u8]) -> Vec<(String, String)> {
     while let Some(start) = next_magic(at) {
         match record_at(bytes, start) {
             Some((key, value, end)) => {
-                out.push((key, value));
+                out.extend(key.map(|key| (key, value)));
                 at = end;
             },
             None => at = start + 1,

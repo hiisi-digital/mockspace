@@ -3,15 +3,15 @@
   "flavour": "",
   "member": "mockspace-template",
   "green": {
-    "full": "3dfc8a820e28bdef294cd9d54b62b641d4411871a3189b7c11fc6b93192e3dd0",
+    "full": "48463a5d81bc84eb34c5505997931afe323b1746645869fee199bcf59db7c7d8",
     "own": {
       "mockspace-template": "54d5fbe51ed328d7408a79b62ee7507b7dcebef9100f88398706b86e0972e45d"
     }
   },
   "tests": {},
   "bins": {
-    "mockspace-template": "29d42d4cc102c03afa0cc979c41b2f23cdec2623d64aedbd19b44cead3b03c58",
-    "mockspace-template::agent_render": "115e4b9bdaa9bb8a8cb18599921a633ffa8a6a553e73b6cd1ac28d14e8df57b1",
-    "mockspace-template::smoke": "6215dd5850b2d497d0a1847203a66b8a843af7a5809ce1bb4233e89409c61884"
+    "mockspace-template": "1dd6e1f62a5a8db4ef1ea6cbaf141c98c98f19131b0f96128a1e8c6cb0a6688b",
+    "mockspace-template::agent_render": "2c8f2b51e5f8bb3d0b6a384419c13ce33924b408cafc8515892b645f512440cf",
+    "mockspace-template::smoke": "1ddc3d876a801f004ea137f58ef9e90103c2e5587dc2c8b39d44b0e4140a4bea"
   }
 }

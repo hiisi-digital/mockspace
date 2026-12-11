@@ -1,7 +1,7 @@
-//! `registry-cold`, arm `index_warm_open`: the check through a warm registry index with the store
-//! already open, as a run of the lints has it. The index is warmed and the store opened in the
-//! untimed setup, and the timed run is the load through it, closed and checked. The arm gives 1
-//! only where the load read no source and the check finds a planted fault in a registry of its own.
+//! `registry-cold`, arm `index_warm_open`: the same check through the warm index with the store
+//! already open, as a run that holds it has. The index is warmed and the store opened in the
+//! untimed setup; the timed run loads, closes and checks through it. The check must find a planted
+//! fault in a registry of its own.
 
 use mockspace_bench_core::{FfiBenchCall, abi_hash, timed};
 use registry_cold_world::parts::check_finds;
@@ -35,7 +35,7 @@ pub extern "C" fn bench_abi_hash() -> u64 {
     abi_hash()
 }
 
-/// One `u64`: 1 where the check gave every row, found nothing, read no source, and the planted
+/// One `u64`: 1 where the check gave every row, found nothing, carried no source, and the planted
 /// fault was found.
 #[unsafe(no_mangle)]
 pub extern "C" fn bench_output_size(_n: usize) -> usize {
