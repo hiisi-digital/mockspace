@@ -20,7 +20,7 @@
 
 use std::path::Path;
 
-use crate::changelist_helpers::{self, ClKind, ClStatus, ParsedChangelist, Phase};
+use crate::changelist_helpers::{self, ChangelistName, ClKind, ClStatus, ParsedChangelist, Phase};
 use crate::src_layout::run_git;
 use crate::{Lint, LintError, RepoContext, RepoLint, Severity};
 
@@ -100,7 +100,7 @@ fn check_changelist_edit(cl: &ParsedChangelist, phase: Phase) -> Option<String> 
                     .to_string(),
             )
         },
-        ClStatus::Deprecated => {
+        ClStatus::Deprecated(_) => {
             Some("cannot be modified: it is deprecated and frozen forever.".to_string())
         },
         ClStatus::Active => {
@@ -185,21 +185,10 @@ fn get_modified_in_design_rounds(
     files
 }
 
-/// The lifecycle status a changelist filename carries, paired with the
-/// stem the status suffix sits on.
-///
-/// `foo.doc.md` is `("foo.doc", Active)`, `foo.doc.lock.md` is
-/// `("foo.doc", Locked)`, `foo.doc.deprecated.md` is
-/// `("foo.doc", Deprecated)`.
-fn split_status(name: &str) -> Option<(&str, ClStatus)> {
-    let stem = name.strip_suffix(".md")?;
-    if let Some(base) = stem.strip_suffix(".lock") {
-        Some((base, ClStatus::Locked))
-    } else if let Some(base) = stem.strip_suffix(".deprecated") {
-        Some((base, ClStatus::Deprecated))
-    } else {
-        Some((stem, ClStatus::Active))
-    }
+/// The directory a path sits in, and the changelist name its last segment spells.
+fn split_dir(path: &str) -> Option<(&str, ChangelistName)> {
+    let (dir, file) = path.rsplit_once('/').unwrap_or(("", path));
+    Some((dir, ChangelistName::parse(file)?))
 }
 
 /// Whether renaming `old` to `new` is one of the lifecycle transitions the
@@ -209,30 +198,28 @@ fn split_status(name: &str) -> Option<(&str, ClStatus)> {
 /// the content untouched. Four transitions are reachable:
 ///
 /// - `lock` renames active to locked.
-/// - `deprecate` renames active to deprecated.
+/// - `deprecate` renames active to deprecated, under whatever number.
 /// - `unlock` renames locked back to active.
 /// - `unlock` followed by `deprecate` composes, in one staged diff, to locked
 ///   renamed straight to deprecated.
 ///
 /// Nothing leads out of deprecated: a deprecated changelist is frozen forever,
 /// so a rename that would resurrect one is a violation and not a transition.
-/// The stem must be identical either way, since a transition never renames the
-/// changelist itself.
+/// The directory, the round id and the kind must be identical either way, since
+/// a transition never renames the changelist itself.
 fn is_status_suffix_rename(old: &str, new: &str) -> bool {
-    let (Some((old_stem, old_status)), Some((new_stem, new_status))) =
-        (split_status(old), split_status(new))
-    else {
+    let (Some((old_dir, old)), Some((new_dir, new))) = (split_dir(old), split_dir(new)) else {
         return false;
     };
-    if old_stem != new_stem {
+    if old_dir != new_dir || old.id() != new.id() || old.kind() != new.kind() {
         return false;
     }
     matches!(
-        (old_status, new_status),
+        (old.status(), new.status()),
         (ClStatus::Active, ClStatus::Locked)
-            | (ClStatus::Active, ClStatus::Deprecated)
+            | (ClStatus::Active, ClStatus::Deprecated(_))
             | (ClStatus::Locked, ClStatus::Active)
-            | (ClStatus::Locked, ClStatus::Deprecated)
+            | (ClStatus::Locked, ClStatus::Deprecated(_))
     )
 }
 
@@ -345,20 +332,26 @@ mod tests {
     /// pass as a lifecycle move.
     #[test]
     fn every_status_transition_is_classified_for_both_kinds() {
-        const SUFFIXES: [&str; 3] = ["", ".lock", ".deprecated"];
+        // The deprecated changelists are every number a name spells: the first, with none, and
+        // two numbered ones. A transition into one is allowed whatever its number.
+        const SUFFIXES: [&str; 5] = ["", ".lock", ".deprecated", ".deprecated.2", ".deprecated.17"];
         // (old_index, new_index) -> allowed
-        const ALLOWED: [[bool; 3]; 3] = [
-            //  ->active  ->lock  ->deprecated
-            [false, true, true],   // from active
-            [true, false, true],   // from locked
-            [false, false, false], // from deprecated
+        const ALLOWED: [[bool; 5]; 5] = [
+            //  ->active  ->lock  ->deprecated x3
+            [false, true, true, true, true],     // from active
+            [true, false, true, true, true],     // from locked
+            [false, false, false, false, false], // from deprecated
+            [false, false, false, false, false], // from deprecated.2
+            [false, false, false, false, false], // from deprecated.17
         ];
 
         for kind in ["doc", "src"] {
             for (oi, old_suffix) in SUFFIXES.iter().enumerate() {
                 for (ni, new_suffix) in SUFFIXES.iter().enumerate() {
-                    let old = format!("design_rounds/foo.{kind}{old_suffix}.md");
-                    let new = format!("design_rounds/foo.{kind}{new_suffix}.md");
+                    let old =
+                        format!("design_rounds/202603071430_changelist.{kind}{old_suffix}.md");
+                    let new =
+                        format!("design_rounds/202603071430_changelist.{kind}{new_suffix}.md");
                     let mut out = Vec::new();
                     collect_non_additions(&format!("R100\t{old}\t{new}\n"), "staged", &mut out);
                     if ALLOWED[oi][ni] {
@@ -386,12 +379,36 @@ mod tests {
     fn stem_rename_with_status_change_is_reported() {
         let mut out = Vec::new();
         collect_non_additions(
-            "R100\tdesign_rounds/foo.doc.md\tdesign_rounds/bar.doc.lock.md\n",
+            "R100\tdesign_rounds/202603071430_changelist.doc.md\t\
+             design_rounds/202603071431_changelist.doc.lock.md\n",
             "staged",
             &mut out,
         );
         assert_eq!(out.len(), 1);
-        assert_eq!(out[0].0, "design_rounds/bar.doc.lock.md");
+        assert_eq!(
+            out[0].0,
+            "design_rounds/202603071431_changelist.doc.lock.md"
+        );
+    }
+
+    /// A rename that changes the kind, or moves the file to another directory, along with the
+    /// status is no transition either.
+    #[test]
+    fn kind_or_directory_rename_with_status_change_is_reported() {
+        for (old, new) in [
+            (
+                "design_rounds/202603071430_changelist.doc.md",
+                "design_rounds/202603071430_changelist.src.lock.md",
+            ),
+            (
+                "design_rounds/202603071430_changelist.doc.md",
+                "elsewhere/202603071430_changelist.doc.lock.md",
+            ),
+        ] {
+            let mut out = Vec::new();
+            collect_non_additions(&format!("R100\t{old}\t{new}\n"), "staged", &mut out);
+            assert_eq!(out.len(), 1, "{old} -> {new}");
+        }
     }
 
     /// Below full similarity the content changed, so it is an edit wearing a
@@ -400,12 +417,16 @@ mod tests {
     fn partial_similarity_rename_is_reported() {
         let mut out = Vec::new();
         collect_non_additions(
-            "R087\tdesign_rounds/foo.doc.md\tdesign_rounds/foo.doc.lock.md\n",
+            "R087\tdesign_rounds/202603071430_changelist.doc.md\t\
+             design_rounds/202603071430_changelist.doc.lock.md\n",
             "staged",
             &mut out,
         );
         assert_eq!(out.len(), 1);
-        assert_eq!(out[0].0, "design_rounds/foo.doc.lock.md");
+        assert_eq!(
+            out[0].0,
+            "design_rounds/202603071430_changelist.doc.lock.md"
+        );
     }
 
     /// The whole table of `check_changelist_edit`: both kinds of changelist, the three statuses and
@@ -414,17 +435,25 @@ mod tests {
     /// phase that is its own, DOC for a doc changelist and IMPL for a src changelist.
     #[test]
     fn the_immutability_lint_refuses_each_edit_by_phase_and_status() {
-        use super::{ClKind, ClStatus, ParsedChangelist, Phase, check_changelist_edit};
+        use super::{
+            ChangelistName,
+            ClKind,
+            ClStatus,
+            ParsedChangelist,
+            Phase,
+            check_changelist_edit,
+        };
+        use crate::changelist_helpers::DeprecationNo;
 
         let phases = [Phase::Topic, Phase::Doc, Phase::SrcPlan, Phase::Src, Phase::Done];
+        let numbered = ClStatus::Deprecated(DeprecationNo::new(3).unwrap());
         for kind in [ClKind::Doc, ClKind::Src] {
-            for status in [ClStatus::Active, ClStatus::Locked, ClStatus::Deprecated] {
+            for status in [ClStatus::Active, ClStatus::Locked, ClStatus::FIRST_DEPRECATED, numbered]
+            {
                 for phase in phases {
-                    let cl = ParsedChangelist {
-                        filename: "202612110755_changelist.x.md".to_string(),
-                        kind,
-                        status,
-                    };
+                    let cl = ParsedChangelist::from(
+                        ChangelistName::new("202612110755", kind, status).unwrap(),
+                    );
                     let cell = format!("{kind:?} {status:?} in {}", phase.label());
                     let verdict = check_changelist_edit(&cl, phase);
                     match (status, kind) {
@@ -435,7 +464,7 @@ mod tests {
                                 "{cell}: {said}"
                             );
                         },
-                        (ClStatus::Deprecated, _) => {
+                        (ClStatus::Deprecated(_), _) => {
                             let said = verdict.unwrap_or_else(|| panic!("{cell} is allowed"));
                             assert!(
                                 said.contains("it is deprecated and frozen forever"),

@@ -28,33 +28,26 @@ mod tests {
         assert_eq!(got, "202606072000-4", "walks past every taken name");
     }
 
+    /// A changelist's file name under another status, as a transition writes it.
+    fn rewrite_filename(name: &str, status: ClStatus) -> Option<String> {
+        ChangelistName::parse(name).map(|name| name.with_status(status).file_name())
+    }
+
     #[test]
     fn rewrite_new_format_doc_to_locked() {
-        let result = rewrite_filename(
-            "202603071430_changelist.doc.md",
-            ClKind::Doc,
-            ClStatus::Locked,
-        );
+        let result = rewrite_filename("202603071430_changelist.doc.md", ClStatus::Locked);
         assert_eq!(result.unwrap(), "202603071430_changelist.doc.lock.md");
     }
 
     #[test]
     fn rewrite_new_format_src_to_deprecated() {
-        let result = rewrite_filename(
-            "202603071430_changelist.src.md",
-            ClKind::Src,
-            ClStatus::Deprecated,
-        );
+        let result = rewrite_filename("202603071430_changelist.src.md", ClStatus::FIRST_DEPRECATED);
         assert_eq!(result.unwrap(), "202603071430_changelist.src.deprecated.md");
     }
 
     #[test]
     fn rewrite_locked_to_active() {
-        let result = rewrite_filename(
-            "202603071430_changelist.doc.lock.md",
-            ClKind::Doc,
-            ClStatus::Active,
-        );
+        let result = rewrite_filename("202603071430_changelist.doc.lock.md", ClStatus::Active);
         assert_eq!(result.unwrap(), "202603071430_changelist.doc.md");
     }
 
@@ -201,12 +194,8 @@ mod tests {
 
     #[test]
     fn rewrite_keeps_the_tag_of_a_tagged_changelist() {
-        // Mutant: `rewrite_filename` goes back to twelve digits.
-        let result = rewrite_filename(
-            "202610221529-kx3f_changelist.doc.md",
-            ClKind::Doc,
-            ClStatus::Locked,
-        );
+        // Mutant: `ChangelistName` goes back to twelve digits.
+        let result = rewrite_filename("202610221529-kx3f_changelist.doc.md", ClStatus::Locked);
         assert_eq!(result.unwrap(), "202610221529-kx3f_changelist.doc.lock.md");
     }
 
@@ -286,6 +275,9 @@ mod owed;
 
 #[cfg(test)]
 mod harness;
+
+#[cfg(test)]
+mod numbered;
 
 #[cfg(test)]
 mod reopen;

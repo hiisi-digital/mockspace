@@ -24,8 +24,11 @@ pub(crate) fn rename_cl(
     new_status: ClStatus,
 ) -> Result<RenameResult, String> {
     let old_path = dir.join(&cl.filename);
-    let new_name = rewrite_filename(&cl.filename, cl.kind, new_status)
-        .ok_or_else(|| format!("cannot compute new filename for {}", cl.filename))?;
+    let new_name = cl
+        .name()
+        .ok_or_else(|| format!("cannot compute new filename for {}", cl.filename))?
+        .with_status(new_status)
+        .file_name();
     let new_path = dir.join(&new_name);
 
     fs::rename(&old_path, &new_path)
@@ -36,24 +39,6 @@ pub(crate) fn rename_cl(
         new_path,
         new_name,
     })
-}
-
-/// Rewrite a changelist filename to use a different status suffix.
-pub(crate) fn rewrite_filename(name: &str, kind: ClKind, new_status: ClStatus) -> Option<String> {
-    let kind_str = match kind {
-        ClKind::Doc => "doc",
-        ClKind::Src => "src",
-    };
-    let status_suffix = match new_status {
-        ClStatus::Active => "md",
-        ClStatus::Locked => "lock.md",
-        ClStatus::Deprecated => "deprecated.md",
-    };
-
-    // Format: {round id}_changelist.{kind}.{status}.md
-    let (id, rest) = lint_rules::round_id::split_prefix(name)?;
-    rest.starts_with("_changelist.")
-        .then(|| format!("{id}_changelist.{kind_str}.{status_suffix}"))
 }
 
 // ---------------------------------------------------------------------------
@@ -99,16 +84,16 @@ pub(crate) fn legacy_to_new_filename(name: &str) -> Option<String> {
     if let Some(cl_pos) = rest.find("changelist") {
         // It's a changelist. Determine the status suffix.
         let after_cl = &rest[cl_pos + "changelist".len() ..];
-        let status_suffix = if after_cl.starts_with(".lock.md") {
-            "lock.md"
+        let status = if after_cl.starts_with(".lock.md") {
+            ClStatus::Locked
         } else if after_cl.starts_with(".deprecated.md") {
-            "deprecated.md"
+            ClStatus::FIRST_DEPRECATED
         } else if after_cl.starts_with(".md") {
-            "md"
+            ClStatus::Active
         } else {
             return None;
         };
-        return Some(format!("{timestamp}_changelist.doc.{status_suffix}"));
+        return ChangelistName::new(&timestamp, ClKind::Doc, status).map(|name| name.file_name());
     }
 
     // not a changelist, so what is left is a topic.

@@ -94,23 +94,20 @@ pub(crate) fn files_of_round(
     names: &[String],
     read: impl Fn(&str) -> Option<String>,
 ) -> RoundFiles {
-    let changelists: Vec<&String> = names
+    let changelists: Vec<(&String, ChangelistName)> = names
         .iter()
-        .filter(|n| changelist_helpers::parse_changelist(n).is_some())
+        .filter_map(|n| ChangelistName::parse(n).map(|name| (n, name)))
         .collect();
-    let ids: Vec<&str> = changelists
-        .iter()
-        .filter_map(|n| lint_rules::round_id::split_prefix(n).map(|(id, _)| id))
-        .collect();
+    let ids: Vec<&str> = changelists.iter().map(|(_, name)| name.id()).collect();
     let text: String = changelists
         .iter()
-        .filter_map(|n| read(n))
+        .filter_map(|(n, _)| read(n))
         .collect::<Vec<_>>()
         .join("\n");
 
     let (mut taken, mut left): (Vec<String>, Vec<String>) =
         names.iter().cloned().partition(|name| {
-            changelist_helpers::parse_changelist(name).is_some()
+            ChangelistName::parse(name).is_some()
                 || lint_rules::round_id::split_prefix(name)
                     .is_some_and(|(id, rest)| rest.starts_with('_') && ids.contains(&id))
                 || names_file(&text, name)
@@ -150,9 +147,7 @@ pub(crate) fn left_notice(left: &[String]) -> Option<String> {
     if left.is_empty() {
         return None;
     }
-    let mut out = String::from(
-        "left flat (no id of its changelists, named by none of them):",
-    );
+    let mut out = String::from("left flat (no id of its changelists, named by none of them):");
     for name in left {
         out.push_str(&format!("\n  {name}"));
     }
@@ -180,11 +175,7 @@ pub(crate) fn perform_archive(
     // would leave the file it was meant for flat.
     let unknown: Vec<&String> = take
         .iter()
-        .filter(|n| {
-            *n == "README.md"
-                || n.contains('/')
-                || !dr.join(n.as_str()).is_file()
-        })
+        .filter(|n| *n == "README.md" || n.contains('/') || !dr.join(n.as_str()).is_file())
         .collect();
     if !unknown.is_empty() {
         for name in unknown {
@@ -228,7 +219,7 @@ pub(crate) fn perform_archive(
     // before changelists told the files apart.
     let has_changelists = flat
         .iter()
-        .any(|name| changelist_helpers::parse_changelist(name).is_some());
+        .any(|name| ChangelistName::parse(name).is_some());
     let RoundFiles {
         taken,
         left,
@@ -268,7 +259,9 @@ pub(crate) fn perform_archive(
 
     let head_sha = git_head_sha(cfg);
     let today = chrono_date();
-    let close_at = minute_stamp().map(|m| format!("close_at: {m}\n")).unwrap_or_default();
+    let close_at = minute_stamp()
+        .map(|m| format!("close_at: {m}\n"))
+        .unwrap_or_default();
     let meta = format!(
         "round: {archive_dir_name}\nclosed: {head_sha}\nclose_date: {today}\n{close_at}{}\n",
         kind.meta_status_line(),
@@ -335,10 +328,8 @@ pub(crate) fn determine_round_name_from_dir(dr: &Path) -> Option<String> {
 /// Uses the timestamp prefix of the earliest changelist.
 pub(crate) fn determine_round_name(cls: &[ParsedChangelist]) -> String {
     // Prefer non-deprecated changelists for naming.
-    let relevant: Vec<&ParsedChangelist> = cls
-        .iter()
-        .filter(|cl| cl.status != ClStatus::Deprecated)
-        .collect();
+    let relevant: Vec<&ParsedChangelist> =
+        cls.iter().filter(|cl| !cl.status.is_deprecated()).collect();
 
     let source = if relevant.is_empty() { cls } else { &[] };
     let candidates: Vec<&str> = if !relevant.is_empty() {

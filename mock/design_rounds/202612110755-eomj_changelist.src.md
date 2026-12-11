@@ -3,7 +3,7 @@
 **Date:** 2026-12-11
 **Doc changelist:** `202612110755-eomj_changelist.doc.lock.md`
 
-The doc changelist's parts 0 to 6 are built in this half in that order, each part its own commits, each green alone and pushed before the next begins. A section below is written when its part lands and says of the tree only what is true of it at that commit. Part 0 has landed; parts 1 to 6 have not.
+The doc changelist's parts 0 to 6 are built in this half in that order, each part its own commits, each green alone and pushed before the next begins. A section below is written when its part lands and says of the tree only what is true of it at that commit. Parts 0 and 1 have landed; parts 2 to 6 have not.
 
 ## Where the tests run
 
@@ -44,3 +44,37 @@ Declares the two new test modules, `harness` and `reopen`.
 
 - The three tests of the lint crate pass on the tree, and each was shown failing under a mutant of the code it holds: `check_changelist_edit` refusing a doc changelist in DOC and not in CLOSED, `is_status_suffix_rename` admitting deprecated to active, and the parser reading `lock.md` as active.
 - The three tests of the engine that hold today's behaviour pass. The eight fault tests were run with `--ignored` on the engine as it is and each failed, on the assertion for its own fault: the overwritten text, the missing numbered name, the verb that went on over uncommitted source or an edit, the src changelist deprecated in IMPL.
+
+## Part 1: the name grammar and the phase table, read only
+
+Nothing is written under a number yet: every transition still deprecates under the first name, `deprecated.md`. What changes is how a name is read and how the phase is derived.
+
+### CHANGE: `lint-rules/src/changelist_helpers.rs`
+
+- `DeprecationNo`, which of its kind a deprecated changelist is: `FIRST` has no number in its name and `new(n)` for `n` of two and over is spelled `deprecated.<n>`.
+- `ClStatus::Deprecated` carries that number. `ClStatus::FIRST_DEPRECATED` is the first, `is_deprecated` asks for any, and `name_end_ere` gives the pattern a status ends a name with, the deprecated one taking every number its grammar allows.
+- `ChangelistName`, the one reader and writer of a changelist's name: `parse`, `new`, `with_status`, `file_name`. It refuses `deprecated.0`, `deprecated.1`, a leading zero, a sign, a non-digit, a second number and a number past `u32`. `ParsedChangelist` is made from it, and `parse_changelist` is its parse.
+- The phase rule is one declared table, `PHASE_TABLE`, over four `Facts` (an active doc, a locked doc, an active src, a locked src changelist) with `phase_of` evaluating it by the first row whose facts all hold. `current_phase` reads the facts of the round's changelists and asks it; a deprecated changelist, of any number, holds none.
+- `deprecated_in_order` lists the deprecated changelists of a kind by number, then by id.
+
+### CHANGE: `lint-rules/src/changelist_immutability.rs`, `changelist_seal.rs`, `deprecation_comparison.rs`
+
+The immutability lint's own split of a name's suffix is gone: a rename is a transition when `ChangelistName` reads both names with one directory, id and kind, and the statuses are active to locked, active to deprecated of any number, locked to active or locked to deprecated of any number. The other two read a deprecated status by `is_deprecated` and match `Deprecated(_)`. The table of the lint's transitions is otherwise as it was.
+
+### CHANGE: `src/design_round/files.rs`, `archive.rs`, `mod.rs`
+
+`rename_cl` writes the new name through `ChangelistName::with_status` and the suffix writer `rewrite_filename` is gone. The legacy converter writes its changelist name through `ChangelistName`. `close` and `archive` tell a changelist by `ChangelistName::parse`, so a numbered deprecated changelist is the round's like the first. Every call of `rename_cl` that deprecates passes `ClStatus::FIRST_DEPRECATED`.
+
+### CHANGE: `src/render_agent/guard_phase.rs`, created; `builtins.rs`
+
+The write guard's tracked-file queries, its table from the four facts to a phase, and its patterns for a frozen and an active changelist and for the stray check are written by the generator from `PHASE_TABLE` and `name_end_ere`. The guard keeps no table or pattern of its own. Its input is as it was, the tracked changelists. Its phase differs from what it read before wherever a src changelist is present without a locked doc changelist: the old table read a locked src changelist as CLOSED and an active one as IMPL whatever the doc changelist was, and the table now reads them as the round's other readers do (an active doc changelist beside an active src one is DOC, and a src changelist with no doc changelist is TOPIC).
+
+### Tests of part 1
+
+In the lint crate, `lint-rules/src/changelist_name_tests.rs`: `a_changelist_name_reads_back_as_written_for_every_kind_status_and_number`, `a_bare_deprecated_name_is_the_first_and_a_numbered_one_starts_at_two` (with `deprecated.0`, `deprecated.1`, `deprecated.01` and `deprecated.x` refused, and the others above), `the_phase_table_gives_each_combination_its_phase` (the table read against the rule written out by hand), `the_phase_reading_ignores_every_deprecated_number` and `a_round_with_several_bare_deprecated_names_of_different_ids_orders_them_by_id`. `every_status_transition_is_classified_for_both_kinds` takes the numbered deprecated names as targets and as sources.
+
+In the engine: `src/render_agent/write_guard_reopen_tests.rs` holds `the_phase_table_and_the_generated_guard_table_agree_over_every_combination` (the guard script run over the sixteen combinations tracked in a repository), `the_write_guard_treats_a_numbered_deprecated_changelist_as_frozen` and `the_guards_pattern_and_the_parser_read_every_name_alike`. `src/design_round/tests/numbered.rs` holds `close_takes_every_numbered_deprecated_changelist`, `rename_round_carries_numbered_deprecated_changelists` and `a_round_open_under_the_earlier_names_reads_the_same_phase_and_closes_as_before`.
+
+Each was shown failing under a mutant: the generated pattern for a deprecated number cut to one digit (the two guard tests over a name, not the table test), a table row weakened (`the_phase_table_gives_each_combination_its_phase`), a deprecated number of two and over counted as an active doc changelist (`the_phase_reading_ignores_every_deprecated_number`), `deprecated.1` read as a name (`a_bare_deprecated_name_is_the_first_and_a_numbered_one_starts_at_two`), and a parser that reads no number (the close, the rename and the pattern test). No test of part 0 turns green in this part and none loses its `ignore`.
+
+What the guard's table test holds is the table and not the input: over an untracked or a deleted changelist the guard and the engine can still give two phases.

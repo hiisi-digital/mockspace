@@ -51,6 +51,7 @@ const RENAMED_BUILTIN_RULES: &[(&str, &str)] = &[
 mod helpers;
 pub(crate) use helpers::*;
 mod builtins;
+mod guard_phase;
 mod message_guard;
 pub(crate) use message_guard::*;
 mod guide_hook;
@@ -85,6 +86,8 @@ mod unsubstituted_tests;
 mod write_guard_merge_tests;
 #[cfg(test)]
 mod write_guard_phase_tests;
+#[cfg(test)]
+mod write_guard_reopen_tests;
 #[cfg(test)]
 mod write_guard_untracked_tests;
 

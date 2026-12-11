@@ -142,7 +142,7 @@ fn closed_round_findings(
             ClStatus::Locked if says_nothing(view, &dir.join(&cl.filename)) => {
                 findings.push(empty_lock(&rel))
             },
-            ClStatus::Locked | ClStatus::Deprecated => {},
+            ClStatus::Locked | ClStatus::Deprecated(_) => {},
         }
     }
 }
@@ -219,7 +219,14 @@ use crate::round_id::is_round_dir;
 /// history.
 fn committed_files(view: &View<'_>, design_rounds: &Path) -> BTreeMap<String, BTreeSet<String>> {
     let mut by_round: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    let output = view.git_in(design_rounds, &["ls-tree", "-r", "--name-only", "HEAD", "--", "."]);
+    let output = view.git_in(design_rounds, &[
+        "ls-tree",
+        "-r",
+        "--name-only",
+        "HEAD",
+        "--",
+        ".",
+    ]);
     if !output.ok() {
         return by_round;
     }

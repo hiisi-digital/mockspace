@@ -48,7 +48,7 @@ impl WorkspaceLint for DeprecationComparison {
 
         let deprecated: Vec<&ParsedChangelist> = all_cls
             .iter()
-            .filter(|cl| cl.status == ClStatus::Deprecated)
+            .filter(|cl| cl.status.is_deprecated())
             .collect();
 
         if deprecated.is_empty() {
@@ -60,7 +60,10 @@ impl WorkspaceLint for DeprecationComparison {
         // active CL filename (`## 202604191900_changelist.doc.lock.md`)
         // or the generic header `## deprecation-comparison` waives the
         // error for the CL in question.
-        let shame_blobs: Vec<&str> = crates.iter().filter_map(|(_, ctx)| ctx.shame_doc()).collect();
+        let shame_blobs: Vec<&str> = crates
+            .iter()
+            .filter_map(|(_, ctx)| ctx.shame_doc())
+            .collect();
 
         let mut errors = Vec::new();
 
@@ -69,7 +72,7 @@ impl WorkspaceLint for DeprecationComparison {
             // Also accept locked CLs: they should have had the comparison when active.
             let active_cl = all_cls
                 .iter()
-                .find(|cl| cl.kind == dep_cl.kind && cl.status != ClStatus::Deprecated);
+                .find(|cl| cl.kind == dep_cl.kind && !cl.status.is_deprecated());
 
             let active_cl = match active_cl {
                 Some(cl) => cl,
@@ -88,7 +91,7 @@ impl WorkspaceLint for DeprecationComparison {
             let Some(dep_content) = view.text(&dep_path) else {
                 continue;
             };
-            if !owes_a_comparison(&dep_content, active_cl.status) {
+            if !owes_a_comparison(dep_content, active_cl.status) {
                 continue;
             }
             let Some(active_content) = view.text(&active_path) else {
@@ -97,9 +100,9 @@ impl WorkspaceLint for DeprecationComparison {
 
             errors.extend(check_comparison(
                 &dep_cl.filename,
-                &dep_content,
+                dep_content,
                 &active_cl.filename,
-                &active_content,
+                active_content,
                 dep_cl.kind,
             ));
         }
@@ -284,7 +287,10 @@ mod tests {
     #[test]
     fn a_deprecated_changelist_with_content_still_owes_one() {
         use super::*;
-        assert!(owes_a_comparison("# src changelist: x\n\nreal\n", ClStatus::Locked));
+        assert!(owes_a_comparison(
+            "# src changelist: x\n\nreal\n",
+            ClStatus::Locked
+        ));
         assert!(
             !owes_a_comparison("# src changelist\n\n", ClStatus::Active),
             "the lock beside the stub may be reopened by `unlock`, and the stub is still no replaced draft"
@@ -292,7 +298,6 @@ mod tests {
     }
 
     use std::fs;
-
 
     use super::*;
 
@@ -541,10 +546,7 @@ Mentions `Foo`.
         );
 
         let cls = changelist_helpers::find_changelists(&crate::Reading::new(&dr).view(), &dr);
-        let deprecated: Vec<_> = cls
-            .iter()
-            .filter(|c| c.status == ClStatus::Deprecated)
-            .collect();
+        let deprecated: Vec<_> = cls.iter().filter(|c| c.status.is_deprecated()).collect();
         assert!(deprecated.is_empty());
     }
 
@@ -568,7 +570,7 @@ Mentions `Foo`.
         let all_cls = changelist_helpers::find_changelists(&crate::Reading::new(&dr).view(), &dr);
         let deprecated: Vec<&ParsedChangelist> = all_cls
             .iter()
-            .filter(|cl| cl.status == ClStatus::Deprecated)
+            .filter(|cl| cl.status.is_deprecated())
             .collect();
 
         assert_eq!(deprecated.len(), 1);
@@ -577,7 +579,7 @@ Mentions `Foo`.
         let dep_cl = deprecated[0];
         let active_cl = all_cls
             .iter()
-            .find(|cl| cl.kind == dep_cl.kind && cl.status != ClStatus::Deprecated)
+            .find(|cl| cl.kind == dep_cl.kind && !cl.status.is_deprecated())
             .unwrap();
 
         let dep_content = fs::read_to_string(dr.join(&dep_cl.filename)).unwrap();
@@ -628,13 +630,10 @@ Different design.
         );
 
         let all_cls = changelist_helpers::find_changelists(&crate::Reading::new(&dr).view(), &dr);
-        let dep_cl = all_cls
-            .iter()
-            .find(|cl| cl.status == ClStatus::Deprecated)
-            .unwrap();
+        let dep_cl = all_cls.iter().find(|cl| cl.status.is_deprecated()).unwrap();
         let active_cl = all_cls
             .iter()
-            .find(|cl| cl.kind == dep_cl.kind && cl.status != ClStatus::Deprecated)
+            .find(|cl| cl.kind == dep_cl.kind && !cl.status.is_deprecated())
             .unwrap();
 
         let dep_content = fs::read_to_string(dr.join(&dep_cl.filename)).unwrap();
@@ -671,7 +670,7 @@ Different design.
         let all_cls = changelist_helpers::find_changelists(&crate::Reading::new(&dr).view(), &dr);
         let deprecated: Vec<_> = all_cls
             .iter()
-            .filter(|cl| cl.status == ClStatus::Deprecated)
+            .filter(|cl| cl.status.is_deprecated())
             .collect();
 
         assert_eq!(deprecated.len(), 1);
@@ -679,7 +678,7 @@ Different design.
         // No active CL of same kind means no violation
         let active = all_cls
             .iter()
-            .find(|cl| cl.kind == deprecated[0].kind && cl.status != ClStatus::Deprecated);
+            .find(|cl| cl.kind == deprecated[0].kind && !cl.status.is_deprecated());
         assert!(active.is_none());
     }
 

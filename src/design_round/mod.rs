@@ -18,7 +18,14 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 use mockspace_lint_rules as lint_rules;
-use mockspace_lint_rules::changelist_helpers::{self, ClKind, ClStatus, ParsedChangelist, Phase};
+use mockspace_lint_rules::changelist_helpers::{
+    self,
+    ChangelistName,
+    ClKind,
+    ClStatus,
+    ParsedChangelist,
+    Phase,
+};
 
 use crate::config::Config;
 
@@ -56,7 +63,7 @@ pub struct SubcmdOpts {
 /// the lock without running a hook, so the lint would only ever see the lock
 /// once it is history, where it no longer reads it.
 fn refuse_an_empty_lock(dr: &Path, cl: &ParsedChangelist) -> Option<ExitCode> {
-    if !lint_rules::says_nothing(&reading_of(&dr).view(), &dr.join(&cl.filename)) {
+    if !lint_rules::says_nothing(&reading_of(dr).view(), &dr.join(&cl.filename)) {
         return None;
     }
     eprintln!("error: {} holds nothing but a bare title", cl.filename);
@@ -70,7 +77,14 @@ fn refuse_an_empty_lock(dr: &Path, cl: &ParsedChangelist) -> Option<ExitCode> {
 /// second doc changelist, for want of one commit made first.
 fn refuse_uncommitted_templates(cfg: &Config) -> Option<ExitCode> {
     let pending = match crate::data_refs::ref_files(cfg) {
-        Ok(refs) => lint_rules::pending_doc_templates(&reading_of(&cfg.mock_dir).view(), &cfg.mock_dir, &cfg.src_dirs, &refs),
+        Ok(refs) => {
+            lint_rules::pending_doc_templates(
+                &reading_of(&cfg.mock_dir).view(),
+                &cfg.mock_dir,
+                &cfg.src_dirs,
+                &refs,
+            )
+        },
         Err(why) => {
             eprintln!("error: {why}");
             return Some(ExitCode::FAILURE);
@@ -200,14 +214,18 @@ pub fn cmd_deprecate(cfg: &Config, opts: &SubcmdOpts) -> ExitCode {
                 cl.filename
             );
         }
-        eprintln!("  it may be this round's work and the lock an earlier round's, so it is not retired unread");
-        eprintln!("  read both; `cargo mock unlock` reopens the round, or `git rm` the one that is not this round's");
+        eprintln!(
+            "  it may be this round's work and the lock an earlier round's, so it is not retired unread"
+        );
+        eprintln!(
+            "  read both; `cargo mock unlock` reopens the round, or `git rm` the one that is not this round's"
+        );
         return ExitCode::FAILURE;
     }
     if !strays.is_empty() {
         let mut touched = Vec::new();
         for cl in &strays {
-            match rename_cl(&dr, cl, ClStatus::Deprecated) {
+            match rename_cl(&dr, cl, ClStatus::FIRST_DEPRECATED) {
                 Ok(r) => {
                     eprintln!(
                         "deprecated {} changelist beside a locked one: {} → {}",
@@ -245,7 +263,7 @@ pub fn cmd_deprecate(cfg: &Config, opts: &SubcmdOpts) -> ExitCode {
                     return ExitCode::FAILURE;
                 },
             };
-            match rename_cl(&dr, &cl, ClStatus::Deprecated) {
+            match rename_cl(&dr, &cl, ClStatus::FIRST_DEPRECATED) {
                 Ok(r) => {
                     eprintln!(
                         "deprecated doc changelist: {} → {}",
@@ -282,7 +300,7 @@ pub fn cmd_deprecate(cfg: &Config, opts: &SubcmdOpts) -> ExitCode {
             let mut touched = Vec::new();
 
             // Step 1: deprecate the src CL
-            match rename_cl(&dr, &cl, ClStatus::Deprecated) {
+            match rename_cl(&dr, &cl, ClStatus::FIRST_DEPRECATED) {
                 Ok(r) => {
                     eprintln!(
                         "deprecated src changelist: {} → {}",
@@ -299,7 +317,9 @@ pub fn cmd_deprecate(cfg: &Config, opts: &SubcmdOpts) -> ExitCode {
             }
 
             // Step 2: unlock the doc CL (DRAFT is a useless intermediate state)
-            if let Some(doc_cl) = changelist_helpers::find_locked_doc_cl(&reading_of(&dr).view(), &dr) {
+            if let Some(doc_cl) =
+                changelist_helpers::find_locked_doc_cl(&reading_of(&dr).view(), &dr)
+            {
                 match rename_cl(&dr, &doc_cl, ClStatus::Active) {
                     Ok(r) => {
                         eprintln!(
@@ -369,7 +389,7 @@ pub fn cmd_unlock(cfg: &Config, opts: &SubcmdOpts) -> ExitCode {
 
     // Step 1: deprecate active or locked src CL if it exists.
     if let Some(src_cl) = changelist_helpers::find_active_src_cl(&reading_of(&dr).view(), &dr) {
-        match rename_cl(&dr, &src_cl, ClStatus::Deprecated) {
+        match rename_cl(&dr, &src_cl, ClStatus::FIRST_DEPRECATED) {
             Ok(r) => {
                 eprintln!("  deprecated src CL: {} → {}", src_cl.filename, r.new_name);
                 say_what_the_replacement_owes(&r.new_path);
@@ -383,7 +403,7 @@ pub fn cmd_unlock(cfg: &Config, opts: &SubcmdOpts) -> ExitCode {
         }
     }
     if let Some(src_cl) = changelist_helpers::find_locked_src_cl(&reading_of(&dr).view(), &dr) {
-        match rename_cl(&dr, &src_cl, ClStatus::Deprecated) {
+        match rename_cl(&dr, &src_cl, ClStatus::FIRST_DEPRECATED) {
             Ok(r) => {
                 eprintln!("  deprecated src CL: {} → {}", src_cl.filename, r.new_name);
                 say_what_the_replacement_owes(&r.new_path);
@@ -467,12 +487,7 @@ pub fn cmd_close_taking(cfg: &Config, opts: &SubcmdOpts, take: &[String]) -> Exi
 
 /// Moves the flat files `take` names into the newest closed round of `dr`, the one with a `.meta`
 /// and the greatest id. The files stay as written, so what a round's `.meta` records is unchanged.
-fn adopt_into_last_round(
-    cfg: &Config,
-    opts: &SubcmdOpts,
-    dr: &Path,
-    take: &[String],
-) -> ExitCode {
+fn adopt_into_last_round(cfg: &Config, opts: &SubcmdOpts, dr: &Path, take: &[String]) -> ExitCode {
     let unknown: Vec<&String> = take
         .iter()
         .filter(|n| *n == "README.md" || n.contains('/') || !dr.join(n.as_str()).is_file())
@@ -529,12 +544,17 @@ fn adopt_into_last_round(
     let mut refused = false;
     for name in &names {
         if dr.join(&round).join(name.as_str()).exists() {
-            eprintln!("error: --take {name}: {round}/ already holds a file of that name, and a closed round's file is not overwritten");
+            eprintln!(
+                "error: --take {name}: {round}/ already holds a file of that name, and a closed round's file is not overwritten"
+            );
             refused = true;
         }
-        let stamped = lint_rules::round_id::split_prefix(name).map(|(id, _)| id[..id.len().min(width)].to_string());
+        let stamped = lint_rules::round_id::split_prefix(name)
+            .map(|(id, _)| id[.. id.len().min(width)].to_string());
         if stamped.is_none() {
-            eprintln!("error: --take {name}: no round id leads the name, so there is no telling whose it is; only a stamped flat file is taken");
+            eprintln!(
+                "error: --take {name}: no round id leads the name, so there is no telling whose it is; only a stamped flat file is taken"
+            );
             refused = true;
         }
         if let Some(at) = stamped
@@ -542,7 +562,9 @@ fn adopt_into_last_round(
             && at > closed_on
         {
             let when = if closed_at.is_some() { "the minute" } else { "the day" };
-            eprintln!("error: --take {name}: stamped after {when} {round} closed ({closed_on}), so it is the next round's and stays flat");
+            eprintln!(
+                "error: --take {name}: stamped after {when} {round} closed ({closed_on}), so it is the next round's and stays flat"
+            );
             refused = true;
         }
     }
@@ -561,7 +583,12 @@ fn adopt_into_last_round(
         touched.push(to);
     }
     eprintln!("moved {} files to {round}/", names.len());
-    commit_or_suggest(cfg, opts, &touched, &format!("chore: file topics under round {round}"));
+    commit_or_suggest(
+        cfg,
+        opts,
+        &touched,
+        &format!("chore: file topics under round {round}"),
+    );
     ExitCode::SUCCESS
 }
 
@@ -607,7 +634,8 @@ pub fn cmd_archive(cfg: &Config, opts: &SubcmdOpts) -> ExitCode {
 /// taken is a refusal, since renaming over it would lose one of the two.
 pub fn legacy_renames(cfg: &Config) -> Result<Vec<(String, String)>, String> {
     let dr = design_rounds_dir(cfg);
-    let entries = fs::read_dir(&dr).map_err(|e| format!("no design_rounds/ at {}: {e}", dr.display()))?;
+    let entries =
+        fs::read_dir(&dr).map_err(|e| format!("no design_rounds/ at {}: {e}", dr.display()))?;
     let lead = dr
         .strip_prefix(&cfg.repo_root)
         .map(|rel| rel.to_string_lossy().replace('\\', "/"))
@@ -625,11 +653,15 @@ pub fn legacy_renames(cfg: &Config) -> Result<Vec<(String, String)>, String> {
             continue;
         };
         if dr.join(&new_name).exists() {
-            return Err(format!("{lead}/{name} would be renamed to {new_name}, which exists"));
+            return Err(format!(
+                "{lead}/{name} would be renamed to {new_name}, which exists"
+            ));
         }
         let to = format!("{lead}/{new_name}");
         if let Some((other, _)) = out.iter().find(|(_, taken)| *taken == to) {
-            return Err(format!("{other} and {lead}/{name} would both be renamed to {new_name}"));
+            return Err(format!(
+                "{other} and {lead}/{name} would both be renamed to {new_name}"
+            ));
         }
         out.push((format!("{lead}/{name}"), format!("{lead}/{new_name}")));
     }
