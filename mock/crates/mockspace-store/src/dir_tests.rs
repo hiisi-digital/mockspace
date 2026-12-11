@@ -252,6 +252,14 @@ struct Run {
     store: DirStore,
 }
 
+/// The copies the writes kept of the files under the root are of no use once the test ends, and the
+/// matrices make thousands of runs: they are taken out with the run.
+impl Drop for Run {
+    fn drop(&mut self) {
+        let _ = crate::kept::forget_below(&self.root);
+    }
+}
+
 fn fresh(kinds: &[Kind]) -> Run {
     let keep = mockspace_manifest::scratch::tempdir().unwrap();
     let root = keep.path().join("data");
@@ -426,6 +434,30 @@ fn a_file_changed_between_the_stage_and_the_rename_is_refused() {
     assert_eq!(after.get("a"), Some(&Node::File(b"a1".to_vec(), 0o644)));
     assert_eq!(after.get("r"), Some(&Node::File(b"r1".to_vec(), 0o755)));
     assert_eq!(after.get("c/new"), Some(&Node::File(b"n1".to_vec(), 0o644)));
+}
+
+// Mutation: leave the copies a write kept where they are when the run ends, as the matrices did,
+// which filled the disk of the machine with copies nobody reads.
+#[test]
+fn a_run_leaves_no_copy_behind_once_it_ends() {
+    let root = {
+        let run = fresh(&[Kind::Put, Kind::RemoveFile]);
+        clean(
+            &run.store,
+            &edit_of(&[Kind::Put, Kind::RemoveFile], &run.root),
+        );
+        assert_eq!(
+            crate::kept::copies_below(&run.root).unwrap().len(),
+            2,
+            "the control: the write kept a copy of the file it wrote over and of the one it removed"
+        );
+        run.root.clone()
+    };
+    assert_eq!(
+        crate::kept::copies_below(&root).unwrap(),
+        Vec::<PathBuf>::new(),
+        "copies were left behind"
+    );
 }
 
 // Mutation: write each file as its step comes, in place of staging every file first; or stage each
