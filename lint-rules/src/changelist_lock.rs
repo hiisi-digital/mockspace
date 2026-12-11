@@ -128,9 +128,9 @@ impl RepoLint for ChangelistLock {
 /// locked, the source once the src changelist is.
 pub(crate) struct Frozen {
     /// Doc templates that differ from `HEAD`, each with how.
-    pub(crate) docs:    Vec<(String, String)>,
+    pub(crate) docs:    Vec<(String, src_layout::Differs)>,
     /// Source files that differ from `HEAD`, each with how.
-    pub(crate) sources: Vec<(String, String)>,
+    pub(crate) sources: Vec<(String, src_layout::Differs)>,
 }
 
 /// What the lint refuses with the round in `phase`. The lint asks it with the phase the round is
@@ -174,7 +174,7 @@ fn get_modified_crate_files(
     layout: &SrcLayout,
     refs: &src_layout::RefFiles,
     docs: bool,
-) -> Vec<(String, String)> {
+) -> Vec<(String, src_layout::Differs)> {
     src_layout::changed_files(view, workspace_root, layout, refs, |f| {
         if docs { is_locked_doc(layout, f) } else { is_source(layout, f) }
     })

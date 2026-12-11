@@ -67,6 +67,12 @@ fn a_renaming_verb_refuses_a_staged_source_file_the_phase_it_leads_to_refuses() 
             "{verb:?}: the refusal names the file and the phase: {}",
             run.said
         );
+        assert!(
+            run.said.contains("source of a plan that goes on is committed")
+                && !run.said.contains("template"),
+            "{verb:?}: a source file is given the advice for source and none for templates: {}",
+            run.said
+        );
     }
     // A lock that leaves no src changelist leads to DRAFT, which refuses source as well.
     let scratch = Scratch::new(&[(DOC, "# doc changelist: x\n")]);

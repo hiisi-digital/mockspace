@@ -13,7 +13,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::changelist_helpers::{ChangelistName, Phase};
-use crate::src_layout::{self, RefFiles, SrcLayout};
+use crate::src_layout::{self, Differs, RefFiles, SrcLayout};
 use crate::{View, changelist_doc_gate, changelist_lock, changelist_required};
 
 /// The design-round gate that refuses a file.
@@ -58,8 +58,8 @@ pub enum Work {
 pub struct GateRefusal {
     /// The path, relative to the mock directory.
     pub file: String,
-    /// How it differs from `HEAD`: staged, unstaged or untracked.
-    pub how:  String,
+    /// How it differs from `HEAD`.
+    pub how:  Differs,
     /// The lint that refuses it.
     pub gate: Gate,
     /// Whether it is source or a template, as the gate that refuses it already told them apart.
@@ -73,7 +73,7 @@ pub fn changelists_differing_from_head(
     view: &View<'_>,
     mock_dir: &Path,
     design_rounds: &Path,
-) -> Vec<(String, String)> {
+) -> Vec<(String, Differs)> {
     let layout = SrcLayout::new(mock_dir, &[design_rounds.to_path_buf()]);
     src_layout::changed_files(view, mock_dir, &layout, &src_layout::NO_REF_FILES, |file| {
         let name = file.rsplit('/').next().unwrap_or(file);
@@ -120,3 +120,7 @@ pub fn gate_refusals(
     }
     refused
 }
+
+#[cfg(test)]
+#[path = "changelist_verb_refusals_tests.rs"]
+mod tests;

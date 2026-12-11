@@ -121,7 +121,7 @@ pub(crate) fn refused_in(
     src_dirs: &[PathBuf],
     refs: &src_layout::RefFiles,
     phase: Phase,
-) -> Vec<(String, String)> {
+) -> Vec<(String, src_layout::Differs)> {
     // Source changes are allowed only in Phase::Src.
     if phase == Phase::Src {
         return Vec::new();
@@ -153,12 +153,12 @@ pub(crate) fn refused_in(
             // committed is the staged content, so judging the worktree
             // would let someone stage real source, overwrite the worktree
             // copy with comments, and commit past the gate.
-            let content = staged_or_worktree(view, workspace_root, file, source);
+            let content = staged_or_worktree(view, workspace_root, file, *source);
             let passes = passes_outside_impl(view, workspace_root, &layout, file, content);
             // A staged file edited again in the working tree is listed
             // once, as staged. `git commit -a`, the push gate and a build
             // carry the working-tree text, so outside IMPL it is judged too.
-            let worktree = (source == "staged")
+            let worktree = (*source == src_layout::Differs::Staged)
                 .then(|| view.text(workspace_root.join(file)))
                 .flatten()
                 .filter(|w| Some(*w) != content);
@@ -215,9 +215,9 @@ pub(crate) fn staged_or_worktree<'r>(
     view: &View<'r>,
     workspace_root: &Path,
     file: &str,
-    source: &str,
+    source: src_layout::Differs,
 ) -> Option<&'r str> {
-    if source == "staged" {
+    if source == src_layout::Differs::Staged {
         // `:./` resolves the path against the current directory. The bare
         // `:{file}` form resolves from the repository root, so from a mock
         // directory it reads `<repo>/crates/...` rather than
@@ -428,7 +428,7 @@ mod tests {
         std::fs::write(dir.join(file), "pub fn worktree_version() {}\n").unwrap();
 
         let reading = crate::Reading::new(&dir);
-        let content = staged_or_worktree(&reading.view(), &dir, file, "staged")
+        let content = staged_or_worktree(&reading.view(), &dir, file, src_layout::Differs::Staged)
             .unwrap()
             .to_string();
         let _ = std::fs::remove_dir_all(&dir);

@@ -194,6 +194,37 @@ pub static NO_REF_FILES: RefFiles = RefFiles {
     changed: std::collections::BTreeSet::new(),
 };
 
+/// How a path differs from `HEAD`, which is also where a lint reads its text from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Differs {
+    /// The index holds a change of it.
+    Staged,
+    /// The working tree holds a change of a tracked file that the index does not.
+    Unstaged,
+    /// Git has never seen the path.
+    Untracked,
+    /// A data ref holds the file, and the directory differs from the commit its instance is at.
+    OnItsRef,
+}
+
+impl Differs {
+    /// The words a message says it with.
+    pub const fn words(self) -> &'static str {
+        match self {
+            Differs::Staged => "staged",
+            Differs::Unstaged => "unstaged",
+            Differs::Untracked => "untracked",
+            Differs::OnItsRef => "changed on its ref",
+        }
+    }
+}
+
+impl std::fmt::Display for Differs {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.words())
+    }
+}
+
 /// Every path under the layout that differs from `HEAD`, with how it differs.
 ///
 /// Staged, unstaged and untracked, in that order, first mention winning, which
@@ -207,7 +238,7 @@ pub fn changed_files(
     layout: &SrcLayout,
     refs: &RefFiles,
     keep: impl Fn(&str) -> bool,
-) -> Vec<(String, String)> {
+) -> Vec<(String, Differs)> {
     if layout.is_empty() {
         return Vec::new();
     }
@@ -217,7 +248,7 @@ pub fn changed_files(
     let keep = |file: &str| !refs.held.contains(file) && keep_held(file);
     let specs = layout.pathspecs();
 
-    let mut files: Vec<(String, String)> = Vec::new();
+    let mut files: Vec<(String, Differs)> = Vec::new();
 
     // The two diff views ask for status rather than names alone, so each one
     // recognises a rename in the same invocation that reports the change.
@@ -231,14 +262,14 @@ pub fn changed_files(
     // let a staged rename hide an unstaged edit to the same file, which
     // reinstates exactly the staged-only hole the paragraph above exists to
     // close.
-    let diffs: [(&[&str], &str); 2] = [
+    let diffs: [(&[&str], Differs); 2] = [
         (
             &["diff", "--cached", "--name-status", "-M100%", "--relative", "--"],
-            "staged",
+            Differs::Staged,
         ),
         (
             &["diff", "--name-status", "-M100%", "--relative", "--"],
-            "unstaged",
+            Differs::Unstaged,
         ),
     ];
 
@@ -253,7 +284,7 @@ pub fn changed_files(
                 continue;
             };
             if keep(file) && !files.iter().any(|(f, _)| f == file) {
-                files.push((file.to_string(), source.to_string()));
+                files.push((file.to_string(), source));
             }
         }
     }
@@ -270,7 +301,7 @@ pub fn changed_files(
             for line in output.lines() {
                 let file = line.trim();
                 if keep(file) && !files.iter().any(|(f, _)| f == file) {
-                    files.push((file.to_string(), "untracked".to_string()));
+                    files.push((file.to_string(), Differs::Untracked));
                 }
             }
         }
@@ -285,12 +316,14 @@ pub fn changed_files(
     // `Merge::detect` finds no MERGE_HEAD and `inherited` is then constant.
     let merge = merge::Merge::detect(view, mock_dir);
     if merge.in_progress() {
-        files.retain(|(file, source)| source != "staged" || !merge.inherited(view, mock_dir, file));
+        files.retain(|(file, source)| {
+            *source != Differs::Staged || !merge.inherited(view, mock_dir, file)
+        });
     }
 
     for file in &refs.changed {
         if keep_held(file) {
-            files.push((file.clone(), "changed on its ref".to_string()));
+            files.push((file.clone(), Differs::OnItsRef));
         }
     }
 
@@ -414,7 +447,7 @@ mod merge_walk_tests {
             SrcLayout::new(&self.mock(), &[self.mock().join("crates")])
         }
 
-        fn walk(&self) -> Vec<(String, String)> {
+        fn walk(&self) -> Vec<(String, Differs)> {
             changed_files(&crate::Reading::new(&self.root).view(), &self.mock(), &self.layout(), &NO_REF_FILES, |_| true)
         }
     }
@@ -548,7 +581,7 @@ mod merge_walk_tests {
 
         assert_eq!(r.walk(), vec![(
             "crates/foo/src/lib.rs".to_string(),
-            "staged".to_string()
+            Differs::Staged
         )]);
     }
 }

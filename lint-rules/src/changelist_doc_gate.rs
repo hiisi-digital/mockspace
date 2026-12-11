@@ -116,7 +116,7 @@ pub(crate) fn refused_in(
     src_dirs: &[PathBuf],
     refs: &src_layout::RefFiles,
     phase: Phase,
-) -> Vec<(String, String)> {
+) -> Vec<(String, src_layout::Differs)> {
     // Doc templates are allowed only in Phase::Doc.
     if phase == Phase::Doc {
         return Vec::new();
@@ -133,7 +133,7 @@ fn pending_doc_templates(
     mock_dir: &Path,
     src_dirs: &[PathBuf],
     refs: &src_layout::RefFiles,
-) -> Vec<(String, String)> {
+) -> Vec<(String, src_layout::Differs)> {
     let layout = SrcLayout::new(mock_dir, src_dirs);
     src_layout::changed_files(view, mock_dir, &layout, refs, |f| {
         is_doc_template(&layout, f)
