@@ -116,25 +116,15 @@ impl ReadRound {
             ReadRound::Closed(_) => Closed::PHASE,
         }
     }
-
-    /// `retire_stubs` of whichever mark this is.
-    pub fn retire_stubs(self, tree: &CheckedTree) -> Result<Landed, String> {
-        match self {
-            ReadRound::Topic(round) => round.retire_stubs(tree),
-            ReadRound::Doc(round) => round.retire_stubs(tree),
-            ReadRound::Draft(round) => round.retire_stubs(tree),
-            ReadRound::Impl(round) => round.retire_stubs(tree),
-            ReadRound::Closed(round) => round.retire_stubs(tree),
-        }
-    }
 }
 
-/// The tree of the repository, found fit for a transition at one moment: the check returned, and
-/// the tree can change after it. Made only by [`CheckedTree::check`], and every verb that renames
-/// takes one.
+/// The tree of the repository, found fit for a transition that leads to the phase `M` stands for,
+/// at one moment: the check returned, and the tree can change after it. Made only by
+/// [`CheckedTree::check`], and every verb that renames takes the one of the phase it leads to, so a
+/// tree checked for another phase does not compile.
 #[derive(Debug)]
-pub struct CheckedTree {
-    led_to: Phase,
+pub struct CheckedTree<M: Mark> {
+    mark: PhantomData<M>,
 }
 
 /// What a verb does to the round, which decides what a refusal tells the author to do with a file
@@ -149,36 +139,52 @@ pub enum Act {
     Unlock,
 }
 
-impl CheckedTree {
-    /// Check the tree for `act`, made on a round read in `from`, which leads to `led_to`. It
-    /// refuses, naming each file, a changelist of the round that differs from `HEAD`, and every
-    /// file the three design-round gates would refuse with the round in `led_to`, asked of the
+impl<M: Mark> CheckedTree<M> {
+    /// Check the tree for `act`, made on a round read in `from`, which leads to the phase of `M`.
+    /// It refuses, naming each file, a changelist of the round that differs from `HEAD`, and every
+    /// file the three design-round gates would refuse with the round in that phase, asked of the
     /// gates themselves. What it tells the author to do with a template says what `act` does to the
     /// design, which the phase led to cannot.
-    pub fn check(cfg: &Config, act: Act, from: Phase, led_to: Phase) -> Result<Self, String> {
-        if let Some(refusal) = refusal_over(cfg, act, from, led_to)? {
+    pub fn check(cfg: &Config, act: Act, from: Phase) -> Result<Self, String> {
+        if let Some(refusal) = refusal_over(cfg, act, from, M::PHASE)? {
             return Err(refusal);
         }
         Ok(Self {
-            led_to,
+            mark: PhantomData,
         })
     }
+}
 
-    /// The phase this tree was checked for.
-    pub fn led_to(&self) -> Phase {
-        self.led_to
-    }
+/// A src changelist kept beside a round that has no doc changelist locked, or open beside the doc
+/// changelist: the plan `unlock` keeps. Only the engine builds one, by looking for it in a round it
+/// read, so a verb that takes one is never called where none is kept.
+#[derive(Debug)]
+pub struct KeptPlan {
+    changelist: ParsedChangelist,
+}
 
-    fn is_for(&self, led_to: Phase) -> Result<(), String> {
-        if self.led_to == led_to {
-            return Ok(());
-        }
-        Err(format!(
-            "the tree was checked for a transition to {}, not to {}",
-            self.led_to.label(),
-            led_to.label()
-        ))
+impl KeptPlan {
+    /// The changelist that is kept.
+    pub fn changelist(&self) -> &ParsedChangelist {
+        &self.changelist
     }
+}
+
+/// A round read in DOC with no src changelist kept beside the doc changelist. Only the engine builds
+/// one, by looking for the plan in the round it read.
+#[derive(Debug)]
+pub struct NoPlan {
+    _looked: (),
+}
+
+/// What a round read in DOC keeps beside its doc changelist, which decides the phase `lock` leads
+/// to: IMPL with the plan, DRAFT with none.
+#[derive(Debug)]
+pub enum DocPlan {
+    /// A src changelist is kept: the lock leads to IMPL.
+    Kept(KeptPlan),
+    /// None is: the lock leads to DRAFT.
+    None(NoPlan),
 }
 
 /// One changelist a verb renamed.
@@ -360,8 +366,9 @@ fn refusal_over(
             "\n  commit the changelist first: one renamed with an edit in it is refused by the next commit",
         );
     }
-    let (source, templates): (Vec<_>, Vec<_>) =
-        refused.iter().partition(|r| r.file.ends_with(".rs"));
+    let (source, templates): (Vec<_>, Vec<_>) = refused
+        .iter()
+        .partition(|r| r.work == lint_rules::Work::Source);
     for r in source.iter().chain(&templates) {
         said.push_str(&format!(
             "\n  {} ({}) is refused by {} in {}",
@@ -420,8 +427,7 @@ impl<M: Mark> Round<M> {
 
     /// Retire every stub beside a locked changelist of its kind, the phase kept. A stub is a
     /// changelist that is a bare title; one with text is the round's work and is not retired.
-    pub fn retire_stubs(self, tree: &CheckedTree) -> Result<Landed, String> {
-        tree.is_for(M::PHASE)?;
+    pub fn retire_stubs(self, _tree: &CheckedTree<M>) -> Result<Landed, String> {
         let (stubs, _) = strays_of(&self.dir);
         let mut moves = Moves::over(&self.dir);
         for stub in &stubs {
@@ -432,22 +438,18 @@ impl<M: Mark> Round<M> {
 }
 
 impl<M: Unlockable> Round<M> {
-    /// The phase `unlock` leads to.
-    pub const UNLOCK_LEADS_TO: Phase = Phase::Topic;
-
     /// Withdraw the locked design: the doc lock is deprecated, after the doc changelist that sits
     /// beside it, so the lock is the newest of its kind. A src changelist kept in IMPL stays
     /// active; in CLOSED the src lock is deprecated too, after its own stray. The round reads
-    /// TOPIC after it.
-    pub fn unlock(self, tree: &CheckedTree) -> Result<Landed, String> {
-        tree.is_for(Self::UNLOCK_LEADS_TO)?;
+    /// TOPIC after it, and the tree it takes is the one checked for TOPIC.
+    pub fn unlock(self, _tree: &CheckedTree<Topic>) -> Result<Landed, String> {
         let cls = changelists(&self.dir);
         let mut moves = Moves::over(&self.dir);
         withdraw_lock_of(&mut moves, &cls, ClKind::Doc)?;
         if M::WITHDRAWS_SRC_LOCK {
             withdraw_lock_of(&mut moves, &cls, ClKind::Src)?;
         }
-        moves.run(M::PHASE, Self::UNLOCK_LEADS_TO)
+        moves.run(M::PHASE, Topic::PHASE)
     }
 }
 
@@ -473,33 +475,54 @@ fn withdraw_lock_of(
 }
 
 impl Round<Doc> {
-    /// The phase `deprecate` leads to.
-    pub const DEPRECATE_LEADS_TO: Phase = Phase::Topic;
-
-    /// The phase `lock` leads to: IMPL where a src changelist is kept beside the doc changelist,
-    /// DRAFT where there is none.
-    pub fn lock_leads_to(&self) -> Phase {
+    /// What is kept beside the doc changelist, which decides where `lock` leads: IMPL where a src
+    /// changelist is kept, DRAFT where there is none. Each case has its own lock, which takes the
+    /// plan found here and the tree checked for the phase that case leads to.
+    pub fn plan(&self) -> DocPlan {
         match the_one(&self.dir, ClKind::Src, ClStatus::Active) {
-            Some(_) => Phase::Src,
-            None => Phase::SrcPlan,
+            Some(changelist) => {
+                DocPlan::Kept(KeptPlan {
+                    changelist,
+                })
+            },
+            None => {
+                DocPlan::None(NoPlan {
+                    _looked: (),
+                })
+            },
         }
     }
 
-    /// Lock the doc changelist.
-    pub fn lock(self, tree: &CheckedTree) -> Result<Landed, String> {
-        tree.is_for(self.lock_leads_to())?;
+    /// Lock the doc changelist where a src changelist is kept beside it: the round is then in IMPL.
+    pub fn lock_with_plan(
+        self,
+        _plan: KeptPlan,
+        _tree: &CheckedTree<Impl>,
+    ) -> Result<Landed, String> {
+        self.lock_doc(Phase::Src)
+    }
+
+    /// Lock the doc changelist where none is kept: the round is then in DRAFT.
+    pub fn lock_without_plan(
+        self,
+        _none: NoPlan,
+        _tree: &CheckedTree<Draft>,
+    ) -> Result<Landed, String> {
+        self.lock_doc(Phase::SrcPlan)
+    }
+
+    fn lock_doc(self, led_to: Phase) -> Result<Landed, String> {
         let cl = the_one(&self.dir, ClKind::Doc, ClStatus::Active)
             .ok_or_else(|| gone("doc", Phase::Doc, &self.dir))?;
         refuse_an_empty_lock(&self.dir, &cl)?;
         let mut moves = Moves::over(&self.dir);
         moves.lock(&cl)?;
-        moves.run(Phase::Doc, self.lock_leads_to())
+        moves.run(Phase::Doc, led_to)
     }
 
     /// Withdraw the open doc changelist, and a src changelist `unlock` kept beside it, since that
     /// plan rests on the design withdrawn.
-    pub fn deprecate(self, tree: &CheckedTree) -> Result<Landed, String> {
-        tree.is_for(Self::DEPRECATE_LEADS_TO)?;
+    pub fn deprecate(self, _tree: &CheckedTree<Topic>) -> Result<Landed, String> {
         let cl = the_one(&self.dir, ClKind::Doc, ClStatus::Active)
             .ok_or_else(|| gone("doc", Phase::Doc, &self.dir))?;
         let mut moves = Moves::over(&self.dir);
@@ -507,50 +530,49 @@ impl Round<Doc> {
         if let Some(kept) = the_one(&self.dir, ClKind::Src, ClStatus::Active) {
             moves.deprecate(&kept)?;
         }
-        moves.run(Phase::Doc, Self::DEPRECATE_LEADS_TO)
+        moves.run(Phase::Doc, Topic::PHASE)
     }
 }
 
 impl Round<Impl> {
-    /// The phase `deprecate` leads to: the doc changelist stays locked.
-    pub const DEPRECATE_LEADS_TO: Phase = Phase::SrcPlan;
-    /// The phase `lock` leads to.
-    pub const LOCK_LEADS_TO: Phase = Phase::Done;
-
-    /// Lock the src changelist.
-    pub fn lock(self, tree: &CheckedTree) -> Result<Landed, String> {
-        tree.is_for(Self::LOCK_LEADS_TO)?;
+    /// Lock the src changelist: the round is then in CLOSED.
+    pub fn lock(self, _tree: &CheckedTree<Closed>) -> Result<Landed, String> {
         let cl = the_one(&self.dir, ClKind::Src, ClStatus::Active)
             .ok_or_else(|| gone("src", Phase::Src, &self.dir))?;
         refuse_an_empty_lock(&self.dir, &cl)?;
         let mut moves = Moves::over(&self.dir);
         moves.lock(&cl)?;
-        moves.run(Phase::Src, Self::LOCK_LEADS_TO)
+        moves.run(Phase::Src, Closed::PHASE)
     }
 
-    /// Withdraw the open src changelist; a new one opens IMPL again.
-    pub fn deprecate(self, tree: &CheckedTree) -> Result<Landed, String> {
-        tree.is_for(Self::DEPRECATE_LEADS_TO)?;
+    /// Withdraw the open src changelist, the doc changelist staying locked, so the round is then in
+    /// DRAFT; a new one opens IMPL again.
+    pub fn deprecate(self, _tree: &CheckedTree<Draft>) -> Result<Landed, String> {
         let cl = the_one(&self.dir, ClKind::Src, ClStatus::Active)
             .ok_or_else(|| gone("src", Phase::Src, &self.dir))?;
         let mut moves = Moves::over(&self.dir);
         moves.deprecate(&cl)?;
-        moves.run(Phase::Src, Self::DEPRECATE_LEADS_TO)
+        moves.run(Phase::Src, Draft::PHASE)
     }
 }
 
 impl Round<Topic> {
-    /// The phase `deprecate` leads to.
-    pub const DEPRECATE_LEADS_TO: Phase = Phase::Topic;
+    /// The src changelist `unlock` kept while no doc changelist is open, or `None` where none is
+    /// kept: a round in TOPIC with no kept plan has nothing to deprecate, and so no verb to call.
+    pub fn kept_plan(&self) -> Option<KeptPlan> {
+        the_one(&self.dir, ClKind::Src, ClStatus::Active).map(|changelist| {
+            KeptPlan {
+                changelist,
+            }
+        })
+    }
 
-    /// Withdraw a src changelist `unlock` kept, while no doc changelist is open. Refused where
-    /// there is none: a round in TOPIC with no kept plan has nothing to deprecate.
-    pub fn deprecate(self, tree: &CheckedTree) -> Result<Landed, String> {
-        tree.is_for(Self::DEPRECATE_LEADS_TO)?;
-        let cl = the_one(&self.dir, ClKind::Src, ClStatus::Active)
-            .ok_or_else(|| "no changelist to deprecate (TOPIC phase)".to_string())?;
+    /// Withdraw the src changelist `unlock` kept, while no doc changelist is open. The round stays
+    /// in TOPIC. Only a plan the engine found can be given, so a round with none cannot reach the
+    /// renames.
+    pub fn deprecate(self, plan: KeptPlan, _tree: &CheckedTree<Topic>) -> Result<Landed, String> {
         let mut moves = Moves::over(&self.dir);
-        moves.deprecate(&cl)?;
-        moves.run(Phase::Topic, Self::DEPRECATE_LEADS_TO)
+        moves.deprecate(&plan.changelist)?;
+        moves.run(Phase::Topic, Topic::PHASE)
     }
 }

@@ -16,6 +16,43 @@ use crate::changelist_helpers::{ChangelistName, Phase};
 use crate::src_layout::{self, RefFiles, SrcLayout};
 use crate::{View, changelist_doc_gate, changelist_lock, changelist_required};
 
+/// The design-round gate that refuses a file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gate {
+    /// `changelist-required`: source needs an open src changelist.
+    Required,
+    /// `changelist-doc-gate`: a doc template is edited only in the doc window.
+    DocGate,
+    /// `changelist-lock`: what a lock froze is not edited.
+    Lock,
+}
+
+impl Gate {
+    /// The name of the lint.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Gate::Required => "changelist-required",
+            Gate::DocGate => "changelist-doc-gate",
+            Gate::Lock => "changelist-lock",
+        }
+    }
+}
+
+impl std::fmt::Display for Gate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
+/// Whose work a refused file is, which decides what the author does with it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Work {
+    /// Source of the plan.
+    Source,
+    /// A design template.
+    Template,
+}
+
 /// A file one of the gates refuses in a phase.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GateRefusal {
@@ -24,7 +61,9 @@ pub struct GateRefusal {
     /// How it differs from `HEAD`: staged, unstaged or untracked.
     pub how:  String,
     /// The lint that refuses it.
-    pub gate: &'static str,
+    pub gate: Gate,
+    /// Whether it is source or a template, as the gate that refuses it already told them apart.
+    pub work: Work,
 }
 
 /// The changelists of the round in `design_rounds` that differ from `HEAD`, each with how:
@@ -55,23 +94,26 @@ pub fn gate_refusals(
     let found = [
         (
             changelist_required::refused_in(view, mock_dir, src_dirs, refs, phase),
-            "changelist-required",
+            Gate::Required,
+            Work::Source,
         ),
         (
             changelist_doc_gate::refused_in(view, mock_dir, src_dirs, refs, phase),
-            "changelist-doc-gate",
+            Gate::DocGate,
+            Work::Template,
         ),
-        (frozen.docs, "changelist-lock"),
-        (frozen.sources, "changelist-lock"),
+        (frozen.docs, Gate::Lock, Work::Template),
+        (frozen.sources, Gate::Lock, Work::Source),
     ];
     let mut refused: Vec<GateRefusal> = Vec::new();
-    for (files, gate) in found {
+    for (files, gate, work) in found {
         for (file, how) in files {
             if !refused.iter().any(|r| r.file == file) {
                 refused.push(GateRefusal {
                     file,
                     how,
                     gate,
+                    work,
                 });
             }
         }

@@ -58,7 +58,13 @@ mod changelist_verb_refusals;
 pub use changelist_seal::{active_round_findings, says_nothing};
 /// What a verb that renames changelists asks before it moves anything: the changelists that differ
 /// from `HEAD`, and the files the three design-round gates refuse in the phase the verb leads to.
-pub use changelist_verb_refusals::{GateRefusal, changelists_differing_from_head, gate_refusals};
+pub use changelist_verb_refusals::{
+    Gate,
+    GateRefusal,
+    Work,
+    changelists_differing_from_head,
+    gate_refusals,
+};
 /// Test data for the recognisers of an agent identity, hidden from the documentation
 /// because a pack's own tests read it and no lint is promised anything by it.
 #[doc(hidden)]

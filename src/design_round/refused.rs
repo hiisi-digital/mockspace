@@ -13,9 +13,9 @@
 /// `unlock` on a round marked DOC does not compile: only the marks that can be unlocked have it.
 ///
 /// ```compile_fail,E0599
-/// use mockspace::design_round::{CheckedTree, Doc, Round};
+/// use mockspace::design_round::{CheckedTree, Doc, Round, Topic};
 ///
-/// fn unlock_a_round_read_in_doc(round: Round<Doc>, tree: &CheckedTree) {
+/// fn unlock_a_round_read_in_doc(round: Round<Doc>, tree: &CheckedTree<Topic>) {
 ///     let _ = round.unlock(tree);
 /// }
 /// ```
@@ -52,15 +52,57 @@ mod a_plan_built_by_hand_does_not_compile {}
 /// returns one.
 ///
 /// ```compile_fail,E0451
-/// use mockspace::design_round::CheckedTree;
+/// use std::marker::PhantomData;
 ///
-/// fn a_tree_nothing_checked() -> CheckedTree {
+/// use mockspace::design_round::{CheckedTree, Topic};
+///
+/// fn a_tree_nothing_checked() -> CheckedTree<Topic> {
 ///     CheckedTree {
-///         led_to: mockspace_lint_rules::changelist_helpers::Phase::Topic,
+///         mark: PhantomData,
 ///     }
 /// }
 /// ```
 mod a_checked_tree_built_by_hand_does_not_compile {}
+
+/// A tree checked for one phase is no tree for a verb that leads to another: the phase is the
+/// tree's type, so the lock of a round read in IMPL, which leads to CLOSED, does not take a tree
+/// checked for TOPIC.
+///
+/// ```compile_fail,E0308
+/// use mockspace::design_round::{CheckedTree, Impl, Round, Topic};
+///
+/// fn lock_with_the_tree_of_another_phase(round: Round<Impl>, tree: &CheckedTree<Topic>) {
+///     let _ = round.lock(tree);
+/// }
+/// ```
+mod a_tree_checked_for_another_phase_does_not_compile {}
+
+/// A kept plan written out by hand does not compile: its field is private, and only the engine,
+/// looking for the plan in a round it read, returns one.
+///
+/// ```compile_fail,E0451
+/// use mockspace::design_round::KeptPlan;
+/// use mockspace_lint_rules::changelist_helpers::parse_changelist;
+///
+/// fn a_plan_nobody_found() -> KeptPlan {
+///     KeptPlan {
+///         changelist: parse_changelist("202612010000_changelist.src.md").unwrap(),
+///     }
+/// }
+/// ```
+mod a_kept_plan_built_by_hand_does_not_compile {}
+
+/// A round read in TOPIC is deprecated with the plan it kept and no other: the verb takes the plan
+/// as a value, so calling it with none does not compile.
+///
+/// ```compile_fail,E0061
+/// use mockspace::design_round::{CheckedTree, Round, Topic};
+///
+/// fn deprecate_with_no_plan(round: Round<Topic>, tree: &CheckedTree<Topic>) {
+///     let _ = round.deprecate(tree);
+/// }
+/// ```
+mod a_topic_deprecated_with_no_plan_does_not_compile {}
 
 /// A renaming verb called without a checked tree does not compile. This holds the signature
 /// only: it says the verb takes one, and nothing about what the check refused.

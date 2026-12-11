@@ -77,7 +77,7 @@ fn the_phase_table_and_the_generated_guard_table_agree_over_every_combination() 
 /// round in another phase.
 #[test]
 fn the_write_guard_lets_a_topic_be_written_after_unlock() {
-    use crate::design_round::{Act, CheckedTree, ReadRound};
+    use crate::design_round::{Act, CheckedTree, ReadRound, Topic};
 
     let doc_lock = name(ClKind::Doc, ClStatus::Locked);
     let src = name(ClKind::Src, ClStatus::Active);
@@ -98,7 +98,7 @@ fn the_write_guard_lets_a_topic_be_written_after_unlock() {
 
         let rounds_dir = repo.join("mock/design_rounds");
         let cfg = crate::config::Config::from_dir(&repo.join("mock"));
-        let tree = CheckedTree::check(&cfg, Act::Unlock, Phase::SrcPlan, Phase::Topic).unwrap();
+        let tree = CheckedTree::<Topic>::check(&cfg, Act::Unlock, Phase::SrcPlan).unwrap();
         let landed = match ReadRound::read(&rounds_dir) {
             ReadRound::Draft(round) => round.unlock(&tree),
             ReadRound::Impl(round) => round.unlock(&tree),

@@ -8,9 +8,9 @@
 
 use super::*;
 
-/// The tree checked for a transition to `led_to`, or the refusal said.
-fn tree_for(cfg: &Config, act: Act, from: Phase, led_to: Phase) -> Option<CheckedTree> {
-    match CheckedTree::check(cfg, act, from, led_to) {
+/// The tree checked for a transition that leads to the phase of `M`, or the refusal said.
+fn tree_for<M: Mark>(cfg: &Config, act: Act, from: Phase) -> Option<CheckedTree<M>> {
+    match CheckedTree::<M>::check(cfg, act, from) {
         Ok(tree) => Some(tree),
         Err(e) => {
             eprintln!("error: {e}");
@@ -43,11 +43,20 @@ pub fn cmd_lock(cfg: &Config, opts: &SubcmdOpts) -> ExitCode {
     let dr = design_rounds_dir(cfg);
     match ReadRound::read(&dr) {
         ReadRound::Doc(round) => {
-            let led_to = round.lock_leads_to();
-            let Some(tree) = tree_for(cfg, Act::Lock, Phase::Doc, led_to) else {
-                return ExitCode::FAILURE;
+            let locked = match round.plan() {
+                DocPlan::Kept(plan) => {
+                    let Some(tree) = tree_for::<Impl>(cfg, Act::Lock, Phase::Doc) else {
+                        return ExitCode::FAILURE;
+                    };
+                    round.lock_with_plan(plan, &tree)
+                },
+                DocPlan::None(none) => {
+                    let Some(tree) = tree_for::<Draft>(cfg, Act::Lock, Phase::Doc) else {
+                        return ExitCode::FAILURE;
+                    };
+                    round.lock_without_plan(none, &tree)
+                },
             };
-            let locked = round.lock(&tree);
             finish(cfg, opts, locked, |landed| {
                 let made = &landed.steps[0];
                 eprintln!(
@@ -66,8 +75,7 @@ pub fn cmd_lock(cfg: &Config, opts: &SubcmdOpts) -> ExitCode {
             })
         },
         ReadRound::Impl(round) => {
-            let Some(tree) = tree_for(cfg, Act::Lock, Phase::Src, Round::<Impl>::LOCK_LEADS_TO)
-            else {
+            let Some(tree) = tree_for::<Closed>(cfg, Act::Lock, Phase::Src) else {
                 return ExitCode::FAILURE;
             };
             let locked = round.lock(&tree);
@@ -115,6 +123,13 @@ fn say_deprecated(landed: &Landed, what: &str) {
     }
 }
 
+/// The stubs beside a lock retired from a round read in the phase of `M`, which the round keeps:
+/// the check, then the verb, or `None` where the check refused and said so.
+fn retire_stubs_of<M: Mark>(cfg: &Config, round: Round<M>) -> Option<Result<Landed, String>> {
+    let tree = tree_for::<M>(cfg, Act::Deprecate, M::PHASE)?;
+    Some(round.retire_stubs(&tree))
+}
+
 pub fn cmd_deprecate(cfg: &Config, opts: &SubcmdOpts) -> ExitCode {
     let dr = design_rounds_dir(cfg);
     let round = ReadRound::read(&dr);
@@ -140,10 +155,16 @@ pub fn cmd_deprecate(cfg: &Config, opts: &SubcmdOpts) -> ExitCode {
         return ExitCode::FAILURE;
     }
     if !stubs.is_empty() {
-        let Some(tree) = tree_for(cfg, Act::Deprecate, round.phase(), round.phase()) else {
+        let retired = match round {
+            ReadRound::Topic(round) => retire_stubs_of(cfg, round),
+            ReadRound::Doc(round) => retire_stubs_of(cfg, round),
+            ReadRound::Draft(round) => retire_stubs_of(cfg, round),
+            ReadRound::Impl(round) => retire_stubs_of(cfg, round),
+            ReadRound::Closed(round) => retire_stubs_of(cfg, round),
+        };
+        let Some(retired) = retired else {
             return ExitCode::FAILURE;
         };
-        let retired = round.retire_stubs(&tree);
         return finish(cfg, opts, retired, |landed| {
             for step in &landed.steps {
                 eprintln!(
@@ -159,9 +180,7 @@ pub fn cmd_deprecate(cfg: &Config, opts: &SubcmdOpts) -> ExitCode {
 
     match round {
         ReadRound::Doc(round) => {
-            let Some(tree) =
-                tree_for(cfg, Act::Deprecate, Phase::Doc, Round::<Doc>::DEPRECATE_LEADS_TO)
-            else {
+            let Some(tree) = tree_for::<Topic>(cfg, Act::Deprecate, Phase::Doc) else {
                 return ExitCode::FAILURE;
             };
             let deprecated = round.deprecate(&tree);
@@ -183,9 +202,7 @@ pub fn cmd_deprecate(cfg: &Config, opts: &SubcmdOpts) -> ExitCode {
             })
         },
         ReadRound::Impl(round) => {
-            let Some(tree) =
-                tree_for(cfg, Act::Deprecate, Phase::Src, Round::<Impl>::DEPRECATE_LEADS_TO)
-            else {
+            let Some(tree) = tree_for::<Draft>(cfg, Act::Deprecate, Phase::Src) else {
                 return ExitCode::FAILURE;
             };
             let deprecated = round.deprecate(&tree);
@@ -198,12 +215,16 @@ pub fn cmd_deprecate(cfg: &Config, opts: &SubcmdOpts) -> ExitCode {
             })
         },
         ReadRound::Topic(round) => {
-            let Some(tree) =
-                tree_for(cfg, Act::Deprecate, Phase::Topic, Round::<Topic>::DEPRECATE_LEADS_TO)
-            else {
+            // The refusal where there is no plan to withdraw is given where the plan is looked
+            // for: with none found there is no verb to call.
+            let Some(plan) = round.kept_plan() else {
+                eprintln!("error: no changelist to deprecate (TOPIC phase)");
                 return ExitCode::FAILURE;
             };
-            let deprecated = round.deprecate(&tree);
+            let Some(tree) = tree_for::<Topic>(cfg, Act::Deprecate, Phase::Topic) else {
+                return ExitCode::FAILURE;
+            };
+            let deprecated = round.deprecate(plan, &tree);
             finish(cfg, opts, deprecated, |landed| {
                 say_deprecated(landed, "src");
                 eprintln!("  phase transition: TOPIC → TOPIC");
@@ -247,7 +268,7 @@ fn unlock_round<M: Unlockable>(cfg: &Config, round: Round<M>) -> Option<Result<L
         "  source changes are NOT reverted; the code under what the correction gives up is taken down by hand."
     );
     eprintln!();
-    let tree = tree_for(cfg, Act::Unlock, M::PHASE, Round::<M>::UNLOCK_LEADS_TO)?;
+    let tree = tree_for::<Topic>(cfg, Act::Unlock, M::PHASE)?;
     Some(round.unlock(&tree))
 }
 
