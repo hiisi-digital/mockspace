@@ -183,10 +183,11 @@ pub fn cmd_deprecate(cfg: &Config, opts: &SubcmdOpts) -> ExitCode {
 
     match round {
         ReadRound::Doc(round) => {
+            let plan = round.plan();
             let Some(tree) = tree_for::<Topic>(cfg, Act::Deprecate, Phase::Doc) else {
                 return ExitCode::FAILURE;
             };
-            let deprecated = round.deprecate(&tree);
+            let deprecated = round.deprecate(plan, &tree);
             finish(cfg, opts, deprecated, |landed| {
                 for step in &landed.steps {
                     let what =

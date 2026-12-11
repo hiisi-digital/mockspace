@@ -156,10 +156,12 @@ impl<M: Mark> CheckedTree<M> {
 }
 
 /// A src changelist kept beside a round that has no doc changelist locked, or open beside the doc
-/// changelist: the plan `unlock` keeps. Only the engine builds one, by looking for it in a round it
-/// read, so a verb that takes one is never called where none is kept.
+/// changelist: the plan `unlock` kept. Only the engine builds one, by looking for it in a round it
+/// read, so a verb that takes one is never called where none is kept. It holds the directory of the
+/// round it was found in, and the verb of another round refuses it.
 #[derive(Debug)]
 pub struct KeptPlan {
+    round:      PathBuf,
     changelist: ParsedChangelist,
 }
 
@@ -171,10 +173,10 @@ impl KeptPlan {
 }
 
 /// A round read in DOC with no src changelist kept beside the doc changelist. Only the engine builds
-/// one, by looking for the plan in the round it read.
+/// one, by looking for the plan in the round it read, and the verb of another round refuses it.
 #[derive(Debug)]
 pub struct NoPlan {
-    _looked: (),
+    round: PathBuf,
 }
 
 /// What a round read in DOC keeps beside its doc changelist, which decides the phase `lock` leads
@@ -426,6 +428,19 @@ impl<M: Mark> Round<M> {
         &self.dir
     }
 
+    /// Whether a plan found in the round at `found_in` is a plan of this one: a verb is handed the
+    /// plan of its own round and refuses any other, before anything moves.
+    fn is_the_round_of(&self, found_in: &Path) -> Result<(), String> {
+        if self.dir == found_in {
+            return Ok(());
+        }
+        Err(format!(
+            "a plan found in {} is no plan of the round in {}, and nothing is moved",
+            found_in.display(),
+            self.dir.display()
+        ))
+    }
+
     /// Retire every stub beside a locked changelist of its kind, the phase kept. A stub is a
     /// changelist that is a bare title; one with text is the round's work and is not retired.
     pub fn retire_stubs(self, _tree: &CheckedTree<M>) -> Result<Landed, String> {
@@ -480,36 +495,54 @@ impl Round<Doc> {
     /// changelist is kept, DRAFT where there is none. Each case has its own lock, which takes the
     /// plan found here and the tree checked for the phase that case leads to.
     pub fn plan(&self) -> DocPlan {
+        let round = self.dir.clone();
         match the_one(&self.dir, ClKind::Src, ClStatus::Active) {
             Some(changelist) => {
                 DocPlan::Kept(KeptPlan {
+                    round,
                     changelist,
                 })
             },
             None => {
                 DocPlan::None(NoPlan {
-                    _looked: (),
+                    round,
                 })
             },
         }
     }
 
     /// Lock the doc changelist where a src changelist is kept beside it: the round is then in IMPL.
+    /// The plan is the round's own, and the changelist it kept is still there.
     pub fn lock_with_plan(
         self,
-        _plan: KeptPlan,
+        plan: KeptPlan,
         _tree: &CheckedTree<Impl>,
     ) -> Result<Landed, String> {
+        self.is_the_round_of(&plan.round)?;
+        self.holds_kept(&plan)?;
         self.lock_doc(Phase::Src)
     }
 
     /// Lock the doc changelist where none is kept: the round is then in DRAFT.
     pub fn lock_without_plan(
         self,
-        _none: NoPlan,
+        none: NoPlan,
         _tree: &CheckedTree<Draft>,
     ) -> Result<Landed, String> {
+        self.is_the_round_of(&none.round)?;
         self.lock_doc(Phase::SrcPlan)
+    }
+
+    /// Whether the changelist a plan kept is still beside the doc changelist.
+    fn holds_kept(&self, plan: &KeptPlan) -> Result<(), String> {
+        let kept = plan.changelist.name().file_name();
+        if changelists(&self.dir)
+            .iter()
+            .any(|cl| cl.name().file_name() == kept)
+        {
+            return Ok(());
+        }
+        Err(gone("src", Phase::Doc, &self.dir))
     }
 
     fn lock_doc(self, led_to: Phase) -> Result<Landed, String> {
@@ -521,14 +554,25 @@ impl Round<Doc> {
         moves.run(Phase::Doc, led_to)
     }
 
-    /// Withdraw the open doc changelist, and a src changelist `unlock` kept beside it, since that
-    /// plan rests on the design withdrawn.
-    pub fn deprecate(self, _tree: &CheckedTree<Topic>) -> Result<Landed, String> {
+    /// Withdraw the open doc changelist, and the src changelist `unlock` kept beside it where the
+    /// plan names one, since that plan rests on the design withdrawn. The plan is the round's own
+    /// and is not looked for again.
+    pub fn deprecate(self, plan: DocPlan, _tree: &CheckedTree<Topic>) -> Result<Landed, String> {
+        let kept = match plan {
+            DocPlan::Kept(plan) => {
+                self.is_the_round_of(&plan.round)?;
+                Some(plan.changelist)
+            },
+            DocPlan::None(none) => {
+                self.is_the_round_of(&none.round)?;
+                None
+            },
+        };
         let cl = the_one(&self.dir, ClKind::Doc, ClStatus::Active)
             .ok_or_else(|| gone("doc", Phase::Doc, &self.dir))?;
         let mut moves = Moves::over(&self.dir);
         moves.deprecate(&cl)?;
-        if let Some(kept) = the_one(&self.dir, ClKind::Src, ClStatus::Active) {
+        if let Some(kept) = kept {
             moves.deprecate(&kept)?;
         }
         moves.run(Phase::Doc, Topic::PHASE)
@@ -563,15 +607,17 @@ impl Round<Topic> {
     pub fn kept_plan(&self) -> Option<KeptPlan> {
         the_one(&self.dir, ClKind::Src, ClStatus::Active).map(|changelist| {
             KeptPlan {
+                round: self.dir.clone(),
                 changelist,
             }
         })
     }
 
     /// Withdraw the src changelist `unlock` kept, while no doc changelist is open. The round stays
-    /// in TOPIC. Only a plan the engine found can be given, so a round with none cannot reach the
-    /// renames.
+    /// in TOPIC. Only a plan the engine found in this round can be given, so a round with none
+    /// cannot reach the renames.
     pub fn deprecate(self, plan: KeptPlan, _tree: &CheckedTree<Topic>) -> Result<Landed, String> {
+        self.is_the_round_of(&plan.round)?;
         let mut moves = Moves::over(&self.dir);
         moves.deprecate(&plan.changelist)?;
         moves.run(Phase::Topic, Topic::PHASE)
