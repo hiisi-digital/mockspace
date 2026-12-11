@@ -572,7 +572,7 @@ mod tests {
                 .success()
         }
 
-        fn must(dir: &Path, args: &[&str]) {
+        pub(super) fn must(dir: &Path, args: &[&str]) {
             assert!(git(dir, args), "git {args:?} failed");
         }
 
@@ -626,6 +626,31 @@ mod tests {
             assert_eq!(files, vec![(CL.to_string(), "staged".to_string())]);
         }
 
+        #[test]
+        fn the_same_edit_with_no_merge_in_flight_is_reported() {
+            let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+            let (root, mock) = (tmp.path(), tmp.path().join("mock"));
+            must(root, &["init", "-q", "-b", "trunk"]);
+            must(root, &["config", "user.email", "t@example.com"]);
+            must(root, &["config", "user.name", "t"]);
+            must(root, &["config", "commit.gpgsign", "false"]);
+            write(&mock, "one\ntwo\n");
+            must(root, &["add", "-A"]);
+            must(root, &["commit", "-q", "-m", "base"]);
+            write(&mock, "one\ntwo\nthree\n");
+            must(&mock, &["add", CL]);
+            assert_eq!(
+                get_modified_in_design_rounds(&crate::Reading::new(&mock).view(), &mock).len(),
+                1
+            );
+        }
+    }
+
+    /// A rename that makes a locked changelist active again, read from a repository.
+    mod a_rename_back_to_active {
+        use super::super::get_modified_in_design_rounds;
+        use super::in_a_merge::must;
+
         /// A locked changelist renamed to active is no transition: the entry carries what the
         /// rename was, so no phase admits it, in DOC included, where an active doc changelist is
         /// editable.
@@ -662,25 +687,6 @@ mod tests {
             );
             let said = super::super::refusal(&cl, phase, &files[0].1).expect("refused");
             assert!(said.contains("cannot be active again"), "{said}");
-        }
-
-        #[test]
-        fn the_same_edit_with_no_merge_in_flight_is_reported() {
-            let tmp = mockspace_manifest::scratch::tempdir().unwrap();
-            let (root, mock) = (tmp.path(), tmp.path().join("mock"));
-            must(root, &["init", "-q", "-b", "trunk"]);
-            must(root, &["config", "user.email", "t@example.com"]);
-            must(root, &["config", "user.name", "t"]);
-            must(root, &["config", "commit.gpgsign", "false"]);
-            write(&mock, "one\ntwo\n");
-            must(root, &["add", "-A"]);
-            must(root, &["commit", "-q", "-m", "base"]);
-            write(&mock, "one\ntwo\nthree\n");
-            must(&mock, &["add", CL]);
-            assert_eq!(
-                get_modified_in_design_rounds(&crate::Reading::new(&mock).view(), &mock).len(),
-                1
-            );
         }
     }
 }
