@@ -45,19 +45,20 @@ The section says, in this order:
 5. `deprecate` per phase, TOPIC with a kept plan and the stub included.
 6. `unlock` per phase, TOPIC as the place for topics, the stray before its lock, the new doc changelist and its comparison, where `lock` then goes, and the correction from the source window step by step.
 7. The refusals of every renaming verb before anything moves: a changelist differing from `HEAD`; the files the gates of the phase led to would refuse, as theirs; what to do, per whose work the files are; template edits committed under a withdrawn doc changelist.
-8. The code under a corrected design: what is taken down and what stays; that taking down first and never adapting are the author's; `undocumented-type` holding a type left standing; prose answered in the comparison.
-9. `close` and `archive` with numbered names.
-10. A round open under the earlier names, and a clone on an earlier engine.
+8. The two readers of the phase: the engine and the write guard read it by one table, and over different input, the guard the tracked changelists and the engine the directory, so an untracked or a deleted changelist can still give two phases.
+9. The code under a corrected design: what is taken down and what stays; that taking down first and never adapting are the author's; `undocumented-type` holding a type left standing, and what it holds and does not (it reads structs, enums and traits, so a function, a constant, a macro or a method left standing is refused by nothing, and a type taken out of one design document and still named in another document of the same crate passes); prose answered in the comparison.
+10. `close` and `archive` with numbered names.
+11. A round open under the earlier names, and a clone on an earlier engine.
 
-Verification: `grep -c "^### Reopening a round" docs/USAGE_GUIDE.md` returns 1, after the line beginning "The \"## Comparison to deprecated changelist\" section" and before `### Merging inside a round`. With the section printed by `sed -n '/^### Reopening a round/,/^### Merging inside a round/p' docs/USAGE_GUIDE.md`, each of `never unlocked`, `deprecated.<n>`, `in reverse order`, `hard link`, `answered`, `frozen texts`, `bare title`, `In \`TOPIC\``, `topics may be added`, `\`lock\`, \`unlock\` and \`deprecate\``, `differs from \`HEAD\``, `changelist-required`, `changelist-doc-gate`, `changelist-lock`, `set aside`, `undocumented-type`, `author's to keep`, `earlier engine`, `edited or not` appears; none of `park`, `patch` does.
+Verification: `grep -c "^### Reopening a round" docs/USAGE_GUIDE.md` returns 1, after the line beginning "The \"## Comparison to deprecated changelist\" section" and before `### Merging inside a round`. With the section printed by `sed -n '/^### Reopening a round/,/^### Merging inside a round/p' docs/USAGE_GUIDE.md`, each of `never unlocked`, `deprecated.<n>`, `in reverse order`, `hard link`, `answered`, `frozen texts`, `bare title`, `In \`TOPIC\``, `topics may be added`, `\`lock\`, \`unlock\` and \`deprecate\``, `differs from \`HEAD\``, `changelist-required`, `changelist-doc-gate`, `changelist-lock`, `set aside`, `undocumented-type`, `author's to keep`, `earlier engine`, `edited or not`, `the write guard`, `an untracked or a deleted changelist`, `structs, enums and traits`, `refused by nothing`, `as one set` appears; none of `park`, `patch` does.
 
 ## Owed by the source, outside the guide
 
 Rust source, changed in the source phase, each held to the guide:
 
 - `ChangelistName` in `lint-rules/src/changelist_helpers.rs`, asked by every reader of the census in the topic on today, and the phase rule declared there as one table.
-- The write guard's phase table and its changelist pattern written from that table and grammar by the generator (`src/render_agent/builtins.rs`).
-- `undocumented-type` asking the crate's own design documents (`lint-rules/src/undocumented_type.rs`).
+- The write guard's phase table and its changelist pattern written from that table and grammar by the generator (`src/render_agent/builtins.rs`). The guard's input stays what it is, the tracked changelists (`git ls-files`), where the engine reads the directory.
+- `undocumented-type` asking the crate's own design documents, as one set of `README.md.tmpl`, `DESIGN.md.tmpl` and `DEEPDIVE_*.md.tmpl`, over the structs, enums and traits it reads today (`lint-rules/src/undocumented_type.rs`). Reading other items, or one document at a time, is not part of this design.
 - The gates taking the phase as an argument, so a verb can ask them for the phase it leads to (`changelist_required.rs`, `changelist_doc_gate.rs`, `changelist_lock.rs`).
 - The texts that say what the verbs do: the skill (`src/render_agent/templates.rs`), the command help (`src/entry/help.rs`), the module documentation, `unlock`'s warning and `deprecate`'s refusal (`src/design_round/mod.rs`), the seal lint's messages (`lint-rules/src/changelist_seal.rs`), the commit subjects (`src/design_round/subjects.rs`).
 - The immutability lint's table: without locked to active; with active or locked to any deprecated number.
@@ -84,5 +85,8 @@ Every sentence of the guide's changed rows and section is held by a test of thes
 
 - that taking down before writing again, and never adapting, are the author's to keep: no check can tell a rewrite from an edit afterwards;
 - what a sentence of prose gave up being answered in the comparison: the comparison's text is the author's;
+- what the narrowed `undocumented-type` holds and does not: that a function, a constant, a macro or a method that a correction gave up and left standing is refused by nothing, and that a type taken out of one design document of a crate and still named in another of the same crate passes;
+- the write guard and the engine reading different input: that over an untracked or a deleted changelist they can still give two phases; the test over the sixteen combinations holds the table and not the input;
+- template edits already committed under a doc changelist that is then withdrawn: that the doc changelist which replaces it either claims them or takes them back out in its own window, and that its comparison says which;
 - a clone on an earlier engine: this source cannot run that engine;
 - the macOS and Windows calls refusing an existing target: the source half's tests run on the machine they run on, and each target's call is tested only there.
