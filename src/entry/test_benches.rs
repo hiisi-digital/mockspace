@@ -84,6 +84,26 @@ pub(crate) fn entries(
     bench_dir: &Path,
 ) -> Result<Vec<(String, Vec<u8>)>, String> {
     let (files, generated) = inputs(repo_root, mock_dir, bench_dir)?;
+    Ok(named(repo_root, &files, generated))
+}
+
+/// The named byte strings of the bench's own crates only: what [`entries`] holds less the files
+/// every build in the workspace reads. A manifest among these is one of a crate the bench builds,
+/// where one among the others may be the workspace's own.
+pub(crate) fn own_entries(
+    repo_root: &Path,
+    mock_dir: &Path,
+    bench_dir: &Path,
+) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let (files, generated) = own_inputs(repo_root, mock_dir, bench_dir)?;
+    Ok(named(repo_root, &files, generated))
+}
+
+fn named(
+    repo_root: &Path,
+    files: &[PathBuf],
+    generated: Vec<Generated>,
+) -> Vec<(String, Vec<u8>)> {
     let mut out: Vec<(String, Vec<u8>)> = files
         .iter()
         .map(|f| (label(repo_root, f), std::fs::read(f).unwrap_or_default()))
@@ -93,7 +113,7 @@ pub(crate) fn entries(
             .into_iter()
             .map(|g| (g.label, g.text.into_bytes())),
     );
-    Ok(out)
+    out
 }
 
 /// The digest of named byte strings under the scheme this build uses.
@@ -147,6 +167,26 @@ fn label(repo_root: &Path, f: &Path) -> String {
 /// - the text of what `mock bench` generates: the manifests of arms that have
 ///   none and the driver, which no file holds.
 pub(crate) fn inputs(
+    repo_root: &Path,
+    mock_dir: &Path,
+    bench_dir: &Path,
+) -> Result<(Vec<PathBuf>, Vec<Generated>), String> {
+    let (own, generated) = own_inputs(repo_root, mock_dir, bench_dir)?;
+    let mut out: BTreeSet<PathBuf> = own.into_iter().collect();
+    for base in [mock_dir, repo_root] {
+        for name in WORKSPACE_INPUTS {
+            let p = base.join(name);
+            if p.is_file() {
+                out.insert(p);
+            }
+        }
+    }
+    Ok((out.into_iter().collect(), generated))
+}
+
+/// [`inputs`] less the files every build in the workspace reads: the files of the bench's own
+/// crates and the generated texts.
+fn own_inputs(
     repo_root: &Path,
     mock_dir: &Path,
     bench_dir: &Path,
@@ -225,15 +265,6 @@ pub(crate) fn inputs(
 
     let named = path_included(&out);
     out.extend(named);
-
-    for base in [mock_dir, repo_root] {
-        for name in WORKSPACE_INPUTS {
-            let p = base.join(name);
-            if p.is_file() {
-                out.insert(p);
-            }
-        }
-    }
     Ok((out.into_iter().collect(), generated))
 }
 

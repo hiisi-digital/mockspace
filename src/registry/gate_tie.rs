@@ -7,9 +7,15 @@
 //! the lock entries of the packages its crates resolve to in place of the workspace's locks
 //! whole, compared between the run's commit and the tree. A bump of a crate the bench does not
 //! build, or a change to another bench, is no change to what the run measured.
+//!
+//! The lock a bench's build reads is the one cargo writes beside each generated arm and driver
+//! manifest under the build directory, since each carries a `[workspace]` header of its own; no
+//! commit holds it, so the tie cannot compare it. The locks a commit does hold, the repository's,
+//! the mock directory's and the ones under the bench tree, are compared narrowed to the packages
+//! the bench's own crates resolve to, which is what that lock is made of.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Stdio};
 
 use crate::entry::test_benches;
@@ -22,19 +28,17 @@ pub(crate) fn measured(
     bench_dir: &Path,
 ) -> Result<BTreeMap<String, Vec<u8>>, String> {
     let entries = test_benches::entries(repo_root, mock_dir, bench_dir)?;
-    let locks: BTreeSet<PathBuf> = [repo_root.join("Cargo.lock"), mock_dir.join("Cargo.lock")]
-        .iter()
-        .filter_map(|p| p.strip_prefix(repo_root).ok().map(Path::to_path_buf))
-        .collect();
+    // The seeds are the names the bench's own crates take, never those of the manifests every
+    // build reads: the repository's own package at the root is no crate of the bench.
     let mut seeds = BTreeSet::new();
-    for (label, bytes) in &entries {
-        if label.ends_with("Cargo.toml") {
-            manifest_names(&String::from_utf8_lossy(bytes), &mut seeds);
+    for (label, bytes) in test_benches::own_entries(repo_root, mock_dir, bench_dir)? {
+        if Path::new(&label).file_name().is_some_and(|n| n == "Cargo.toml") {
+            manifest_names(&String::from_utf8_lossy(&bytes), &mut seeds);
         }
     }
     let mut out = BTreeMap::new();
     for (label, bytes) in entries {
-        if locks.contains(Path::new(&label)) {
+        if Path::new(&label).file_name().is_some_and(|n| n == "Cargo.lock") {
             for (entry, text) in narrowed_lock(&String::from_utf8_lossy(&bytes), &seeds) {
                 out.insert(format!("{label}: {entry}"), text.into_bytes());
             }

@@ -197,6 +197,36 @@ fn a_bump_of_an_unrelated_crate_in_the_lock_is_no_change_and_one_of_a_built_crat
     assert_eq!(changed(&root, &head).len(), 1);
 }
 
+/// A manifest of the repository's own package, at the root, taking `unrelated` as a dependency,
+/// committed on top of [`repo`]. The bench builds none of it.
+fn repo_with_a_root_package() -> (tempfile::TempDir, PathBuf, String) {
+    let (tmp, root, _) = repo();
+    write(
+        &root.join("Cargo.toml"),
+        "[package]\nname = \"rootpkg\"\nversion = \"0.1.0\"\n\n[dependencies]\nunrelated = \"2\"\n",
+    );
+    git(&root, &["add", "Cargo.toml"]);
+    git(&root, &["commit", "-q", "-m", "second"]);
+    let head = git(&root, &["rev-parse", "HEAD"]);
+    (tmp, root, head)
+}
+
+#[test]
+fn a_bump_of_a_crate_only_the_root_package_takes_is_no_change_of_the_bench() {
+    let (_t, root, head) = repo_with_a_root_package();
+    assert_eq!(changed(&root, &head), Vec::<String>::new());
+    write(
+        &root.join("Cargo.lock"),
+        &LOCK.replace("checksum = \"cc\"", "checksum = \"c2\""),
+    );
+    assert_eq!(changed(&root, &head), Vec::<String>::new());
+    write(
+        &root.join("Cargo.lock"),
+        &LOCK.replace("checksum = \"bb\"", "checksum = \"b2\""),
+    );
+    assert_eq!(changed(&root, &head).len(), 1);
+}
+
 #[test]
 fn a_commit_the_repository_does_not_hold_is_one_change_that_says_so() {
     let (_t, root, _head) = repo();
