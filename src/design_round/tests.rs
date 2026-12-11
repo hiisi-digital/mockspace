@@ -281,3 +281,6 @@ mod numbered;
 
 #[cfg(test)]
 mod reopen;
+
+#[cfg(test)]
+mod transition;

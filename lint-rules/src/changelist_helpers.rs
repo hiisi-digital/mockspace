@@ -247,6 +247,26 @@ pub fn deprecated_in_order(cls: &[ParsedChangelist], kind: ClKind) -> Vec<Parsed
     deprecated
 }
 
+/// The number a new deprecated changelist of `kind` takes: one past the highest of its kind among
+/// `cls`, whatever their ids, and the first where there is none. `None` where the numbers are
+/// spent.
+pub fn next_deprecation_no(cls: &[ParsedChangelist], kind: ClKind) -> Option<DeprecationNo> {
+    let highest = cls
+        .iter()
+        .filter(|cl| cl.kind == kind)
+        .filter_map(|cl| {
+            match cl.status {
+                ClStatus::Deprecated(no) => Some(no),
+                _ => None,
+            }
+        })
+        .max();
+    match highest {
+        None => Some(DeprecationNo::FIRST),
+        Some(no) => DeprecationNo::new(no.get().checked_add(1)?),
+    }
+}
+
 // ---------------------------------------------------------------------------
 // The phase rule
 // ---------------------------------------------------------------------------

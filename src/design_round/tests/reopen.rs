@@ -116,7 +116,6 @@ fn deprecate_in_doc_and_in_impl_lands_in_the_phase_it_lands_in_today() {
 // --- the faults, as the outcome the design gives ----------------------------------------------
 
 #[test]
-#[ignore = "red until part 2: a second deprecate in DOC renames the doc changelist onto the first deprecated one and loses its text"]
 fn a_second_deprecate_in_doc_keeps_the_first_deprecated_text() {
     let scratch = Scratch::new(&[(DOC_DEP, "A\n"), (DOC, "B\n")]);
     let run = scratch.drive(Verb::Deprecate);
@@ -128,7 +127,6 @@ fn a_second_deprecate_in_doc_keeps_the_first_deprecated_text() {
 }
 
 #[test]
-#[ignore = "red until part 2: a second unlock from CLOSED renames the src lock onto the first deprecated src changelist and loses its text"]
 fn a_second_unlock_keeps_the_first_deprecated_src_text() {
     let scratch = Scratch::new(&[(DOC_LOCK, "D\n"), (SRC_DEP, "S1\n"), (SRC_LOCK, "S2\n")]);
     let run = scratch.drive(Verb::Unlock);
@@ -139,7 +137,6 @@ fn a_second_unlock_keeps_the_first_deprecated_src_text() {
 }
 
 #[test]
-#[ignore = "red until part 2: an unlock deprecates the src changelist beside the src lock and then the lock onto the same name"]
 fn an_unlock_with_a_src_stray_beside_the_src_lock_keeps_both_texts() {
     let scratch = Scratch::new(&[(DOC_LOCK, "D\n"), (SRC_LOCK, "L\n"), (SRC, "T\n")]);
     let run = scratch.drive(Verb::Unlock);

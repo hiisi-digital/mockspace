@@ -37,6 +37,8 @@ mod git;
 pub(crate) use git::*;
 mod rename;
 pub use rename::{cmd_rename_round, cmd_round_id};
+mod transition;
+pub(crate) use transition::*;
 pub(crate) mod round_merge;
 
 mod owed;
@@ -223,24 +225,30 @@ pub fn cmd_deprecate(cfg: &Config, opts: &SubcmdOpts) -> ExitCode {
         return ExitCode::FAILURE;
     }
     if !strays.is_empty() {
-        let mut touched = Vec::new();
+        let mut transition = Transition::over(&dr);
         for cl in &strays {
-            match rename_cl(&dr, cl, ClStatus::FIRST_DEPRECATED) {
-                Ok(r) => {
-                    eprintln!(
-                        "deprecated {} changelist beside a locked one: {} → {}",
-                        if cl.kind == ClKind::Doc { "doc" } else { "src" },
-                        cl.filename,
-                        r.new_name
-                    );
-                    touched.push(r.old_path);
-                    touched.push(r.new_path);
-                },
-                Err(e) => {
-                    eprintln!("error: {e}");
-                    return ExitCode::FAILURE;
-                },
+            if let Err(e) = transition.deprecate(cl) {
+                eprintln!("error: {e}");
+                return ExitCode::FAILURE;
             }
+        }
+        let renamed = match transition.run() {
+            Ok(renamed) => renamed,
+            Err(e) => {
+                eprintln!("error: {e}");
+                return ExitCode::FAILURE;
+            },
+        };
+        let mut touched = Vec::new();
+        for (cl, r) in strays.iter().zip(renamed) {
+            eprintln!(
+                "deprecated {} changelist beside a locked one: {} → {}",
+                if cl.kind == ClKind::Doc { "doc" } else { "src" },
+                cl.filename,
+                r.new_name
+            );
+            touched.push(r.old_path);
+            touched.push(r.new_path);
         }
         let names: Vec<&str> = strays.iter().map(|cl| cl.filename.as_str()).collect();
         let msg = subjects::deprecate_strays(names.len());
@@ -263,7 +271,7 @@ pub fn cmd_deprecate(cfg: &Config, opts: &SubcmdOpts) -> ExitCode {
                     return ExitCode::FAILURE;
                 },
             };
-            match rename_cl(&dr, &cl, ClStatus::FIRST_DEPRECATED) {
+            match deprecate_cl(&dr, &cl) {
                 Ok(r) => {
                     eprintln!(
                         "deprecated doc changelist: {} → {}",
@@ -297,43 +305,55 @@ pub fn cmd_deprecate(cfg: &Config, opts: &SubcmdOpts) -> ExitCode {
                 },
             };
 
-            let mut touched = Vec::new();
+            let mut transition = Transition::over(&dr);
 
             // Step 1: deprecate the src CL
-            match rename_cl(&dr, &cl, ClStatus::FIRST_DEPRECATED) {
-                Ok(r) => {
-                    eprintln!(
-                        "deprecated src changelist: {} → {}",
-                        cl.filename, r.new_name
-                    );
-                    say_what_the_replacement_owes(&r.new_path);
-                    touched.push(r.old_path);
-                    touched.push(r.new_path);
-                },
+            let src_step = match transition.deprecate(&cl) {
+                Ok(step) => step,
                 Err(e) => {
                     eprintln!("error: {e}");
                     return ExitCode::FAILURE;
                 },
-            }
+            };
 
             // Step 2: unlock the doc CL (DRAFT is a useless intermediate state)
-            if let Some(doc_cl) =
-                changelist_helpers::find_locked_doc_cl(&reading_of(&dr).view(), &dr)
-            {
-                match rename_cl(&dr, &doc_cl, ClStatus::Active) {
-                    Ok(r) => {
-                        eprintln!(
-                            "unlocked doc changelist: {} → {}",
-                            doc_cl.filename, r.new_name
-                        );
-                        touched.push(r.old_path);
-                        touched.push(r.new_path);
-                    },
-                    Err(e) => {
-                        eprintln!("error: {e}");
-                        return ExitCode::FAILURE;
-                    },
-                }
+            let doc_cl = changelist_helpers::find_locked_doc_cl(&reading_of(&dr).view(), &dr);
+            let doc_step = match &doc_cl {
+                Some(doc_cl) => {
+                    match transition.set(doc_cl, ClStatus::Active) {
+                        Ok(step) => Some(step),
+                        Err(e) => {
+                            eprintln!("error: {e}");
+                            return ExitCode::FAILURE;
+                        },
+                    }
+                },
+                None => None,
+            };
+
+            let renamed = match transition.run() {
+                Ok(renamed) => renamed,
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    return ExitCode::FAILURE;
+                },
+            };
+            let mut touched = Vec::new();
+            let src = &renamed[src_step];
+            eprintln!(
+                "deprecated src changelist: {} → {}",
+                cl.filename, src.new_name
+            );
+            say_what_the_replacement_owes(&src.new_path);
+            if let (Some(doc_cl), Some(step)) = (&doc_cl, doc_step) {
+                eprintln!(
+                    "unlocked doc changelist: {} → {}",
+                    doc_cl.filename, renamed[step].new_name
+                );
+            }
+            for r in renamed {
+                touched.push(r.old_path);
+                touched.push(r.new_path);
             }
 
             eprintln!("  phase transition: IMPL → DOC");
@@ -385,51 +405,58 @@ pub fn cmd_unlock(cfg: &Config, opts: &SubcmdOpts) -> ExitCode {
     eprintln!("  you must manually revert source changes if needed.");
     eprintln!();
 
+    // Every rename is planned first and made together: the src changelists deprecated (the active
+    // one, then the locked one) and the doc lock made active again.
+    let mut transition = Transition::over(&dr);
+    let mut srcs = Vec::new();
+    let active_src = changelist_helpers::find_active_src_cl(&reading_of(&dr).view(), &dr);
+    let locked_src = changelist_helpers::find_locked_src_cl(&reading_of(&dr).view(), &dr);
+    for src_cl in active_src.into_iter().chain(locked_src) {
+        match transition.deprecate(&src_cl) {
+            Ok(step) => srcs.push((src_cl, step)),
+            Err(e) => {
+                eprintln!("error: {e}");
+                return ExitCode::FAILURE;
+            },
+        }
+    }
+    let doc_cl = changelist_helpers::find_locked_doc_cl(&reading_of(&dr).view(), &dr);
+    let doc_step = match &doc_cl {
+        Some(doc_cl) => {
+            match transition.set(doc_cl, ClStatus::Active) {
+                Ok(step) => Some(step),
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    return ExitCode::FAILURE;
+                },
+            }
+        },
+        None => None,
+    };
+    let renamed = match transition.run() {
+        Ok(renamed) => renamed,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::FAILURE;
+        },
+    };
+    for (src_cl, step) in &srcs {
+        eprintln!(
+            "  deprecated src CL: {} → {}",
+            src_cl.filename, renamed[*step].new_name
+        );
+        say_what_the_replacement_owes(&renamed[*step].new_path);
+    }
+    if let (Some(doc_cl), Some(step)) = (&doc_cl, doc_step) {
+        eprintln!(
+            "  unlocked doc CL: {} → {}",
+            doc_cl.filename, renamed[step].new_name
+        );
+    }
     let mut touched = Vec::new();
-
-    // Step 1: deprecate active or locked src CL if it exists.
-    if let Some(src_cl) = changelist_helpers::find_active_src_cl(&reading_of(&dr).view(), &dr) {
-        match rename_cl(&dr, &src_cl, ClStatus::FIRST_DEPRECATED) {
-            Ok(r) => {
-                eprintln!("  deprecated src CL: {} → {}", src_cl.filename, r.new_name);
-                say_what_the_replacement_owes(&r.new_path);
-                touched.push(r.old_path);
-                touched.push(r.new_path);
-            },
-            Err(e) => {
-                eprintln!("error: {e}");
-                return ExitCode::FAILURE;
-            },
-        }
-    }
-    if let Some(src_cl) = changelist_helpers::find_locked_src_cl(&reading_of(&dr).view(), &dr) {
-        match rename_cl(&dr, &src_cl, ClStatus::FIRST_DEPRECATED) {
-            Ok(r) => {
-                eprintln!("  deprecated src CL: {} → {}", src_cl.filename, r.new_name);
-                say_what_the_replacement_owes(&r.new_path);
-                touched.push(r.old_path);
-                touched.push(r.new_path);
-            },
-            Err(e) => {
-                eprintln!("error: {e}");
-                return ExitCode::FAILURE;
-            },
-        }
-    }
-
-    // Step 2: unlock doc CL (rename *.lock.md → *.md).
-    if let Some(doc_cl) = changelist_helpers::find_locked_doc_cl(&reading_of(&dr).view(), &dr) {
-        match rename_cl(&dr, &doc_cl, ClStatus::Active) {
-            Ok(r) => {
-                eprintln!("  unlocked doc CL: {} → {}", doc_cl.filename, r.new_name);
-                touched.push(r.old_path);
-                touched.push(r.new_path);
-            },
-            Err(e) => {
-                eprintln!("error: {e}");
-                return ExitCode::FAILURE;
-            },
-        }
+    for r in renamed {
+        touched.push(r.old_path);
+        touched.push(r.new_path);
     }
 
     eprintln!();

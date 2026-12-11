@@ -3,7 +3,7 @@
 **Date:** 2026-12-11
 **Doc changelist:** `202612110755-eomj_changelist.doc.lock.md`
 
-The doc changelist's parts 0 to 6 are built in this half in that order, each part its own commits, each green alone and pushed before the next begins. A section below is written when its part lands and says of the tree only what is true of it at that commit. Parts 0 and 1 have landed; parts 2 to 6 have not.
+The doc changelist's parts 0 to 6 are built in this half in that order, each part its own commits, each green alone and pushed before the next begins. A section below is written when its part lands and says of the tree only what is true of it at that commit. Parts 0 to 2 have landed; parts 3 to 6 have not.
 
 ## Where the tests run
 
@@ -78,3 +78,27 @@ In the engine: `src/render_agent/write_guard_reopen_tests.rs` holds `the_phase_t
 Each was shown failing under a mutant: the generated pattern for a deprecated number cut to one digit (the two guard tests over a name, not the table test), a table row weakened (`the_phase_table_gives_each_combination_its_phase`), a deprecated number of two and over counted as an active doc changelist (`the_phase_reading_ignores_every_deprecated_number`), `deprecated.1` read as a name (`a_bare_deprecated_name_is_the_first_and_a_numbered_one_starts_at_two`), and a parser that reads no number (the close, the rename and the pattern test). No test of part 0 turns green in this part and none loses its `ignore`.
 
 What the guard's table test holds is the table and not the input: over an untracked or a deleted changelist the guard and the engine can still give two phases.
+
+## Part 2: renames that cannot replace
+
+Every transition (`lock`, `deprecate`, `unlock`) now plans its renames, checks the plan, makes each rename by a call that refuses an existing target, and takes the next deprecated number of its kind. A file is never written over.
+
+### CHANGE: `src/design_round/transition.rs`, created; `files.rs`, `mod.rs`
+
+- `Renamer`, the one seam every rename of a transition goes through, with `NoReplace` as the system's refusing rename: `renameat2` with `RENAME_NOREPLACE` on Linux, `renamex_np` with `RENAME_EXCL` on macOS, `MoveFileExW` with no flags on Windows, each behind its target's gate, and a hard link then a removal where the system answers that it has no such call or on any other target. The macOS and Windows calls are written from their documentation and were not built or run here.
+- `RenamePlan`, with private fields, made only by `RenamePlan::check`: it refuses a target that exists and two renames to one name, naming the file in the way. `RenamePlan::apply` makes the renames one by one through a `Renamer`; where one fails it moves the done ones back in reverse order, and where moving one back fails as well the error names every file of the plan and where its text is.
+- `Transition`, the renames of one verb: `set` for a status, `deprecate` for the next deprecated number of the changelist's kind (counting the round's deprecated changelists and those the same transition already gave), `run` and `run_through` for the check and the renames. `rename_cl` and `deprecate_cl` are a transition of one step. `rename_cl` leaves `files.rs` for this file, where it no longer renames by itself.
+- `cmd_lock`, `cmd_deprecate` and `cmd_unlock` build one transition each and run it once, so a rename that fails part way leaves the round as it was. A deprecation takes the next number of its kind: every `ClStatus::FIRST_DEPRECATED` outside the legacy converter is gone from the verbs.
+- `Cargo.toml`: `libc` is a normal dependency on Linux and macOS, where it was a dev-dependency on Linux. No feature gates the call: the hard link and removal stand where it is not offered.
+
+### CHANGE: `lint-rules/src/changelist_helpers.rs`
+
+`next_deprecation_no`: one past the highest number of the kind among the changelists given, whatever their ids, the first where there is none, `None` where the numbers are spent.
+
+### Tests of part 2
+
+- `src/design_round/tests/transition.rs`: `no_transition_renames_onto_a_file_that_exists_and_nothing_moves_when_one_would` (the plan, and the unlock over a doc changelist beside the lock), `a_rename_refuses_a_target_made_after_the_plan_was_checked`, `a_rename_failing_part_way_moves_the_done_ones_back`, `a_move_back_that_fails_names_every_file_and_where_its_text_is`, and `a_plan_with_nothing_in_the_way_is_made_whole` as the control.
+- `lint-rules/src/changelist_name_tests.rs`: `the_next_number_is_one_past_the_highest_of_its_kind_whatever_the_ids`.
+- Shown failing under a mutant: the rename made by `std::fs::rename` (the target made after the check), the move back over no renames (the part-way and the move-back tests), the check of an existing target switched off (the first test), and the highest number read from the first deprecated changelists only (the next-number test).
+- In `src/design_round/tests/reopen.rs`, `a_second_deprecate_in_doc_keeps_the_first_deprecated_text`, `a_second_unlock_keeps_the_first_deprecated_src_text` and `an_unlock_with_a_src_stray_beside_the_src_lock_keeps_both_texts` lose their `ignore` here and pass.
+- Not held by a test: the macOS and Windows calls, and the hard link fallback, which no filesystem of this machine needs.

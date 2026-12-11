@@ -17,30 +17,6 @@ pub(crate) struct RenameResult {
     pub(crate) new_name: String,
 }
 
-/// Rename a changelist file by replacing its status suffix.
-pub(crate) fn rename_cl(
-    dir: &Path,
-    cl: &ParsedChangelist,
-    new_status: ClStatus,
-) -> Result<RenameResult, String> {
-    let old_path = dir.join(&cl.filename);
-    let new_name = cl
-        .name()
-        .ok_or_else(|| format!("cannot compute new filename for {}", cl.filename))?
-        .with_status(new_status)
-        .file_name();
-    let new_path = dir.join(&new_name);
-
-    fs::rename(&old_path, &new_path)
-        .map_err(|e| format!("rename {} → {}: {e}", cl.filename, new_name))?;
-
-    Ok(RenameResult {
-        old_path,
-        new_path,
-        new_name,
-    })
-}
-
 // ---------------------------------------------------------------------------
 // lock
 // ---------------------------------------------------------------------------

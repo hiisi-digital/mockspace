@@ -215,3 +215,63 @@ fn a_round_with_several_bare_deprecated_names_of_different_ids_orders_them_by_id
         "202612020000_changelist.src.deprecated.md"
     ]);
 }
+
+/// The next number of a kind is one past the highest of that kind in the round, whatever the ids
+/// of the changelists that hold it, whatever their other statuses, and the other kind's numbers
+/// count for nothing.
+#[test]
+fn the_next_number_is_one_past_the_highest_of_its_kind_whatever_the_ids() {
+    let next = |names: &[&str], kind| {
+        let (_, cls) = reads(names);
+        next_deprecation_no(&cls, kind).map(|no| no.get())
+    };
+    // None of the kind yet: the first, which has no number in its name.
+    assert_eq!(next(&[], ClKind::Doc), Some(1));
+    assert_eq!(
+        next(
+            &["202612010900_changelist.doc.md", "202612010900_changelist.doc.lock.md"],
+            ClKind::Doc
+        ),
+        Some(1)
+    );
+    // The first exists: the second.
+    assert_eq!(
+        next(&["202612010900_changelist.doc.deprecated.md"], ClKind::Doc),
+        Some(2)
+    );
+    // The highest of the kind decides, under another id and whatever its place in the listing.
+    assert_eq!(
+        next(
+            &[
+                "202612010900_changelist.doc.deprecated.md",
+                "202611010100_changelist.doc.deprecated.7.md",
+                "202612030000_changelist.doc.deprecated.3.md",
+            ],
+            ClKind::Doc
+        ),
+        Some(8)
+    );
+    // The other kind's numbers are not counted.
+    assert_eq!(
+        next(
+            &["202612010900_changelist.src.deprecated.5.md"],
+            ClKind::Doc
+        ),
+        Some(1)
+    );
+    assert_eq!(
+        next(
+            &["202612010900_changelist.src.deprecated.5.md"],
+            ClKind::Src
+        ),
+        Some(6)
+    );
+    // Numbers spent: none.
+    assert_eq!(
+        next(
+            &["202612010900_changelist.doc.deprecated.4294967295.md"],
+            ClKind::Doc
+        ),
+        None
+    );
+}
