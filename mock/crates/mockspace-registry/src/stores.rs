@@ -241,29 +241,12 @@ impl RegistryStores {
     /// has always met them: by name at every level, a directory in place among its siblings, and
     /// no directory whose name begins with a dot.
     pub fn files(&self) -> Result<Vec<String>, RegistryStoreError> {
-        self.refresh()?;
-        let mut out: Vec<String> = Vec::new();
-        let listed = |store: &dyn Store, held: &str| {
-            store.list("").map_err(|source| {
-                RegistryStoreError::Store {
-                    held: held.to_string(),
-                    source,
-                }
-            })
-        };
-        for p in listed(self.default.as_ref(), ".")? {
-            if self.mount_of(&p).is_none() {
-                out.push(p);
-            }
-        }
-        for m in &self.mounts {
-            for p in listed(m.store.as_ref(), &m.dir)? {
-                out.push(format!("{}/{p}", m.dir));
-            }
-        }
-        out.retain(|p| is_registry_file(p));
-        out.sort_by(|a, b| a.split('/').cmp(b.split('/')));
-        Ok(out)
+        Ok(self
+            .listing()?
+            .sources
+            .into_iter()
+            .map(|s| s.path)
+            .collect())
     }
 
     /// Every source of the registry as [`Self::files`] lists them, listed once for a load: each
