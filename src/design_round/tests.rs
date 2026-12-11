@@ -5,6 +5,8 @@
 
 #[cfg(test)]
 mod tests {
+    use mockspace_lint_rules::changelist_helpers::parse_changelist;
+
     use crate::design_round::*;
 
     #[test]
@@ -31,28 +33,30 @@ mod tests {
     #[test]
     fn round_name_from_new_format() {
         let cls = vec![
-            ParsedChangelist {
-                filename: "202603101430_changelist.doc.lock.md".to_string(),
-                kind:     ClKind::Doc,
-                status:   ClStatus::Locked,
-            },
-            ParsedChangelist {
-                filename: "202603101500_changelist.src.lock.md".to_string(),
-                kind:     ClKind::Src,
-                status:   ClStatus::Locked,
-            },
+            parse_changelist("202603101430_changelist.doc.lock.md").unwrap(),
+            parse_changelist("202603101500_changelist.src.lock.md").unwrap(),
         ];
         assert_eq!(determine_round_name(&cls), "202603101430");
     }
 
     #[test]
-    fn round_name_from_legacy() {
-        let cls = vec![ParsedChangelist {
-            filename: "2026-03-07_changelist.lock.md".to_string(),
-            kind:     ClKind::Doc,
-            status:   ClStatus::Locked,
-        }];
-        assert_eq!(determine_round_name(&cls), "2026-03-07");
+    fn round_name_of_a_round_with_no_changelist_is_unknown() {
+        assert_eq!(determine_round_name(&[]), "unknown-round");
+    }
+
+    #[test]
+    fn round_name_prefers_a_changelist_that_is_not_deprecated() {
+        // The deprecated one is the earlier, and the round is still called by the live one.
+        let cls = vec![
+            parse_changelist("202603101400_changelist.doc.deprecated.md").unwrap(),
+            parse_changelist("202603101500_changelist.doc.md").unwrap(),
+        ];
+        assert_eq!(determine_round_name(&cls), "202603101500");
+        let only_deprecated = vec![
+            parse_changelist("202603101600_changelist.doc.deprecated.md").unwrap(),
+            parse_changelist("202603101400_changelist.src.deprecated.md").unwrap(),
+        ];
+        assert_eq!(determine_round_name(&only_deprecated), "202603101400");
     }
 
     // --- migrate tests ---
@@ -184,16 +188,8 @@ mod tests {
         // Mutant: `determine_round_name` cuts the id to twelve characters, so a
         // tagged round archives under the bare minute and collides again.
         let cls = vec![
-            ParsedChangelist {
-                filename: "202610221529-kx3f_changelist.doc.lock.md".to_string(),
-                kind:     ClKind::Doc,
-                status:   ClStatus::Locked,
-            },
-            ParsedChangelist {
-                filename: "202610221540-kx3f_changelist.src.lock.md".to_string(),
-                kind:     ClKind::Src,
-                status:   ClStatus::Locked,
-            },
+            parse_changelist("202610221529-kx3f_changelist.doc.lock.md").unwrap(),
+            parse_changelist("202610221540-kx3f_changelist.src.lock.md").unwrap(),
         ];
         assert_eq!(determine_round_name(&cls), "202610221529-kx3f");
     }

@@ -46,7 +46,10 @@ impl WorkspaceLint for DeprecationComparison {
         let design_rounds = workspace_root.join("design_rounds");
         let all_cls = changelist_helpers::find_changelists(view, &design_rounds);
 
-        if !all_cls.iter().any(|cl| cl.status.is_deprecated()) {
+        if !all_cls
+            .iter()
+            .any(|cl| cl.name().status().is_deprecated())
+        {
             return Vec::new();
         }
 
@@ -69,11 +72,12 @@ impl WorkspaceLint for DeprecationComparison {
             };
 
             // SHAME check: keyed by the live CL filename.
-            if shame_entry_with_min_words(&shame_blobs, &live.filename, 50) {
+            let live_filename = live.name().file_name();
+            if shame_entry_with_min_words(&shame_blobs, &live_filename, 50) {
                 continue;
             }
 
-            let Some(live_content) = view.text(design_rounds.join(&live.filename)) else {
+            let Some(live_content) = view.text(design_rounds.join(&live_filename)) else {
                 continue;
             };
             // The texts of the deprecated changelists of the kind, in the order of their numbers.
@@ -81,8 +85,9 @@ impl WorkspaceLint for DeprecationComparison {
                 changelist_helpers::deprecated_in_order(&all_cls, kind)
                     .into_iter()
                     .filter_map(|cl| {
-                        let text = view.text(design_rounds.join(&cl.filename))?;
-                        Some((cl.filename, text))
+                        let filename = cl.name().file_name();
+                        let text = view.text(design_rounds.join(&filename))?;
+                        Some((filename, text))
                     })
                     .collect();
             let ordered: Vec<(&str, &str)> = texts
@@ -90,7 +95,7 @@ impl WorkspaceLint for DeprecationComparison {
                 .map(|(name, text)| (name.as_str(), *text))
                 .collect();
 
-            errors.extend(errors_of_kind(kind, &ordered, &live.filename, live_content));
+            errors.extend(errors_of_kind(kind, &ordered, &live_filename, live_content));
         }
 
         errors
@@ -99,7 +104,10 @@ impl WorkspaceLint for DeprecationComparison {
 
 /// The live changelist of a kind: the active one, or else the locked one.
 pub(crate) fn live_of_kind(cls: &[ParsedChangelist], kind: ClKind) -> Option<&ParsedChangelist> {
-    let of_status = |status: ClStatus| cls.iter().find(|cl| cl.kind == kind && cl.status == status);
+    let of_status = |status: ClStatus| {
+        cls.iter()
+            .find(|cl| cl.name().kind() == kind && cl.name().status() == status)
+    };
     of_status(ClStatus::Active).or_else(|| of_status(ClStatus::Locked))
 }
 

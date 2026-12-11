@@ -113,7 +113,8 @@ impl RepoLint for ChangelistImmutability {
         let mut errors = Vec::new();
 
         for cl in &all_cls {
-            let cl_rel = format!("design_rounds/{}", cl.filename);
+            let filename = cl.name().file_name();
+            let cl_rel = format!("design_rounds/{filename}");
 
             // Is this changelist being modified?
             let Some(change) = modified.iter().find(|m| m.file == cl_rel).map(|m| m.change) else {
@@ -125,7 +126,7 @@ impl RepoLint for ChangelistImmutability {
                     "workspace".to_string(),
                     0,
                     LINT_NAME,
-                    format!("changelist `{}` ({}) {msg}", cl.filename, change.label()),
+                    format!("changelist `{filename}` ({}) {msg}", change.label()),
                 ));
             }
         }
@@ -150,7 +151,7 @@ fn refusal(cl: &ParsedChangelist, phase: Phase, change: Change) -> Option<String
 /// Check if editing a changelist is forbidden given the current phase.
 /// Returns an error message if the edit is blocked, None if allowed.
 fn check_changelist_edit(cl: &ParsedChangelist, phase: Phase) -> Option<String> {
-    match cl.status {
+    match cl.name().status() {
         ClStatus::Locked => {
             Some(
                 "cannot be modified: it is locked and frozen forever. \
@@ -162,7 +163,7 @@ fn check_changelist_edit(cl: &ParsedChangelist, phase: Phase) -> Option<String> 
             Some("cannot be modified: it is deprecated and frozen forever.".to_string())
         },
         ClStatus::Active => {
-            match cl.kind {
+            match cl.name().kind() {
                 ClKind::Doc => {
                     if phase != Phase::Doc {
                         Some(format!(

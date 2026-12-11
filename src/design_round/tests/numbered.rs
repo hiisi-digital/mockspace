@@ -109,8 +109,8 @@ fn a_round_open_under_the_earlier_names_reads_the_same_phase_and_closes_as_befor
     assert_eq!(cls.len(), 4);
     assert!(
         cls.iter()
-            .filter(|cl| cl.status.is_deprecated())
-            .all(|cl| cl.status == ClStatus::FIRST_DEPRECATED)
+            .filter(|cl| cl.name().status().is_deprecated())
+            .all(|cl| cl.name().status() == ClStatus::FIRST_DEPRECATED)
     );
     assert_eq!(
         cmd_close(&Config::from_dir(dir.path()), &OPTS),
@@ -169,8 +169,8 @@ fn rename_round_carries_numbered_deprecated_changelists() {
     ]);
     let mut deprecated: Vec<(ClKind, ClStatus)> = find_changelists(&reading_of(&dr).view(), &dr)
         .into_iter()
-        .filter(|cl| cl.status.is_deprecated())
-        .map(|cl| (cl.kind, cl.status))
+        .filter(|cl| cl.name().status().is_deprecated())
+        .map(|cl| (cl.name().kind(), cl.name().status()))
         .collect();
     deprecated.sort_by_key(|(kind, status)| {
         match status {

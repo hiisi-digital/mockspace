@@ -154,7 +154,7 @@ fn a_stub_deprecated_beside_a_lock_is_no_way_round_the_comparison() {
 fn the_live_changelist_of_a_kind_is_the_active_one_before_the_locked_one() {
     let live = |names: &[&str], kind| {
         let cls: Vec<ParsedChangelist> = names.iter().map(|n| cl(n)).collect();
-        live_of_kind(&cls, kind).map(|cl| cl.filename.clone())
+        live_of_kind(&cls, kind).map(|cl| cl.name().file_name())
     };
     let both = [
         "202612010900_changelist.doc.lock.md",

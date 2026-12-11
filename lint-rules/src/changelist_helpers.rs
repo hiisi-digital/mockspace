@@ -113,6 +113,15 @@ impl ClStatus {
         matches!(self, ClStatus::Deprecated(_))
     }
 
+    /// Which deprecated changelist of its kind this status is; `None` for a status that is not
+    /// deprecated.
+    pub const fn deprecation(self) -> Option<DeprecationNo> {
+        match self {
+            ClStatus::Deprecated(no) => Some(no),
+            _ => None,
+        }
+    }
+
     /// The pattern, in extended regular expressions, that the end of a changelist's name matches
     /// after its kind, for this status: `.md`, `.lock.md`, or `.deprecated.md` with the number a
     /// deprecated name may carry. A deprecated status matches every number its grammar allows,
@@ -247,28 +256,23 @@ impl std::fmt::Display for ChangelistName {
     }
 }
 
+/// A changelist a round's directory holds. It is its name and nothing beside it: the file name,
+/// the kind and the status are all read from [`ChangelistName`], so no field can disagree with it.
 #[derive(Debug, Clone)]
 pub struct ParsedChangelist {
-    pub filename: String,
-    pub kind:     ClKind,
-    pub status:   ClStatus,
+    name: ChangelistName,
 }
 
 impl From<ChangelistName> for ParsedChangelist {
     fn from(name: ChangelistName) -> Self {
-        Self {
-            filename: name.file_name(),
-            kind:     name.kind,
-            status:   name.status,
-        }
+        Self { name }
     }
 }
 
 impl ParsedChangelist {
-    /// The name this changelist's file is spelled with; `None` for a file the grammar does not
-    /// spell, which no reader of a round's directory hands out.
-    pub fn name(&self) -> Option<ChangelistName> {
-        ChangelistName::parse(&self.filename)
+    /// The name this changelist's file is spelled with.
+    pub const fn name(&self) -> &ChangelistName {
+        &self.name
     }
 }
 
@@ -277,18 +281,15 @@ impl ParsedChangelist {
 pub fn deprecated_in_order(cls: &[ParsedChangelist], kind: ClKind) -> Vec<ParsedChangelist> {
     let mut deprecated: Vec<ParsedChangelist> = cls
         .iter()
-        .filter(|cl| cl.kind == kind && cl.status.is_deprecated())
+        .filter(|cl| cl.name().kind() == kind && cl.name().status().is_deprecated())
         .cloned()
         .collect();
     deprecated.sort_by(|a, b| {
-        let number = |cl: &ParsedChangelist| {
-            match cl.status {
-                ClStatus::Deprecated(no) => Some(no),
-                _ => None,
-            }
-        };
-        let id = |cl: &ParsedChangelist| cl.name().map(|name| name.id().to_string());
-        number(a).cmp(&number(b)).then_with(|| id(a).cmp(&id(b)))
+        let (a, b) = (a.name(), b.name());
+        a.status()
+            .deprecation()
+            .cmp(&b.status().deprecation())
+            .then_with(|| a.id().cmp(b.id()))
     });
     deprecated
 }
@@ -299,13 +300,8 @@ pub fn deprecated_in_order(cls: &[ParsedChangelist], kind: ClKind) -> Vec<Parsed
 pub fn next_deprecation_no(cls: &[ParsedChangelist], kind: ClKind) -> Option<DeprecationNo> {
     let highest = cls
         .iter()
-        .filter(|cl| cl.kind == kind)
-        .filter_map(|cl| {
-            match cl.status {
-                ClStatus::Deprecated(no) => Some(no),
-                _ => None,
-            }
-        })
+        .filter(|cl| cl.name().kind() == kind)
+        .filter_map(|cl| cl.name().status().deprecation())
         .max();
     match highest {
         None => Some(DeprecationNo::FIRST),
@@ -370,7 +366,7 @@ impl Facts {
     /// The facts the changelists make hold.
     pub fn of_all(cls: &[ParsedChangelist]) -> Facts {
         cls.iter().fold(Facts::NONE, |facts, cl| {
-            facts.and(Facts::of(cl.kind, cl.status))
+            facts.and(Facts::of(cl.name().kind(), cl.name().status()))
         })
     }
 }
@@ -467,32 +463,36 @@ pub fn find_changelists(view: &View<'_>, design_rounds: &Path) -> Vec<ParsedChan
 // Convenience finders
 // ---------------------------------------------------------------------------
 
-/// Find an active (unlocked, non-deprecated) doc changelist.
-pub fn find_active_doc_cl(view: &View<'_>, design_rounds: &Path) -> Option<ParsedChangelist> {
+/// The first changelist of `kind` and exactly `status`.
+fn find_one(
+    view: &View<'_>,
+    design_rounds: &Path,
+    kind: ClKind,
+    status: ClStatus,
+) -> Option<ParsedChangelist> {
     find_changelists(view, design_rounds)
         .into_iter()
-        .find(|cl| cl.kind == ClKind::Doc && cl.status == ClStatus::Active)
+        .find(|cl| cl.name().kind() == kind && cl.name().status() == status)
+}
+
+/// Find an active (unlocked, non-deprecated) doc changelist.
+pub fn find_active_doc_cl(view: &View<'_>, design_rounds: &Path) -> Option<ParsedChangelist> {
+    find_one(view, design_rounds, ClKind::Doc, ClStatus::Active)
 }
 
 /// Find a locked doc changelist.
 pub fn find_locked_doc_cl(view: &View<'_>, design_rounds: &Path) -> Option<ParsedChangelist> {
-    find_changelists(view, design_rounds)
-        .into_iter()
-        .find(|cl| cl.kind == ClKind::Doc && cl.status == ClStatus::Locked)
+    find_one(view, design_rounds, ClKind::Doc, ClStatus::Locked)
 }
 
 /// Find an active (unlocked, non-deprecated) src changelist.
 pub fn find_active_src_cl(view: &View<'_>, design_rounds: &Path) -> Option<ParsedChangelist> {
-    find_changelists(view, design_rounds)
-        .into_iter()
-        .find(|cl| cl.kind == ClKind::Src && cl.status == ClStatus::Active)
+    find_one(view, design_rounds, ClKind::Src, ClStatus::Active)
 }
 
 /// Find a locked src changelist.
 pub fn find_locked_src_cl(view: &View<'_>, design_rounds: &Path) -> Option<ParsedChangelist> {
-    find_changelists(view, design_rounds)
-        .into_iter()
-        .find(|cl| cl.kind == ClKind::Src && cl.status == ClStatus::Locked)
+    find_one(view, design_rounds, ClKind::Src, ClStatus::Locked)
 }
 
 /// The active changelists that sit beside a locked one of their kind.
@@ -504,13 +504,13 @@ pub fn stray_active_changelists(view: &View<'_>, design_rounds: &Path) -> Vec<Pa
     let cls = find_changelists(view, design_rounds);
     let locked = |kind: ClKind| {
         cls.iter()
-            .any(|cl| cl.kind == kind && cl.status == ClStatus::Locked)
+            .any(|cl| cl.name().kind() == kind && cl.name().status() == ClStatus::Locked)
     };
     let (doc_locked, src_locked) = (locked(ClKind::Doc), locked(ClKind::Src));
     cls.into_iter()
         .filter(|cl| {
-            cl.status == ClStatus::Active
-                && match cl.kind {
+            cl.name().status() == ClStatus::Active
+                && match cl.name().kind() {
                     ClKind::Doc => doc_locked,
                     ClKind::Src => src_locked,
                 }
@@ -522,7 +522,7 @@ pub fn stray_active_changelists(view: &View<'_>, design_rounds: &Path) -> Vec<Pa
 pub fn has_any_changelist(view: &View<'_>, design_rounds: &Path) -> bool {
     find_changelists(view, design_rounds)
         .iter()
-        .any(|cl| !cl.status.is_deprecated())
+        .any(|cl| !cl.name().status().is_deprecated())
 }
 
 /// Determine the current phase based on changelist state: the facts the changelists make hold,
@@ -535,7 +535,9 @@ pub fn current_phase(view: &View<'_>, design_rounds: &Path) -> Phase {
 pub fn frozen_changelists(view: &View<'_>, design_rounds: &Path) -> Vec<ParsedChangelist> {
     find_changelists(view, design_rounds)
         .into_iter()
-        .filter(|cl| cl.status == ClStatus::Locked || cl.status.is_deprecated())
+        .filter(|cl| {
+            cl.name().status() == ClStatus::Locked || cl.name().status().is_deprecated()
+        })
         .collect()
 }
 
@@ -585,9 +587,9 @@ mod tests {
         ];
         for (name, kind, status) in names {
             let cl = parse_changelist(name).unwrap_or_else(|| panic!("{name} does not parse"));
-            assert_eq!(cl.kind, kind, "{name}");
-            assert_eq!(cl.status, status, "{name}");
-            assert_eq!(cl.filename, name, "{name}");
+            assert_eq!(cl.name().kind(), kind, "{name}");
+            assert_eq!(cl.name().status(), status, "{name}");
+            assert_eq!(cl.name().file_name(), name, "{name}");
         }
     }
 

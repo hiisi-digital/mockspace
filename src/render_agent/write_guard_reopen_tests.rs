@@ -201,7 +201,7 @@ fn the_guards_pattern_and_the_parser_read_every_name_alike() {
     let repo = repo_with_rounds("alike", &names);
     let guard = guard_for(&repo);
     for file in names {
-        let expected = match parse_changelist(file).map(|cl: ParsedChangelist| cl.status) {
+        let expected = match parse_changelist(file).map(|cl: ParsedChangelist| cl.name().status()) {
             Some(ClStatus::Locked) => "locked",
             Some(ClStatus::Deprecated(_)) => "deprecated",
             Some(ClStatus::Active) => unreachable!("{file}"),
@@ -236,7 +236,7 @@ fn the_guard_sorts_a_new_active_name_by_kind_as_the_parser_does() {
         "x202612020000_changelist.src.md",
     ];
     for file in names {
-        let expected = match parse_changelist(file).map(|cl| (cl.kind, cl.status)) {
+        let expected = match parse_changelist(file).map(|cl| (cl.name().kind(), cl.name().status())) {
             Some((ClKind::Doc, ClStatus::Active)) => "cannot create doc changelist",
             Some((ClKind::Src, ClStatus::Active)) => "cannot create source changelist",
             Some(_) => unreachable!("{file}"),

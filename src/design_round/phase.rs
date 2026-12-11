@@ -201,7 +201,7 @@ impl Step {
     pub fn status(&self) -> ClStatus {
         ChangelistName::parse(&self.made.new_name)
             .map(|name| name.status())
-            .unwrap_or(self.changelist.status)
+            .unwrap_or_else(|| self.changelist.name().status())
     }
 }
 
@@ -246,10 +246,9 @@ impl Moves {
         Ok(())
     }
 
-    fn lock(&mut self, cl: &ParsedChangelist) -> Result<(), String> {
-        self.transition.set(cl, ClStatus::Locked)?;
+    fn lock(&mut self, cl: &ParsedChangelist) {
+        self.transition.set(cl, ClStatus::Locked);
         self.taken.push(cl.clone());
-        Ok(())
     }
 
     fn run(self, from: Phase, led_to: Phase) -> Result<Landed, String> {
@@ -280,7 +279,7 @@ fn changelists(dir: &Path) -> Vec<ParsedChangelist> {
 fn the_one(dir: &Path, kind: ClKind, status: ClStatus) -> Option<ParsedChangelist> {
     changelists(dir)
         .into_iter()
-        .find(|cl| cl.kind == kind && cl.status == status)
+        .find(|cl| cl.name().kind() == kind && cl.name().status() == status)
 }
 
 fn gone(what: &str, phase: Phase, dir: &Path) -> String {
@@ -296,7 +295,9 @@ fn gone(what: &str, phase: Phase, dir: &Path) -> String {
 pub(crate) fn strays_of(dir: &Path) -> (Vec<ParsedChangelist>, Vec<ParsedChangelist>) {
     changelist_helpers::stray_active_changelists(&reading_of(dir).view(), dir)
         .into_iter()
-        .partition(|cl| lint_rules::says_nothing(&reading_of(dir).view(), &dir.join(&cl.filename)))
+        .partition(|cl| {
+            lint_rules::says_nothing(&reading_of(dir).view(), &dir.join(cl.name().file_name()))
+        })
 }
 
 /// Refuse a changelist that is a bare title: a lock freezes what it says.
@@ -305,12 +306,12 @@ pub(crate) fn strays_of(dir: &Path) -> (Vec<ParsedChangelist>, Vec<ParsedChangel
 /// running a hook, so the lint would only ever see the lock once it is history, where it no longer
 /// reads it.
 fn refuse_an_empty_lock(dir: &Path, cl: &ParsedChangelist) -> Result<(), String> {
-    if !lint_rules::says_nothing(&reading_of(dir).view(), &dir.join(&cl.filename)) {
+    let filename = cl.name().file_name();
+    if !lint_rules::says_nothing(&reading_of(dir).view(), &dir.join(&filename)) {
         return Ok(());
     }
     Err(format!(
-        "{} holds nothing but a bare title\n  a lock freezes what a changelist says; write it, then lock",
-        cl.filename
+        "{filename} holds nothing but a bare title\n  a lock freezes what a changelist says; write it, then lock"
     ))
 }
 
@@ -343,7 +344,7 @@ fn refusal_over(
     let strays: Vec<String> =
         changelist_helpers::stray_active_changelists(&view, &design_rounds_dir(cfg))
             .into_iter()
-            .map(|cl| cl.filename)
+            .map(|cl| cl.name().file_name())
             .collect();
     let (beside_a_lock, differing): (Vec<_>, Vec<_>) = differing
         .iter()
@@ -461,13 +462,13 @@ fn withdraw_lock_of(
 ) -> Result<(), String> {
     let Some(lock) = cls
         .iter()
-        .find(|cl| cl.kind == kind && cl.status == ClStatus::Locked)
+        .find(|cl| cl.name().kind() == kind && cl.name().status() == ClStatus::Locked)
     else {
         return Ok(());
     };
     for stray in cls
         .iter()
-        .filter(|cl| cl.kind == kind && cl.status == ClStatus::Active)
+        .filter(|cl| cl.name().kind() == kind && cl.name().status() == ClStatus::Active)
     {
         moves.deprecate(stray)?;
     }
@@ -516,7 +517,7 @@ impl Round<Doc> {
             .ok_or_else(|| gone("doc", Phase::Doc, &self.dir))?;
         refuse_an_empty_lock(&self.dir, &cl)?;
         let mut moves = Moves::over(&self.dir);
-        moves.lock(&cl)?;
+        moves.lock(&cl);
         moves.run(Phase::Doc, led_to)
     }
 
@@ -541,7 +542,7 @@ impl Round<Impl> {
             .ok_or_else(|| gone("src", Phase::Src, &self.dir))?;
         refuse_an_empty_lock(&self.dir, &cl)?;
         let mut moves = Moves::over(&self.dir);
-        moves.lock(&cl)?;
+        moves.lock(&cl);
         moves.run(Phase::Src, Closed::PHASE)
     }
 

@@ -328,35 +328,22 @@ pub(crate) fn determine_round_name_from_dir(dr: &Path) -> Option<String> {
 /// Uses the timestamp prefix of the earliest changelist.
 pub(crate) fn determine_round_name(cls: &[ParsedChangelist]) -> String {
     // Prefer non-deprecated changelists for naming.
-    let relevant: Vec<&ParsedChangelist> =
-        cls.iter().filter(|cl| !cl.status.is_deprecated()).collect();
-
-    let source = if relevant.is_empty() { cls } else { &[] };
-    let candidates: Vec<&str> = if !relevant.is_empty() {
-        relevant.iter().map(|cl| cl.filename.as_str()).collect()
+    let relevant: Vec<&ParsedChangelist> = cls
+        .iter()
+        .filter(|cl| !cl.name().status().is_deprecated())
+        .collect();
+    let candidates: Vec<&ParsedChangelist> = if relevant.is_empty() {
+        cls.iter().collect()
     } else {
-        source.iter().map(|cl| cl.filename.as_str()).collect()
+        relevant
     };
 
-    if candidates.is_empty() {
-        return "unknown-round".to_string();
-    }
-
-    // Sort by filename to get earliest timestamp first.
-    let mut sorted = candidates;
-    sorted.sort();
-    let first = sorted[0];
-
-    // Extract timestamp prefix.
-    if let Some((id, _)) = lint_rules::round_id::split_prefix(first) {
-        return id.to_string();
-    }
-    // Legacy: YYYY-MM-DD
-    if first.len() >= 10 {
-        return first[.. 10].to_string();
-    }
-
-    "unknown-round".to_string()
+    // The earliest file name has the earliest id; its name holds the id the round is called by.
+    candidates
+        .into_iter()
+        .map(|cl| cl.name())
+        .min_by_key(|name| name.file_name())
+        .map_or_else(|| "unknown-round".to_string(), |name| name.id().to_string())
 }
 
 // ---------------------------------------------------------------------------

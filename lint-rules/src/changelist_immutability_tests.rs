@@ -396,7 +396,7 @@ mod a_rename_back_to_active {
                     to.strip_prefix("design_rounds/").unwrap(),
                 )
                 .unwrap();
-                assert_eq!(cl.kind, kind);
+                assert_eq!(cl.name().kind(), kind);
                 assert!(
                     check_changelist_edit(&cl, phase).is_none(),
                     "{cell}: an active changelist of its kind is editable here, so the mark is what refuses this one"

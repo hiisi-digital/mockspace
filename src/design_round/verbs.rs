@@ -61,7 +61,8 @@ pub fn cmd_lock(cfg: &Config, opts: &SubcmdOpts) -> ExitCode {
                 let made = &landed.steps[0];
                 eprintln!(
                     "locked doc changelist: {} → {}",
-                    made.changelist.filename, made.made.new_name
+                    made.changelist.name(),
+                    made.made.new_name
                 );
                 eprintln!("  phase transition: DOC → {}", landed.led_to.label());
                 if landed.led_to == Phase::Src {
@@ -83,7 +84,8 @@ pub fn cmd_lock(cfg: &Config, opts: &SubcmdOpts) -> ExitCode {
                 let made = &landed.steps[0];
                 eprintln!(
                     "locked src changelist: {} → {}",
-                    made.changelist.filename, made.made.new_name
+                    made.changelist.name(),
+                    made.made.new_name
                 );
                 eprintln!("  phase transition: IMPL → CLOSED");
                 eprintln!("  next: `cargo mock close` to archive the round");
@@ -117,7 +119,8 @@ fn say_deprecated(landed: &Landed, what: &str) {
     for step in &landed.steps {
         eprintln!(
             "deprecated {what} changelist: {} → {}",
-            step.changelist.filename, step.made.new_name
+            step.changelist.name(),
+            step.made.new_name
         );
         say_what_the_replacement_owes(&step.made.new_path);
     }
@@ -143,7 +146,7 @@ pub fn cmd_deprecate(cfg: &Config, opts: &SubcmdOpts) -> ExitCode {
         for cl in &written {
             eprintln!(
                 "error: {} holds text and sits beside a locked changelist of its kind",
-                cl.filename
+                cl.name()
             );
         }
         eprintln!(
@@ -169,8 +172,8 @@ pub fn cmd_deprecate(cfg: &Config, opts: &SubcmdOpts) -> ExitCode {
             for step in &landed.steps {
                 eprintln!(
                     "deprecated {} changelist beside a locked one: {} → {}",
-                    if step.changelist.kind == ClKind::Doc { "doc" } else { "src" },
-                    step.changelist.filename,
+                    if step.changelist.name().kind() == ClKind::Doc { "doc" } else { "src" },
+                    step.changelist.name(),
                     step.made.new_name
                 );
             }
@@ -186,17 +189,19 @@ pub fn cmd_deprecate(cfg: &Config, opts: &SubcmdOpts) -> ExitCode {
             let deprecated = round.deprecate(&tree);
             finish(cfg, opts, deprecated, |landed| {
                 for step in &landed.steps {
-                    let what = if step.changelist.kind == ClKind::Doc { "doc" } else { "src" };
+                    let what =
+                        if step.changelist.name().kind() == ClKind::Doc { "doc" } else { "src" };
                     eprintln!(
                         "deprecated {what} changelist: {} → {}",
-                        step.changelist.filename, step.made.new_name
+                        step.changelist.name(),
+                        step.made.new_name
                     );
                     say_what_the_replacement_owes(&step.made.new_path);
                 }
                 eprintln!("  phase transition: DOC → TOPIC");
                 eprintln!("  next: create new topic files, then a new changelist");
                 subjects::deprecate_doc(
-                    &landed.steps[0].changelist.filename,
+                    &landed.steps[0].changelist.name().file_name(),
                     landed.steps.len() > 1,
                 )
             })
@@ -211,7 +216,7 @@ pub fn cmd_deprecate(cfg: &Config, opts: &SubcmdOpts) -> ExitCode {
                 eprintln!("  the doc changelist stays locked");
                 eprintln!("  phase transition: IMPL → DRAFT");
                 eprintln!("  next: create a new src changelist, which opens IMPL again");
-                subjects::deprecate_src(&landed.steps[0].changelist.filename)
+                subjects::deprecate_src(&landed.steps[0].changelist.name().file_name())
             })
         },
         ReadRound::Topic(round) => {
@@ -231,7 +236,7 @@ pub fn cmd_deprecate(cfg: &Config, opts: &SubcmdOpts) -> ExitCode {
                 eprintln!(
                     "  next: write the new doc changelist; a new src changelist follows its lock"
                 );
-                subjects::deprecate_src(&landed.steps[0].changelist.filename)
+                subjects::deprecate_src(&landed.steps[0].changelist.name().file_name())
             })
         },
         ReadRound::Draft(_) => {
@@ -294,10 +299,11 @@ pub fn cmd_unlock(cfg: &Config, opts: &SubcmdOpts) -> ExitCode {
     };
     finish(cfg, opts, unlocked, |landed| {
         for step in &landed.steps {
-            let what = if step.changelist.kind == ClKind::Doc { "doc" } else { "src" };
+            let what = if step.changelist.name().kind() == ClKind::Doc { "doc" } else { "src" };
             eprintln!(
                 "  deprecated {what} CL: {} → {}",
-                step.changelist.filename, step.made.new_name
+                step.changelist.name(),
+                step.made.new_name
             );
             say_what_the_replacement_owes(&step.made.new_path);
         }

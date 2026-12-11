@@ -201,7 +201,7 @@ fn a_round_with_several_bare_deprecated_names_of_different_ids_orders_them_by_id
     let order = |kind| -> Vec<String> {
         deprecated_in_order(&cls, kind)
             .into_iter()
-            .map(|cl| cl.filename)
+            .map(|cl| cl.name().file_name())
             .collect()
     };
     assert_eq!(order(ClKind::Doc), [

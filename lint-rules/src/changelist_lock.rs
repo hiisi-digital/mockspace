@@ -68,9 +68,9 @@ impl RepoLint for ChangelistLock {
 
         // Identify the locked CL names for error messages.
         let locked_doc_name = changelist_helpers::find_locked_doc_cl(ctx.view(), &design_rounds)
-            .map(|cl| cl.filename);
+            .map(|cl| cl.name().file_name());
         let locked_src_name = changelist_helpers::find_locked_src_cl(ctx.view(), &design_rounds)
-            .map(|cl| cl.filename);
+            .map(|cl| cl.name().file_name());
 
         let mut errors = Vec::new();
 

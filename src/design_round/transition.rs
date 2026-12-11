@@ -230,22 +230,19 @@ impl Transition {
     }
 
     /// Rename `cl` to `status`, and say which step it is.
-    pub(crate) fn set(&mut self, cl: &ParsedChangelist, status: ClStatus) -> Result<usize, String> {
-        let name = cl
-            .name()
-            .ok_or_else(|| format!("cannot compute new filename for {}", cl.filename))?
-            .with_status(status);
-        self.steps.push((cl.filename.clone(), name.file_name()));
+    pub(crate) fn set(&mut self, cl: &ParsedChangelist, status: ClStatus) -> usize {
+        let name = cl.name().with_status(status);
+        self.steps.push((cl.name().file_name(), name.file_name()));
         self.known.push(name.into());
-        Ok(self.steps.len() - 1)
+        self.steps.len() - 1
     }
 
     /// Rename `cl` to the next deprecated name of its kind, which counts every deprecated name of
     /// the kind in the round and those this transition already gave.
     pub(crate) fn deprecate(&mut self, cl: &ParsedChangelist) -> Result<usize, String> {
-        let no = changelist_helpers::next_deprecation_no(&self.known, cl.kind)
-            .ok_or_else(|| format!("no deprecated number is left for {}", cl.filename))?;
-        self.set(cl, ClStatus::Deprecated(no))
+        let no = changelist_helpers::next_deprecation_no(&self.known, cl.name().kind())
+            .ok_or_else(|| format!("no deprecated number is left for {}", cl.name()))?;
+        Ok(self.set(cl, ClStatus::Deprecated(no)))
     }
 
     /// Check the plan and make every rename, in the order the steps were added.
