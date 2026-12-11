@@ -85,17 +85,7 @@ fn close_refuses_an_empty_lock_and_moves_nothing() {
 
 // --- a doc lock and the templates it freezes ------------------------------
 
-fn git(dir: &Path, args: &[&str]) {
-    let ok = std::process::Command::new("git")
-        .args(args)
-        .current_dir(dir)
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .unwrap()
-        .success();
-    assert!(ok, "git {args:?} failed in {}", dir.display());
-}
+use super::harness::git;
 
 const DOC_CL: &str = "202609190100_changelist.doc.md";
 
@@ -413,10 +403,7 @@ fn deprecate_with_a_stub_leaves_the_round_sealed_enough_to_close() {
 
 #[test]
 fn deprecate_without_a_stub_in_a_closed_round_still_refuses() {
-    let dir = mock(&[
-        (DOC_LOCK, "# doc changelist: x\n"),
-        (SRC_LOCK, "# src changelist: x\n"),
-    ]);
+    let dir = mock(&[(DOC_LOCK, "# doc changelist: x\n"), (SRC_LOCK, "# src changelist: x\n")]);
     assert_eq!(
         cmd_deprecate(&Config::from_dir(dir.path()), &OPTS),
         ExitCode::FAILURE
@@ -453,7 +440,10 @@ fn reading_the_phase_writes_nothing() {
     let _ = h::current_phase(&crate::design_round::reading_of(&dr).view(), &dr);
     let _ = h::find_changelists(&crate::design_round::reading_of(&dr).view(), &dr);
     let _ = h::stray_active_changelists(&crate::design_round::reading_of(&dr).view(), &dr);
-    let _ = mockspace_lint_rules::active_round_findings(&crate::design_round::reading_of(&dr).view(), &dr);
+    let _ = mockspace_lint_rules::active_round_findings(
+        &crate::design_round::reading_of(&dr).view(),
+        &dr,
+    );
     assert_eq!(snapshot(&dr), before);
 }
 
@@ -469,26 +459,33 @@ fn deprecate_does_not_retire_a_changelist_with_text_beside_a_lock() {
         cmd_deprecate(&Config::from_dir(dir.path()), &OPTS),
         ExitCode::FAILURE
     );
-    assert_eq!(listed(dir.path()), [DOC_LOCK, SRC_LOCK, STUB], "nothing moved");
+    assert_eq!(
+        listed(dir.path()),
+        [DOC_LOCK, SRC_LOCK, STUB],
+        "nothing moved"
+    );
 }
 
 #[test]
 fn a_doc_stub_beside_a_doc_lock_is_retired_while_a_src_changelist_is_active() {
     let dir = mock(&[
-        ("202610301702_changelist.doc.lock.md", "# doc changelist: x\n"),
-        ("202610301702_changelist.src.md", "# src changelist: live\n\nedits\n"),
+        (
+            "202610301702_changelist.doc.lock.md",
+            "# doc changelist: x\n",
+        ),
+        (
+            "202610301702_changelist.src.md",
+            "# src changelist: live\n\nedits\n",
+        ),
         ("202610301710_changelist.doc.md", "# doc changelist\n\n"),
     ]);
     assert_eq!(
         cmd_deprecate(&Config::from_dir(dir.path()), &OPTS),
         ExitCode::SUCCESS
     );
-    assert_eq!(
-        listed(dir.path()),
-        [
-            "202610301702_changelist.doc.lock.md",
-            "202610301702_changelist.src.md",
-            "202610301710_changelist.doc.deprecated.md"
-        ]
-    );
+    assert_eq!(listed(dir.path()), [
+        "202610301702_changelist.doc.lock.md",
+        "202610301702_changelist.src.md",
+        "202610301710_changelist.doc.deprecated.md"
+    ]);
 }

@@ -86,10 +86,10 @@ impl Phase {
 /// Format: `YYYYMMDDHHMM_changelist.{doc|src}.{lock|deprecated}?.md`
 pub fn parse_changelist(name: &str) -> Option<ParsedChangelist> {
     // Pattern: {YYYYMMDDHHMM}_changelist.{doc|src}.{lock|deprecated}?.md
-    if let Some(rest) = strip_timestamp_prefix(name) {
-        if let Some(after) = rest.strip_prefix("_changelist.") {
-            return parse_new_format_suffix(after, name);
-        }
+    if let Some(rest) = strip_timestamp_prefix(name)
+        && let Some(after) = rest.strip_prefix("_changelist.")
+    {
+        return parse_new_format_suffix(after, name);
     }
 
     None
@@ -109,10 +109,9 @@ fn strip_timestamp_prefix(name: &str) -> Option<&str> {
 fn parse_new_format_suffix(suffix: &str, full_name: &str) -> Option<ParsedChangelist> {
     let (kind, rest) = if let Some(rest) = suffix.strip_prefix("doc.") {
         (ClKind::Doc, rest)
-    } else if let Some(rest) = suffix.strip_prefix("src.") {
-        (ClKind::Src, rest)
     } else {
-        return None;
+        let rest = suffix.strip_prefix("src.")?;
+        (ClKind::Src, rest)
     };
 
     let status = match rest {
@@ -271,6 +270,50 @@ mod tests {
         let cl = parse_changelist("202603071430_changelist.src.deprecated.md").unwrap();
         assert_eq!(cl.kind, ClKind::Src);
         assert_eq!(cl.status, ClStatus::Deprecated);
+    }
+
+    /// The six names of a changelist, one per kind and status, each read back as the kind and the
+    /// status it spells and with the name it was read from, and none of the six read as another.
+    #[test]
+    fn every_kind_and_status_of_a_changelist_name_parses() {
+        let names = [
+            (
+                "202603071430_changelist.doc.md",
+                ClKind::Doc,
+                ClStatus::Active,
+            ),
+            (
+                "202603071430_changelist.doc.lock.md",
+                ClKind::Doc,
+                ClStatus::Locked,
+            ),
+            (
+                "202603071430_changelist.doc.deprecated.md",
+                ClKind::Doc,
+                ClStatus::Deprecated,
+            ),
+            (
+                "202603071430_changelist.src.md",
+                ClKind::Src,
+                ClStatus::Active,
+            ),
+            (
+                "202603071430_changelist.src.lock.md",
+                ClKind::Src,
+                ClStatus::Locked,
+            ),
+            (
+                "202603071430_changelist.src.deprecated.md",
+                ClKind::Src,
+                ClStatus::Deprecated,
+            ),
+        ];
+        for (name, kind, status) in names {
+            let cl = parse_changelist(name).unwrap_or_else(|| panic!("{name} does not parse"));
+            assert_eq!(cl.kind, kind, "{name}");
+            assert_eq!(cl.status, status, "{name}");
+            assert_eq!(cl.filename, name, "{name}");
+        }
     }
 
     #[test]

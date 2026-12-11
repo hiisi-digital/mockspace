@@ -283,3 +283,9 @@ mod close_scope;
 
 #[cfg(test)]
 mod owed;
+
+#[cfg(test)]
+mod harness;
+
+#[cfg(test)]
+mod reopen;

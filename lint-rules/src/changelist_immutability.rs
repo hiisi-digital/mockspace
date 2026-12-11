@@ -94,15 +94,14 @@ impl RepoLint for ChangelistImmutability {
 fn check_changelist_edit(cl: &ParsedChangelist, phase: Phase) -> Option<String> {
     match cl.status {
         ClStatus::Locked => {
-            Some(format!(
+            Some(
                 "cannot be modified: it is locked and frozen forever. \
                  Use SHAME.md.tmpl to document gaps discovered during execution."
-            ))
+                    .to_string(),
+            )
         },
         ClStatus::Deprecated => {
-            Some(format!(
-                "cannot be modified: it is deprecated and frozen forever."
-            ))
+            Some("cannot be modified: it is deprecated and frozen forever.".to_string())
         },
         ClStatus::Active => {
             match cl.kind {
@@ -144,7 +143,10 @@ fn check_changelist_edit(cl: &ParsedChangelist, phase: Phase) -> Option<String> 
 /// - `A` (added): skip; first appearance of the file
 /// - `M` (modified), `R*` (renamed), `D` (deleted): include; an edit
 ///   to an existing CL file
-fn get_modified_in_design_rounds(view: &crate::View<'_>, workspace_root: &Path) -> Vec<(String, String)> {
+fn get_modified_in_design_rounds(
+    view: &crate::View<'_>,
+    workspace_root: &Path,
+) -> Vec<(String, String)> {
     let mut files: Vec<(String, String)> = Vec::new();
 
     // Staged changes
@@ -175,7 +177,9 @@ fn get_modified_in_design_rounds(view: &crate::View<'_>, workspace_root: &Path) 
     // staged entries for the phase gates, and this walk does not go through it.
     let merge = crate::merge::Merge::detect(view, workspace_root);
     if merge.in_progress() {
-        files.retain(|(file, source)| source != "staged" || !merge.inherited(view, workspace_root, file));
+        files.retain(|(file, source)| {
+            source != "staged" || !merge.inherited(view, workspace_root, file)
+        });
     }
 
     files
@@ -330,8 +334,8 @@ mod tests {
         assert_eq!(out[0].0, "design_rounds/bar.doc.md");
     }
 
-    /// Every ordered pair of the three statuses, so no direction is left
-    /// unnamed. A transition the subcommands perform is allowed; every other
+    /// Every ordered pair of the three statuses, for both kinds of changelist, so no direction is
+    /// left unnamed. A transition the subcommands perform is allowed; every other
     /// pair is a modification of a frozen changelist and is collected.
     ///
     /// Reading the table: the four allowed rows are `lock`, `deprecate`,
@@ -340,7 +344,7 @@ mod tests {
     /// deprecated changelist is frozen forever and resurrecting it must not
     /// pass as a lifecycle move.
     #[test]
-    fn every_status_transition_is_classified() {
+    fn every_status_transition_is_classified_for_both_kinds() {
         const SUFFIXES: [&str; 3] = ["", ".lock", ".deprecated"];
         // (old_index, new_index) -> allowed
         const ALLOWED: [[bool; 3]; 3] = [
@@ -350,25 +354,27 @@ mod tests {
             [false, false, false], // from deprecated
         ];
 
-        for (oi, old_suffix) in SUFFIXES.iter().enumerate() {
-            for (ni, new_suffix) in SUFFIXES.iter().enumerate() {
-                let old = format!("design_rounds/foo.doc{old_suffix}.md");
-                let new = format!("design_rounds/foo.doc{new_suffix}.md");
-                let mut out = Vec::new();
-                collect_non_additions(&format!("R100\t{old}\t{new}\n"), "staged", &mut out);
-                if ALLOWED[oi][ni] {
-                    assert!(
-                        out.is_empty(),
-                        "{old} -> {new} is a lifecycle transition and must not be \
-                         reported as a modification",
-                    );
-                } else {
-                    assert_eq!(
-                        out.len(),
-                        1,
-                        "{old} -> {new} is not a lifecycle transition and must be \
-                         reported",
-                    );
+        for kind in ["doc", "src"] {
+            for (oi, old_suffix) in SUFFIXES.iter().enumerate() {
+                for (ni, new_suffix) in SUFFIXES.iter().enumerate() {
+                    let old = format!("design_rounds/foo.{kind}{old_suffix}.md");
+                    let new = format!("design_rounds/foo.{kind}{new_suffix}.md");
+                    let mut out = Vec::new();
+                    collect_non_additions(&format!("R100\t{old}\t{new}\n"), "staged", &mut out);
+                    if ALLOWED[oi][ni] {
+                        assert!(
+                            out.is_empty(),
+                            "{old} -> {new} is a lifecycle transition and must not be \
+                             reported as a modification",
+                        );
+                    } else {
+                        assert_eq!(
+                            out.len(),
+                            1,
+                            "{old} -> {new} is not a lifecycle transition and must be \
+                             reported",
+                        );
+                    }
                 }
             }
         }
@@ -400,6 +406,74 @@ mod tests {
         );
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].0, "design_rounds/foo.doc.lock.md");
+    }
+
+    /// The whole table of `check_changelist_edit`: both kinds of changelist, the three statuses and
+    /// the five phases, each cell asked for its verdict and the sentence that says why. A locked or
+    /// deprecated changelist is refused in every phase; an active one is editable only in the one
+    /// phase that is its own, DOC for a doc changelist and IMPL for a src changelist.
+    #[test]
+    fn the_immutability_lint_refuses_each_edit_by_phase_and_status() {
+        use super::{ClKind, ClStatus, ParsedChangelist, Phase, check_changelist_edit};
+
+        let phases = [Phase::Topic, Phase::Doc, Phase::SrcPlan, Phase::Src, Phase::Done];
+        for kind in [ClKind::Doc, ClKind::Src] {
+            for status in [ClStatus::Active, ClStatus::Locked, ClStatus::Deprecated] {
+                for phase in phases {
+                    let cl = ParsedChangelist {
+                        filename: "202612110755_changelist.x.md".to_string(),
+                        kind,
+                        status,
+                    };
+                    let cell = format!("{kind:?} {status:?} in {}", phase.label());
+                    let verdict = check_changelist_edit(&cl, phase);
+                    match (status, kind) {
+                        (ClStatus::Locked, _) => {
+                            let said = verdict.unwrap_or_else(|| panic!("{cell} is allowed"));
+                            assert!(
+                                said.contains("it is locked and frozen forever"),
+                                "{cell}: {said}"
+                            );
+                        },
+                        (ClStatus::Deprecated, _) => {
+                            let said = verdict.unwrap_or_else(|| panic!("{cell} is allowed"));
+                            assert!(
+                                said.contains("it is deprecated and frozen forever"),
+                                "{cell}: {said}"
+                            );
+                        },
+                        (ClStatus::Active, ClKind::Doc) if phase == Phase::Doc => {
+                            assert_eq!(verdict, None, "{cell}");
+                        },
+                        (ClStatus::Active, ClKind::Src) if phase == Phase::Src => {
+                            assert_eq!(verdict, None, "{cell}");
+                        },
+                        (ClStatus::Active, ClKind::Doc) => {
+                            let said = verdict.unwrap_or_else(|| panic!("{cell} is allowed"));
+                            assert!(
+                                said.contains(&format!("in phase {}", phase.label())),
+                                "{cell}: {said}"
+                            );
+                            assert!(
+                                said.contains("only editable in DOC phase"),
+                                "{cell}: {said}"
+                            );
+                        },
+                        (ClStatus::Active, ClKind::Src) => {
+                            let said = verdict.unwrap_or_else(|| panic!("{cell} is allowed"));
+                            assert!(
+                                said.contains(&format!("in phase {}", phase.label())),
+                                "{cell}: {said}"
+                            );
+                            assert!(
+                                said.contains("only editable in IMPL phase"),
+                                "{cell}: {said}"
+                            );
+                        },
+                    }
+                }
+            }
+        }
     }
 
     #[test]
@@ -481,7 +555,9 @@ mod tests {
             let (_tmp, mock) = conflicted();
             write(&mock, "one\nBRANCH\nTRUNK\nthree\n");
             must(&mock, &["add", CL]);
-            assert!(get_modified_in_design_rounds(&crate::Reading::new(&mock).view(), &mock).is_empty());
+            assert!(
+                get_modified_in_design_rounds(&crate::Reading::new(&mock).view(), &mock).is_empty()
+            );
         }
 
         #[test]
@@ -506,7 +582,10 @@ mod tests {
             must(root, &["commit", "-q", "-m", "base"]);
             write(&mock, "one\ntwo\nthree\n");
             must(&mock, &["add", CL]);
-            assert_eq!(get_modified_in_design_rounds(&crate::Reading::new(&mock).view(), &mock).len(), 1);
+            assert_eq!(
+                get_modified_in_design_rounds(&crate::Reading::new(&mock).view(), &mock).len(),
+                1
+            );
         }
     }
 }
