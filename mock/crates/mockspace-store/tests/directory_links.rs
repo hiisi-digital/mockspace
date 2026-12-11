@@ -107,6 +107,46 @@ fn a_put_at_a_link_to_a_directory_outside_the_root_leaves_it_standing() {
     );
 }
 
+// Mutation: compare where bytes land by the paths as given, which see no link; the put through
+// the link is then staged and renamed into a directory the same edit has taken away, and the write
+// fails in its renames after the first put.
+#[test]
+fn bytes_that_land_inside_a_directory_the_edit_makes_a_file_of_are_refused_before_anything() {
+    let (keep, store, root) = directory();
+    std::fs::create_dir_all(root.join("d")).unwrap();
+    symlink("d", root.join("l")).unwrap();
+    let before = tree(keep.path());
+    let err = store
+        .apply(
+            &Edit::new().put("a", "1").put("d", "2").put("l/x", "3"),
+            "m",
+            &Reapply,
+        )
+        .unwrap_err();
+    assert!(
+        matches!(&err, StoreError::InvalidPath { path, .. } if path == "l/x"),
+        "{err:?}"
+    );
+    assert_eq!(
+        tree(keep.path()),
+        before,
+        "something was written, made or left in flight"
+    );
+}
+
+// Mutation: refuse every put through a link to a directory, which is written where the link
+// leads where the edit does not make a file of that directory.
+#[test]
+fn bytes_that_land_in_a_directory_the_edit_leaves_are_written_through_the_link() {
+    let (_keep, store, root) = directory();
+    std::fs::create_dir_all(root.join("d")).unwrap();
+    symlink("d", root.join("l")).unwrap();
+    store
+        .apply(&Edit::new().put("a", "1").put("l/x", "3"), "m", &Reapply)
+        .unwrap();
+    assert_eq!(std::fs::read(root.join("d/x")).unwrap(), b"3");
+}
+
 // Mutation: refuse every put at a link, which a link to a file must not be.
 #[test]
 fn a_put_at_a_link_to_a_file_is_still_written_through() {

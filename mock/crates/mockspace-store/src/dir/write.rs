@@ -133,10 +133,47 @@ fn in_the_way<'a>(store: &DirStore, edit: &'a Edit) -> Result<Taken<'a>, StoreEr
             taken.insert(path, dirs);
         }
     }
+    // bytes that land inside a directory the edit makes a file of, by way of a link in their path,
+    // are refused as a put under another put is
+    for (path, bytes) in edit.entries() {
+        if bytes.is_none() || taken.contains_key(path) {
+            continue;
+        }
+        let landing = lands(&store.file(path));
+        if taken
+            .keys()
+            .any(|over| landing.starts_with(lands(&store.file(over))))
+        {
+            return Err(StoreError::InvalidPath {
+                path: path.to_owned(),
+                why:  "its bytes land inside a directory the edit makes a file of",
+            });
+        }
+    }
     Ok(Taken {
         gone,
         taken,
     })
+}
+
+/// Where the bytes of a put at `file` land: the path with each link replaced by what it points
+/// at, the directories that are not there yet taken as they stand.
+fn lands(file: &Path) -> PathBuf {
+    let at = through_links(file);
+    let mut rest = Vec::new();
+    let mut up = at.as_path();
+    loop {
+        if let Ok(real) = fs::canonicalize(up) {
+            return rest.iter().rev().fold(real, |path, name| path.join(name));
+        }
+        match (up.file_name(), up.parent()) {
+            (Some(name), Some(parent)) => {
+                rest.push(name.to_owned());
+                up = parent;
+            },
+            _ => return at,
+        }
+    }
 }
 
 /// What the write will do, from the disk alone. Nothing is changed.
