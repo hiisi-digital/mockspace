@@ -1,6 +1,6 @@
 //! What an `Edit` says of its own entries, apart from any store.
 
-use mockspace_store::{Edit, Guard, StoreError};
+use mockspace_store::{Edit, Guard, Splice, StoreError};
 
 // Mutation: leave the mark in place when a plain put or a removal replaces an executable put.
 #[test]
@@ -148,4 +148,32 @@ fn two_unguarded_entries_on_one_path_keep_the_later() {
             assert_eq!(edit, alone, "{what}: the edit is the later one alone");
         }
     }
+}
+
+// Mutation: guard the splice by its new bytes, or add the entry of a splice with no range.
+#[test]
+fn a_splice_is_a_replace_of_the_whole_file_guarded_by_its_base() {
+    let splice = Splice::new("f", "abcdef")
+        .replace(1, 3, "XY")
+        .unwrap()
+        .insert(6, "!")
+        .unwrap();
+    let edit = Edit::new().splice(splice);
+    assert_eq!(edit, Edit::new().replace("f", "abcdef", "aXYdef!"));
+    assert_eq!(edit.guard("f"), Some(&Guard::Holds(b"abcdef".to_vec())));
+    let none = Edit::new().splice(Splice::new("g", "abc"));
+    assert!(none.is_empty(), "a splice with no range adds no entry");
+    assert_eq!(none.guard("g"), None);
+}
+
+// Mutation: let a second splice of one file replace the first.
+#[test]
+fn two_splices_of_one_file_make_the_edit_invalid() {
+    let one = Splice::new("f", "abc").insert(0, "1").unwrap();
+    let two = Splice::new("f", "abc").insert(3, "2").unwrap();
+    let edit = Edit::new().splice(one).splice(two);
+    assert!(matches!(
+        edit.validate(),
+        Err(StoreError::InvalidPath { path, .. }) if path == "f"
+    ));
 }

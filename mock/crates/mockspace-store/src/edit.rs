@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::error::StoreError;
 use crate::mode::Asked;
 use crate::path::validate_path;
+use crate::splice::Splice;
 
 /// What a guarded entry says of the file at its path: it holds exactly these bytes, or it is
 /// absent. The whole bytes are compared, since the edit was computed from the whole file and the
@@ -114,6 +115,18 @@ impl Edit {
             asked: Asked::Plain,
             guard: Some(Guard::Holds(from.into())),
         })
+    }
+
+    /// The ranges of a splice, as a replace of the whole file guarded by the bytes the splice was
+    /// computed from. A splice with no range adds no entry. Two splices of one file in one edit,
+    /// or a splice and any other entry on its path, make the edit invalid: the ranges of one file
+    /// found twice are added to one splice.
+    pub fn splice(self, splice: Splice) -> Self {
+        if splice.is_empty() {
+            return self;
+        }
+        let (path, base, bytes) = splice.into_parts();
+        self.replace(path, base, bytes)
     }
 
     /// The guard of the entry at `path`, none for an entry with no guard and for no entry.

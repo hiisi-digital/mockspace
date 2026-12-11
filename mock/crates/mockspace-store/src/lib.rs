@@ -45,6 +45,7 @@ mod ref_ops;
 mod ref_store;
 mod refs;
 mod retry;
+mod splice;
 mod store;
 #[cfg(feature = "test-support")]
 pub mod test_support;
@@ -64,6 +65,7 @@ pub use ref_history::CommitInfo;
 pub use ref_store::{DATA_REF_ENV, RefStore};
 pub use refs::{RefPair, RemoteForm};
 pub use retry::RetryPolicy;
+pub use splice::{Span, Splice, SpliceError};
 pub use store::{Applied, Freshness, Store};
 
 /// What these tests take out of the environment before they run.
