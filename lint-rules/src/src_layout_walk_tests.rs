@@ -14,7 +14,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use super::{SrcLayout, changed_files};
+use super::{Differs, SrcLayout, changed_files};
 
 fn git(dir: &Path, args: &[&str]) {
     let out = Command::new("git")
@@ -65,11 +65,11 @@ fn repo_configured(extra: &[(&str, &str)]) -> tempfile::TempDir {
     dir
 }
 
-fn changed(root: &Path) -> Vec<(String, String)> {
+fn changed(root: &Path) -> Vec<(String, Differs)> {
     changed_in(root, &["crates"], |f| f.ends_with(".rs"))
 }
 
-fn changed_in(root: &Path, dirs: &[&str], keep: impl Fn(&str) -> bool) -> Vec<(String, String)> {
+fn changed_in(root: &Path, dirs: &[&str], keep: impl Fn(&str) -> bool) -> Vec<(String, Differs)> {
     let abs: Vec<PathBuf> = dirs.iter().map(|d| root.join(d)).collect();
     let layout = SrcLayout::new(root, &abs);
     changed_files(&crate::Reading::new(root).view(), root, &layout, &crate::src_layout::NO_REF_FILES, keep)
@@ -82,6 +82,32 @@ fn move_to_new(root: &Path, name: &str) {
         &format!("crates/old/{name}"),
         &format!("crates/new/{name}"),
     ]);
+}
+
+/// What the walk says of a file is a type at its source: each way a file differs is the variant git's
+/// own view gives it, and the words a refusal prints are the variant's, so a refusal reads as it
+/// always did.
+#[test]
+fn the_walk_says_how_each_file_differs_as_a_type_and_the_words_are_the_types() {
+    let dir = repo_with_a_committed_file();
+    let root = dir.path();
+    std::fs::write(root.join("crates/old/thing.rs"), "pub fn edited() {}\n").unwrap();
+    git(root, &["add", "crates/old/thing.rs"]);
+    std::fs::write(root.join("crates/old/unstaged.rs"), "pub fn u() {}\n").unwrap();
+    git(root, &["add", "-N", "crates/old/unstaged.rs"]);
+    std::fs::write(root.join("crates/old/unstaged.rs"), "pub fn v() {}\n").unwrap();
+    std::fs::write(root.join("crates/old/new.rs"), "pub fn n() {}\n").unwrap();
+
+    let mut found = changed(root);
+    found.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(found, [
+        ("crates/old/new.rs".to_string(), Differs::Untracked),
+        ("crates/old/thing.rs".to_string(), Differs::Staged),
+        ("crates/old/unstaged.rs".to_string(), Differs::Unstaged),
+    ]);
+    let said: Vec<String> = found.iter().map(|(_, how)| how.to_string()).collect();
+    assert_eq!(said, ["untracked", "staged", "unstaged"]);
+    assert_eq!(Differs::OnItsRef.to_string(), "changed on its ref");
 }
 
 #[test]
@@ -134,7 +160,7 @@ fn a_staged_rename_does_not_hide_an_unstaged_edit_to_the_same_file() {
     assert!(
         found
             .iter()
-            .any(|(f, s)| f == "crates/new/thing.rs" && s == "unstaged"),
+            .any(|(f, s)| f == "crates/new/thing.rs" && *s == Differs::Unstaged),
         "an unstaged edit hid behind a staged rename of the same file: {found:?}"
     );
 }
@@ -184,8 +210,8 @@ fn a_mostly_unchanged_file_that_moved_is_still_a_change() {
     assert_eq!(
         changed(root),
         vec![
-            ("crates/new/thing.rs".to_string(), "staged".to_string()),
-            ("crates/old/thing.rs".to_string(), "staged".to_string()),
+            ("crates/new/thing.rs".to_string(), Differs::Staged),
+            ("crates/old/thing.rs".to_string(), Differs::Staged),
         ],
         "an edited file that moved is reported as an add and a delete, in git's \
          order, and neither side is dropped"
@@ -366,7 +392,7 @@ fn a_file_a_ref_holds_is_judged_by_its_instance_and_not_by_git() {
         held:    held.clone(),
         changed: held,
     };
-    assert_eq!(walk(&edited), [("crates/old/DESIGN.md.tmpl".to_string(), "changed on its ref".to_string())]);
+    assert_eq!(walk(&edited), [("crates/old/DESIGN.md.tmpl".to_string(), Differs::OnItsRef)]);
     // the filter the caller gives still decides
     assert_eq!(changed_files(&crate::Reading::new(root).view(), root, &layout, &edited, |f| f.ends_with(".rs")), Vec::new());
 

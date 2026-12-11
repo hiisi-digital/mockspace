@@ -282,7 +282,11 @@ pub(crate) fn builtin_write_guard(cfg: &Config) -> String {
         .to_string_lossy()
         .to_string();
     let src_grep = super::helpers::ere_group(&super::helpers::src_dirs_from_mock(cfg));
-    let ask_phase_gate = super::helpers::ask_check_edit("changelist-required", "changelist-required", "REPO_ROOT");
+    let ask_phase_gate =
+        super::helpers::ask_check_edit("changelist-required", "changelist-required", "REPO_ROOT");
+    let phase_detection = super::guard_phase::phase_detection();
+    let name_flags = super::guard_phase::name_flags();
+    let kind_patterns = super::guard_phase::kind_patterns();
     format!(
         r##"#!/usr/bin/env bash
 # Built-in mockspace hook: phase gate enforcement
@@ -386,30 +390,8 @@ if [[ -z "$FILE_PATH" ]] && [[ "$(printf '%s' "$COMMAND" | tr -d "$__RM_META")" 
 fi
 # --- Detect phase ---
 # Every git query runs with `-C "$REPO_ROOT"`, so phase detection is cwd-independent.
-DOC_CL_ACTIVE=$(git -C "$REPO_ROOT" ls-files "${{MOCK_ROOT}}/design_rounds/" 2>/dev/null \
-    | grep -E "^${{MOCK_ROOT}}/design_rounds/[^/]+_changelist\.doc\.md$" \
-    | head -1) || true
-DOC_CL_LOCKED=$(git -C "$REPO_ROOT" ls-files "${{MOCK_ROOT}}/design_rounds/" 2>/dev/null \
-    | grep -E "^${{MOCK_ROOT}}/design_rounds/[^/]+_changelist\.doc\.lock\.md$" \
-    | head -1) || true
-SRC_CL_ACTIVE=$(git -C "$REPO_ROOT" ls-files "${{MOCK_ROOT}}/design_rounds/" 2>/dev/null \
-    | grep -E "^${{MOCK_ROOT}}/design_rounds/[^/]+_changelist\.src\.md$" \
-    | head -1) || true
-SRC_CL_LOCKED=$(git -C "$REPO_ROOT" ls-files "${{MOCK_ROOT}}/design_rounds/" 2>/dev/null \
-    | grep -E "^${{MOCK_ROOT}}/design_rounds/[^/]+_changelist\.src\.lock\.md$" \
-    | head -1) || true
-if [[ -n "$SRC_CL_LOCKED" ]]; then
-    PHASE="CLOSED"
-elif [[ -n "$SRC_CL_ACTIVE" ]]; then
-    PHASE="IMPL"
-elif [[ -n "$DOC_CL_LOCKED" ]]; then
-    PHASE="DRAFT"
-elif [[ -n "$DOC_CL_ACTIVE" ]]; then
-    PHASE="DOC"
-else
-    PHASE="TOPIC"
-fi
-DIRTY_DOCS=$(git -C "$REPO_ROOT" diff --name-only 2>/dev/null \
+# The queries and the table below are written from the phase table and the name grammar of the lint crate.
+{phase_detection}DIRTY_DOCS=$(git -C "$REPO_ROOT" diff --name-only 2>/dev/null \
     | grep -E "^${{MOCK_ROOT}}/{src_grep}/.*\.(md\.tmpl|md)$" | head -1) || true
 # Whether this edit to a committed file only adds to it. A Write has to begin
 # with the whole committed text; an Edit, and every edit of a MultiEdit, has to
@@ -463,18 +445,7 @@ if echo "$REL_PATH" | grep -qE '^design_rounds/'; then
     IS_SRC_CHANGELIST=false
     IS_LOCKED=false
     IS_DEPRECATED=false
-    if echo "$BASENAME" | grep -qE '_changelist\.(doc|src)\.(lock|deprecated)\.md$'; then
-        IS_CHANGELIST=true
-        echo "$BASENAME" | grep -q '\.doc\.' && IS_DOC_CHANGELIST=true
-        echo "$BASENAME" | grep -q '\.src\.' && IS_SRC_CHANGELIST=true
-        echo "$BASENAME" | grep -q '\.lock\.' && IS_LOCKED=true
-        echo "$BASENAME" | grep -q '\.deprecated\.' && IS_DEPRECATED=true
-    elif echo "$BASENAME" | grep -qE '_changelist\.(doc|src)\.md$'; then
-        IS_CHANGELIST=true
-        echo "$BASENAME" | grep -q '\.doc\.' && IS_DOC_CHANGELIST=true
-        echo "$BASENAME" | grep -q '\.src\.' && IS_SRC_CHANGELIST=true
-    fi
-    if git -C "$REPO_ROOT" ls-files --error-unmatch "$FULL_GIT_PATH" >/dev/null 2>&1; then
+{name_flags}    if git -C "$REPO_ROOT" ls-files --error-unmatch "$FULL_GIT_PATH" >/dev/null 2>&1; then
         if $IS_CHANGELIST && $IS_LOCKED; then
             deny "BLOCKED: locked changelist '${{BASENAME}}' is FROZEN.\\n\\nCurrent phase: ${{PHASE}}\\nLint: changelist-immutability (HARD_ERROR)"
         fi
@@ -506,9 +477,9 @@ if echo "$REL_PATH" | grep -qE '^design_rounds/'; then
     if $IS_CHANGELIST && ! $IS_LOCKED && ! $IS_DEPRECATED; then
         CL_KIND=doc
         if $IS_SRC_CHANGELIST; then CL_KIND=src; fi
-        OTHER_CL=$(ls "${{REPO_ROOT}}/${{MOCK_ROOT}}/design_rounds" 2>/dev/null \
-            | grep -E "_changelist\.${{CL_KIND}}\.md$" | grep -vxF "$BASENAME" | head -n 1 || true)
-        if [[ -n "$OTHER_CL" ]] && ls "${{REPO_ROOT}}/${{MOCK_ROOT}}/design_rounds" 2>/dev/null | grep -qE "_changelist\\.${{CL_KIND}}\\.lock\\.md$"; then
+{kind_patterns}        OTHER_CL=$(ls "${{REPO_ROOT}}/${{MOCK_ROOT}}/design_rounds" 2>/dev/null \
+            | grep -E "$CL_ACTIVE_RE" | grep -vxF "$BASENAME" | head -n 1 || true)
+        if [[ -n "$OTHER_CL" ]] && ls "${{REPO_ROOT}}/${{MOCK_ROOT}}/design_rounds" 2>/dev/null | grep -qE "$CL_LOCKED_RE"; then
             deny "BLOCKED: cannot create ${{CL_KIND}} changelist '${{BASENAME}}' -- '${{OTHER_CL}}' sits unlocked beside a locked ${{CL_KIND}} changelist.\\n\\nThat is a stray, and it is frozen from here. Run \`cargo mock deprecate\` to retire it (a bare title only), then write to the locked round's record or reopen the round with \`cargo mock unlock\`.\\n\\nPhase: ${{PHASE}}."
         fi
         if [[ -n "$OTHER_CL" ]]; then

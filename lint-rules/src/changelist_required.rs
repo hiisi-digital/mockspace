@@ -63,90 +63,111 @@ impl RepoLint for ChangelistRequired {
         let design_rounds = workspace_root.join("design_rounds");
         let phase = changelist_helpers::current_phase(ctx.view(), &design_rounds);
 
-        // Source changes are allowed only in Phase::Src.
-        if phase == Phase::Src {
-            return Vec::new();
-        }
-
-        // Check if any .rs source files are modified.
-        let modified = crate::fmt_only::drop_fmt_only(
+        refused_in(
             ctx.view(),
             workspace_root,
-            // FIXME: `.rs` is the half of this that is still rust's convention
-            // rather than the project's. The directories now come from
-            // `src_dirs`; what counts as source in them does not, and nothing
-            // in `mockspace.toml` names it. A project writing zig or typescript
-            // under a declared source directory gets a gate that matches
-            // nothing, passes, and looks exactly like a gate that works, which
-            // is verbatim the failure `src_layout` was written to end. Wants an
-            // extension set per source directory, or a language key carrying
-            // one. Catalogued at `a_source_gate_guards_the_extensions_the_project_writes`.
-            src_layout::changed_files(ctx.view(), workspace_root, &layout, ctx.ref_files(), |f| {
-                layout.holds(f) && f.ends_with(".rs")
-            }),
-        );
+            ctx.src_dirs(),
+            ctx.ref_files(),
+            phase,
+        )
+        .into_iter()
+        .map(|(file, source)| {
+            let crate_name = layout
+                .package_name(&file)
+                .unwrap_or_else(|| "unknown".to_string());
 
-        modified
-            .into_iter()
-            .filter(|(file, source)| {
-                let view = ctx.view();
-                // Read the STAGED blob, not the working tree. What gets
-                // committed is the staged content, so judging the worktree
-                // would let someone stage real source, overwrite the worktree
-                // copy with comments, and commit past the gate.
-                let content = staged_or_worktree(view, workspace_root, file, source);
-                let passes = passes_outside_impl(view, workspace_root, &layout, file, content);
-                // A staged file edited again in the working tree is listed
-                // once, as staged. `git commit -a`, the push gate and a build
-                // carry the working-tree text, so outside IMPL it is judged too.
-                let worktree = (source == "staged")
-                    .then(|| view.text(workspace_root.join(file)))
-                    .flatten()
-                    .filter(|w| Some(*w) != content);
-                !(passes
-                    && worktree.is_none_or(|w| {
-                        passes_outside_impl(view, workspace_root, &layout, file, Some(w))
-                    }))
-            })
-            .map(|(file, source)| {
-                let crate_name = layout
-                    .package_name(&file)
-                    .unwrap_or_else(|| "unknown".to_string());
-
-                let phase_hint = match phase {
-                    Phase::Topic => {
-                        "phase TOPIC: only topic files allowed. \
+            let phase_hint = match phase {
+                Phase::Topic => {
+                    "phase TOPIC: only topic files allowed. \
                          Create a doc changelist, lock it, then create a src changelist \
                          to open the source window"
-                    },
-                    Phase::Doc => {
-                        "phase DOC: docs window open, source blocked. \
+                },
+                Phase::Doc => {
+                    "phase DOC: docs window open, source blocked. \
                          Lock the doc changelist and create a src changelist \
                          to open the source window"
-                    },
-                    Phase::SrcPlan => {
-                        "phase DRAFT: doc CL locked, but no src changelist yet. \
+                },
+                Phase::SrcPlan => {
+                    "phase DRAFT: doc CL locked, but no src changelist yet. \
                          Create an unlocked src changelist to open the source window"
-                    },
-                    Phase::Done => {
-                        "phase CLOSED: round complete, both changelists locked. \
+                },
+                Phase::Done => {
+                    "phase CLOSED: round complete, both changelists locked. \
                          Start a new design round to make further changes"
-                    },
-                    Phase::Src => unreachable!(),
-                };
+                },
+                Phase::Src => unreachable!(),
+            };
 
-                LintError::error(
-                    crate_name,
-                    0,
-                    LINT_NAME,
-                    format!(
-                        "source file `{file}` ({source}) cannot be modified: \
+            LintError::error(
+                crate_name,
+                0,
+                LINT_NAME,
+                format!(
+                    "source file `{file}` ({source}) cannot be modified: \
                          {phase_hint}. Revert this change before committing.",
-                    ),
-                )
-            })
-            .collect()
+                ),
+            )
+        })
+        .collect()
     }
+}
+
+/// The source files the gate refuses with the round in `phase`, each with how it differs from
+/// `HEAD`. The lint asks it with the phase the round is in, and a verb that renames changelists
+/// asks it with the phase it leads to, so both name the same files.
+pub(crate) fn refused_in(
+    view: &View<'_>,
+    workspace_root: &Path,
+    src_dirs: &[PathBuf],
+    refs: &src_layout::RefFiles,
+    phase: Phase,
+) -> Vec<(String, src_layout::Differs)> {
+    // Source changes are allowed only in Phase::Src.
+    if phase == Phase::Src {
+        return Vec::new();
+    }
+    let layout = SrcLayout::new(workspace_root, src_dirs);
+
+    // Check if any .rs source files are modified.
+    let modified = crate::fmt_only::drop_fmt_only(
+        view,
+        workspace_root,
+        // FIXME: `.rs` is the half of this that is still rust's convention
+        // rather than the project's. The directories now come from
+        // `src_dirs`; what counts as source in them does not, and nothing
+        // in `mockspace.toml` names it. A project writing zig or typescript
+        // under a declared source directory gets a gate that matches
+        // nothing, passes, and looks exactly like a gate that works, which
+        // is verbatim the failure `src_layout` was written to end. Wants an
+        // extension set per source directory, or a language key carrying
+        // one. Catalogued at `a_source_gate_guards_the_extensions_the_project_writes`.
+        src_layout::changed_files(view, workspace_root, &layout, refs, |f| {
+            layout.holds(f) && f.ends_with(".rs")
+        }),
+    );
+
+    modified
+        .into_iter()
+        .filter(|(file, source)| {
+            // Read the STAGED blob, not the working tree. What gets
+            // committed is the staged content, so judging the worktree
+            // would let someone stage real source, overwrite the worktree
+            // copy with comments, and commit past the gate.
+            let content = staged_or_worktree(view, workspace_root, file, *source);
+            let passes = passes_outside_impl(view, workspace_root, &layout, file, content);
+            // A staged file edited again in the working tree is listed
+            // once, as staged. `git commit -a`, the push gate and a build
+            // carry the working-tree text, so outside IMPL it is judged too.
+            let worktree = (*source == src_layout::Differs::Staged)
+                .then(|| view.text(workspace_root.join(file)))
+                .flatten()
+                .filter(|w| Some(*w) != content);
+            !(passes
+                && worktree.is_none_or(|w| {
+                    passes_outside_impl(view, workspace_root, &layout, file, Some(w))
+                }))
+        })
+        .collect()
 }
 
 /// The gate's verdict on one source file as an edit not yet made would leave
@@ -159,7 +180,13 @@ impl RepoLint for ChangelistRequired {
 ///
 /// The repository is read through `view`, which the caller takes of a reading
 /// of its own, so the hook asks the same questions the lint asks.
-pub fn admits_edit(view: &View<'_>, mock_dir: &Path, src_dirs: &[PathBuf], file: &str, text: &str) -> bool {
+pub fn admits_edit(
+    view: &View<'_>,
+    mock_dir: &Path,
+    src_dirs: &[PathBuf],
+    file: &str,
+    text: &str,
+) -> bool {
     let layout = SrcLayout::new(mock_dir, src_dirs);
     if !(layout.holds(file) && file.ends_with(".rs")) {
         return true;
@@ -188,9 +215,9 @@ pub(crate) fn staged_or_worktree<'r>(
     view: &View<'r>,
     workspace_root: &Path,
     file: &str,
-    source: &str,
+    source: src_layout::Differs,
 ) -> Option<&'r str> {
-    if source == "staged" {
+    if source == src_layout::Differs::Staged {
         // `:./` resolves the path against the current directory. The bare
         // `:{file}` form resolves from the repository root, so from a mock
         // directory it reads `<repo>/crates/...` rather than
@@ -259,7 +286,7 @@ mod tests {
                 invocation:  None,
                 canon_paths: &[],
                 open_panels: &[],
-                ref_files: &crate::src_layout::NO_REF_FILES,
+                ref_files:   &crate::src_layout::NO_REF_FILES,
                 registry:    &Default::default(),
             })
         };
@@ -315,8 +342,14 @@ mod tests {
         let docs = admits(&root, &src, NEW_LIB, DOCS_ONLY);
         let item = admits(&root, &src, NEW_LIB, ONE_ITEM);
         let _ = std::fs::remove_dir_all(&root);
-        assert!(docs, "a lib.rs of documentation is the scaffold a doc phase writes");
-        assert!(!item, "one item is source, and source waits for the source phase");
+        assert!(
+            docs,
+            "a lib.rs of documentation is the scaffold a doc phase writes"
+        );
+        assert!(
+            !item,
+            "one item is source, and source waits for the source phase"
+        );
     }
 
     /// The source phase admits the item the doc phase refused.
@@ -337,9 +370,13 @@ mod tests {
     #[test]
     fn an_item_after_an_inner_attribute_on_its_line_is_an_item() {
         assert!(!declares_nothing("#![no_std] pub fn a() {}\n"));
-        assert!(!declares_nothing("//! d\n#![doc = \"x\"] mod evil { pub fn f(){} }\n"));
+        assert!(!declares_nothing(
+            "//! d\n#![doc = \"x\"] mod evil { pub fn f(){} }\n"
+        ));
         // The controls: docs, attributes and comments alone.
-        assert!(declares_nothing("//! d\n#![no_std]\n#![doc = \"x\"]\n/* c */\n// c\n"));
+        assert!(declares_nothing(
+            "//! d\n#![no_std]\n#![doc = \"x\"]\n/* c */\n// c\n"
+        ));
         assert!(declares_nothing(""));
     }
 
@@ -391,7 +428,9 @@ mod tests {
         std::fs::write(dir.join(file), "pub fn worktree_version() {}\n").unwrap();
 
         let reading = crate::Reading::new(&dir);
-        let content = staged_or_worktree(&reading.view(), &dir, file, "staged").unwrap().to_string();
+        let content = staged_or_worktree(&reading.view(), &dir, file, src_layout::Differs::Staged)
+            .unwrap()
+            .to_string();
         let _ = std::fs::remove_dir_all(&dir);
         assert!(
             content.contains("worktree_version"),

@@ -10,7 +10,6 @@
 //! deprecated text, so the author is told them when the deprecation happens and need not meet them
 //! one refusal at a time.
 
-use crate::changelist_helpers::ClStatus;
 use crate::deprecation_comparison::{extract_h2_headers, owes_a_comparison};
 use crate::type_scanner;
 
@@ -35,7 +34,7 @@ pub struct OwedComparison {
 
 /// The comparison a replacement of `deprecated_text` owes, or `None` for a stub that owes none.
 pub fn owed_comparison(deprecated_text: &str) -> Option<OwedComparison> {
-    if !owes_a_comparison(deprecated_text, ClStatus::Active) {
+    if !owes_a_comparison(deprecated_text) {
         return None;
     }
     let mut section = String::from("## Comparison to deprecated changelist\n");

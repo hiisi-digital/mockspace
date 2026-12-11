@@ -491,7 +491,7 @@ Topics, then a doc changelist, then a source changelist, then execution. No mock
 
 ## Files
 
-- Open-round files are flat in `design_rounds/`: `{id}_topic.{name}.md`, `{id}_changelist.doc.md` (`.doc.lock.md` locked), `{id}_changelist.src.md` (`.src.lock.md` locked). Never create `design_rounds/<id>/` while open; the `mockspace-write-guard` hook denies it, so write the flat path.
+- Open-round files are flat in `design_rounds/`: `{id}_topic.{name}.md`, `{id}_changelist.doc.md` (`.doc.lock.md` locked), `{id}_changelist.src.md` (`.src.lock.md` locked). A deprecated changelist is `.deprecated.md` the first time and `.deprecated.<n>.md` from the second, `n` one past the highest of its kind; it stays frozen in the round. Never create `design_rounds/<id>/` while open; the `mockspace-write-guard` hook denies it, so write the flat path.
 - `cargo mock close` moves the round into `design_rounds/{id}/`, `cargo mock archive` into `{id}-abandoned/`. Closed rounds are frozen; with no round open, `cargo mock close --take <file>` files a flat topic under the newest closed round.
 - `lock`, `close`, `archive` with `--auto-commit` commit only the round's files. Do not reset or restage after.
 
@@ -499,16 +499,17 @@ Topics, then a doc changelist, then a source changelist, then execution. No mock
 
 1. TOPIC, per topic: search every `.md` in `docs/` for the concepts (prior rounds and deep dives too, with their generation timestamps), then read the mock source. Present what the docs say first, then where source diverges; every decision is the user's. Ask with `AskUserQuestion`, 2-4 options plus "Other", one question per call. Record each decision in the topic file.
 2. DOC: commit `{id}_changelist.doc.md` (per crate, per file, section-level), then edit `*.md.tmpl` per it. Source stays blocked.
-3. `cargo mock lock` (DOC to DRAFT) freezes the docs. Write and commit `{id}_changelist.src.md` (opens IMPL).
+3. `cargo mock lock` (DOC to DRAFT) freezes the docs. Write and commit `{id}_changelist.src.md` (opens IMPL). Where a src changelist is kept beside the doc changelist, `lock` goes DOC to IMPL.
 4. IMPL: edit `src/*.rs` per it, `cargo check`, `cargo mock`.
 5. `cargo mock lock` (IMPL to CLOSED), then `cargo mock close`. Close takes the changelists, files sharing their id or named by one, and each `--take <file>`; other flat files stay and are listed.
 
 ## Rules
 
 - Topic size: under ~300 words, append to its file; over ~2000, split. A topic file accretes; never edit what it records. New file per subject, not per answer.
-- No new topic after a changelist is committed: `cargo mock deprecate` returns to TOPIC.
+- No new topic after a changelist is committed: `cargo mock deprecate` in DOC returns to TOPIC.
 - Lints read the whole working tree, untracked included. Revert disallowed changes before committing.
-- Revise by `cargo mock deprecate` (or `cargo mock unlock` for a locked pair), never an addendum; both print the "Comparison to deprecated changelist" section owed.
+- Revise by `cargo mock deprecate`, never an addendum; it prints the "Comparison to deprecated changelist" section owed. A locked design is never unlocked: `cargo mock unlock` deprecates the doc lock (and in CLOSED the src lock) and returns to TOPIC, where topics may be added; the corrected design is a new doc changelist answering the deprecated one. An open src changelist stays through `unlock`, and `lock` of the new doc changelist returns to IMPL with it.
+- `deprecate` per phase: DOC withdraws the doc changelist and a kept src changelist, to TOPIC; IMPL withdraws the src changelist, to DRAFT; TOPIC withdraws a kept src changelist.
 
 ## A filing disappears in three ways
 
@@ -546,7 +547,7 @@ Per crate, in its directory under {src_dirs}: `README.md.tmpl` (3-10 lines, into
 | IMPL | `*_changelist.src.md` | SHAME only | yes |
 | CLOSED | `*_changelist.src.lock.md` | no | scaffolding |
 
-Staged, unstaged and untracked changes all count. Conversation and file layout: the `design-round` skill.
+Deprecated changelists do not count, nor does a src changelist `unlock` kept: it reads TOPIC with no doc changelist and DOC with an active one. Staged, unstaged and untracked changes all count. Conversation and file layout: the `design-round` skill.
 
 ## What the gate covers
 

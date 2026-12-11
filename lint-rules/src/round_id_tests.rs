@@ -27,7 +27,10 @@ fn a_tagged_id_is_read_whole() {
 fn a_tagged_changelist_parses_like_an_old_one() {
     // Mutant: `strip_timestamp_prefix` goes back to twelve fixed digits.
     let cl = parse_changelist("202610221529-kx3f_changelist.src.lock.md").unwrap();
-    assert_eq!((cl.kind, cl.status), (ClKind::Src, ClStatus::Locked));
+    assert_eq!(
+        (cl.name().kind(), cl.name().status()),
+        (ClKind::Src, ClStatus::Locked)
+    );
     assert!(parse_changelist("202610221529_changelist.src.lock.md").is_some());
 }
 

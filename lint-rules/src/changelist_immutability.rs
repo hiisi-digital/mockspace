@@ -20,7 +20,7 @@
 
 use std::path::Path;
 
-use crate::changelist_helpers::{self, ClKind, ClStatus, ParsedChangelist, Phase};
+use crate::changelist_helpers::{self, ChangelistName, ClKind, ClStatus, ParsedChangelist, Phase};
 use crate::src_layout::run_git;
 use crate::{Lint, LintError, RepoContext, RepoLint, Severity};
 
@@ -41,6 +41,52 @@ impl Lint for ChangelistImmutability {
     fn source_only(&self) -> bool {
         false
     }
+}
+
+/// Where git holds a change of a changelist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Held {
+    Staged,
+    Unstaged,
+}
+
+/// What was done to a changelist that the lint reports. A rename out of a locked or deprecated name
+/// to an active one is a variant of its own: no transition does it, so no phase admits it, and the
+/// verdict reads the variant and not the words of a message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Change {
+    /// Edited, deleted, or renamed to a name no transition gives.
+    Edited(Held),
+    /// Renamed out of a locked or deprecated name and made active.
+    RenamedFromFrozen(Held),
+}
+
+impl Change {
+    fn held(self) -> Held {
+        match self {
+            Change::Edited(held) | Change::RenamedFromFrozen(held) => held,
+        }
+    }
+
+    /// How the change is said in a finding.
+    fn label(self) -> String {
+        let held = match self.held() {
+            Held::Staged => "staged",
+            Held::Unstaged => "unstaged",
+        };
+        match self {
+            Change::Edited(_) => held.to_string(),
+            Change::RenamedFromFrozen(_) => format!("{held}, renamed from a frozen changelist"),
+        }
+    }
+}
+
+/// A changelist of `design_rounds/` that a change touched, by its path relative to the mock
+/// directory.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Modified {
+    file:   String,
+    change: Change,
 }
 
 impl RepoLint for ChangelistImmutability {
@@ -67,20 +113,20 @@ impl RepoLint for ChangelistImmutability {
         let mut errors = Vec::new();
 
         for cl in &all_cls {
-            let cl_rel = format!("design_rounds/{}", cl.filename);
+            let filename = cl.name().file_name();
+            let cl_rel = format!("design_rounds/{filename}");
 
             // Is this changelist being modified?
-            let source = match modified.iter().find(|(f, _)| f == &cl_rel) {
-                Some((_, s)) => s.clone(),
-                None => continue,
+            let Some(change) = modified.iter().find(|m| m.file == cl_rel).map(|m| m.change) else {
+                continue;
             };
 
-            if let Some(msg) = check_changelist_edit(cl, phase) {
+            if let Some(msg) = refusal(cl, phase, change) {
                 errors.push(LintError::error(
                     "workspace".to_string(),
                     0,
                     LINT_NAME,
-                    format!("changelist `{}` ({source}) {msg}", cl.filename,),
+                    format!("changelist `{filename}` ({}) {msg}", change.label()),
                 ));
             }
         }
@@ -89,23 +135,35 @@ impl RepoLint for ChangelistImmutability {
     }
 }
 
+/// What refuses the change an entry reports: a rename out of a locked or deprecated name, which
+/// no phase admits, or else the edit of a changelist by its status and the phase.
+fn refusal(cl: &ParsedChangelist, phase: Phase, change: Change) -> Option<String> {
+    if let Change::RenamedFromFrozen(_) = change {
+        return Some(
+            "cannot be active again: a locked or deprecated changelist is frozen forever. \
+             Deprecate the design and write the corrected one as a new changelist."
+                .to_string(),
+        );
+    }
+    check_changelist_edit(cl, phase)
+}
+
 /// Check if editing a changelist is forbidden given the current phase.
 /// Returns an error message if the edit is blocked, None if allowed.
 fn check_changelist_edit(cl: &ParsedChangelist, phase: Phase) -> Option<String> {
-    match cl.status {
+    match cl.name().status() {
         ClStatus::Locked => {
-            Some(format!(
+            Some(
                 "cannot be modified: it is locked and frozen forever. \
                  Use SHAME.md.tmpl to document gaps discovered during execution."
-            ))
+                    .to_string(),
+            )
         },
-        ClStatus::Deprecated => {
-            Some(format!(
-                "cannot be modified: it is deprecated and frozen forever."
-            ))
+        ClStatus::Deprecated(_) => {
+            Some("cannot be modified: it is deprecated and frozen forever.".to_string())
         },
         ClStatus::Active => {
-            match cl.kind {
+            match cl.name().kind() {
                 ClKind::Doc => {
                     if phase != Phase::Doc {
                         Some(format!(
@@ -142,10 +200,11 @@ fn check_changelist_edit(cl: &ParsedChangelist, phase: Phase) -> Option<String> 
 ///
 /// Uses `git diff --name-status` to distinguish:
 /// - `A` (added): skip; first appearance of the file
-/// - `M` (modified), `R*` (renamed), `D` (deleted): include; an edit
-///   to an existing CL file
-fn get_modified_in_design_rounds(view: &crate::View<'_>, workspace_root: &Path) -> Vec<(String, String)> {
-    let mut files: Vec<(String, String)> = Vec::new();
+/// - `M` (modified), `R*` (renamed): include; an edit to an existing CL file
+/// - `D` (deleted): collected like the others, but the lint looks up only the changelists still
+///   in the directory, so a deletion is never matched and is not refused
+fn get_modified_in_design_rounds(view: &crate::View<'_>, workspace_root: &Path) -> Vec<Modified> {
+    let mut files: Vec<Modified> = Vec::new();
 
     // Staged changes
     if let Some(output) = run_git(view, workspace_root, &[
@@ -156,7 +215,7 @@ fn get_modified_in_design_rounds(view: &crate::View<'_>, workspace_root: &Path) 
         "--",
         "design_rounds/",
     ]) {
-        collect_non_additions(&output, "staged", &mut files);
+        collect_non_additions(&output, Held::Staged, &mut files);
     }
 
     // Unstaged tracked changes
@@ -167,7 +226,7 @@ fn get_modified_in_design_rounds(view: &crate::View<'_>, workspace_root: &Path) 
         "--",
         "design_rounds/",
     ]) {
-        collect_non_additions(&output, "unstaged", &mut files);
+        collect_non_additions(&output, Held::Unstaged, &mut files);
     }
 
     // A changelist a merge carried in whole or recombined from its parents is
@@ -175,68 +234,65 @@ fn get_modified_in_design_rounds(view: &crate::View<'_>, workspace_root: &Path) 
     // staged entries for the phase gates, and this walk does not go through it.
     let merge = crate::merge::Merge::detect(view, workspace_root);
     if merge.in_progress() {
-        files.retain(|(file, source)| source != "staged" || !merge.inherited(view, workspace_root, file));
+        files.retain(|m| {
+            m.change.held() != Held::Staged || !merge.inherited(view, workspace_root, &m.file)
+        });
     }
 
     files
 }
 
-/// The lifecycle status a changelist filename carries, paired with the
-/// stem the status suffix sits on.
-///
-/// `foo.doc.md` is `("foo.doc", Active)`, `foo.doc.lock.md` is
-/// `("foo.doc", Locked)`, `foo.doc.deprecated.md` is
-/// `("foo.doc", Deprecated)`.
-fn split_status(name: &str) -> Option<(&str, ClStatus)> {
-    let stem = name.strip_suffix(".md")?;
-    if let Some(base) = stem.strip_suffix(".lock") {
-        Some((base, ClStatus::Locked))
-    } else if let Some(base) = stem.strip_suffix(".deprecated") {
-        Some((base, ClStatus::Deprecated))
-    } else {
-        Some((stem, ClStatus::Active))
-    }
+/// The directory a path sits in, and the changelist name its last segment spells.
+fn split_dir(path: &str) -> Option<(&str, ChangelistName)> {
+    let (dir, file) = path.rsplit_once('/').unwrap_or(("", path));
+    Some((dir, ChangelistName::parse(file)?))
 }
 
 /// Whether renaming `old` to `new` is one of the lifecycle transitions the
 /// mockspace subcommands perform.
 ///
 /// The subcommands move a changelist between statuses by renaming it, leaving
-/// the content untouched. Four transitions are reachable:
+/// the content untouched. Three transitions are reachable:
 ///
 /// - `lock` renames active to locked.
-/// - `deprecate` renames active to deprecated.
-/// - `unlock` renames locked back to active.
-/// - `unlock` followed by `deprecate` composes, in one staged diff, to locked
-///   renamed straight to deprecated.
+/// - `deprecate` renames active to deprecated, under whatever number.
+/// - `unlock` renames locked to deprecated, under whatever number.
 ///
-/// Nothing leads out of deprecated: a deprecated changelist is frozen forever,
-/// so a rename that would resurrect one is a violation and not a transition.
-/// The stem must be identical either way, since a transition never renames the
-/// changelist itself.
+/// Nothing leads out of locked or deprecated to active: a locked or deprecated
+/// changelist is frozen forever, and a design that must change is deprecated
+/// and the corrected one is new. A rename that would make one active again is a
+/// violation and not a transition, and so is one out of deprecated.
+/// The directory, the round id and the kind must be identical either way, since
+/// a transition never renames the changelist itself.
 fn is_status_suffix_rename(old: &str, new: &str) -> bool {
-    let (Some((old_stem, old_status)), Some((new_stem, new_status))) =
-        (split_status(old), split_status(new))
-    else {
+    let (Some((old_dir, old)), Some((new_dir, new))) = (split_dir(old), split_dir(new)) else {
         return false;
     };
-    if old_stem != new_stem {
+    if old_dir != new_dir || old.id() != new.id() || old.kind() != new.kind() {
         return false;
     }
     matches!(
-        (old_status, new_status),
+        (old.status(), new.status()),
         (ClStatus::Active, ClStatus::Locked)
-            | (ClStatus::Active, ClStatus::Deprecated)
-            | (ClStatus::Locked, ClStatus::Active)
-            | (ClStatus::Locked, ClStatus::Deprecated)
+            | (ClStatus::Active, ClStatus::Deprecated(_))
+            | (ClStatus::Locked, ClStatus::Deprecated(_))
     )
+}
+
+/// Whether renaming `old` to `new` makes a locked or deprecated changelist active again: no
+/// transition does that, so no phase admits the edit that follows it.
+fn is_frozen_made_active(old: &str, new: &str) -> bool {
+    let (Some((_, old)), Some((_, new))) = (split_dir(old), split_dir(new)) else {
+        return false;
+    };
+    new.status() == ClStatus::Active && old.status() != ClStatus::Active
 }
 
 /// Parse `git diff --name-status` output and append non-A entries.
 /// Each input line is `<STATUS>\t<PATH>` (or `<R100>\t<OLD>\t<NEW>`
 /// for renames). We treat `A` (and the unlikely `A100`) as pure
 /// additions to skip. Renames are kept (the post-rename path).
-fn collect_non_additions(output: &str, source: &str, files: &mut Vec<(String, String)>) {
+fn collect_non_additions(output: &str, held: Held, files: &mut Vec<Modified>) {
     for line in output.lines() {
         let mut parts = line.splitn(3, '\t');
         let status = match parts.next() {
@@ -250,6 +306,7 @@ fn collect_non_additions(output: &str, source: &str, files: &mut Vec<(String, St
             // Pure addition: first appearance, nothing to protect.
             continue;
         }
+        let mut change = Change::Edited(held);
         // For modifications, take the first path field. For renames
         // (`R100\t<old>\t<new>`), git lists both; take the new path.
         let path = if status.starts_with('R') || status.starts_with('C') {
@@ -270,6 +327,9 @@ fn collect_non_additions(output: &str, source: &str, files: &mut Vec<(String, St
             if status == "R100" && is_status_suffix_rename(old, new) {
                 continue;
             }
+            if is_frozen_made_active(old, new) {
+                change = Change::RenamedFromFrozen(held);
+            }
             new
         } else {
             match parts.next() {
@@ -279,234 +339,24 @@ fn collect_non_additions(output: &str, source: &str, files: &mut Vec<(String, St
         };
         let trimmed = path.trim();
         if !trimmed.is_empty() {
-            add_unique(files, trimmed, source);
+            add_unique(files, trimmed, change);
         }
     }
 }
 
-fn add_unique(list: &mut Vec<(String, String)>, file: &str, source: &str) {
-    if !list.iter().any(|(f, _)| f == file) {
-        list.push((file.to_string(), source.to_string()));
+fn add_unique(list: &mut Vec<Modified>, file: &str, change: Change) {
+    if !list.iter().any(|m| m.file == file) {
+        list.push(Modified {
+            file: file.to_string(),
+            change,
+        });
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::collect_non_additions;
+#[path = "changelist_immutability_tests.rs"]
+mod tests;
 
-    #[test]
-    fn pure_addition_skipped() {
-        let mut out = Vec::new();
-        collect_non_additions(
-            "A\tdesign_rounds/202605241200_changelist.doc.lock.md\n",
-            "staged",
-            &mut out,
-        );
-        assert!(
-            out.is_empty(),
-            "added file should not appear in modified-list"
-        );
-    }
-
-    #[test]
-    fn modification_included() {
-        let mut out = Vec::new();
-        collect_non_additions("M\tdesign_rounds/foo.doc.lock.md\n", "staged", &mut out);
-        assert_eq!(out.len(), 1);
-        assert_eq!(out[0].0, "design_rounds/foo.doc.lock.md");
-    }
-
-    #[test]
-    fn rename_uses_new_path() {
-        // a rename that is NOT the lock/deprecate status-suffix transition is a
-        // real modification of a frozen changelist, collected under its new path.
-        let mut out = Vec::new();
-        collect_non_additions(
-            "R100\tdesign_rounds/foo.doc.md\tdesign_rounds/bar.doc.md\n",
-            "staged",
-            &mut out,
-        );
-        assert_eq!(out.len(), 1);
-        assert_eq!(out[0].0, "design_rounds/bar.doc.md");
-    }
-
-    /// Every ordered pair of the three statuses, so no direction is left
-    /// unnamed. A transition the subcommands perform is allowed; every other
-    /// pair is a modification of a frozen changelist and is collected.
-    ///
-    /// Reading the table: the four allowed rows are `lock`, `deprecate`,
-    /// `unlock`, and `unlock` composed with `deprecate` in one staged diff.
-    /// The three rows out of deprecated are the ones that matter, because a
-    /// deprecated changelist is frozen forever and resurrecting it must not
-    /// pass as a lifecycle move.
-    #[test]
-    fn every_status_transition_is_classified() {
-        const SUFFIXES: [&str; 3] = ["", ".lock", ".deprecated"];
-        // (old_index, new_index) -> allowed
-        const ALLOWED: [[bool; 3]; 3] = [
-            //  ->active  ->lock  ->deprecated
-            [false, true, true],   // from active
-            [true, false, true],   // from locked
-            [false, false, false], // from deprecated
-        ];
-
-        for (oi, old_suffix) in SUFFIXES.iter().enumerate() {
-            for (ni, new_suffix) in SUFFIXES.iter().enumerate() {
-                let old = format!("design_rounds/foo.doc{old_suffix}.md");
-                let new = format!("design_rounds/foo.doc{new_suffix}.md");
-                let mut out = Vec::new();
-                collect_non_additions(&format!("R100\t{old}\t{new}\n"), "staged", &mut out);
-                if ALLOWED[oi][ni] {
-                    assert!(
-                        out.is_empty(),
-                        "{old} -> {new} is a lifecycle transition and must not be \
-                         reported as a modification",
-                    );
-                } else {
-                    assert_eq!(
-                        out.len(),
-                        1,
-                        "{old} -> {new} is not a lifecycle transition and must be \
-                         reported",
-                    );
-                }
-            }
-        }
-    }
-
-    /// A stem rename carrying a status suffix change at the same time is still
-    /// a rename of the changelist, not a transition of it.
-    #[test]
-    fn stem_rename_with_status_change_is_reported() {
-        let mut out = Vec::new();
-        collect_non_additions(
-            "R100\tdesign_rounds/foo.doc.md\tdesign_rounds/bar.doc.lock.md\n",
-            "staged",
-            &mut out,
-        );
-        assert_eq!(out.len(), 1);
-        assert_eq!(out[0].0, "design_rounds/bar.doc.lock.md");
-    }
-
-    /// Below full similarity the content changed, so it is an edit wearing a
-    /// transition's filename.
-    #[test]
-    fn partial_similarity_rename_is_reported() {
-        let mut out = Vec::new();
-        collect_non_additions(
-            "R087\tdesign_rounds/foo.doc.md\tdesign_rounds/foo.doc.lock.md\n",
-            "staged",
-            &mut out,
-        );
-        assert_eq!(out.len(), 1);
-        assert_eq!(out[0].0, "design_rounds/foo.doc.lock.md");
-    }
-
-    #[test]
-    fn deletion_included() {
-        let mut out = Vec::new();
-        collect_non_additions("D\tdesign_rounds/foo.doc.md\n", "staged", &mut out);
-        assert_eq!(out.len(), 1);
-        assert_eq!(out[0].0, "design_rounds/foo.doc.md");
-    }
-
-    #[test]
-    fn mixed_input_filters_only_additions() {
-        let mut out = Vec::new();
-        collect_non_additions(
-            "A\tdesign_rounds/new.doc.lock.md\nM\tdesign_rounds/existing.doc.md\n",
-            "staged",
-            &mut out,
-        );
-        assert_eq!(out.len(), 1);
-        assert_eq!(out[0].0, "design_rounds/existing.doc.md");
-    }
-
-    /// A merge in flight over a changelist both sides edited on the same line.
-    mod in_a_merge {
-        use std::path::Path;
-        use std::process::Command;
-
-        use super::super::get_modified_in_design_rounds;
-
-        const CL: &str = "design_rounds/r.doc.md";
-
-        fn git(dir: &Path, args: &[&str]) -> bool {
-            Command::new("git")
-                .args(args)
-                .current_dir(dir)
-                .output()
-                .unwrap_or_else(|e| panic!("git {args:?}: {e}"))
-                .status
-                .success()
-        }
-
-        fn must(dir: &Path, args: &[&str]) {
-            assert!(git(dir, args), "git {args:?} failed");
-        }
-
-        fn write(mock: &Path, body: &str) {
-            std::fs::create_dir_all(mock.join("design_rounds")).unwrap();
-            std::fs::write(mock.join(CL), body).unwrap();
-        }
-
-        /// The mock directory of a repo mid-merge, the changelist conflicted.
-        fn conflicted() -> (tempfile::TempDir, std::path::PathBuf) {
-            let tmp = mockspace_manifest::scratch::tempdir().unwrap();
-            let root = tmp.path();
-            let mock = root.join("mock");
-            must(root, &["init", "-q", "-b", "trunk"]);
-            must(root, &["config", "user.email", "t@example.com"]);
-            must(root, &["config", "user.name", "t"]);
-            must(root, &["config", "commit.gpgsign", "false"]);
-            write(&mock, "one\ntwo\nthree\n");
-            must(root, &["add", "-A"]);
-            must(root, &["commit", "-q", "-m", "base"]);
-            must(root, &["switch", "-q", "-c", "feature"]);
-            write(&mock, "one\nBRANCH\nthree\n");
-            must(root, &["commit", "-q", "-am", "branch"]);
-            must(root, &["switch", "-q", "trunk"]);
-            write(&mock, "one\nTRUNK\nthree\n");
-            must(root, &["commit", "-q", "-am", "trunk"]);
-            must(root, &["switch", "-q", "feature"]);
-            assert!(
-                !git(root, &["merge", "--no-commit", "--no-ff", "trunk"]),
-                "the fixture was meant to conflict"
-            );
-            (tmp, mock)
-        }
-
-        #[test]
-        fn a_changelist_recombined_from_both_sides_in_a_merge_is_not_reported() {
-            let (_tmp, mock) = conflicted();
-            write(&mock, "one\nBRANCH\nTRUNK\nthree\n");
-            must(&mock, &["add", CL]);
-            assert!(get_modified_in_design_rounds(&crate::Reading::new(&mock).view(), &mock).is_empty());
-        }
-
-        #[test]
-        fn a_changelist_with_a_line_smuggled_into_a_merge_is_reported() {
-            let (_tmp, mock) = conflicted();
-            write(&mock, "one\nBRANCH\nTRUNK\nSMUGGLED\nthree\n");
-            must(&mock, &["add", CL]);
-            let files = get_modified_in_design_rounds(&crate::Reading::new(&mock).view(), &mock);
-            assert_eq!(files, vec![(CL.to_string(), "staged".to_string())]);
-        }
-
-        #[test]
-        fn the_same_edit_with_no_merge_in_flight_is_reported() {
-            let tmp = mockspace_manifest::scratch::tempdir().unwrap();
-            let (root, mock) = (tmp.path(), tmp.path().join("mock"));
-            must(root, &["init", "-q", "-b", "trunk"]);
-            must(root, &["config", "user.email", "t@example.com"]);
-            must(root, &["config", "user.name", "t"]);
-            must(root, &["config", "commit.gpgsign", "false"]);
-            write(&mock, "one\ntwo\n");
-            must(root, &["add", "-A"]);
-            must(root, &["commit", "-q", "-m", "base"]);
-            write(&mock, "one\ntwo\nthree\n");
-            must(&mock, &["add", CL]);
-            assert_eq!(get_modified_in_design_rounds(&crate::Reading::new(&mock).view(), &mock).len(), 1);
-        }
-    }
-}
+#[cfg(test)]
+#[path = "changelist_immutability_deletion_tests.rs"]
+mod deletion_tests;

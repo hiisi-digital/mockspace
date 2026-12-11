@@ -84,6 +84,40 @@ fn close_moves_its_own_files_and_leaves_an_unrelated_open_topic_flat() {
 }
 
 #[test]
+fn close_is_a_method_of_the_round_read_in_closed_and_archives_it() {
+    let dir = closable(&[(OWN_TOPIC, "own\n"), (PARKED_OLDER, "parked\n")]);
+    let dr = dir.path().join("design_rounds");
+    let ReadRound::Closed(round) = ReadRound::read(&dr) else {
+        panic!("two locked changelists read as CLOSED");
+    };
+    assert_eq!(
+        round.close(&Config::from_dir(dir.path()), &OPTS, &[]),
+        ExitCode::SUCCESS
+    );
+    assert_eq!(
+        names_in(&dr.join("202610230520")),
+        sorted(&[DOC_LOCK, SRC_LOCK, OWN_TOPIC]),
+        "the method archives the round it was read from"
+    );
+    assert_eq!(names_in(&dr), sorted(&[PARKED_OLDER]));
+}
+
+#[test]
+fn a_round_that_is_not_locked_whole_reads_as_no_round_that_can_close() {
+    let dir = mock(&[(DOC_LOCK, "# doc changelist: x\n")]);
+    let dr = dir.path().join("design_rounds");
+    assert!(
+        !matches!(ReadRound::read(&dr), ReadRound::Closed(_)),
+        "a doc lock alone is DRAFT"
+    );
+    assert_eq!(
+        cmd_close(&Config::from_dir(dir.path()), &OPTS),
+        ExitCode::FAILURE
+    );
+    assert_eq!(names_in(&dr), sorted(&[DOC_LOCK]), "nothing moved");
+}
+
+#[test]
 fn close_takes_the_topic_filed_under_the_src_changelists_own_id() {
     // The two changelists of one round carry different stamps; the topic
     // beside the second one is as much the round's as one beside the first.

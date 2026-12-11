@@ -85,17 +85,7 @@ fn close_refuses_an_empty_lock_and_moves_nothing() {
 
 // --- a doc lock and the templates it freezes ------------------------------
 
-fn git(dir: &Path, args: &[&str]) {
-    let ok = std::process::Command::new("git")
-        .args(args)
-        .current_dir(dir)
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .unwrap()
-        .success();
-    assert!(ok, "git {args:?} failed in {}", dir.display());
-}
+use super::harness::git;
 
 const DOC_CL: &str = "202609190100_changelist.doc.md";
 
@@ -186,9 +176,9 @@ fn what_the_doc_gate_leaves_open_does_not_hold_the_lock() {
 }
 
 #[test]
-fn a_src_lock_does_not_ask_about_templates() {
-    // A dirty template in IMPL is the doc gate's to refuse at commit; the
-    // src lock ends a different window and is not where it is caught.
+fn a_src_lock_is_refused_over_a_template_the_doc_gate_refuses_in_closed() {
+    // A dirty template is the doc gate's to refuse at commit in IMPL and again in CLOSED, which
+    // the src lock leads to, so the verb asks the gate with that phase and moves nothing.
     let (repo, mock) = repo_in_doc();
     let dr = mock.join("design_rounds");
     std::fs::rename(
@@ -210,12 +200,9 @@ fn a_src_lock_does_not_ask_about_templates() {
         "chore: into impl",
     ]);
     std::fs::write(mock.join("crates/x/DESIGN.md.tmpl"), "# x, edited\n").unwrap();
-    let (code, _, after) = lock_in(&mock);
-    assert_eq!(code, ExitCode::SUCCESS);
-    assert!(
-        after.contains(&"202609190101_changelist.src.lock.md".to_string()),
-        "{after:?}"
-    );
+    let (code, before, after) = lock_in(&mock);
+    assert_eq!(code, ExitCode::FAILURE);
+    assert_eq!(after, before, "a refused lock moved a file");
 }
 
 /// homma's shape itself: the text unlocked beside a lock of its kind.
@@ -412,19 +399,6 @@ fn deprecate_with_a_stub_leaves_the_round_sealed_enough_to_close() {
 }
 
 #[test]
-fn deprecate_without_a_stub_in_a_closed_round_still_refuses() {
-    let dir = mock(&[
-        (DOC_LOCK, "# doc changelist: x\n"),
-        (SRC_LOCK, "# src changelist: x\n"),
-    ]);
-    assert_eq!(
-        cmd_deprecate(&Config::from_dir(dir.path()), &OPTS),
-        ExitCode::FAILURE
-    );
-    assert_eq!(listed(dir.path()), [DOC_LOCK, SRC_LOCK]);
-}
-
-#[test]
 fn reading_the_phase_writes_nothing() {
     // Nothing in the phase, status or finding readers may create or change a file: a changelist
     // stub that appeared "from a status call" would be one of them.
@@ -453,7 +427,10 @@ fn reading_the_phase_writes_nothing() {
     let _ = h::current_phase(&crate::design_round::reading_of(&dr).view(), &dr);
     let _ = h::find_changelists(&crate::design_round::reading_of(&dr).view(), &dr);
     let _ = h::stray_active_changelists(&crate::design_round::reading_of(&dr).view(), &dr);
-    let _ = mockspace_lint_rules::active_round_findings(&crate::design_round::reading_of(&dr).view(), &dr);
+    let _ = mockspace_lint_rules::active_round_findings(
+        &crate::design_round::reading_of(&dr).view(),
+        &dr,
+    );
     assert_eq!(snapshot(&dr), before);
 }
 
@@ -469,26 +446,33 @@ fn deprecate_does_not_retire_a_changelist_with_text_beside_a_lock() {
         cmd_deprecate(&Config::from_dir(dir.path()), &OPTS),
         ExitCode::FAILURE
     );
-    assert_eq!(listed(dir.path()), [DOC_LOCK, SRC_LOCK, STUB], "nothing moved");
+    assert_eq!(
+        listed(dir.path()),
+        [DOC_LOCK, SRC_LOCK, STUB],
+        "nothing moved"
+    );
 }
 
 #[test]
 fn a_doc_stub_beside_a_doc_lock_is_retired_while_a_src_changelist_is_active() {
     let dir = mock(&[
-        ("202610301702_changelist.doc.lock.md", "# doc changelist: x\n"),
-        ("202610301702_changelist.src.md", "# src changelist: live\n\nedits\n"),
+        (
+            "202610301702_changelist.doc.lock.md",
+            "# doc changelist: x\n",
+        ),
+        (
+            "202610301702_changelist.src.md",
+            "# src changelist: live\n\nedits\n",
+        ),
         ("202610301710_changelist.doc.md", "# doc changelist\n\n"),
     ]);
     assert_eq!(
         cmd_deprecate(&Config::from_dir(dir.path()), &OPTS),
         ExitCode::SUCCESS
     );
-    assert_eq!(
-        listed(dir.path()),
-        [
-            "202610301702_changelist.doc.lock.md",
-            "202610301702_changelist.src.md",
-            "202610301710_changelist.doc.deprecated.md"
-        ]
-    );
+    assert_eq!(listed(dir.path()), [
+        "202610301702_changelist.doc.lock.md",
+        "202610301702_changelist.src.md",
+        "202610301710_changelist.doc.deprecated.md"
+    ]);
 }

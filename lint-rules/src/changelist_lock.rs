@@ -21,7 +21,7 @@
 //!
 //! Severity: Error (blocks commit, push, and build).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::changelist_helpers::{self, Phase};
 use crate::src_layout::{self, SrcLayout};
@@ -58,28 +58,27 @@ impl RepoLint for ChangelistLock {
         let design_rounds = workspace_root.join("design_rounds");
         let phase = changelist_helpers::current_phase(ctx.view(), &design_rounds);
 
-        let doc_locked = matches!(phase, Phase::SrcPlan | Phase::Src | Phase::Done);
-        let src_locked = matches!(phase, Phase::Done);
-
-        // If nothing is locked, this lint has nothing to enforce.
-        if !doc_locked && !src_locked {
-            return Vec::new();
-        }
+        let frozen = frozen_in(
+            ctx.view(),
+            workspace_root,
+            ctx.src_dirs(),
+            ctx.ref_files(),
+            phase,
+        );
 
         // Identify the locked CL names for error messages.
-        let locked_doc_name =
-            changelist_helpers::find_locked_doc_cl(ctx.view(), &design_rounds).map(|cl| cl.filename);
-        let locked_src_name =
-            changelist_helpers::find_locked_src_cl(ctx.view(), &design_rounds).map(|cl| cl.filename);
+        let locked_doc_name = changelist_helpers::find_locked_doc_cl(ctx.view(), &design_rounds)
+            .map(|cl| cl.name().file_name());
+        let locked_src_name = changelist_helpers::find_locked_src_cl(ctx.view(), &design_rounds)
+            .map(|cl| cl.name().file_name());
 
         let mut errors = Vec::new();
 
-        // Check doc templates if doc CL is locked.
-        if doc_locked {
-            let doc_files = get_modified_crate_files(ctx.view(), workspace_root, &layout, ctx.ref_files(), true);
+        // Doc templates, if the doc CL is locked.
+        {
             let cl_name = locked_doc_name.as_deref().unwrap_or("doc changelist");
 
-            for (file, source) in doc_files {
+            for (file, source) in frozen.docs {
                 let crate_name = layout
                     .package_name(&file)
                     .unwrap_or_else(|| "unknown".to_string());
@@ -99,16 +98,11 @@ impl RepoLint for ChangelistLock {
             }
         }
 
-        // Check source files if src CL is locked.
-        if src_locked {
-            let src_files = crate::fmt_only::drop_fmt_only(
-                ctx.view(),
-                workspace_root,
-                get_modified_crate_files(ctx.view(), workspace_root, &layout, ctx.ref_files(), false),
-            );
+        // Source files, if the src CL is locked.
+        {
             let cl_name = locked_src_name.as_deref().unwrap_or("src changelist");
 
-            for (file, source) in src_files {
+            for (file, source) in frozen.sources {
                 let crate_name = layout
                     .package_name(&file)
                     .unwrap_or_else(|| "unknown".to_string());
@@ -130,6 +124,48 @@ impl RepoLint for ChangelistLock {
     }
 }
 
+/// What the locks freeze with the round in `phase`: the doc templates once the doc changelist is
+/// locked, the source once the src changelist is.
+pub(crate) struct Frozen {
+    /// Doc templates that differ from `HEAD`, each with how.
+    pub(crate) docs:    Vec<(String, src_layout::Differs)>,
+    /// Source files that differ from `HEAD`, each with how.
+    pub(crate) sources: Vec<(String, src_layout::Differs)>,
+}
+
+/// What the lint refuses with the round in `phase`. The lint asks it with the phase the round is
+/// in, and a verb that renames changelists asks it with the phase it leads to, so both name the
+/// same files.
+pub(crate) fn frozen_in(
+    view: &crate::View<'_>,
+    workspace_root: &Path,
+    src_dirs: &[PathBuf],
+    refs: &src_layout::RefFiles,
+    phase: Phase,
+) -> Frozen {
+    let layout = SrcLayout::new(workspace_root, src_dirs);
+    let doc_locked = matches!(phase, Phase::SrcPlan | Phase::Src | Phase::Done);
+    let src_locked = matches!(phase, Phase::Done);
+    let docs = if doc_locked {
+        get_modified_crate_files(view, workspace_root, &layout, refs, true)
+    } else {
+        Vec::new()
+    };
+    let sources = if src_locked {
+        crate::fmt_only::drop_fmt_only(
+            view,
+            workspace_root,
+            get_modified_crate_files(view, workspace_root, &layout, refs, false),
+        )
+    } else {
+        Vec::new()
+    };
+    Frozen {
+        docs,
+        sources,
+    }
+}
+
 /// Modified files under the project's source directories. `docs` picks the doc
 /// templates a lock freezes; otherwise the source a lock closes.
 fn get_modified_crate_files(
@@ -138,7 +174,7 @@ fn get_modified_crate_files(
     layout: &SrcLayout,
     refs: &src_layout::RefFiles,
     docs: bool,
-) -> Vec<(String, String)> {
+) -> Vec<(String, src_layout::Differs)> {
     src_layout::changed_files(view, workspace_root, layout, refs, |f| {
         if docs { is_locked_doc(layout, f) } else { is_source(layout, f) }
     })

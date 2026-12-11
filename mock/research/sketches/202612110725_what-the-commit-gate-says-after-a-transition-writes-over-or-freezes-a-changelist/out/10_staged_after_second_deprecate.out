@@ -1,0 +1,9 @@
+== 202601010000-abcd_changelist.doc.deprecated.md
+# doc changelist: second
+
+## B
+The second text names `Beta`.
+== git status --porcelain
+M  mock/design_rounds/202601010000-abcd_changelist.doc.deprecated.md
+D  mock/design_rounds/202601010000-abcd_changelist.doc.md
+?? .gitignore

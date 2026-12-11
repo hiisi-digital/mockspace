@@ -1,0 +1,18 @@
+$ mock <sketch>/work/doc-stray-beside-doc-lock unlock
+WARNING: `unlock` is destructive.
+  it will deprecate the src CL (if any) and unlock the doc CL.
+  source changes made during IMPL phase are NOT automatically reverted.
+  you must manually revert source changes if needed.
+
+  deprecated src CL: 202601010000-abcd_changelist.src.lock.md → 202601010000-abcd_changelist.src.deprecated.md
+  the replacement changelist owes the `deprecation-comparison` lint this section, one subheader for each header of the deprecated text:
+    ## Comparison to deprecated changelist
+
+    ### s
+  unlocked doc CL: 202601010000-abcd_changelist.doc.lock.md → 202601010000-abcd_changelist.doc.md
+
+  phase transition: CLOSED → DOC
+
+  to commit:
+    git add mock/design_rounds && git commit -m "chore: unlock design round, deprecate src and unlock doc"
+exit: 0
