@@ -1,5 +1,6 @@
 //! The directory backend: files under a root, no history, no remote.
 
+use std::collections::BTreeSet;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::{fs, io};
@@ -126,6 +127,42 @@ impl Reader for DirStore {
         all.retain(|p| under(p, prefix));
         all.sort();
         Ok(all)
+    }
+
+    /// By looking at each path, each parent of one and, where a path is a directory, the walk
+    /// that lists under it: the cost follows the paths and never the size of the root, and a name
+    /// that is not text elsewhere in the root is not met.
+    fn files_about(&self, paths: &[&str]) -> Result<BTreeSet<String>, StoreError> {
+        let mut out = BTreeSet::new();
+        for path in paths {
+            validate_path(path)?;
+            let mut at = vec![*path];
+            at.extend(path.match_indices('/').map(|(i, _)| &path[.. i]));
+            for candidate in at {
+                let file = self.file(candidate);
+                // an entry that is not a directory is a file as the listing shows it, a link
+                // leading nowhere included
+                if fs::symlink_metadata(&file).is_ok()
+                    && !fs::metadata(&file).is_ok_and(|m| m.is_dir())
+                {
+                    out.insert(candidate.to_owned());
+                }
+            }
+            let dir = self.file(path);
+            if fs::metadata(&dir).is_ok_and(|m| m.is_dir()) {
+                // the directories above are on the path already, so a link back up ends the walk
+                let mut on_path: Vec<PathBuf> = vec![self.root.clone()];
+                on_path.extend(path.match_indices('/').map(|(i, _)| self.file(&path[.. i])));
+                let mut on_path: Vec<PathBuf> = on_path
+                    .into_iter()
+                    .filter_map(|d| fs::canonicalize(d).ok())
+                    .collect();
+                let mut under = Vec::new();
+                walk(&self.root, &dir, &mut on_path, &mut under)?;
+                out.extend(under);
+            }
+        }
+        Ok(out)
     }
 
     fn vouched(

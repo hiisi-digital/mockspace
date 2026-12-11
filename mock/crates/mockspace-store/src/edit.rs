@@ -88,8 +88,15 @@ impl Edit {
     /// The edit against the state it is to be written on: a file may not be put where a
     /// directory of files stands, nor below a path that is a file, unless the same edit
     /// removes what is in the way. Both backends refuse the same edits, a path beginning with a double quote included.
+    /// The state is asked once, about the paths of the puts only, so what it costs follows the edit.
     pub fn check_against(&self, base: &dyn crate::reader::Reader) -> Result<(), StoreError> {
-        let existing: std::collections::BTreeSet<String> = base.list("")?.into_iter().collect();
+        let puts: Vec<&str> = self
+            .files
+            .iter()
+            .filter(|(_, bytes)| bytes.is_some())
+            .map(|(path, _)| path.as_str())
+            .collect();
+        let existing = base.files_about(&puts)?;
         let removed = |p: &str| matches!(self.files.get(p), Some(None));
         let clash = |path: &str, why| {
             Err(StoreError::InvalidPath {
