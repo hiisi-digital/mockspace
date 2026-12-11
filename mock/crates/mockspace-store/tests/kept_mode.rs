@@ -9,43 +9,11 @@ mod common;
 
 use std::os::unix::fs::PermissionsExt;
 
-use common::World;
-use mockspace_store::{DirStore, Edit, Reapply, RefPair, RefStore, RetryPolicy, Store};
+use common::on_every_backend;
+use mockspace_store::{DirStore, Edit, Reapply, Store};
 
 fn mode_of(path: &std::path::Path) -> u32 {
     std::fs::metadata(path).unwrap().permissions().mode() & 0o7777
-}
-
-/// Runs `body` on a directory, on a ref and on a branch, each empty. `exec_of` says whether the
-/// file at a path is executable there, and `body` is told which backend it runs on.
-fn on_every_backend(body: impl Fn(&str, &dyn Store, &dyn Fn(&str) -> bool)) {
-    let d = mockspace_manifest::scratch::tempdir().unwrap();
-    let root = d.path().join("data");
-    body("directory", &DirStore::new(&root), &|p| {
-        mode_of(&root.join(p)) & 0o111 != 0
-    });
-    for (name, pair, reference) in [
-        (
-            "ref",
-            RefPair::ref_form("registry/probe").unwrap(),
-            "refs/mock/registry/probe",
-        ),
-        (
-            "branch",
-            RefPair::branch_form("registry/probe").unwrap(),
-            "refs/heads/mock/registry/probe",
-        ),
-    ] {
-        let w = World::new();
-        let store =
-            RefStore::new(w.clone_dir("a"), w.remote(), pair).with_retry(RetryPolicy::immediate(3));
-        body(name, &store, &|p| {
-            common::git(&w.bare, &["ls-tree", "-r", reference])
-                .lines()
-                .find(|l| l.ends_with(&format!("\t{p}")))
-                .is_some_and(|l| l.starts_with("100755 "))
-        });
-    }
 }
 
 // Mutation: write a replace as a plain file, as a put does.

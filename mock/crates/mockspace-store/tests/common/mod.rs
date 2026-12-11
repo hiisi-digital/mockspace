@@ -186,6 +186,45 @@ pub fn store(w: &World, name: &str) -> mockspace_store::RefStore {
     .with_retry(mockspace_store::RetryPolicy::immediate(4))
 }
 
+/// Runs `body` on a directory, on a ref and on a branch, each empty. `body` is told which backend it
+/// runs on, and is given a way to ask whether the file at a path is executable there.
+pub fn on_every_backend(body: impl Fn(&str, &dyn Store, &dyn Fn(&str) -> bool)) {
+    use std::os::unix::fs::PermissionsExt;
+
+    let d = mockspace_manifest::scratch::tempdir().unwrap();
+    let root = d.path().join("data");
+    body("directory", &mockspace_store::DirStore::new(&root), &|p| {
+        std::fs::metadata(root.join(p))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o111
+            != 0
+    });
+    for (name, pair, reference) in [
+        (
+            "ref",
+            mockspace_store::RefPair::ref_form(NS).unwrap(),
+            MOCK_REF.to_owned(),
+        ),
+        (
+            "branch",
+            mockspace_store::RefPair::branch_form(NS).unwrap(),
+            format!("refs/heads/mock/{NS}"),
+        ),
+    ] {
+        let w = World::new();
+        let store = RefStore::new(w.clone_dir("a"), w.remote(), pair)
+            .with_retry(mockspace_store::RetryPolicy::immediate(3));
+        body(name, &store, &|p| {
+            git(&w.bare, &["ls-tree", "-r", &reference])
+                .lines()
+                .find(|l| l.ends_with(&format!("\t{p}")))
+                .is_some_and(|l| l.starts_with("100755 "))
+        });
+    }
+}
+
 /// Adds one to the `counter` file of the tip that won, whatever the edit was.
 pub struct Bump;
 

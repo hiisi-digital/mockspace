@@ -7,32 +7,11 @@ mod ambient;
 
 mod common;
 
-use common::World;
-use mockspace_store::{
-    DirStore,
-    Drift,
-    Edit,
-    Reapply,
-    RefPair,
-    RefStore,
-    RetryPolicy,
-    Store,
-    StoreError,
-};
+use mockspace_store::{Drift, Edit, Reapply, Store, StoreError};
 
-/// Runs `body` on a directory, on a ref and on a branch, each empty, and says which when it fails.
+/// Runs `body` on a directory, on a ref and on a branch, each empty, and says which it runs on.
 fn on_every_backend(body: impl Fn(&str, &dyn Store)) {
-    let d = mockspace_manifest::scratch::tempdir().unwrap();
-    body("directory", &DirStore::new(d.path().join("data")));
-    for (name, pair) in [
-        ("ref", RefPair::ref_form("registry/probe").unwrap()),
-        ("branch", RefPair::branch_form("registry/probe").unwrap()),
-    ] {
-        let w = World::new();
-        let store =
-            RefStore::new(w.clone_dir("a"), w.remote(), pair).with_retry(RetryPolicy::immediate(3));
-        body(name, &store);
-    }
+    common::on_every_backend(|name, store, _| body(name, store));
 }
 
 fn seed(store: &dyn Store, files: &[(&str, &str)]) {
