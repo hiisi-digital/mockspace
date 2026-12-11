@@ -1,0 +1,50 @@
+bf6ea315 docs: add the first writing of the reopened round design
+35b11f07 feat: reopen a design round any number of times
+d22fd030 chore: close design round 202612110755-eomj
+53eed553 chore: lock src changelist 202612110755-eomj
+4992bebf docs: bring the counts of the whole runs current
+ca9965cc docs: bring the source changelist true of the tree and the design
+68906aa7 fix: say the text stands under both names where a link is left
+7d920365 test: catalogue the deletion of a frozen changelist as not refused
+7596ebe3 test: give the two phase tests of part 0 their owed names back
+a77728cf test: hold the new doc changelist and the kept src after an unlock
+522e5653 fix: refuse a plan of none where a src changelist now stands
+d50969b4 chore: lock doc changelist 202612110755-eomj
+030e0248 docs: correct where the round's compile-fail tests run
+6b449f70 docs: say where the compile-fail tests of the round run
+03e26c5e chore: unlock design round, deprecate its locked design
+9169d7ea docs: bring the counts of the whole runs current
+95238ffc test: build the kept plan by hand with both of its fields
+56b57670 docs: say what the source changelist holds after the owed tests
+90e3480d fix: tie a kept plan to its round and use the plan a verb has
+be9249d2 fix: read the comparison section by the heading the design names
+4032aca3 test: name the rename test as owed and gate the removal of a stray
+e8238392 test: bring back the three unlock tests the design names
+251c5806 docs: say what the source changelist holds beyond its parts
+fce09fbd test: hold the number bound of a deprecated name at the bound itself
+93628bc3 fix: find a shame entry and a comparison section by the whole heading
+379a4dc5 refactor: take how a file differs as a type and test the work split
+2c48ed99 refactor: hold one name in a parsed changelist and nothing beside it
+d9e1cff1 docs: say what a second reading of the source changed
+d27699fb docs: say what the source of a reopened round now holds
+bad57efc feat: take the phase of a checked tree and a kept plan as types
+858b8a2e test: drop the unlock cases the phase table already holds
+4c4aef13 fix: carry a rename out of a frozen name as a variant
+d956cc81 test: hold the comparison lint's wiring in its whole run
+36c745b5 fix: match a shame entry by its whole heading
+c51743c6 fix: choose the advice for a template by the verb and its case
+cd863bd5 fix: tell a changelist beside its lock how to leave the tree
+7a59c6d5 test: hold the refusal in draft and closed to its words
+de0b29b1 fix: build the refusing rename on musl and test its fallback
+1db57f32 fix: write the guard's changelist patterns from the name grammar
+13c227d4 fix: rename a round's changelists through the name reader
+f2f993b6 feat: make close a method of the round read in closed
+495d4c23 feat: ask a crate's own design documents for each type
+781884cc feat: refuse a renaming verb over what the next phase refuses
+dcae5c05 test: give the rename back to active its own test module
+24513b4c feat: take the verbs per phase and mark a round by its phase
+b5cfc965 feat: answer a deprecated changelist by a later one or the live one
+e6a91eca feat: rename changelists by calls that never replace a file
+c3696149 feat: read numbered deprecated names and the phase from one table
+b348f527 test: pin the verbs of a round and each fault of its reopening
+10ba9129 docs: open the source changelist of the round on reopening
