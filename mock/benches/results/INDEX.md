@@ -4,26 +4,30 @@ Generated from the runs under `results/`, one directory per run at `<bench>/<cel
 
 ## registry-cold/registry-cold_n100
 
-### linux-x86_64-c4-container-intel, 6 run(s)
+### linux-x86_64-c4-container-intel, 7 run(s)
 
-Latest: `20261209T003825Z-bcdb739`
+Latest: `20261211T200754Z-6b3b3c6d`
 
 | variant | median | vs best |
 |---|---|---|
-| cold_part_check | 533.41 us | 29.94x |
-| cold_part_close | 17.81 us | 1.00x |
-| cold_part_config | 332.88 us | 18.69x |
-| cold_part_gather | 282.94 us | 15.88x |
-| cold_part_parse | 237.96 us | 13.36x |
-| cold_part_read | 53.09 us | 2.98x |
-| cold_part_view | 93.28 us | 5.24x |
-| index_cold | 14.10 ms | 791.60x |
-| index_part_sources | 7.77 ms | 436.36x |
-| index_warm_open | 9.98 ms | 560.27x |
-| lint_open_bare | 69.72 us | 3.91x |
-| lint_open_index | 166.81 us | 9.36x |
-| registry_check | 1.68 ms | 94.39x |
-| registry_index_warm | 10.01 ms | 562.09x |
+| cold_part_check | 448.12 us | 21.11x |
+| cold_part_close | 21.23 us | 1.00x |
+| cold_part_config | 350.66 us | 16.51x |
+| cold_part_gather | 239.87 us | 11.30x |
+| cold_part_parse | 214.12 us | 10.08x |
+| cold_part_read | 40.73 us | 1.92x |
+| cold_part_view | 79.79 us | 3.76x |
+| index_cold | 1.62 ms | 76.19x |
+| index_open | 76.92 us | 3.62x |
+| index_part_sources | 23.80 us | 1.12x |
+| index_warm_churned | 1.32 ms | 62.02x |
+| index_warm_open | 1.13 ms | 53.00x |
+| index_warm_rollover | 1.34 ms | 63.10x |
+| lint_open_bare | 142.90 us | 6.73x |
+| ref_check | 61.44 ms | 2893.59x |
+| ref_index_warm | 42.78 ms | 2014.81x |
+| registry_check | 1.71 ms | 80.74x |
+| registry_index_warm | 1.34 ms | 63.33x |
 
 - [20261206T075414Z-3313406-dirty](registry-cold/registry-cold_n100/linux-x86_64-c4-container-intel/20261206T075414Z-3313406-dirty/report.md)
 - [20261206T091638Z-a13030d-dirty](registry-cold/registry-cold_n100/linux-x86_64-c4-container-intel/20261206T091638Z-a13030d-dirty/report.md)
@@ -31,10 +35,11 @@ Latest: `20261209T003825Z-bcdb739`
 - [20261209T003825Z-bcdb739](registry-cold/registry-cold_n100/linux-x86_64-c4-container-intel/20261209T003825Z-bcdb739/report.md)
 - [20261211T135338Z-28f5016a](registry-cold/registry-cold_n100/linux-x86_64-c4-container-intel/20261211T135338Z-28f5016a/report.md)
 - [20261211T191243Z-1a6695ba](registry-cold/registry-cold_n100/linux-x86_64-c4-container-intel/20261211T191243Z-1a6695ba/report.md)
+- [20261211T200754Z-6b3b3c6d](registry-cold/registry-cold_n100/linux-x86_64-c4-container-intel/20261211T200754Z-6b3b3c6d/report.md)
 
 ## registry-cold/registry-cold_n1000
 
-### linux-x86_64-c4-container-intel, 6 run(s)
+### linux-x86_64-c4-container-intel, 7 run(s)
 
 Latest: `20261211T135338Z-28f5016a`
 
@@ -63,29 +68,34 @@ Latest: `20261211T135338Z-28f5016a`
 - [20261209T003825Z-bcdb739](registry-cold/registry-cold_n1000/linux-x86_64-c4-container-intel/20261209T003825Z-bcdb739/report.md)
 - [20261211T135338Z-28f5016a](registry-cold/registry-cold_n1000/linux-x86_64-c4-container-intel/20261211T135338Z-28f5016a/report.md)
 - [20261211T191243Z-1a6695ba](registry-cold/registry-cold_n1000/linux-x86_64-c4-container-intel/20261211T191243Z-1a6695ba/report.md)
+- [20261211T200754Z-6b3b3c6d](registry-cold/registry-cold_n1000/linux-x86_64-c4-container-intel/20261211T200754Z-6b3b3c6d/report.md)
 
 ## registry-cold/registry-cold_n10000
 
-### linux-x86_64-c4-container-intel, 6 run(s)
+### linux-x86_64-c4-container-intel, 7 run(s)
 
-Latest: `20261209T003825Z-bcdb739`
+Latest: `20261211T200754Z-6b3b3c6d`
 
 | variant | median | vs best |
 |---|---|---|
-| cold_part_check | 43.51 ms | 515.86x |
-| cold_part_close | 5.36 ms | 63.58x |
-| cold_part_config | 309.73 us | 3.67x |
-| cold_part_gather | 37.93 ms | 449.65x |
-| cold_part_parse | 28.73 ms | 340.54x |
-| cold_part_read | 1.03 ms | 12.20x |
-| cold_part_view | 11.41 ms | 135.26x |
-| index_cold | 323.33 ms | 3833.12x |
-| index_part_sources | 13.73 ms | 162.80x |
-| index_warm_open | 284.14 ms | 3368.48x |
-| lint_open_bare | 84.35 us | 1.00x |
-| lint_open_index | 5.27 ms | 62.45x |
-| registry_check | 130.31 ms | 1544.84x |
-| registry_index_warm | 296.55 ms | 3515.65x |
+| cold_part_check | 41.16 ms | 831.40x |
+| cold_part_close | 4.60 ms | 92.88x |
+| cold_part_config | 389.61 us | 7.87x |
+| cold_part_gather | 31.26 ms | 631.58x |
+| cold_part_parse | 26.27 ms | 530.63x |
+| cold_part_read | 1.03 ms | 20.87x |
+| cold_part_view | 16.85 ms | 340.36x |
+| index_cold | 137.05 ms | 2768.66x |
+| index_open | 2.05 ms | 41.39x |
+| index_part_sources | 266.97 us | 5.39x |
+| index_warm_churned | 116.17 ms | 2346.82x |
+| index_warm_open | 128.30 ms | 2591.81x |
+| index_warm_rollover | 104.07 ms | 2102.30x |
+| lint_open_bare | 49.50 us | 1.00x |
+| ref_check | 893.00 ms | 18039.57x |
+| ref_index_warm | 151.55 ms | 3061.58x |
+| registry_check | 124.96 ms | 2524.29x |
+| registry_index_warm | 94.53 ms | 1909.65x |
 
 - [20261206T075414Z-3313406-dirty](registry-cold/registry-cold_n10000/linux-x86_64-c4-container-intel/20261206T075414Z-3313406-dirty/report.md)
 - [20261206T091638Z-a13030d-dirty](registry-cold/registry-cold_n10000/linux-x86_64-c4-container-intel/20261206T091638Z-a13030d-dirty/report.md)
@@ -93,29 +103,34 @@ Latest: `20261209T003825Z-bcdb739`
 - [20261209T003825Z-bcdb739](registry-cold/registry-cold_n10000/linux-x86_64-c4-container-intel/20261209T003825Z-bcdb739/report.md)
 - [20261211T135338Z-28f5016a](registry-cold/registry-cold_n10000/linux-x86_64-c4-container-intel/20261211T135338Z-28f5016a/report.md)
 - [20261211T191243Z-1a6695ba](registry-cold/registry-cold_n10000/linux-x86_64-c4-container-intel/20261211T191243Z-1a6695ba/report.md)
+- [20261211T200754Z-6b3b3c6d](registry-cold/registry-cold_n10000/linux-x86_64-c4-container-intel/20261211T200754Z-6b3b3c6d/report.md)
 
 ## registry-cold/registry-cold_n3000
 
-### linux-x86_64-c4-container-intel, 6 run(s)
+### linux-x86_64-c4-container-intel, 7 run(s)
 
-Latest: `20261209T003825Z-bcdb739`
+Latest: `20261211T200754Z-6b3b3c6d`
 
 | variant | median | vs best |
 |---|---|---|
-| cold_part_check | 10.06 ms | 128.91x |
-| cold_part_close | 1.22 ms | 15.63x |
-| cold_part_config | 808.46 us | 10.36x |
-| cold_part_gather | 9.39 ms | 120.42x |
-| cold_part_parse | 8.64 ms | 110.74x |
-| cold_part_read | 446.88 us | 5.73x |
-| cold_part_view | 2.93 ms | 37.57x |
-| index_cold | 92.30 ms | 1183.34x |
-| index_part_sources | 8.73 ms | 111.92x |
-| index_warm_open | 83.91 ms | 1075.75x |
-| lint_open_bare | 78.00 us | 1.00x |
-| lint_open_index | 3.80 ms | 48.74x |
-| registry_check | 34.91 ms | 447.59x |
-| registry_index_warm | 82.93 ms | 1063.13x |
+| cold_part_check | 10.39 ms | 91.66x |
+| cold_part_close | 1.36 ms | 12.01x |
+| cold_part_config | 676.09 us | 5.96x |
+| cold_part_gather | 7.83 ms | 69.04x |
+| cold_part_parse | 8.04 ms | 70.89x |
+| cold_part_read | 311.51 us | 2.75x |
+| cold_part_view | 3.74 ms | 33.00x |
+| index_cold | 35.59 ms | 313.93x |
+| index_open | 2.77 ms | 24.41x |
+| index_part_sources | 222.48 us | 1.96x |
+| index_warm_churned | 31.94 ms | 281.72x |
+| index_warm_open | 41.18 ms | 363.20x |
+| index_warm_rollover | 30.21 ms | 266.43x |
+| lint_open_bare | 113.38 us | 1.00x |
+| ref_check | 542.54 ms | 4785.37x |
+| ref_index_warm | 270.76 ms | 2388.12x |
+| registry_check | 40.09 ms | 353.56x |
+| registry_index_warm | 30.73 ms | 271.05x |
 
 - [20261206T075414Z-3313406-dirty](registry-cold/registry-cold_n3000/linux-x86_64-c4-container-intel/20261206T075414Z-3313406-dirty/report.md)
 - [20261206T091638Z-a13030d-dirty](registry-cold/registry-cold_n3000/linux-x86_64-c4-container-intel/20261206T091638Z-a13030d-dirty/report.md)
@@ -123,33 +138,39 @@ Latest: `20261209T003825Z-bcdb739`
 - [20261209T003825Z-bcdb739](registry-cold/registry-cold_n3000/linux-x86_64-c4-container-intel/20261209T003825Z-bcdb739/report.md)
 - [20261211T135338Z-28f5016a](registry-cold/registry-cold_n3000/linux-x86_64-c4-container-intel/20261211T135338Z-28f5016a/report.md)
 - [20261211T191243Z-1a6695ba](registry-cold/registry-cold_n3000/linux-x86_64-c4-container-intel/20261211T191243Z-1a6695ba/report.md)
+- [20261211T200754Z-6b3b3c6d](registry-cold/registry-cold_n3000/linux-x86_64-c4-container-intel/20261211T200754Z-6b3b3c6d/report.md)
 
 ## registry-cold/registry-cold_n30000
 
-### linux-x86_64-c4-container-intel, 3 run(s)
+### linux-x86_64-c4-container-intel, 4 run(s)
 
-Latest: `20261209T003825Z-bcdb739`
+Latest: `20261211T200754Z-6b3b3c6d`
 
 | variant | median | vs best |
 |---|---|---|
-| cold_part_check | 154.27 ms | 1188.57x |
-| cold_part_close | 15.21 ms | 117.18x |
-| cold_part_config | 378.41 us | 2.92x |
-| cold_part_gather | 128.81 ms | 992.42x |
-| cold_part_parse | 99.09 ms | 763.45x |
-| cold_part_read | 4.07 ms | 31.35x |
-| cold_part_view | 58.75 ms | 452.68x |
-| index_cold | 1197.11 ms | 9223.40x |
-| index_part_sources | 41.54 ms | 320.05x |
-| index_warm_open | 983.38 ms | 7576.67x |
-| lint_open_bare | 129.79 us | 1.00x |
-| lint_open_index | 17.95 ms | 138.33x |
-| registry_check | 501.72 ms | 3865.62x |
-| registry_index_warm | 1290.07 ms | 9939.66x |
+| cold_part_check | 134.23 ms | 2057.07x |
+| cold_part_close | 12.68 ms | 194.30x |
+| cold_part_config | 270.87 us | 4.15x |
+| cold_part_gather | 106.01 ms | 1624.64x |
+| cold_part_parse | 79.21 ms | 1213.95x |
+| cold_part_read | 3.01 ms | 46.07x |
+| cold_part_view | 58.25 ms | 892.69x |
+| index_cold | 462.63 ms | 7089.86x |
+| index_open | 6.42 ms | 98.43x |
+| index_part_sources | 1.06 ms | 16.18x |
+| index_warm_churned | 321.56 ms | 4927.94x |
+| index_warm_open | 318.43 ms | 4879.96x |
+| index_warm_rollover | 357.57 ms | 5479.78x |
+| lint_open_bare | 65.25 us | 1.00x |
+| ref_check | 2618.35 ms | 40126.79x |
+| ref_index_warm | 394.48 ms | 6045.50x |
+| registry_check | 461.97 ms | 7079.74x |
+| registry_index_warm | 374.21 ms | 5734.77x |
 
 - [20261209T003825Z-bcdb739](registry-cold/registry-cold_n30000/linux-x86_64-c4-container-intel/20261209T003825Z-bcdb739/report.md)
 - [20261211T135338Z-28f5016a](registry-cold/registry-cold_n30000/linux-x86_64-c4-container-intel/20261211T135338Z-28f5016a/report.md)
 - [20261211T191243Z-1a6695ba](registry-cold/registry-cold_n30000/linux-x86_64-c4-container-intel/20261211T191243Z-1a6695ba/report.md)
+- [20261211T200754Z-6b3b3c6d](registry-cold/registry-cold_n30000/linux-x86_64-c4-container-intel/20261211T200754Z-6b3b3c6d/report.md)
 
 ## registry-index-form/registry-index-form_n100
 

@@ -1,0 +1,19 @@
+# schema_v1	timestamp	git_commit	benchmark	variant	n	mode	median_ns	ci_lo_ns	ci_hi_ns
+1797020049	6b3b3c6d	registry-cold_n100	cold_part_check	100	warm	448125	418474.9	467089.3
+1797020049	6b3b3c6d	registry-cold_n100	cold_part_close	100	warm	21233.1	14212.3	22275.7
+1797020049	6b3b3c6d	registry-cold_n100	cold_part_config	100	warm	350661.6	253639	372674
+1797020049	6b3b3c6d	registry-cold_n100	cold_part_gather	100	warm	239868.4	226299.4	326171.3
+1797020049	6b3b3c6d	registry-cold_n100	cold_part_parse	100	warm	214119.6	208272.3	221385
+1797020049	6b3b3c6d	registry-cold_n100	cold_part_read	100	warm	40727.5	37983.9	40897.9
+1797020049	6b3b3c6d	registry-cold_n100	cold_part_view	100	warm	79794.2	78209.1	115664.7
+1797020049	6b3b3c6d	registry-cold_n100	index_cold	100	warm	1617831	1525237.4	2260032.6
+1797020049	6b3b3c6d	registry-cold_n100	index_open	100	warm	76922.7	75027	82114.7
+1797020049	6b3b3c6d	registry-cold_n100	index_part_sources	100	warm	23800.3	21890.1	58098.2
+1797020049	6b3b3c6d	registry-cold_n100	index_warm_churned	100	warm	1316840.4	1268102.5	1412973.5
+1797020049	6b3b3c6d	registry-cold_n100	index_warm_open	100	warm	1125328.8	1115925.4	1167065.7
+1797020049	6b3b3c6d	registry-cold_n100	index_warm_rollover	100	warm	1339880.7	1239986.6	1473290
+1797020049	6b3b3c6d	registry-cold_n100	lint_open_bare	100	warm	142901.9	59065.1	294923.1
+1797020049	6b3b3c6d	registry-cold_n100	ref_check	100	warm	61439945.6	59014704.6	62411687.8
+1797020049	6b3b3c6d	registry-cold_n100	ref_index_warm	100	warm	42780581.8	39790856	45920791.8
+1797020049	6b3b3c6d	registry-cold_n100	registry_check	100	warm	1714424.2	1375808.3	2308547.3
+1797020049	6b3b3c6d	registry-cold_n100	registry_index_warm	100	warm	1344776.8	1215766	1770155.5
