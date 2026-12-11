@@ -119,6 +119,28 @@ fn a_bare_deprecated_name_is_the_first_and_a_numbered_one_starts_at_two() {
     assert!(DeprecationNo::FIRST < DeprecationNo::new(2).unwrap());
 }
 
+/// The number a name takes goes up to `u32::MAX` and no further: the largest is read back as that
+/// number and writes the same name, and the next, and every longer number, is no name.
+#[test]
+fn the_largest_number_a_name_takes_is_read_and_the_next_one_is_refused() {
+    let name = |n: u64| format!("{ID}_changelist.src.deprecated.{n}.md");
+    let largest = u64::from(u32::MAX);
+    assert_eq!(largest, 4_294_967_295);
+    for n in [largest - 1, largest] {
+        let read = ChangelistName::parse(&name(n)).unwrap_or_else(|| panic!("{n} is no name"));
+        assert_eq!(read.status(), deprecated(u32::try_from(n).unwrap()));
+        assert_eq!(read.file_name(), name(n));
+    }
+    for n in [largest + 1, largest + 2, 4_999_999_999, 10_000_000_000, 42_949_672_950] {
+        assert_eq!(ChangelistName::parse(&name(n)), None, "{n} is read as a name");
+    }
+    assert_eq!(
+        next_deprecation_no(&[parse_changelist(&name(largest)).unwrap()], ClKind::Src),
+        None,
+        "the number after the largest is spent"
+    );
+}
+
 /// Each combination of the four facts, with the phase the rule gives it written out by hand, so
 /// the table is read against the rule it declares and not against itself.
 #[test]

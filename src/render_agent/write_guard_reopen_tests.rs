@@ -250,3 +250,69 @@ fn the_guard_sorts_a_new_active_name_by_kind_as_the_parser_does() {
         );
     }
 }
+
+/// The largest number a deprecated name takes is `u32::MAX` and the next is refused, read alike by
+/// the parser, by the pattern the guard is written from and by the guard itself: each number on
+/// either side of a digit boundary or of the bound is taken or refused by all three together.
+#[test]
+fn the_largest_number_a_deprecated_name_takes_is_the_bound_for_the_parser_the_pattern_and_the_guard()
+{
+    let bound = u64::from(u32::MAX);
+    // (number, whether a name spells it)
+    let numbers: Vec<(u64, bool)> = [
+        (2, true),
+        (9, true),
+        (10, true),
+        (999_999_999, true),
+        (1_000_000_000, true),
+        (bound - 10, true),
+        (bound - 1, true),
+        (bound, true),
+        (bound + 1, false),
+        (bound + 2, false),
+        (bound + 5, false),
+        (4_294_967_299, false),
+        (4_294_967_300, false),
+        (4_300_000_000, false),
+        (5_000_000_000, false),
+        (9_999_999_999, false),
+        (10_000_000_000, false),
+        (42_949_672_950, false),
+    ]
+    .into();
+    assert_eq!(bound, 4_294_967_295, "the bound these numbers are placed around");
+
+    let pattern = regex::Regex::new(&format!(
+        "^{}$",
+        ChangelistName::ere(ClKind::Doc, ClStatus::FIRST_DEPRECATED)
+    ))
+    .unwrap();
+    let files: Vec<String> = numbers
+        .iter()
+        .map(|(n, _)| format!("{ID}_changelist.doc.deprecated.{n}.md"))
+        .collect();
+    for ((n, taken), file) in numbers.iter().zip(&files) {
+        let parsed = ChangelistName::parse(file);
+        assert_eq!(parsed.is_some(), *taken, "the parser on {n}");
+        if let Some(parsed) = parsed {
+            assert_eq!(
+                parsed.status(),
+                ClStatus::Deprecated(DeprecationNo::new(u32::try_from(*n).unwrap()).unwrap()),
+                "{file}"
+            );
+        }
+        assert_eq!(pattern.is_match(file), *taken, "the pattern on {n}");
+    }
+
+    let refs: Vec<&str> = files.iter().map(String::as_str).collect();
+    let repo = repo_with_rounds("number-bound", &refs);
+    let guard = guard_for(&repo);
+    for ((n, taken), file) in numbers.iter().zip(&files) {
+        let expected = if *taken { "deprecated" } else { "topic" };
+        assert_eq!(
+            frozen_by_the_guard(&repo, &guard, file),
+            Some(expected),
+            "the guard on {n}"
+        );
+    }
+}
