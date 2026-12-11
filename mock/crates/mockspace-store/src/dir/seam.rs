@@ -17,6 +17,11 @@ pub(super) trait Seam {
     /// that asks for the mode of the file it replaces is plain.
     fn stage(&self, at: &Path, bytes: &[u8], base: Option<u32>, asked: Asked) -> io::Result<()>;
 
+    /// The step between the last file staged and the guards checked again, after which the first
+    /// rename may be made. The filesystem does nothing here: it is where a test lets the world
+    /// change, fails the call or ends it.
+    fn before_recheck(&self) -> io::Result<()>;
+
     /// Removes a file or a link.
     fn remove_file(&self, at: &Path) -> io::Result<()>;
 
@@ -44,6 +49,10 @@ impl Seam for Fs {
             },
         };
         fs::set_permissions(at, fs::Permissions::from_mode(asked.bits(held)))
+    }
+
+    fn before_recheck(&self) -> io::Result<()> {
+        Ok(())
     }
 
     fn remove_file(&self, at: &Path) -> io::Result<()> {

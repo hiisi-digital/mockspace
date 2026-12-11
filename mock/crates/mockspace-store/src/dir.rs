@@ -21,7 +21,9 @@ static TMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64:
 /// A store that is a directory. The merge hook is never called: a directory has
 /// one state, and whoever shares it shares the filesystem's own ordering. An edit is
 /// validated and checked whole, then every changed file is written whole under a name in
-/// flight beside where it lands, and only then are the files renamed into place, removals first.
+/// flight beside where it lands, the guards of the edit are checked again, and only then are the
+/// files renamed into place, removals first. A writer outside the store that changes a file after
+/// that second check is not seen.
 /// A failure before the first rename changes nothing a reader sees. A failure in the renames
 /// leaves each path of the edit as it was or as the edit makes it, and its error names the paths
 /// already changed; a call that is killed leaves the same, and names in flight the listing never

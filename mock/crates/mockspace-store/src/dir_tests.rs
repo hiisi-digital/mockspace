@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use super::tests_seam::{At, Fault, Outcome, clean, run};
 use super::{DirStore, TMP_PREFIX};
-use crate::edit::Edit;
+use crate::edit::{Drift, Edit};
 use crate::error::StoreError;
 
 // What a reader of the store sees.
@@ -137,9 +137,15 @@ enum Kind {
     Exec,
     /// A put over directories holding nothing.
     OverEmptyDirs,
+    /// A guarded put over an executable file, which keeps its mode.
+    Replace,
+    /// A guarded put of a file that is not there, in a directory that is not there.
+    Create,
+    /// A guarded removal.
+    RemoveHolding,
 }
 
-const KINDS: [Kind; 9] = [
+const KINDS: [Kind; 12] = [
     Kind::Put,
     Kind::NewDir,
     Kind::RemoveFile,
@@ -149,6 +155,9 @@ const KINDS: [Kind; 9] = [
     Kind::ThroughLink,
     Kind::Exec,
     Kind::OverEmptyDirs,
+    Kind::Replace,
+    Kind::Create,
+    Kind::RemoveHolding,
 ];
 
 fn write(root: &Path, path: &str, bytes: &str, mode: u32) {
@@ -178,12 +187,18 @@ fn world(root: &Path, kinds: &[Kind]) {
             },
             Kind::Exec => write(root, "x", "x0", 0o644),
             Kind::OverEmptyDirs => std::fs::create_dir_all(root.join("emptyd/inner")).unwrap(),
+            Kind::Replace => write(root, "r", "r0", 0o755),
+            Kind::Create => {},
+            Kind::RemoveHolding => write(root, "h", "h0", 0o644),
         }
     }
 }
 
-/// The edit of `kinds`, which a second write of it leaves as it is.
-fn edit_of(kinds: &[Kind]) -> Edit {
+/// The edit of `kinds`, computed from what the tree at `root` holds, as a writer that guards what
+/// it replaces computes it: written again after a part write it holds what the tree holds now, and
+/// a second write of it leaves the tree as it is.
+fn edit_of(kinds: &[Kind], root: &Path) -> Edit {
+    let held = |path: &str| std::fs::read(root.join(path)).ok();
     let mut edit = Edit::new();
     for kind in kinds {
         edit = match kind {
@@ -196,6 +211,19 @@ fn edit_of(kinds: &[Kind]) -> Edit {
             Kind::ThroughLink => edit.put("l", "z1"),
             Kind::Exec => edit.put_exec("x", "x1"),
             Kind::OverEmptyDirs => edit.put("emptyd", "now a file"),
+            Kind::Replace => edit.replace("r", held("r").unwrap(), "r1"),
+            Kind::Create => {
+                match held("c/new") {
+                    Some(there) => edit.replace("c/new", there, "n1"),
+                    None => edit.create("c/new", "n1"),
+                }
+            },
+            Kind::RemoveHolding => {
+                match held("h") {
+                    Some(there) => edit.remove_holding("h", there),
+                    None => edit,
+                }
+            },
         };
     }
     edit
@@ -240,7 +268,7 @@ fn clean_run(kinds: &[Kind]) -> (Vec<&'static str>, View) {
     let run = fresh(kinds);
     let seam = At::never();
     assert!(matches!(
-        self::run(&run.store, &edit_of(kinds), &seam),
+        self::run(&run.store, &edit_of(kinds, &run.root), &seam),
         Outcome::Wrote(true)
     ));
     assert_eq!(
@@ -250,6 +278,18 @@ fn clean_run(kinds: &[Kind]) -> (Vec<&'static str>, View) {
     );
     let log = seam.log.borrow().clone();
     (log, view(&run.root))
+}
+
+/// How many of the steps of a clean write come before its first rename: each file staged, then the
+/// step before the guards are checked again.
+fn before_the_renames(log: &[&str]) -> usize {
+    let staged = log.iter().take_while(|s| **s == "stage").count();
+    assert_eq!(
+        log.get(staged),
+        Some(&"recheck"),
+        "the guards are checked again once every file is staged: {log:?}"
+    );
+    staged + 1
 }
 
 /// The law of every path: as it was, or as the edit makes it, and nothing else.
@@ -269,7 +309,7 @@ fn later_calls_succeed(run: &Run, kinds: &[Kind], after: &View, what: &str) {
         clean(&run.store, &Edit::new().put("other", "o")),
         "{what}: a later call"
     );
-    clean(&run.store, &edit_of(kinds));
+    clean(&run.store, &edit_of(kinds, &run.root));
     let mut now = view(&run.root);
     now.remove("other");
     assert_eq!(
@@ -324,6 +364,68 @@ fn the_edit_lands_whole_and_leaves_nothing_in_flight() {
     assert!(matches!(after.get("z"), Some(Node::File(b, _)) if b == b"z1"));
     assert_eq!(after.get("x"), Some(&Node::File(b"x1".to_vec(), 0o755)));
     assert!(matches!(after.get("emptyd"), Some(Node::File(b, _)) if b == b"now a file"));
+    assert_eq!(
+        after.get("r"),
+        Some(&Node::File(b"r1".to_vec(), 0o755)),
+        "a replace keeps the mode of the file"
+    );
+    assert!(matches!(after.get("c/new"), Some(Node::File(b, _)) if b == b"n1"));
+    assert_eq!(after.get("h"), None, "a guarded removal removes");
+}
+
+// Mutation: leave the second check out, or make it before the files are staged.
+#[test]
+fn a_file_changed_between_the_stage_and_the_rename_is_refused() {
+    let kinds = [Kind::Put, Kind::Replace, Kind::RemoveHolding, Kind::Create];
+    let run = fresh(&kinds);
+    let edit = edit_of(&kinds, &run.root);
+    let before = view(&run.root);
+    let root = run.root.clone();
+    // another writer changes what the edit replaces, takes away what it removes and makes what it
+    // creates, in the span the second check closes
+    let seam = At::never().changing(move || {
+        write(&root, "r", "written by another", 0o755);
+        std::fs::remove_file(root.join("h")).unwrap();
+        write(&root, "c/new", "made by another", 0o644);
+    });
+    let Outcome::Failed(StoreError::Moved {
+        files,
+    }) = self::run(&run.store, &edit, &seam)
+    else {
+        panic!("the write was not refused as moved");
+    };
+    assert_eq!(files, [
+        ("c/new".to_owned(), Drift::Appeared),
+        ("h".to_owned(), Drift::Gone),
+        ("r".to_owned(), Drift::Changed),
+    ]);
+    let now = view(&run.root);
+    assert_eq!(
+        now.get("a"),
+        before.get("a"),
+        "a put before the refusal was written"
+    );
+    assert_eq!(
+        now.get("r"),
+        Some(&Node::File(b"written by another".to_vec(), 0o755)),
+        "the other writer's file stands"
+    );
+    assert_eq!(
+        now.get("c/new"),
+        Some(&Node::File(b"made by another".to_vec(), 0o644))
+    );
+    assert_eq!(in_flight(&run.root), 0, "the staged names were taken away");
+    assert_eq!(
+        seam.log.borrow().last(),
+        Some(&"recheck"),
+        "no rename was made"
+    );
+    // the write computed again from what the tree holds reaches the edit
+    clean(&run.store, &edit_of(&kinds, &run.root));
+    let after = view(&run.root);
+    assert_eq!(after.get("a"), Some(&Node::File(b"a1".to_vec(), 0o644)));
+    assert_eq!(after.get("r"), Some(&Node::File(b"r1".to_vec(), 0o755)));
+    assert_eq!(after.get("c/new"), Some(&Node::File(b"n1".to_vec(), 0o644)));
 }
 
 // Mutation: write each file as its step comes, in place of staging every file first; or stage each
@@ -333,7 +435,7 @@ fn a_fault_at_any_step_leaves_each_path_old_or_new_and_nothing_a_later_call_must
     let mut runs = 0;
     for kinds in sets() {
         let (log, after) = clean_run(&kinds);
-        let staging = log.iter().take_while(|s| **s == "stage").count();
+        let staging = before_the_renames(&log);
         for k in 1 ..= log.len() {
             for fault in [Fault::Fail, Fault::Kill] {
                 let what = format!(
@@ -344,7 +446,7 @@ fn a_fault_at_any_step_leaves_each_path_old_or_new_and_nothing_a_later_call_must
                 let run = fresh(&kinds);
                 let (before, before_dirs) = (view(&run.root), dirs(&run.root));
                 let seam = At::only(k, fault);
-                let outcome = self::run(&run.store, &edit_of(&kinds), &seam);
+                let outcome = self::run(&run.store, &edit_of(&kinds, &run.root), &seam);
                 let now = view(&run.root);
                 each_old_or_new(&before, &after, &now, &what);
                 if k <= staging {
@@ -405,8 +507,9 @@ fn a_fault_in_the_write_again_after_a_fault_at_any_step() {
                         );
                         let run = fresh(&kinds);
                         let before = view(&run.root);
-                        let _ = self::run(&run.store, &edit_of(&kinds), &At::only(k, first));
-                        let _ = self::run(&run.store, &edit_of(&kinds), &At::only(j, second));
+                        let edit = || edit_of(&kinds, &run.root);
+                        let _ = self::run(&run.store, &edit(), &At::only(k, first));
+                        let _ = self::run(&run.store, &edit(), &At::only(j, second));
                         each_old_or_new(&before, &after, &view(&run.root), &what);
                         later_calls_succeed(&run, &kinds, &after, &what);
                         runs += 1;
@@ -430,12 +533,13 @@ fn a_failure_in_the_renames_names_each_path_it_changed() {
         .put("b", "b1")
         .put("c", "c1")
         .remove("d");
-    // three names staged, the removal of d, then the renames of a, b and c: the seventh step is c
-    let seam = At::only(7, Fault::Fail);
+    // three names staged, the second check, the removal of d, then the renames of a, b and c: the
+    // eighth step is c
+    let seam = At::only(8, Fault::Fail);
     let Outcome::Failed(err) = self::run(&run.store, &edit, &seam) else {
-        panic!("the seventh step did not fail");
+        panic!("the eighth step did not fail");
     };
-    assert_eq!(seam.log.borrow()[6], "rename");
+    assert_eq!(seam.log.borrow()[7], "rename");
     assert_eq!(named(&err), ["a", "b", "d"], "{err}");
     assert_eq!(in_flight(&run.root), 0);
 }
@@ -447,11 +551,12 @@ fn a_failure_while_staging_changes_nothing_a_reader_sees() {
     let (log, _) = clean_run(&KINDS);
     let stages = log.iter().take_while(|s| **s == "stage").count();
     assert!(stages > 1, "{log:?}");
-    let edit = edit_of(&KINDS);
     let before_run = fresh(&KINDS);
     let (before, before_dirs) = (view(&before_run.root), dirs(&before_run.root));
-    for k in 1 ..= stages {
+    // the staging, and the step before the guards are checked again
+    for k in 1 ..= before_the_renames(&log) {
         let run = fresh(&KINDS);
+        let edit = edit_of(&KINDS, &run.root);
         let outcome = self::run(&run.store, &edit, &At::only(k, Fault::Fail));
         assert!(matches!(outcome, Outcome::Failed(_)), "{outcome:?}");
         assert_eq!(
@@ -477,7 +582,7 @@ fn a_failure_while_staging_changes_nothing_a_reader_sees() {
 fn a_failed_staging_makes_no_directory() {
     let run = fresh(&[Kind::NewDir, Kind::Put]);
     let before = dirs(&run.root);
-    let edit = edit_of(&[Kind::NewDir, Kind::Put]);
+    let edit = edit_of(&[Kind::NewDir, Kind::Put], &run.root);
     for k in 1 ..= 3 {
         let outcome = self::run(&run.store, &edit, &At::only(k, Fault::Fail));
         assert!(matches!(outcome, Outcome::Failed(_)), "{outcome:?}");
@@ -515,12 +620,13 @@ fn a_failed_rename_after_two_replaces_leaves_nothing_that_refuses_a_later_call()
     write(&run.root, "a", "a0", 0o644);
     write(&run.root, "b", "b0", 0o644);
     let edit = || Edit::new().put("a", "a1").put("b", "b1").put("c", "c1");
-    // three names staged, then the renames of a, b and c: the sixth step is the rename of c
-    let seam = At::only(6, Fault::Fail);
+    // three names staged, the second check, then the renames of a, b and c: the seventh step is the
+    // rename of c
+    let seam = At::only(7, Fault::Fail);
     let Outcome::Failed(err) = self::run(&run.store, &edit(), &seam) else {
-        panic!("the sixth step did not fail");
+        panic!("the seventh step did not fail");
     };
-    assert_eq!(seam.log.borrow()[5], "rename");
+    assert_eq!(seam.log.borrow()[6], "rename");
     assert_eq!(named(&err), ["a", "b"], "{err}");
     assert_eq!(
         (

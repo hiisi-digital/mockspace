@@ -1,9 +1,10 @@
 //! The write of an edit onto a directory: planned from the disk, staged whole, then renamed.
 //!
 //! Every changed file is written under a name in flight in its keeping directory before any file
-//! of the edit is changed, so a failure while staging changes nothing a reader sees. The renames
-//! come after, removals first, and each path goes from as it was to as the edit makes it in one
-//! step. No record is kept and nothing is undone: a failure in the renames leaves each path as it
+//! of the edit is changed, so a failure while staging changes nothing a reader sees. The guards of
+//! the edit are checked again once every file is staged, and a file another writer changed since
+//! the first check refuses the write. The renames come after, removals first, and each path goes
+//! from as it was to as the edit makes it in one step. No record is kept and nothing is undone: a failure in the renames leaves each path as it
 //! was or as the edit makes it and names the paths it changed, and a kill leaves the same.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -274,6 +275,21 @@ pub(super) fn apply_with(
             drop_staged(&plan);
             return Err(failed("staging", &staged.name, e, Vec::new()));
         }
+    }
+    if let Err(e) = seam.before_recheck() {
+        drop_staged(&plan);
+        return Err(failed(
+            "before checking the guards again",
+            &store.root,
+            e,
+            Vec::new(),
+        ));
+    }
+    // every guard again, now that every file is staged: a file another writer changed since the
+    // first check is refused, and nothing a reader sees has changed
+    if let Err(e) = edit.check_guards(store) {
+        drop_staged(&plan);
+        return Err(e);
     }
     let mut changed: Vec<String> = Vec::new();
     let mut removed: Vec<&Path> = Vec::new();

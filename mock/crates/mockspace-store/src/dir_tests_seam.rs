@@ -30,6 +30,8 @@ pub(super) struct At {
     fault:          Fault,
     pub(super) log: RefCell<Vec<&'static str>>,
     count:          Cell<usize>,
+    /// What changes in the world at the step between the staging and the second check.
+    between:        Option<Box<dyn Fn()>>,
 }
 
 impl At {
@@ -39,7 +41,14 @@ impl At {
             fault,
             log: RefCell::new(Vec::new()),
             count: Cell::new(0),
+            between: None,
         }
+    }
+
+    /// The seam that lets the world change with `change` at the step before the second check.
+    pub(super) fn changing(mut self, change: impl Fn() + 'static) -> Self {
+        self.between = Some(Box::new(change));
+        self
     }
 
     pub(super) fn never() -> Self {
@@ -64,6 +73,14 @@ impl Seam for At {
     fn stage(&self, at: &Path, bytes: &[u8], base: Option<u32>, asked: Asked) -> io::Result<()> {
         self.step("stage")?;
         Fs.stage(at, bytes, base, asked)
+    }
+
+    fn before_recheck(&self) -> io::Result<()> {
+        self.step("recheck")?;
+        if let Some(change) = &self.between {
+            change();
+        }
+        Fs.before_recheck()
     }
 
     fn remove_file(&self, at: &Path) -> io::Result<()> {
