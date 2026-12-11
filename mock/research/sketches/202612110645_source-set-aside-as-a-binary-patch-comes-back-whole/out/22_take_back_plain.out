@@ -1,0 +1,2 @@
+$ git -C <sketch>/work/park-and-back-plain apply --binary mock/design_rounds/r_parked.1.patch
+exit: 0
