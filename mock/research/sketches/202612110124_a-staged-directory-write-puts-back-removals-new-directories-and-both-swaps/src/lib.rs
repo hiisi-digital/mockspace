@@ -453,13 +453,7 @@ fn undo(root: &Path, steps: &[Step], seam: &dyn Seam) -> Result<Vec<String>, Fau
             Step::Aside {
                 from,
                 to,
-            } if exists(to) => {
-                seam_io(seam.at("undo"))?
-                    .and_then(|()| fs::rename(to, from))
-                    .inspect_err(|e| {
-                        left.push(rel(from));
-                    })
-            },
+            } if exists(to) => seam_io(seam.at("undo"))?.and_then(|()| fs::rename(to, from)),
             Step::Rmdir(d) if !exists(d) => {
                 seam_io(seam.at("undo"))?.and_then(|()| fs::create_dir(d))
             },
@@ -471,26 +465,27 @@ fn undo(root: &Path, steps: &[Step], seam: &dyn Seam) -> Result<Vec<String>, Fau
                 target,
                 aside,
             } if !exists(staged) => {
-                seam_io(seam.at("undo"))?
-                    .and_then(|()| {
-                        match aside {
-                            Some(a) => fs::rename(a, target),
-                            None => fs::remove_file(target),
-                        }
-                    })
-                    .inspect_err(|e| {
-                        left.push(rel(target));
-                    })
+                seam_io(seam.at("undo"))?.and_then(|()| {
+                    match aside {
+                        Some(a) => fs::rename(a, target),
+                        None => fs::remove_file(target),
+                    }
+                })
             },
             _ => Ok(()),
         };
         if r.is_err() {
-            if !matches!(step, Step::Aside { .. } | Step::In { .. }) {
-                left.push(rel(match step {
-                    Step::Rmdir(d) | Step::Mkdir(d) => d,
-                    _ => unreachable!(),
-                }));
-            }
+            left.push(rel(match step {
+                Step::Aside {
+                    from,
+                    ..
+                } => from,
+                Step::In {
+                    target,
+                    ..
+                } => target,
+                Step::Rmdir(d) | Step::Mkdir(d) => d,
+            }));
         }
     }
     Ok(left)

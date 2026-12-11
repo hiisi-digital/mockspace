@@ -1,6 +1,6 @@
 warning: unused config key `build.fingerprint` in `<cargo-home>/config.toml`
    Compiling sketch-a-staged-directory-write-puts-back-removals-new-directories-and-both-swaps v0.0.0 (mock/research/sketches/202612110124_a-staged-directory-write-puts-back-removals-new-directories-and-both-swaps)
-    Finished `test` profile [unoptimized] target(s) in 0.23s
+    Finished `test` profile [unoptimized] target(s) in 0.53s
      Running unittests src/lib.rs (target/debug/deps/sketch_a_staged_directory_write_puts_back_removals_new_directories_and_both_swaps-ba7e4ce174533853)
 
 running 0 tests
@@ -19,7 +19,7 @@ test a_failure_at_any_step_leaves_the_tree_as_it_was ... ok
 test a_kill_at_any_step_is_finished_by_the_next_call_one_way_or_the_other ... ok
 test an_undo_that_also_fails_names_what_it_left_and_a_later_call_puts_it_back ... ok
 
-test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
 
      Running tests/today.rs (target/debug/deps/today-c304301c5b036fca)
 
