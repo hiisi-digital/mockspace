@@ -3,7 +3,7 @@
   "flavour": "",
   "member": "mockspace-core",
   "green": {
-    "full": "f9f98559847392f37b49bdebc28d51262f111eb17c8b6c2789cd9a2018042acd",
+    "full": "abc66a956700447eecde6c65eca70112eff6be61e0d143aa604db37492fd5380",
     "own": {
       "mockspace-core": "4f1d8e05a5d4140f7f430b8c137566c80cf347c0e0ee4a736b9be6dbc26c7918",
       "mockspace-refnames": "198b4d67edafe8b3e1e79fe5426dc13b56445a928ad111671cd4e511205dab8a"
@@ -11,6 +11,6 @@
   },
   "tests": {},
   "bins": {
-    "mockspace-core": "96a513f67578855f64779eb850c1eb4dbd4cab7469156e4cf8b73e6f6c76df58"
+    "mockspace-core": "0b4a83a9bfddde6f9d67a6ce134dee66d407127ca1a8a9fd1e333b5b300b0534"
   }
 }
