@@ -45,6 +45,12 @@
 //! back to where it was when the write fails part way, so a store that keeps running after a
 //! failed write leaves nothing of it behind.
 //!
+//! **A key is text and a value is any bytes**, which [`DiskVerdicts::remember_bytes`] and
+//! [`DiskVerdicts::replay_bytes`] keep and give back whole. The lints keep their verdicts as text
+//! through the seam they are handed (`VerdictCache`), and read a value that is not text as no
+//! verdict. The recovery after a damaged record rests on the checksum and not on what a value
+//! holds, so a value may hold the magic or a whole record.
+//!
 //! The older layout of one file per verdict, which released engines still write into the same
 //! directory and which holds no mark, is removed only once both its access and its modification
 //! time are [`KEPT`] old, so an engine still in use keeps its own.
@@ -108,7 +114,7 @@ struct State {
 }
 
 struct Saved {
-    value:   String,
+    value:   Vec<u8>,
     /// Whether the value is in this generation's file, so a replay need not copy it there.
     current: bool,
 }
@@ -203,7 +209,7 @@ impl DiskVerdicts {
     }
 
     /// Appends one record to this generation's file, and says whether all of it is there.
-    fn append(&self, file: &mut Option<File>, key: &str, value: &str) -> bool {
+    fn append(&self, file: &mut Option<File>, key: &str, value: &[u8]) -> bool {
         let Some(record) = encode(key, value) else { return false };
         if file.is_none() {
             *file = self.open_current();
@@ -371,17 +377,7 @@ impl VerdictCache for DiskVerdicts {
     }
 
     fn replay(&self, key: &str) -> Option<String> {
-        let mut state = self.state.lock().ok()?;
-        let State {
-            entries,
-            file,
-        } = &mut *state;
-        let saved = entries.get_mut(key)?;
-        // Read from the generation before: copied into this one, so it lasts another generation.
-        if !saved.current && self.append(file, key, &saved.value) {
-            saved.current = true;
-        }
-        Some(saved.value.clone())
+        String::from_utf8(self.replayed(key, true)?).ok()
     }
 
     fn tally(&self, hit: bool, lint: &str) {
@@ -391,6 +387,20 @@ impl VerdictCache for DiskVerdicts {
     }
 
     fn remember(&self, key: &str, encoded: &str) {
+        self.remember_bytes(key, encoded.as_bytes());
+    }
+}
+
+impl DiskVerdicts {
+    /// The value saved under `key`, whole, whatever bytes it holds, or `None` where none is saved.
+    #[must_use]
+    pub fn replay_bytes(&self, key: &str) -> Option<Vec<u8>> {
+        self.replayed(key, false)
+    }
+
+    /// Save `value` under `key`, whatever bytes it holds. Nothing is saved where the record cannot
+    /// be written whole.
+    pub fn remember_bytes(&self, key: &str, value: &[u8]) {
         let Ok(mut state) = self.state.lock() else { return };
         let State {
             entries,
@@ -398,16 +408,35 @@ impl VerdictCache for DiskVerdicts {
         } = &mut *state;
         if entries
             .get(key)
-            .is_some_and(|s| s.current && s.value == encoded)
+            .is_some_and(|s| s.current && s.value == value)
         {
             return;
         }
-        if self.append(file, key, encoded) {
+        if self.append(file, key, value) {
             entries.insert(key.to_string(), Saved {
-                value:   encoded.to_string(),
+                value:   value.to_vec(),
                 current: true,
             });
         }
+    }
+
+    /// The value saved under `key`; where `text_only` is set, only one that is text, so a value
+    /// that is not is no verdict and is not copied forward.
+    fn replayed(&self, key: &str, text_only: bool) -> Option<Vec<u8>> {
+        let mut state = self.state.lock().ok()?;
+        let State {
+            entries,
+            file,
+        } = &mut *state;
+        let saved = entries.get_mut(key)?;
+        if text_only && std::str::from_utf8(&saved.value).is_err() {
+            return None;
+        }
+        // Read from the generation before: copied into this one, so it lasts another generation.
+        if !saved.current && self.append(file, key, &saved.value) {
+            saved.current = true;
+        }
+        Some(saved.value.clone())
     }
 }
 
