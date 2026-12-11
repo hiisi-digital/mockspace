@@ -8,7 +8,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::typed::fold_name;
+use crate::typed::{RawRow, fold_name};
 
 /// The kinds a text's `[[...]]` headers name, folded as every kind is, and whether one of them
 /// names a kind this reading cannot tell, which it takes as naming every kind.
@@ -39,6 +39,14 @@ impl Headers {
             }
         }
         out
+    }
+
+    /// The kinds the kept rows of a source name, which a source's headers name the same.
+    pub(crate) fn of_rows(rows: &[RawRow]) -> Self {
+        Self {
+            kinds: rows.iter().map(|r| fold_name(&r.kind)).collect(),
+            every: false,
+        }
     }
 
     /// Whether these headers name a kind of `wanted`.

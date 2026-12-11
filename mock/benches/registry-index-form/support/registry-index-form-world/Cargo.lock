@@ -215,6 +215,7 @@ dependencies = [
  "mockspace-refnames",
  "mockspace-store",
  "notko",
+ "postcard",
  "regex",
  "renki-config",
  "serde",

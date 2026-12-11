@@ -14,9 +14,15 @@ use std::sync::{Arc, Mutex};
 
 use mockspace_store::{Applied, DirStore, Edit, Freshness, MergeHook, Reader, Store, StoreError};
 
-use super::load_registry_kept;
-use super::tests::{KINDS, git, kinds, load, put, tree};
-use crate::{RegistryStores, TextView};
+use super::tests::{KINDS, Keeper, counts, git, kinds, load_from, put, tree};
+use super::{IndexKeeper, Reads, load_registry_kept};
+use crate::{Kinds, RegistryEnv as _, RegistryStores, RegistryWriter, TextView};
+
+/// The load of `top` with no keeper: the ids of its rows, the kinds of its refusals, and what it
+/// did.
+fn load(top: &Path, kinds: &Kinds) -> (Vec<String>, Vec<String>, Reads) {
+    super::tests::load(top, kinds, None)
+}
 
 #[test]
 fn a_deleted_row_file_is_absent() {
@@ -225,16 +231,124 @@ fn a_partial_load_takes_every_spelling_of_a_wanted_header() {
     git(&top, &["add", "-A"]);
     let k = kinds(SPELLED);
     let stores = RegistryStores::directory(&top.join("mock"));
-    let ids_of = |wanted: Option<&BTreeSet<String>>| {
-        let (reg, _) = load_registry_kept(&stores, &k, wanted).unwrap();
+    let ids_of = |wanted: Option<&BTreeSet<String>>, keeper: Option<&dyn IndexKeeper>| {
+        let (reg, _) = load_registry_kept(&stores, &k, wanted, keeper).unwrap();
         TextView::of(&reg)
             .ids()
             .filter(|id| id.starts_with("k_zero::"))
             .map(String::from)
             .collect::<Vec<_>>()
     };
-    let want = ids_of(None);
+    let want = ids_of(None, None);
     assert_eq!(want.len(), spellings.len() + 1, "{want:?}");
     let wanted: BTreeSet<String> = ["k_zero".to_string()].into();
-    assert_eq!(ids_of(Some(&wanted)), want);
+    let keeper = Keeper::new("one");
+    ids_of(None, Some(&keeper));
+    assert_eq!(
+        ids_of(Some(&wanted), Some(&keeper)),
+        want,
+        "through the index"
+    );
+    assert_eq!(ids_of(Some(&wanted), None), want, "from nothing");
+    assert_eq!(
+        ids_of(Some(&wanted), Some(&Keeper::new("fresh"))),
+        want,
+        "through a fresh keeper"
+    );
+}
+
+/// The `fresh` ticket's title as a load gave it.
+fn title_of(reg: &crate::Registry<crate::Closed>) -> Option<String> {
+    TextView::of(reg)
+        .rows()
+        .find(|r| r.key == "fresh")
+        .and_then(|r| r.fields.get("title").cloned())
+}
+
+#[test]
+fn a_mounted_ref_is_read_once_and_then_from_the_index() {
+    let w = crate::test_world::World::new();
+    let cfg = w.env_of("a", true);
+    let s = crate::test_world::stores(&cfg);
+    RegistryWriter::new(&cfg, &s)
+        .write(
+            &crate::test_world::put("ticket/new.toml", &crate::test_world::row("fresh", "F")),
+            "m",
+        )
+        .unwrap();
+    let k = Kinds::from_layers(&cfg.declarations()).0;
+    let keeper = Keeper::new("one");
+    let (ids, _, cold) = load_from(&crate::test_world::stores(&cfg), &k, Some(&keeper));
+    assert!(ids.contains(&"ticket::fresh".to_string()), "{ids:?}");
+    assert_eq!(cold.read(), cold.listed(), "{cold}");
+    assert_eq!(cold.carried(), cold.listed(), "{cold}");
+    let (again, _, warm) = load_from(&crate::test_world::stores(&cfg), &k, Some(&keeper));
+    assert_eq!(again, ids);
+    assert_eq!(
+        counts(&warm),
+        (cold.listed(), 0, 0, cold.listed(), 0),
+        "a second load over an unchanged ref reads no source and carries none: {warm}"
+    );
+}
+
+/// A keeper that, the first time it is asked for an entry, writes to the ref the load is reading
+/// through the store the load holds, so the ref's tip moves between the load's listing and its
+/// reads.
+struct MovesTheTip<'a> {
+    inner: Keeper,
+    moved: Mutex<Option<Box<dyn FnOnce() + 'a>>>,
+}
+
+impl IndexKeeper for MovesTheTip<'_> {
+    fn digest(&self, parts: &[&[u8]]) -> String {
+        self.inner.digest(parts)
+    }
+
+    fn replay(&self, key: &str) -> Option<Vec<u8>> {
+        if let Some(act) = self.moved.lock().unwrap().take() {
+            act();
+        }
+        self.inner.replay(key)
+    }
+
+    fn keep(&self, key: &str, record: &[u8]) {
+        self.inner.keep(key, record);
+    }
+}
+
+#[test]
+fn a_ref_load_reads_at_the_tip_it_listed() {
+    let w = crate::test_world::World::new();
+    let cfg = w.env_of("a", true);
+    let held = crate::test_world::stores(&cfg);
+    RegistryWriter::new(&cfg, &held)
+        .write(
+            &crate::test_world::put("ticket/new.toml", &crate::test_world::row("fresh", "old")),
+            "m",
+        )
+        .unwrap();
+    let k = Kinds::from_layers(&cfg.declarations()).0;
+    let rewrite = || {
+        RegistryWriter::new(&cfg, &held)
+            .write(
+                &crate::test_world::put("ticket/new.toml", &crate::test_world::row("fresh", "new")),
+                "m",
+            )
+            .unwrap();
+    };
+    let keeper = MovesTheTip {
+        inner: Keeper::new("one"),
+        moved: Mutex::new(Some(Box::new(rewrite))),
+    };
+    let (reg, _) = load_registry_kept(&held, &k, None, Some(&keeper)).unwrap();
+    assert_eq!(
+        title_of(&reg).as_deref(),
+        Some("old"),
+        "a source read after the tip moved was read at the tip it was listed at"
+    );
+    // the entry kept under the listed id holds the content of that id, so a load of the new tip
+    // finds nothing kept for the changed file and carries it
+    let (reg, reads) = load_registry_kept(&held, &k, None, Some(&keeper)).unwrap();
+    assert_eq!(title_of(&reg).as_deref(), Some("new"), "{reads}");
+    assert_eq!(reads.carried(), 1, "{reads}");
 }

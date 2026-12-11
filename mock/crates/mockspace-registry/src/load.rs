@@ -27,7 +27,7 @@ pub fn load_registry_from(
     kinds: &Kinds,
     wanted: Option<&BTreeSet<String>>,
 ) -> Result<Registry<Closed>, RegistryStoreError> {
-    Ok(crate::index::load_registry_kept(stores, kinds, wanted)?.0)
+    Ok(crate::index::load_registry_kept(stores, kinds, wanted, None)?.0)
 }
 
 /// The registry of `files`, each a path under the registry `root` and its bytes (`None` for a file
@@ -75,7 +75,7 @@ pub fn load_registry_for_expr_from(
     expr: &str,
 ) -> Result<Registry<Closed>, RegistryStoreError> {
     // one pass for every round of the fixed point: the sources listed once, each read at most once
-    let mut pass = crate::index::Pass::open(stores)?;
+    let mut pass = crate::index::Pass::open(stores, None)?;
     if expr.contains("refsto") || expr.contains("sourcesof") {
         return Ok(pass.load(kinds, None)?.0);
     }

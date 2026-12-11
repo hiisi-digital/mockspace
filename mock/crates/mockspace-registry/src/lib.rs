@@ -86,7 +86,7 @@ use std::path::{Path, PathBuf};
 
 pub use check::*;
 pub use env::*;
-pub use index::{Reads, load_registry_kept, loads};
+pub use index::{IndexKeeper, Reads, load_registry_kept, loads};
 pub use load::*;
 pub use model::*;
 pub use refpath::*;
