@@ -6,15 +6,14 @@
 //! The law of the registry index: it is a function of its sources, so the registry loaded through
 //! a kept index equals the registry loaded from nothing, after any run of edits of the sources.
 //!
-//! Held over generated worlds, not chosen cases, on a directory and on a ref. Each seed makes a
-//! work tree of row files of three kinds, their headers written in every spelling the design reads
-//! as one kind, some files opening with a byte order mark, some rows sharing an id, some citing
-//! others, some files unreadable, and then edits it step by step: a file rewritten and staged or
-//! left unstaged, added, left untracked, deleted, renamed by git with the same bytes, flagged
-//! skip-worktree or assume-unchanged and then edited or taken off the disk, and row files reached
-//! through a link; between steps the schema of a kind and the kinds declared change. A ref's seeds
-//! write and remove files of a directory mounted on a ref, which moves its tip at every edit.
-//! After each step:
+//! Held over generated worlds, not chosen cases, on a directory; the half on a ref is in
+//! `the_index_rebuilds_equal_on_a_ref`. Each seed makes a work tree of row files of three kinds,
+//! their headers written in every spelling the design reads as one kind, some files opening with a
+//! byte order mark, some rows sharing an id, some citing others, some files unreadable, and then
+//! edits it step by step: a file rewritten and staged or left unstaged, added, left untracked,
+//! deleted, renamed by git with the same bytes, flagged skip-worktree or assume-unchanged and then
+//! edited or taken off the disk, and row files reached through a link; between steps the schema of
+//! a kind and the kinds declared change. After each step:
 //!
 //! - the registry loaded through the keeper that saw every earlier step, through a fresh keeper
 //!   and with none equals the registry loaded from nothing by this test's own reading of the
@@ -22,37 +21,52 @@
 //!   withheld id, every refusal, and the rows citing each row;
 //! - a partial load of a drawn set of kinds, through each of the three, holds the same rows of
 //!   those kinds as that full load from nothing;
-//! - a load again through the kept index carries only the sources whose read was refused, and a
-//!   ref's reads none.
+//! - a load again through the kept index carries only the sources whose read was refused.
 //!
 //! A keeper that finds an entry by its path alone, so a changed file finds its old entry, is held
 //! to the same law and must break it.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::{Command, Output};
-use std::sync::Mutex;
 
-use mockspace_registry::resolver::Target;
-use mockspace_registry::test_world::{self, World};
 use mockspace_registry::{
     Closed,
-    IndexKeeper,
     Kinds,
     Layer,
     Origin,
     Registry,
-    RegistryEnv as _,
     RegistryStores,
-    RegistryWriter,
-    Resolver,
     Table,
-    TextView,
     load_registry_kept,
 };
 
 #[path = "../../../../tests/common/ambient.rs"]
 mod ambient;
+
+#[path = "support/index_law.rs"]
+mod law;
+
+use law::{Draw, Keeper, agree};
+
+fn git_out(dir: &Path, args: &[&str]) -> Output {
+    Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"])
+        .args(args)
+        .output()
+        .expect("git runs")
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    let out = git_out(dir, args);
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
 
 /// The kinds, as declared at first.
 const KINDS: &str = r#"
@@ -107,87 +121,6 @@ fn declarations(d: &mut Draw) -> String {
                 .to_string()
         },
     }
-}
-
-/// A keeper in memory. Its digest is the parts as written, or, planted, every part but the one
-/// that is the content a key is made of, so an entry is found by its path whatever its file now
-/// holds.
-struct Keeper {
-    by_path_alone: bool,
-    saved:         Mutex<BTreeMap<String, Vec<u8>>>,
-}
-
-impl Keeper {
-    fn new(by_path_alone: bool) -> Self {
-        Keeper {
-            by_path_alone,
-            saved: Mutex::default(),
-        }
-    }
-}
-
-impl IndexKeeper for Keeper {
-    fn digest(&self, parts: &[&[u8]]) -> String {
-        // the key is a tag, its kind, the form, the path and then the content: bytes or an id
-        let content = (parts.len() == 5 && matches!(parts[1], b"bytes" | b"tree")).then_some(4);
-        parts
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| !(self.by_path_alone && Some(*i) == content))
-            .map(|(_, p)| format!("{}:{}", p.len(), String::from_utf8_lossy(p)))
-            .collect::<Vec<_>>()
-            .join("|")
-    }
-
-    fn replay(&self, key: &str) -> Option<Vec<u8>> {
-        self.saved.lock().unwrap().get(key).cloned()
-    }
-
-    fn keep(&self, key: &str, record: &[u8]) {
-        self.saved
-            .lock()
-            .unwrap()
-            .insert(key.to_string(), record.to_vec());
-    }
-}
-
-/// A small generator, so a seed names one world and the law runs over many.
-struct Draw(u64);
-
-impl Draw {
-    fn next(&mut self) -> u64 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        self.0
-    }
-
-    fn below(&mut self, n: u64) -> u64 {
-        self.next() % n
-    }
-
-    fn pick<'a>(&mut self, from: &[&'a str]) -> &'a str {
-        from[self.below(from.len() as u64) as usize]
-    }
-}
-
-fn git_out(dir: &Path, args: &[&str]) -> Output {
-    Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"])
-        .args(args)
-        .output()
-        .expect("git runs")
-}
-
-fn git(dir: &Path, args: &[&str]) {
-    let out = git_out(dir, args);
-    assert!(
-        out.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
 }
 
 /// A header of `kind` in one of the spellings the design reads as that kind.
@@ -353,112 +286,6 @@ fn from_nothing(top: &Path, kinds: &Kinds) -> Registry<Closed> {
     reg.close()
 }
 
-/// Everything a reader can see of a closed registry, as text that compares, in one order.
-fn seen(reg: &Registry<Closed>, project: &str) -> Vec<String> {
-    let view = TextView::of(reg);
-    let mut out: Vec<String> = view
-        .rows()
-        .map(|r| {
-            format!(
-                "row {} {}:{} {:?}",
-                r.qualified(),
-                r.source.display(),
-                r.line,
-                r.fields
-            )
-        })
-        .collect();
-    out.extend(reg.withheld().map(|id| format!("withheld {id:?}")));
-    out.extend(
-        reg.refusals()
-            .iter()
-            .map(|r| format!("refused {} {r}", r.kind())),
-    );
-    let resolver = Resolver::new(reg, Some(project), &[]);
-    for id in view.ids() {
-        if let Ok(Target::Citing(c)) = resolver.resolve(&Origin::Own, &format!("refsto({id})")) {
-            let mut by: Vec<String> = c
-                .iter()
-                .map(|c| format!("{:?} {}", c.row.id(), c.field))
-                .collect();
-            by.sort();
-            out.push(format!("cited {id} by {by:?}"));
-        }
-    }
-    out.sort();
-    out
-}
-
-/// The rows of the kinds in `wanted`, with their fields and places.
-fn rows_of(reg: &Registry<Closed>, wanted: &BTreeSet<String>) -> Vec<String> {
-    let mut out: Vec<String> = TextView::of(reg)
-        .rows()
-        .filter(|r| wanted.contains(&r.kind))
-        .map(|r| {
-            format!(
-                "{} {}:{} {:?}",
-                r.qualified(),
-                r.source.display(),
-                r.line,
-                r.fields
-            )
-        })
-        .collect();
-    out.sort();
-    out
-}
-
-fn kept(keeper: Option<&Keeper>) -> Option<&dyn IndexKeeper> {
-    keeper.map(|k| k as &dyn IndexKeeper)
-}
-
-/// The three ways a registry is loaded that must give one registry: through the keeper that saw
-/// every earlier step, through a fresh one, and with none.
-fn ways<'a>(keeper: &'a Keeper, fresh: &'a Keeper) -> [(&'static str, Option<&'a Keeper>); 3] {
-    [
-        ("the kept index", Some(keeper)),
-        ("a fresh keeper", Some(fresh)),
-        ("no keeper", None),
-    ]
-}
-
-/// What each way gives against the registry `truth`, a full load and a partial one of `wanted`.
-fn agree(
-    stores: &RegistryStores,
-    kinds: &Kinds,
-    truth: &Registry<Closed>,
-    wanted: &BTreeSet<String>,
-    keeper: &Keeper,
-    project: &str,
-    at: &str,
-) -> Result<(), String> {
-    let want = seen(truth, project);
-    let fresh = Keeper::new(false);
-    for (name, through) in ways(keeper, &fresh) {
-        let (reg, _) =
-            load_registry_kept(stores, kinds, None, kept(through)).expect("the registry loads");
-        let got = seen(&reg, project);
-        if got != want {
-            return Err(format!(
-                "{at}, through {name}:\n got: {got:#?}\n from nothing: {want:#?}"
-            ));
-        }
-    }
-    let truth_rows = rows_of(truth, wanted);
-    let fresh = Keeper::new(false);
-    for (name, through) in ways(keeper, &fresh) {
-        let (reg, _) = load_registry_kept(stores, kinds, Some(wanted), kept(through))
-            .expect("the registry loads");
-        let got = rows_of(&reg, wanted);
-        if got != truth_rows {
-            return Err(format!(
-                "{at}, partial {wanted:?} through {name}:\n got: {got:#?}\n from nothing: {truth_rows:#?}"
-            ));
-        }
-    }
-    Ok(())
-}
-
 /// The sources whose read the carrier refused, by file.
 fn refused_files(reg: &Registry<Closed>) -> BTreeSet<String> {
     reg.refusals()
@@ -519,93 +346,10 @@ fn law_on_a_directory(seed: u64, by_path_alone: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// The files a ref's seeds write, under the mounted directory.
-const REF_NAMES: [&str; 4] = ["ticket/a.toml", "ticket/b.toml", "ticket/s/c.toml", "ticket/d.toml"];
-
-/// The text of one file of tickets: rows from a small pool of ids, so ids repeat.
-fn tickets(d: &mut Draw) -> String {
-    const IDS: [&str; 4] = ["t1", "t2", "t3", "t4"];
-    (0 .. 1 + d.below(3))
-        .map(|_| {
-            format!(
-                "[[ticket]]\nid = \"{}\"\ntitle = \"T {}\"\n\n",
-                d.pick(&IDS),
-                d.below(5)
-            )
-        })
-        .collect()
-}
-
-/// The registry from nothing for a ref: the files at the remote's tip, read through git by this
-/// test and gathered one at a time, under the places the clone gives them.
-fn from_nothing_on_a_ref(w: &World, stores: &RegistryStores, kinds: &Kinds) -> Registry<Closed> {
-    let mut reg = Registry::new(kinds.clone());
-    let mut files: Vec<&str> = REF_NAMES.to_vec();
-    files.sort_by(|a, b| a.split('/').cmp(b.split('/')));
-    for rel in files {
-        let inside = rel.strip_prefix("ticket/").unwrap();
-        let Some(text) = w.remote_file(inside) else { continue };
-        let place = stores.source_of(rel).to_string_lossy().into_owned();
-        reg.gather(&Origin::Own, &Table, &place, text.as_bytes());
-    }
-    reg.close()
-}
-
-/// The law over one seed on a ref: each edit writes or removes a file of the mounted directory, so
-/// the tip moves at every step.
-fn law_on_a_ref(seed: u64, by_path_alone: bool) -> Result<(), String> {
-    let w = World::new();
-    let cfg = w.env_of("a", true);
-    let stores = test_world::stores(&cfg);
-    let kinds = Kinds::from_layers(&cfg.declarations()).0;
-    let mut d = Draw(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
-    let keeper = Keeper::new(by_path_alone);
-    for step in 0 .. 6 {
-        let rel = d.pick(&REF_NAMES);
-        let edit = if d.below(4) == 0 {
-            vec![(rel.to_string(), None)]
-        } else {
-            test_world::put(rel, &tickets(&mut d))
-        };
-        // a write the registry's checks refuse changes nothing, and the step goes on
-        let _ = RegistryWriter::new(&cfg, &stores).write(&edit, "m");
-        let truth = from_nothing_on_a_ref(&w, &stores, &kinds);
-        let wanted: BTreeSet<String> = ["ticket".to_string()].into();
-        agree(
-            &stores,
-            &kinds,
-            &truth,
-            &wanted,
-            &keeper,
-            "fixture",
-            &format!("ref seed {seed}, step {step}"),
-        )?;
-        let (_, reads) =
-            load_registry_kept(&stores, &kinds, None, Some(&keeper)).expect("the registry loads");
-        if reads.read() != 0 || reads.carried() != 0 || reads.kept() != reads.listed() {
-            return Err(format!(
-                "ref seed {seed}, step {step}: a load again of a ref read {} and carried {}: {reads}",
-                reads.read(),
-                reads.carried()
-            ));
-        }
-    }
-    Ok(())
-}
-
 #[test]
 fn the_registry_through_a_kept_index_equals_the_registry_rebuilt_from_nothing() {
     for seed in 0 .. 40 {
         if let Err(why) = law_on_a_directory(seed, false) {
-            panic!("{why}");
-        }
-    }
-}
-
-#[test]
-fn the_registry_of_a_ref_through_a_kept_index_equals_the_registry_rebuilt_from_nothing() {
-    for seed in 0 .. 8 {
-        if let Err(why) = law_on_a_ref(seed, false) {
             panic!("{why}");
         }
     }
@@ -619,10 +363,5 @@ fn a_keeper_finding_an_entry_by_its_path_alone_breaks_the_law() {
     assert!(
         broken > 0,
         "the planted keeper passed every seed on a directory, so the law tests nothing"
-    );
-    let broken = (0 .. 8).filter(|s| law_on_a_ref(*s, true).is_err()).count();
-    assert!(
-        broken > 0,
-        "the planted keeper passed every seed on a ref, so the law tests nothing"
     );
 }

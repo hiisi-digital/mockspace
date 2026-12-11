@@ -560,6 +560,10 @@ pub(crate) mod test_base {
 #[path = "verdicts_tests.rs"]
 mod tests;
 
+#[cfg(test)]
+#[path = "verdicts_bytes_tests.rs"]
+mod bytes_tests;
+
 #[cfg(all(test, target_os = "linux"))]
 #[path = "verdicts_process_tests.rs"]
 mod process_tests;
