@@ -178,6 +178,33 @@ fn bytes_that_land_inside_a_directory_the_edit_makes_a_file_of_are_refused_befor
     );
 }
 
+// Mutation: leave out the refusal of a put over a directory reached through a link, and the look
+// for bytes that land inside a directory the edit takes away; the put through the link is then
+// staged inside that directory and the write fails in its renames.
+#[test]
+fn bytes_that_land_under_a_directory_the_edit_takes_away_by_a_link_are_refused_before_anything() {
+    let (keep, store, root) = directory();
+    std::fs::create_dir_all(root.join("d/sub")).unwrap();
+    symlink("d", root.join("l")).unwrap();
+    let before = tree(keep.path());
+    let err = store
+        .apply(
+            &Edit::new().put("a", "1").put("d", "2").put("l/sub", "3"),
+            "m",
+            &Reapply,
+        )
+        .unwrap_err();
+    assert!(
+        matches!(&err, StoreError::InvalidPath { path, .. } if path == "l/sub"),
+        "{err:?}"
+    );
+    assert_eq!(
+        tree(keep.path()),
+        before,
+        "something was written, made or left in flight"
+    );
+}
+
 // Mutation: refuse every put through a link to a directory, which is written where the link
 // leads where the edit does not make a file of that directory.
 #[test]

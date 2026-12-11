@@ -138,13 +138,13 @@ fn in_the_way<'a>(store: &DirStore, edit: &'a Edit) -> Result<Taken<'a>, StoreEr
     // bytes that land inside a directory the edit makes a file of, by way of a link in their path,
     // are refused as a put under another put is
     for (path, bytes) in edit.entries() {
-        if bytes.is_none() || taken.contains_key(path) {
+        if bytes.is_none() {
             continue;
         }
         let landing = lands(&store.file(path));
         if taken
             .keys()
-            .any(|over| landing.starts_with(lands(&store.file(over))))
+            .any(|over| *over != path && landing.starts_with(lands(&store.file(over))))
         {
             return Err(StoreError::InvalidPath {
                 path: path.to_owned(),
