@@ -14,7 +14,7 @@
 //! algo distribution per variant, and an automated diagnostic
 //! section.
 
-use crate::analysis::{DataSet, bh_fdr_adjust, bootstrap_ci_median, compare, pct_delta};
+use crate::analysis::{DataSet, bh_fdr_adjust, compare, pct_delta};
 
 /// Generate a complete markdown report from a [`DataSet`].
 pub fn generate(ds: &DataSet, title: &str) -> String {
@@ -383,15 +383,36 @@ pub fn generate(ds: &DataSet, title: &str) -> String {
     }
 
     // ── Statistical comparison with BH-FDR correction ──
-    md.push_str("\n## Statistical comparison (algo, 95% bootstrap CI)\n\n");
+    //
+    // Each arm's median and interval are its entry in the record, worked out
+    // here from the same samples by the same function: the median of every warm
+    // batch, and bounds from its worker processes. Its differences with the
+    // baseline, their interval and their tests are over the batches paired with
+    // the baseline, at 95%, as the heading says.
     md.push_str(
-        "| Variant | median | Δ median | Δ CI | 95% CI | sig? | adj. p | sign p | ties |\n",
+        "\n## Statistical comparison (algo; interval over worker processes; differences and \
+         their 95% bootstrap CI over paired batches)\n\n",
+    );
+    md.push_str(
+        "| Variant | median | Δ median | Δ CI | worker interval | sig? | adj. p | sign p | ties |\n",
     );
     md.push_str("|---|---|---|---|---|---|---|---|---|\n");
 
     let base_keyed = &ds.variants[ds.baseline_idx].keyed_algo;
     let base_algo: Vec<f64> = base_keyed.iter().map(|&(_, _, _, v)| v).collect();
-    let (base_ci_lo, base_med, base_ci_hi) = bootstrap_ci_median(&base_algo, 0xB007_5747);
+    let arm_numbers = |v: &crate::analysis::VariantAnalysis| {
+        let per_worker =
+            crate::interval::batches_per_worker(ds.meta.runs_per_pass, ds.meta.batch_size);
+        let workers = crate::interval::workers_from_keyed(&v.keyed_algo);
+        crate::interval::entry_of(&workers, per_worker, ds.meta.master_seed)
+            .expect("a variant of a dataset has at least one sample")
+    };
+    let base_entry = arm_numbers(&ds.variants[ds.baseline_idx]);
+    let (base_ci_lo, base_med, base_ci_hi) = (
+        base_entry.ci_lo_ns(),
+        base_entry.median_ns(),
+        base_entry.ci_hi_ns(),
+    );
 
     struct CmpRow {
         variant_idx:    usize,
@@ -427,7 +448,8 @@ pub fn generate(ds: &DataSet, title: &str) -> String {
             (variant_paired, base_paired)
         };
 
-        let (v_ci_lo, v_med, v_ci_hi) = bootstrap_ci_median(&variant_algo, 0xB007_5747 ^ i as u64);
+        let entry = arm_numbers(v);
+        let (v_ci_lo, v_med, v_ci_hi) = (entry.ci_lo_ns(), entry.median_ns(), entry.ci_hi_ns());
         let cmp = compare(&variant_algo, &base_algo_paired, 0xC0C0_CAFE ^ i as u64);
 
         let ci_delta_label = format!("[{:+.0}, {:+.0}]ns", cmp.ci_lo_ns, cmp.ci_hi_ns);
@@ -839,6 +861,128 @@ mod tests {
         let mut ds = DataSet::from_samples(&samples, "warm");
         ds.meta.normalise_mode = mode.into();
         ds
+    }
+
+    /// One sample at `(run 1, pass, cooldown 0)`: one batch of a worker process.
+    fn worker_batch(variant: &str, pass: usize, algo: f64) -> Sample {
+        Sample {
+            run: 1,
+            pass,
+            ..sample(variant, algo)
+        }
+    }
+
+    /// A comparison whose pairing drops a sample: `bbb` ran a fifth worker
+    /// process the baseline did not, so the pairing by run, pass and cooldown
+    /// leaves it out of the differences.
+    fn unpaired_samples() -> Vec<Sample> {
+        let mut out = Vec::new();
+        for (pass, level) in [(1, 100.0), (2, 101.0), (3, 103.0), (4, 104.0)] {
+            out.push(worker_batch("aaa", pass, level));
+        }
+        for (pass, level) in [(1, 50.0), (2, 51.0), (3, 53.0), (4, 54.0), (5, 500.0)] {
+            out.push(worker_batch("bbb", pass, level));
+        }
+        out
+    }
+
+    /// The row of `name` in the statistical comparison table.
+    fn comparison_row(md: &str, name: &str) -> String {
+        let table = md
+            .split("## Statistical comparison")
+            .nth(1)
+            .expect("the table");
+        let table = table.split("\n## ").next().expect("the table's end");
+        table
+            .lines()
+            .find(|l| l.starts_with(&format!("| {name} |")))
+            .unwrap_or_else(|| panic!("no row of {name} in {table}"))
+            .to_string()
+    }
+
+    /// Each arm's median and interval in the comparison table are the arm's
+    /// entry: over every warm batch of the arm and its worker processes, not over
+    /// the batches the pairing with the baseline leaves. `bbb`'s fifth worker
+    /// process is dropped from its differences and counted in its interval: its
+    /// median is 53, the median of its five batches, and its bounds are the least
+    /// and greatest of its worker medians, 50 and 500; paired, it would read 52
+    /// between 50 and 54.
+    ///
+    /// Mutation that fails it: the median and bootstrap taken over the paired
+    /// batches again.
+    #[test]
+    fn the_report_names_and_prints_each_arm_s_interval_over_worker_processes() {
+        let ds = DataSet::from_samples(&unpaired_samples(), "warm");
+        let md = generate(&ds, "t");
+        let base = comparison_row(&md, "aaa");
+        assert!(
+            base.starts_with("| aaa | 102ns | base | --- | [100, 104] |"),
+            "{base}"
+        );
+        let row = comparison_row(&md, "bbb");
+        assert!(
+            row.starts_with("| bbb | 53ns |"),
+            "the median of every batch of the arm: {row}"
+        );
+        assert!(
+            row.contains("| [50, 500] |"),
+            "the least and greatest worker median: {row}"
+        );
+        assert!(
+            !row.contains("[50, 54]"),
+            "not the interval over the paired batches: {row}"
+        );
+    }
+
+    /// The heading and the column say what each number is: the interval over
+    /// worker processes, and the differences, their interval and their tests over
+    /// paired batches.
+    ///
+    /// Mutation that fails it: the old heading, the 95% said of the worker
+    /// interval as well, or the column left as `95% CI`.
+    #[test]
+    fn the_report_heading_says_its_differences_are_over_paired_batches() {
+        let md = generate(&DataSet::from_samples(&unpaired_samples(), "warm"), "t");
+        let heading = md
+            .lines()
+            .find(|l| l.starts_with("## Statistical comparison"))
+            .expect("the heading");
+        assert!(heading.contains("over paired batches"), "{heading}");
+        assert!(heading.contains("over worker processes"), "{heading}");
+        // The 95% is the differences' interval only: the clause of the worker
+        // interval holds no figure, and the clause of the differences holds it.
+        let clauses: Vec<&str> = heading.split(';').collect();
+        let worker = clauses
+            .iter()
+            .find(|c| c.contains("worker processes"))
+            .expect("the clause of the worker interval");
+        let differences = clauses
+            .iter()
+            .find(|c| c.contains("differences"))
+            .expect("the clause of the differences");
+        assert!(!worker.contains("95%"), "no figure on the worker interval: {heading}");
+        assert!(
+            differences.contains("95%") && differences.contains("over paired batches"),
+            "the figure belongs to the differences over paired batches: {heading}"
+        );
+        assert_eq!(
+            heading.matches("95%").count(),
+            1,
+            "the figure is said once: {heading}"
+        );
+        let columns = md
+            .lines()
+            .find(|l| l.starts_with("| Variant | median |"))
+            .expect("the table's columns");
+        assert!(columns.contains("| worker interval |"), "{columns}");
+        assert!(
+            !columns.contains("95% CI"),
+            "the column no longer calls the interval a CI: {columns}"
+        );
+        assert!(
+            columns.contains("| Δ CI |"),
+            "the differences' interval keeps its column: {columns}"
+        );
     }
 
     #[test]

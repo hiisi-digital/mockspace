@@ -40,6 +40,11 @@ pub(super) fn fmt_ns(ns: f64) -> String {
 /// standing because the rows are read back from the runs that hold them. Per
 /// cell and machine class: the latest run with a summary, its rows, how many
 /// runs there are, and a link to every run's report.
+///
+/// A run with no summary is counted and linked all the same: one whose
+/// `after_cell` hook failed, and one whose machine was not quiet enough
+/// (`unmet` in its record), which keeps its readings, its verdict and each
+/// arm's numbers and writes no row. The table is the newest run's that has one.
 pub(super) fn write_index(root: &Path) -> Result<(), BenchError> {
     if !root.exists() {
         return Ok(());
@@ -165,6 +170,51 @@ mod tests {
         assert!(md.contains("Latest: `20261114T000000Z-a`"), "{md}");
         assert!(md.contains("| fnv1a | 10 ns |"), "{md}");
         assert!(!md.contains("99 ns"), "{md}");
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// A run whose machine was not quiet enough writes its record and its report
+    /// and no row, as a cell whose hook failed does. The index counts it among the
+    /// cell's runs and links its report, and takes its table of the latest run
+    /// from the newest run that has a row.
+    ///
+    /// Mutation that fails it: an unmet run left out of the count or its links, or
+    /// its (absent) rows making the table empty.
+    #[test]
+    fn the_index_counts_and_links_an_unmet_run_and_takes_its_table_from_the_newest_row() {
+        let root = temp_root("unmet");
+        run(&root, M, "20261114T000000Z-a", 10.0, true);
+        run(&root, M, "20261115T000000Z-b", 12.0, true);
+        // The newest run: a record and a report, no summary.
+        run(&root, M, "20261116T000000Z-c", 99.0, false);
+        let cell = layout::Cell {
+            sweep: "hash".into(),
+            n:     64,
+        };
+        let dir = root.join(layout::run_rel("hash", &cell, M, "20261116T000000Z-c"));
+        std::fs::write(
+            dir.join(layout::META_FILE),
+            "{\"execution\":{\"quiet\":{\"verdict\":\"unmet\"}}}",
+        )
+        .unwrap();
+        write_index(&root).unwrap();
+        let md = std::fs::read_to_string(root.join("INDEX.md")).unwrap();
+        assert!(
+            md.contains(&format!("### {M}, 3 run(s)")),
+            "the unmet run is counted: {md}"
+        );
+        assert!(
+            md.contains("Latest: `20261115T000000Z-b`"),
+            "the newest run with a row: {md}"
+        );
+        assert!(md.contains("| fnv1a | 12 ns |"), "{md}");
+        assert!(!md.contains("99 ns"), "{md}");
+        for r in ["20261114T000000Z-a", "20261115T000000Z-b", "20261116T000000Z-c"] {
+            assert!(
+                md.contains(&format!("hash/hash_n64/{M}/{r}/report.md")),
+                "{r} is linked: {md}"
+            );
+        }
         std::fs::remove_dir_all(&root).ok();
     }
 

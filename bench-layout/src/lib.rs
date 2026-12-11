@@ -11,13 +11,17 @@
 //! ```text
 //! results/<bench>/<sweep>_n<point>/<machine class>/<run>/
 //!     samples.csv   every timed batch
-//!     meta.json     the environment the run was taken in
+//!     meta.json     the cell's record: the environment it ended in, how busy
+//!                   the machine was around the timed passes and the verdict
+//!                   on that, each arm's numbers; written once after the
+//!                   samples and before the report and the `after_cell` hook
 //!     report.md     the findings rendered from the samples
-//!     summary.tsv   per-variant medians and intervals, the history rows
+//!     summary.tsv   per-variant medians and bounds, the history rows
 //! ```
 //!
 //! A run directory holds those four and whatever an `after_cell` hook wrote
-//! beside them as the cell's evidence, and nothing deeper.
+//! beside them as the cell's evidence, and nothing deeper. `summary.tsv` is not
+//! there for a cell whose hook failed it or whose machine was not quiet enough.
 //!
 //! A run directory is written once and never replaced: the run id is the UTC
 //! start of the run and the commit it measured, and the machine class sits

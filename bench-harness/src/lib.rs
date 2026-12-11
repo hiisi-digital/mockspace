@@ -53,11 +53,15 @@ pub mod error;
 pub mod harness;
 pub mod history;
 pub mod inline_bench;
+pub mod interval;
 pub mod library;
 pub mod matrix;
 pub mod meta_report;
+pub mod observe;
 pub mod perf;
 pub mod quality;
+pub mod quiet;
+pub mod record;
 pub mod report;
 pub mod sample;
 pub mod spec;
@@ -194,29 +198,12 @@ pub fn run(
 /// [`generate_report`], and write it to `path`.
 ///
 /// `mode` selects which subset of samples feeds the analysis.
-/// The driver calls it once, for `"warm"`, writing the run's `report.md`.
 ///
-/// **Throughput tables**: this variant does not auto-fill
+/// **Throughput tables**: this function does not fill
 /// `DataSet.meta.ops_per_call`, so the report skips the throughput /
-/// Gops/s rows. Use [`write_report_for_routine`] to get throughput
-/// tables filled from the Routine's `ops_per_call` declaration.
+/// Gops/s rows.
 pub fn write_report(result: &BenchResult, mode: &str, path: &str) -> Result<(), BenchError> {
     let ds = result.dataset(mode);
-    let md = generate_report(&ds, &result.title);
-    std::fs::write(path, md).map_err(|e| BenchError::io("writing report.md", e))?;
-    Ok(())
-}
-
-/// Routine-aware [`write_report`]: auto-fills `meta.ops_per_call`
-/// from the [`RoutineSpec`] bridge so the report includes
-/// throughput / Gops/s tables when the routine declares ops.
-pub fn write_report_for_routine(
-    result: &BenchResult,
-    routine: &RoutineSpec,
-    mode: &str,
-    path: &str,
-) -> Result<(), BenchError> {
-    let ds = result.dataset_for_routine(routine, mode);
     let md = generate_report(&ds, &result.title);
     std::fs::write(path, md).map_err(|e| BenchError::io("writing report.md", e))?;
     Ok(())
@@ -240,8 +227,6 @@ pub fn write_report_for_routine(
 /// persisted anywhere, and [`DataSet::with_methodology`] is the only
 /// way to supply them. For those, run the orchestrator via [`run`]
 /// and feed the [`BenchResult`] through [`write_report`] directly.
-///
-/// Equivalent throughput-aware variant: [`report_from_csv_for_routine`].
 pub fn report_from_csv(
     csv_path: &std::path::Path,
     output_path: &str,
@@ -257,25 +242,4 @@ pub fn report_from_csv(
         report_path: output_path.to_string(),
     };
     write_report(&result, mode, output_path)
-}
-
-/// Routine-aware [`report_from_csv`]: includes throughput / Gops/s
-/// tables when the routine declares ops via its
-/// [`mockspace_bench_core::RoutineBridge`].
-pub fn report_from_csv_for_routine(
-    csv_path: &std::path::Path,
-    output_path: &str,
-    mode: &str,
-    title: &str,
-    routine: &RoutineSpec,
-) -> Result<(), BenchError> {
-    let samples = sample::load_samples_csv(csv_path)?;
-    let result = BenchResult {
-        title: title.to_string(),
-        env: env::EnvMeta::default(),
-        samples,
-        cache_path: csv_path.display().to_string(),
-        report_path: output_path.to_string(),
-    };
-    write_report_for_routine(&result, routine, mode, output_path)
 }

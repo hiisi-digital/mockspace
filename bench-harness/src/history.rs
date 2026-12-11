@@ -7,13 +7,19 @@
 //!
 //! A cell's history is its runs. Each run directory carries a
 //! [`SUMMARY_FILE`](mockspace_bench_layout::SUMMARY_FILE) of per-variant
-//! medians and confidence intervals, written once with the run, and
-//! [`load_cell`] reads them back across every run of the cell on one machine
-//! class. There is no ledger appended to in place: two machines' runs are two
-//! sets of files that merge without touching each other, and a machine's
-//! timings are never compared against another's.
-//! [`detect_regressions`] flags entries whose current CI does not overlap the
-//! historical baseline.
+//! medians and bounds, written once with the run, and [`load_cell`] reads them
+//! back across every run of the cell on one machine class. There is no ledger
+//! appended to in place: two machines' runs are two sets of files that merge
+//! without touching each other, and a machine's timings are never compared
+//! against another's.
+//!
+//! A row's bounds are its arm's entry in the record, [`crate::interval::Entry`]:
+//! from two to five worker processes the least and the greatest worker median,
+//! from six the median less and plus a bootstrap distance, and at one worker
+//! process the median itself. A run whose cell has no summary (one an
+//! `after_cell` hook failed, or whose machine was not quiet enough, `unmet` in
+//! its record) contributes no row. [`detect_regressions`] flags an entry whose lower bound
+//! lies above the median of the upper bounds of its last rows.
 
 use std::path::Path;
 
@@ -33,13 +39,15 @@ pub struct HistoryEntry {
     pub ci_hi_ns:   f64,
 }
 
-/// A run's summary file: the schema header, then one row per entry.
+/// A run's summary file: the schema header, then one row per entry. The median
+/// and the two bounds are written in the shortest form that reads back as the
+/// same number, so a row holds its arm's entry and not that entry rounded.
 #[must_use]
 pub fn render_summary(entries: &[HistoryEntry]) -> String {
     let mut out = format!("{SUMMARY_HEADER}\n");
     for e in entries {
         out.push_str(&format!(
-            "{}\t{}\t{}\t{}\t{}\t{}\t{:.1}\t{:.1}\t{:.1}\n",
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
             e.timestamp,
             e.git_commit,
             e.benchmark,
@@ -84,7 +92,8 @@ pub fn parse_summary(text: &str) -> Vec<HistoryEntry> {
 /// Every summary row of one cell on one machine class, across its runs, oldest
 /// run first. Runs on other machine classes are not read: a timing is compared
 /// only with timings taken on the same class of machine. A run with no summary
-/// (one an `after_cell` hook failed) contributes nothing.
+/// (one an `after_cell` hook failed, or whose machine was not quiet enough)
+/// contributes nothing.
 #[must_use]
 pub fn load_cell(results_root: &Path, bench: &str, cell: &Cell, machine: &str) -> Vec<HistoryEntry> {
     mockspace_bench_layout::runs(results_root)
@@ -352,6 +361,144 @@ mod tests {
         let text = render_summary(&rows);
         assert!(text.starts_with("# schema_v1\t"), "{text}");
         assert_eq!(parse_summary(&text), rows);
+    }
+
+    /// A row's three numbers are written in the shortest form that reads back as
+    /// the same number: a median of 0.52 between bounds of 0.49 and 0.55 comes
+    /// back as written, and so do two bounds that differ only in the seventh
+    /// significant digit. A fixed count of decimals turns the first into 0.5, 0.5
+    /// and 0.6, and the two bounds into one value.
+    ///
+    /// Mutation that fails it: the numbers written to one decimal, or to six.
+    #[test]
+    fn a_value_reads_back_as_the_number_written() {
+        let rows = vec![
+            entry("fnv1a", "warm", 7, 0.52, 0.49, 0.55),
+            entry("xxhash", "warm", 7, 3.141_592_5, 3.141_592, 3.141_593),
+            entry(
+                "big",
+                "warm",
+                7,
+                123_456_789.25,
+                123_456_788.5,
+                123_456_790.125,
+            ),
+        ];
+        let back = parse_summary(&render_summary(&rows));
+        assert_eq!(back, rows, "every number reads back as the one written");
+        assert_ne!(
+            back[1].ci_lo_ns, back[1].ci_hi_ns,
+            "two bounds seven digits in stay two"
+        );
+        let text = render_summary(&rows[.. 1]);
+        let row = text.lines().nth(1).expect("a row");
+        let cols: Vec<&str> = row.split('\t').collect();
+        assert_eq!(cols.len(), 9, "the nine columns of the header: {row}");
+        assert_eq!(
+            &cols[6 ..],
+            ["0.52", "0.49", "0.55"],
+            "the shortest form: {row}"
+        );
+    }
+
+    fn five_rows(med: f64, lo: f64, hi: f64) -> Vec<HistoryEntry> {
+        (1 ..= 5)
+            .map(|i| entry("fnv1a", "warm", i, med, lo, hi))
+            .collect()
+    }
+
+    /// The guide's example: worker medians of 100, 101 and 103 give a lower bound
+    /// of 100, a median of 101 and an upper bound of 103. A later run with the
+    /// same spread is flagged once its least worker median passes 103, which is
+    /// once its median passes 104, and not while its least worker median is 103.
+    /// Against rows of the older kind, whose lower bound is the median and whose
+    /// upper bound is over batches, the same current row is judged by the same
+    /// check.
+    ///
+    /// Mutation that fails it: the comparison of the median in place of the lower
+    /// bound, `>=` in place of `>`, or the lower bound compared with the median of
+    /// the past medians.
+    #[test]
+    fn the_regression_check_flags_past_the_spread() {
+        let past = five_rows(101.0, 100.0, 103.0);
+        let at = |med: f64| vec![entry("fnv1a", "warm", 99, med, med - 1.0, med + 2.0)];
+        let flagged = |med: f64| flagged_for(&detect_regressions(&at(med), &past), "fnv1a");
+        assert!(!flagged(101.0), "the same run again");
+        assert!(
+            !flagged(104.0),
+            "the least worker median is 103, which is the limit"
+        );
+        assert!(flagged(104.5), "the least worker median is 103.5, past it");
+        assert!(flagged(110.0));
+        // A median past the median of the past upper bounds does not flag by
+        // itself: the lower bound decides.
+        let wide = vec![entry("fnv1a", "warm", 99, 105.0, 99.0, 112.0)];
+        assert!(!flagged_for(&detect_regressions(&wide, &past), "fnv1a"));
+
+        // Rows of the older kind: the median as the lower bound and an upper bound
+        // over batches, narrower here than the spread of worker processes. The
+        // same current row is flagged by its lower bound against that upper bound.
+        let older = five_rows(101.0, 101.0, 102.0);
+        let now = vec![entry("fnv1a", "warm", 99, 103.0, 102.5, 104.0)];
+        assert!(
+            flagged_for(&detect_regressions(&now, &older), "fnv1a"),
+            "102.5 > 102"
+        );
+        assert!(
+            !flagged_for(&detect_regressions(&now, &past), "fnv1a"),
+            "102.5 <= 103"
+        );
+        let level = vec![entry("fnv1a", "warm", 99, 102.0, 100.0, 103.0)];
+        assert!(
+            !flagged_for(&detect_regressions(&level, &older), "fnv1a"),
+            "100 <= 102"
+        );
+        // The percentage compares medians throughout.
+        let pct = detect_regressions(&now, &older)[0].pct_change;
+        assert!(
+            (pct - (103.0 - 101.0) / 101.0 * 100.0).abs() < 1e-9,
+            "{pct}"
+        );
+    }
+
+    /// A row from one worker process has its median as both bounds, so the check
+    /// flags it at any rise of its median above the median of the past upper
+    /// bounds; and as a past row its upper bound is its median, which lowers what
+    /// the rows after it are compared with once they are the median of the
+    /// window.
+    ///
+    /// Mutation that fails it: a one-worker current row given a spread, or a
+    /// past one-worker row left out of the window.
+    #[test]
+    fn the_regression_check_flags_a_one_worker_row_at_any_rise() {
+        let past = five_rows(100.0, 100.0, 100.0);
+        let one = |med: f64| vec![entry("fnv1a", "warm", 99, med, med, med)];
+        assert!(!flagged_for(
+            &detect_regressions(&one(100.0), &past),
+            "fnv1a"
+        ));
+        assert!(
+            flagged_for(&detect_regressions(&one(100.01), &past), "fnv1a"),
+            "any rise"
+        );
+
+        // A past row from one worker process, among rows from three: the window's
+        // upper bounds are 103, 103, 100, 103, 103 and their median is still 103.
+        let mut mixed = five_rows(101.0, 100.0, 103.0);
+        mixed[2] = entry("fnv1a", "warm", 3, 100.0, 100.0, 100.0);
+        let cur = vec![entry("fnv1a", "warm", 99, 103.0, 102.0, 104.0)];
+        assert!(
+            !flagged_for(&detect_regressions(&cur, &mixed), "fnv1a"),
+            "one row does not move the median"
+        );
+        // Three of the five from one worker process: the median of the upper
+        // bounds is 100, and the same current row is flagged against it.
+        mixed[0] = entry("fnv1a", "warm", 1, 100.0, 100.0, 100.0);
+        mixed[4] = entry("fnv1a", "warm", 5, 100.0, 100.0, 100.0);
+        assert!(
+            flagged_for(&detect_regressions(&cur, &mixed), "fnv1a"),
+            "102 > 100"
+        );
     }
 
     /// History is read across runs of one machine class only: a run on another

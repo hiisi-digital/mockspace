@@ -58,6 +58,7 @@ use crate::config::{
     de_sizes,
 };
 use crate::error::BenchError;
+use crate::quiet::QuietOverride;
 
 /// One discovered arm: a directory under `<member>/arms/` of a
 /// composed-form member.
@@ -134,6 +135,8 @@ struct ComposedBench {
     #[serde(default)]
     timing:      Option<TimingOverride>,
     #[serde(default)]
+    quiet:       Option<QuietOverride>,
+    #[serde(default)]
     sweep:       HashMap<String, SweepSection>,
 }
 
@@ -170,6 +173,8 @@ struct SweepSection {
     delta:       Option<String>,
     #[serde(default)]
     timing:      Option<TimingOverride>,
+    #[serde(default)]
+    quiet:       Option<QuietOverride>,
 }
 
 /// Load a bench tree: the root manifest plus every declared or
@@ -486,6 +491,7 @@ fn compose_sections_member(
             })
             .collect();
         composed.timing = merge_timing(section.timing.as_ref(), member_timing.as_ref());
+        composed.quiet = merge_quiet(section.quiet.as_ref(), Some(&parsed.quiet));
         insert_composed(manifest, key, composed, member, name)?;
     }
     tree.flat_members.push(member.to_string());
@@ -541,6 +547,7 @@ fn compose_composed_member(
             floor:       None,
             delta:       None,
             timing:      None,
+            quiet:       None,
         })]
     } else {
         parsed.sweep.clone().into_iter().collect()
@@ -605,6 +612,7 @@ fn compose_composed_member(
             floor:       sweep.floor.clone().or_else(|| parsed.floor.clone()),
             delta:       sweep.delta.clone().or_else(|| parsed.delta.clone()),
             timing:      merge_timing(sweep.timing.as_ref(), parsed.timing.as_ref()),
+            quiet:       merge_quiet(sweep.quiet.as_ref(), parsed.quiet.as_ref()),
             normalise:   None,
         };
         insert_composed(manifest, key, section, member, &sweep_name)?;
@@ -670,6 +678,19 @@ fn merge_timing(
                 determinism_check_seeds: a.determinism_check_seeds.or(b.determinism_check_seeds),
             })
         },
+    }
+}
+
+/// Key-by-key merge of `quiet`: `first` wins for each key it names, `second`
+/// supplies the rest. The list of names is one key and `first` replaces it whole.
+fn merge_quiet(
+    first: Option<&QuietOverride>,
+    second: Option<&QuietOverride>,
+) -> Option<QuietOverride> {
+    match (first, second) {
+        (None, None) => None,
+        (Some(q), None) | (None, Some(q)) => Some(q.clone()),
+        (Some(a), Some(b)) => Some(a.over(b)),
     }
 }
 
@@ -1435,6 +1456,168 @@ mod invariants {
             s.determinism_check_seeds, 2,
             "the sweep's, over the member's 5"
         );
+    }
+
+    /// The levels a tree sets `cooldowns_ms` at that the flat manifest has not: a
+    /// bench of the nested form, a sections-form member and a sweep. Each refuses
+    /// a value listed twice when the tree is read, naming the key, and the same
+    /// tree with the repeat taken out loads.
+    ///
+    /// Mutation that fails it: the refusal removed from the override a nested
+    /// bench, a sections-form member or a sweep is read through.
+    #[test]
+    fn a_repeated_cooldown_is_refused_at_every_level() {
+        const NESTED: &str = "title = \"M\"\nworkload = \"realistic\"\narms = [\"fnv\"]\n\
+                              points = [1]\n\n[timing]\ncooldowns_ms = COOLDOWNS\n";
+        const SWEEP: &str = "title = \"M\"\nworkload = \"realistic\"\narms = [\"fnv\"]\n\n\
+                             [sweep.s]\npoints = [1]\n\n[sweep.s.timing]\ncooldowns_ms = COOLDOWNS\n";
+        const SECTIONS: &str = "[timing]\ncooldowns_ms = COOLDOWNS\n\n[bench.x]\ntitle = \"X\"\n\
+                                workload = \"rsb\"\nvariants = [\"v0\"]\nsizes = [16]\n";
+        const ROOT: &str = "[timing]\ncooldowns_ms = COOLDOWNS\n";
+        for (level, member_file, repeated, distinct) in [
+            ("a nested bench", NESTED, "[0, 0]", "[0, 1]"),
+            ("a sweep", SWEEP, "[7, 8, 7]", "[7, 8]"),
+            ("a sections-form member", SECTIONS, "[3, 3]", "[3, 4]"),
+        ] {
+            for (cooldowns, loads) in [(repeated, false), (distinct, true)] {
+                let t = Tree::new("repeated-cooldown");
+                t.write("bench.toml", EMPTY_ROOT);
+                t.write("m/bench.toml", &member_file.replace("COOLDOWNS", cooldowns));
+                t.mkdir("m/arms/fnv/src");
+                let got = load(&t.root);
+                if loads {
+                    assert!(got.is_ok(), "{level}: {cooldowns} loads: {:?}", got.err());
+                } else {
+                    let err = got
+                        .err()
+                        .unwrap_or_else(|| panic!("{level}: {cooldowns} must be refused"));
+                    assert!(err.to_string().contains("cooldowns_ms"), "{level}: {err}");
+                }
+            }
+        }
+        // The root file of a tree is the same section the flat manifest reads.
+        let t = Tree::new("repeated-cooldown-root");
+        t.write("bench.toml", &ROOT.replace("COOLDOWNS", "[1, 1]"));
+        t.write("m/bench.toml", HASH_BENCH);
+        t.mkdir("m/arms/fnv/src").mkdir("m/arms/xx/src");
+        let err = load(&t.root).err().expect("the root's repeat is refused");
+        assert!(err.to_string().contains("cooldowns_ms"), "{err}");
+    }
+
+    /// `quiet` is read at every level `timing` is, and the levels merge key by
+    /// key: the root, a nested bench's own file, a sections-form member's own
+    /// table and its sections, and a sweep, each naming a key the others leave
+    /// out so a level that reads none, or resets the rest, gives another cell.
+    ///
+    /// Mutation that fails it: a level whose `quiet` is not read, or read in the
+    /// wrong order of precedence (a sweep under the member, the member under the
+    /// root).
+    #[test]
+    fn the_quiet_keys_are_read_at_every_level() {
+        let t = Tree::new("quiet-levels");
+        t.write(
+            "bench.toml",
+            "[timing]\npasses = 4\n\n[quiet]\ncpu_pressure_max = 50.0\nprocesses_max = 9\n\
+             processes = [\"root\"]\n",
+        );
+        // Nested: the member's own table and a sweep over it.
+        t.write(
+            "n/bench.toml",
+            "title = \"N\"\nworkload = \"realistic\"\narms = [\"fnv\"]\n\n\
+             [quiet]\nprocesses_max = 5\n\n[sweep.plain]\npoints = [1]\n\n\
+             [sweep.loud]\npoints = [1]\n\n[sweep.loud.quiet]\ncpu_pressure_max = 1.0\n\
+             processes = [\"sweep\"]\n",
+        );
+        t.mkdir("n/arms/fnv/src");
+        // Sections form: the member's own [quiet], and one section's quiet over it.
+        t.write(
+            "s/bench.toml",
+            "[quiet]\nprocesses_max = 3\n\n\
+             [bench.one]\ntitle = \"One\"\nworkload = \"rsb\"\nvariants = [\"v0\"]\nsizes = [16]\n\n\
+             [bench.two]\ntitle = \"Two\"\nworkload = \"rsb\"\nvariants = [\"v0\"]\nsizes = [16]\n\n\
+             [bench.two.quiet]\nprocesses_max = 4\ncpu_pressure_max = 2.0\n",
+        );
+        let tree = load(&t.root).unwrap();
+        let q = |key: &str| tree.manifest.for_size(key, 0, &t.root).unwrap().quiet;
+        let got = |key: &str| {
+            let q = q(key);
+            (q.cpu_pressure_max, q.processes_max, q.processes.join(","))
+        };
+        // A nested bench: the member over the root, key by key.
+        assert_eq!(
+            got("n/plain"),
+            (Some(50.0), Some(5), "root".to_string()),
+            "the member's own"
+        );
+        // A sweep over the member over the root.
+        assert_eq!(
+            got("n/loud"),
+            (Some(1.0), Some(5), "sweep".to_string()),
+            "the sweep's"
+        );
+        // A sections-form member: its own [quiet] over the root's for its sections.
+        assert_eq!(
+            got("s/one"),
+            (Some(50.0), Some(3), "root".to_string()),
+            "the member's table"
+        );
+        // And a section over that.
+        assert_eq!(
+            got("s/two"),
+            (Some(2.0), Some(4), "root".to_string()),
+            "the section's"
+        );
+    }
+
+    /// A tree whose root names no `[quiet]` and whose members name none declares
+    /// no bound, and its list is the default; the refusals of an unknown key and
+    /// a negative bound reach the member levels as the root's.
+    ///
+    /// Mutation that fails it: a bound shipped for a tree that declares none, or a
+    /// member level that is read without its refusals.
+    #[test]
+    fn a_tree_that_declares_no_quiet_declares_no_bound_and_the_levels_refuse_alike() {
+        let t = Tree::new("quiet-none");
+        t.write("bench.toml", EMPTY_ROOT);
+        t.write("m/bench.toml", HASH_BENCH);
+        t.mkdir("m/arms/fnv/src").mkdir("m/arms/xx/src");
+        let tree = load(&t.root).unwrap();
+        let q = tree.manifest.for_size("m", 0, &t.root).unwrap().quiet;
+        assert_eq!((q.cpu_pressure_max, q.processes_max), (None, None));
+        assert_eq!(q.processes, ["cargo", "rustc"]);
+
+        for (level, file, text) in [
+            (
+                "a nested bench",
+                "m/bench.toml",
+                format!("{HASH_BENCH}\n[quiet]\nBAD\n"),
+            ),
+            (
+                "a sweep",
+                "m/bench.toml",
+                "title = \"M\"\nworkload = \"realistic\"\narms = [\"fnv\"]\n\n[sweep.s]\n\
+                 points = [1]\n\n[sweep.s.quiet]\nBAD\n"
+                    .to_string(),
+            ),
+            (
+                "a sections-form member",
+                "m/bench.toml",
+                "[quiet]\nBAD\n\n[bench.x]\ntitle = \"X\"\nworkload = \"rsb\"\n\
+                 variants = [\"v0\"]\nsizes = [16]\n"
+                    .to_string(),
+            ),
+        ] {
+            for bad in ["nope = 1", "cpu_pressure_max = -2.0"] {
+                let t = Tree::new("quiet-refused");
+                t.write("bench.toml", EMPTY_ROOT);
+                t.write(file, &text.replace("BAD", bad));
+                t.mkdir("m/arms/fnv/src").mkdir("m/arms/xx/src");
+                let err = load(&t.root)
+                    .err()
+                    .unwrap_or_else(|| panic!("{level}: `{bad}` must be refused"));
+                assert!(err.to_string().contains("m/bench.toml"), "{level}: {err}");
+            }
+        }
     }
 
     #[test]

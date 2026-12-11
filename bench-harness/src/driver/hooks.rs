@@ -24,8 +24,11 @@
 //!    validation drops are final. Staging is not yet promoted, and a
 //!    `Fail` verdict withholds the cell's summary outright,
 //!    so a gated-out run cannot become the next run's regression
-//!    baseline. The staged artifacts still promote: they are the
-//!    evidence of what ran and why it was failed.
+//!    baseline. A cell whose machine was not quiet enough, `unmet` in
+//!    the record's `execution.quiet`, is withheld beside it, and the
+//!    hook can read that verdict from the staged `meta.json` and fail
+//!    the cell where a bench wants that. The staged artifacts still
+//!    promote: they are the evidence of what ran and why it was failed.
 //!
 //! `routine_for` and `after_cell` have callers today (a custom
 //! routine table; a post-cell disassembly gate with an exit-code
@@ -119,8 +122,10 @@ pub struct AfterCell<'a> {
     /// The arms validation dropped before timing.
     pub dropped:   &'a [String],
     /// The cell's staged output directory. The samples, meta and
-    /// report are already in it; anything the hook writes here is
-    /// promoted with them.
+    /// report are already in it, the meta holding the cell's record
+    /// whole: the readings of the machine, the bounds the bench
+    /// declared, the verdict and each arm's numbers. Anything the hook
+    /// writes here is promoted with them.
     pub out_dir:   &'a Path,
 }
 

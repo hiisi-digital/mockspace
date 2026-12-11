@@ -1,0 +1,25 @@
+own name as started: "sketch-the-name"
+== a short name
+written (5 bytes): "cargo"
+comm    (5 bytes): "cargo"
+stat head: "17873 (cargo) R 15351 17873 15351 0 -1 4194304 5677 16701 0 2 3 1 39 6 20 0 1 0 "
+status PPid: Some(15351)
+cut at last  ')': Some(("cargo", 15351)), parent agrees with status: true
+cut at first ')': Some(("cargo", 15351)), parent agrees with status: true
+== a name of 24 bytes
+written (24 bytes): "a-name-of-twenty-four-by"
+comm    (15 bytes): "a-name-of-twent"
+stat head: "17873 (a-name-of-twent) R 15351 17873 15351 0 -1 4194304 5678 16701 0 2 3 1 39 6"
+status PPid: Some(15351)
+cut at last  ')': Some(("a-name-of-twent", 15351)), parent agrees with status: true
+cut at first ')': Some(("a-name-of-twent", 15351)), parent agrees with status: true
+== a name with a space and parentheses
+written (7 bytes): "x) 1 (y"
+comm    (7 bytes): "x) 1 (y"
+stat head: "17873 (x) 1 (y) R 15351 17873 15351 0 -1 4194304 5678 16701 0 2 3 1 39 6 20 0 1 "
+status PPid: Some(15351)
+cut at last  ')': Some(("x) 1 (y", 15351)), parent agrees with status: true
+cut at first ')': None, parent agrees with status: false
+== a child
+this process: 17873
+child stat cut at last ')': Some(("sleep", 17873))

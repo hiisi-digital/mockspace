@@ -1,0 +1,29 @@
+== this machine ==
+mount /sys/fs/cgroup/cpu type cgroup
+mount /sys/fs/cgroup/cpuacct type cgroup
+mount /sys/fs/cgroup/cpuset type cgroup
+mount /sys/fs/cgroup/memory type cgroup
+mount /sys/fs/cgroup/devices type cgroup
+mount /sys/fs/cgroup/freezer type cgroup
+mount /sys/fs/cgroup/blkio type cgroup
+mount /sys/fs/cgroup/pids type cgroup
+mount /sys/fs/cgroup/systemd type cgroup
+mount /sys/fs/cgroup/unified type cgroup2
+cgroup lines: 9 of older hierarchies, unified line Some("0::/")
+unified group: Some("")
+candidate /sys/fs/cgroup/unified/cpu.pressure readable: true
+
+== the group file beside the kernel's, three reads one second apart ==
+system: Some("some avg10=35.27 avg60=44.12 avg300=42.93 total=1932195501")
+group : Some("some avg10=35.27 avg60=44.12 avg300=42.93 total=1932195501")
+system: Some("some avg10=31.05 avg60=43.07 avg300=42.72 total=1932238759")
+group : Some("some avg10=31.05 avg60=43.07 avg300=42.72 total=1932238759")
+system: Some("some avg10=31.05 avg60=43.07 avg300=42.72 total=1932770255")
+group : Some("some avg10=31.05 avg60=43.07 avg300=42.72 total=1932770255")
+
+== fixtures ==
+unified host, scope group : ["/sys/fs/cgroup/user.slice/user-1000.slice/session-2.scope/cpu.pressure"]
+hybrid host, scope group  : ["/sys/fs/cgroup/unified/user.slice/user-1000.slice/session-2.scope/cpu.pressure"]
+hybrid host, root group   : ["/sys/fs/cgroup/unified/cpu.pressure"]
+v1 only, scope group      : []
+no 0:: line               : []

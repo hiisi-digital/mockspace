@@ -1,0 +1,50 @@
+e2782ab7 chore: lock src changelist 202612101300-xz1g
+860e741d docs: make the source changelist true of the tree after the fix
+dedcda09 refactor: remove the routine report writer nothing calls
+270b2f96 test: work the verdict out from fixed records and hand verdicts
+18cc52fe test: name a mutation each law test of the interval fails under
+7c675248 fix: take the bound correction out of the interval entry
+447df27f docs: make the source changelist and the observe module doc true
+96a9dfba refactor: move the interval and quiet config tests to their own files
+1f81a88b style: restore the formatting of code the round does not change
+91705344 style: restore the regression check code the round does not change
+a78331ee style: restore the layout code the round does not change
+8bc5bbdc refactor: remove the report from csv variant that no caller reaches
+d55ac3e0 refactor: give the count of batches a worker runs one owner
+39565f79 refactor: type the checks and the entry of a run by what they hold
+09575373 fix: attach the 95 percent of the report heading to the differences
+5d2280d3 fix: read the pressure total beside the window stamps
+e5691e53 fix: compare process names on bytes from a byte read
+1d622751 test: cover two to five workers whose batch counts differ
+c4302465 refactor: move the tests of the machine readers to their own file
+9744fc65 docs: read the owed tests against the tree in the source changelist
+b4e4af26 feat: record how busy the machine was and judge it against the bench
+e21ad5d1 feat: add the readers of how busy the machine is
+de9bf3df feat: take a row's interval from the arm's worker processes
+20fc515c refactor: write the cell record from a derived type
+abee75e5 docs: add the source changelist of the bench record round
+c050cee1 chore: lock doc changelist 202612101300-xz1g
+748bb6f5 docs: give the interval and the check at the counts the benches run
+6d3dcba3 docs: replace the doc changelist of the bench record round
+3fad5949 docs: append the interval at the counts the benches run to the topics
+2e63feab chore: deprecate doc changelist 202612101300-xz1g
+4777e037 docs: say what a bench run records and how its interval is taken
+5e11eb0e docs: add the doc changelist of the bench record round
+b6d3da4e docs: file the topics of the bench record round again
+04ecdfa4 chore: archive abandoned round 202612101128-c8ky-abandoned
+fbb75f06 docs: add the findings of the sketch on a process stat line
+e4ca7877 docs: cut the guide's sentences on pressure and load to what is shown
+e45f551e docs: replace the doc changelist of the bench record round
+1e621356 docs: cut two sentences of the machine topic to what is shown
+041fd458 chore: deprecate doc changelist 202612101128-c8ky
+9fc81723 docs: say what a bench run records of the machine and its interval
+fe16b466 docs: add the doc changelist of the bench record round
+ff75b1d0 docs: file the topics of the bench record round afresh
+48dd603a chore: archive abandoned round 202612100129-ny0p-abandoned
+ca8ba289 chore: add a sketch on the name and parent a process stat line gives
+795cc09c docs: add the findings of the sketch on a group's pressure file
+881d6e9c docs: replace the doc changelist with the cell record whole
+b71605ab docs: re-file the cell record topic and append to the round topics
+a4717c96 chore: deprecate doc changelist 202612100129-ny0p
+28fc5a29 chore: add a sketch on where a group's pressure file lies
+9881cc65 docs: add the findings of the pressure total sketch
