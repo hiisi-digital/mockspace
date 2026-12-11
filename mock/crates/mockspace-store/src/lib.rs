@@ -35,6 +35,7 @@ mod ids;
 mod instance;
 pub mod kept;
 mod merge;
+mod mode;
 mod path;
 mod reader;
 mod ref_history;

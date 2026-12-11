@@ -1,11 +1,13 @@
 //! The directory backend: files under a root, no history, no remote.
 
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
 use crate::edit::Edit;
 use crate::error::StoreError;
 use crate::merge::MergeHook;
+use crate::mode::with_exec_bit;
 use crate::path::{under, validate_path};
 use crate::reader::Reader;
 use crate::store::{Applied, Freshness, Store};
@@ -170,7 +172,15 @@ impl Store for DirStore {
             let file = if bytes.is_some() { through_links(&file) } else { file };
             match bytes {
                 Some(bytes) => {
-                    if self.read(path)?.as_deref() == Some(bytes) {
+                    let exec = edit.is_exec(path);
+                    // the bits the file stands with, which a write of the same bytes in another mode changes
+                    let stands = fs::metadata(&file)
+                        .ok()
+                        .filter(|m| m.is_file())
+                        .map(|m| m.permissions().mode() & 0o7777);
+                    if self.read(path)?.as_deref() == Some(bytes)
+                        && stands.is_some_and(|m| with_exec_bit(m, exec) == m)
+                    {
                         continue;
                     }
                     // directories are made for the store's own path, never for where a link leads, which
@@ -191,6 +201,22 @@ impl Store for DirStore {
                     ));
                     fs::write(&tmp, bytes)
                         .map_err(io_err(format!("writing `{}`", tmp.display())))?;
+                    // from the bits of the file it replaces, or of a new file, by the one rule of modes
+                    let base = match stands {
+                        Some(m) => m,
+                        None => {
+                            fs::metadata(&tmp)
+                                .map_err(io_err(format!("reading `{}`", tmp.display())))?
+                                .permissions()
+                                .mode()
+                                & 0o7777
+                        },
+                    };
+                    fs::set_permissions(
+                        &tmp,
+                        fs::Permissions::from_mode(with_exec_bit(base, exec)),
+                    )
+                    .map_err(io_err(format!("setting the mode of `{}`", tmp.display())))?;
                     fs::rename(&tmp, &file)
                         .map_err(io_err(format!("renaming into `{}`", file.display())))?;
                     changed = true;
