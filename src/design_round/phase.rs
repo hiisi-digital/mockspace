@@ -138,12 +138,12 @@ pub struct CheckedTree {
 }
 
 impl CheckedTree {
-    /// Check the tree for a transition that leads to `led_to`. What it holds today is the refusal
-    /// `lock` made over doc templates not committed, asked where the lock ends the window they
-    /// can be.
+    /// Check the tree for a transition that leads to `led_to`. It refuses, naming each file, a
+    /// changelist of the round that differs from `HEAD`, and every file the three design-round
+    /// gates would refuse with the round in `led_to`, asked of the gates themselves.
     pub fn check(cfg: &Config, led_to: Phase) -> Result<Self, String> {
-        if matches!(led_to, Phase::SrcPlan | Phase::Src) {
-            refuse_uncommitted_templates(cfg)?;
+        if let Some(refusal) = refusal_over(cfg, led_to)? {
+            return Err(refusal);
         }
         Ok(Self {
             led_to,
@@ -294,27 +294,59 @@ fn refuse_an_empty_lock(dir: &Path, cl: &ParsedChangelist) -> Result<(), String>
     ))
 }
 
-/// Refuse to end the DOC window while a doc template it covers is not committed. Past the lock
-/// `changelist-doc-gate` refuses every one of them, so they would be stranded: reverted, or
-/// carried through a deprecation and a second doc changelist, for want of one commit made first.
-fn refuse_uncommitted_templates(cfg: &Config) -> Result<(), String> {
+/// What a renaming verb refuses before anything moves, or `None` where the tree is fit for a
+/// transition that leads to `led_to`: a changelist of the round that differs from `HEAD`, since
+/// one renamed with an edit in it is what the next commit refuses, and each file the gates
+/// `changelist-required`, `changelist-doc-gate` and `changelist-lock` would refuse in `led_to`.
+/// Each file is named, and what to do with it depends on whose work it is.
+fn refusal_over(cfg: &Config, led_to: Phase) -> Result<Option<String>, String> {
     let refs = crate::data_refs::ref_files(cfg)?;
-    let pending = lint_rules::pending_doc_templates(
-        &reading_of(&cfg.mock_dir).view(),
-        &cfg.mock_dir,
-        &cfg.src_dirs,
-        &refs,
+    let reading = reading_of(&cfg.mock_dir);
+    let view = reading.view();
+    let differing =
+        lint_rules::changelists_differing_from_head(&view, &cfg.mock_dir, &design_rounds_dir(cfg));
+    let refused = lint_rules::gate_refusals(&view, &cfg.mock_dir, &cfg.src_dirs, &refs, led_to);
+    if differing.is_empty() && refused.is_empty() {
+        return Ok(None);
+    }
+    let mut said = format!(
+        "the tree is not fit for a transition to {}, and nothing is moved",
+        led_to.label()
     );
-    if pending.is_empty() {
-        return Ok(());
+    for (file, how) in &differing {
+        said.push_str(&format!("\n  {file} ({how}) differs from HEAD"));
     }
-    let mut said =
-        String::from("doc templates are not committed, and the lock ends the window they can be");
-    for (file, how) in &pending {
-        said.push_str(&format!("\n  {file} ({how})"));
+    if !differing.is_empty() {
+        said.push_str(
+            "\n  commit the changelist first: one renamed with an edit in it is refused by the next commit",
+        );
     }
-    said.push_str("\n  commit them, then lock");
-    Err(said)
+    let (source, templates): (Vec<_>, Vec<_>) =
+        refused.iter().partition(|r| r.file.ends_with(".rs"));
+    for r in source.iter().chain(&templates) {
+        said.push_str(&format!(
+            "\n  {} ({}) is refused by {} in {}",
+            r.file,
+            r.how,
+            r.gate,
+            led_to.label()
+        ));
+    }
+    if !source.is_empty() {
+        said.push_str(
+            "\n  source of a plan that goes on is committed while the phase it is in takes it, or set aside",
+        );
+    }
+    if !templates.is_empty() {
+        if matches!(led_to, Phase::SrcPlan | Phase::Src) {
+            said.push_str("\n  the lock ends the window doc templates can be committed in: commit them, then lock");
+        } else {
+            said.push_str(
+                "\n  template edits of a design being withdrawn are not committed: set aside, or written again in the next doc window",
+            );
+        }
+    }
+    Ok(Some(said))
 }
 
 impl<M: Mark> Round<M> {

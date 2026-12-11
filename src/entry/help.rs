@@ -70,8 +70,11 @@ const COMMANDS: &[Cmd] = &[
         args:    &[],
         help:    "Seals the active changelist (doc or src), advancing the round \
                   from DOC to DRAFT, or to IMPL where a src changelist is kept \
-                  beside the doc one, and from IMPL to CLOSED. Accepts --auto-commit \
-                  to commit the rename with git plumbing (unsigned, no hooks run).",
+                  beside the doc one, and from IMPL to CLOSED. Refuses, naming each \
+                  file and moving nothing, a changelist that differs from HEAD and \
+                  each file the design-round gates refuse in the phase it leads to. \
+                  Accepts --auto-commit to commit the rename with git plumbing \
+                  (unsigned, no hooks run).",
     },
     Cmd {
         name:    "unlock",
@@ -83,7 +86,9 @@ const COMMANDS: &[Cmd] = &[
                   lock is deprecated too. The round is in TOPIC after it, where \
                   topics may be added; nothing is unlocked, and source is left \
                   exactly as it is. A changelist unlocked beside the lock of its \
-                  kind is deprecated first, the lock after it. Accepts --auto-commit.",
+                  kind is deprecated first, the lock after it. Refuses, naming each \
+                  file and moving nothing, a changelist that differs from HEAD and \
+                  each file the design-round gates refuse in TOPIC. Accepts --auto-commit.",
     },
     Cmd {
         name:    "deprecate",
@@ -97,7 +102,10 @@ const COMMANDS: &[Cmd] = &[
                   locked, and the round is in DRAFT; in TOPIC it is a kept src \
                   changelist. A stub (a bare title) beside a locked changelist \
                   of its kind is retired instead, in any phase, and nothing \
-                  else happens on that run; one with text is refused. Accepts --auto-commit.",
+                  else happens on that run; one with text is refused. Refuses, \
+                  naming each file and moving nothing, a changelist that differs \
+                  from HEAD and each file the design-round gates refuse in the \
+                  phase it leads to. Accepts --auto-commit.",
     },
     Cmd {
         name:    "close",

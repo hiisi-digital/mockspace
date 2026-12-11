@@ -176,9 +176,9 @@ fn what_the_doc_gate_leaves_open_does_not_hold_the_lock() {
 }
 
 #[test]
-fn a_src_lock_does_not_ask_about_templates() {
-    // A dirty template in IMPL is the doc gate's to refuse at commit; the
-    // src lock ends a different window and is not where it is caught.
+fn a_src_lock_is_refused_over_a_template_the_doc_gate_refuses_in_closed() {
+    // A dirty template is the doc gate's to refuse at commit in IMPL and again in CLOSED, which
+    // the src lock leads to, so the verb asks the gate with that phase and moves nothing.
     let (repo, mock) = repo_in_doc();
     let dr = mock.join("design_rounds");
     std::fs::rename(
@@ -200,12 +200,9 @@ fn a_src_lock_does_not_ask_about_templates() {
         "chore: into impl",
     ]);
     std::fs::write(mock.join("crates/x/DESIGN.md.tmpl"), "# x, edited\n").unwrap();
-    let (code, _, after) = lock_in(&mock);
-    assert_eq!(code, ExitCode::SUCCESS);
-    assert!(
-        after.contains(&"202609190101_changelist.src.lock.md".to_string()),
-        "{after:?}"
-    );
+    let (code, before, after) = lock_in(&mock);
+    assert_eq!(code, ExitCode::FAILURE);
+    assert_eq!(after, before, "a refused lock moved a file");
 }
 
 /// homma's shape itself: the text unlocked beside a lock of its kind.

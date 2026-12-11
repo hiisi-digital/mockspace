@@ -284,3 +284,6 @@ mod reopen;
 
 #[cfg(test)]
 mod transition;
+
+#[cfg(test)]
+mod refusals;

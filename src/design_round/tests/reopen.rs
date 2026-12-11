@@ -157,7 +157,6 @@ fn an_unlock_with_a_doc_stray_beside_the_doc_lock_keeps_both_texts() {
 }
 
 #[test]
-#[ignore = "red until part 5: an unlock over source not committed goes on and strands the source"]
 fn an_unlock_over_uncommitted_source_moves_nothing_and_names_the_files() {
     let scratch = Scratch::new(&[(DOC_LOCK, "D\n"), (SRC, "S\n")]);
     scratch.put(SOURCE, "pub struct X;\npub struct Y;\n");
@@ -176,7 +175,6 @@ fn an_unlock_over_uncommitted_source_moves_nothing_and_names_the_files() {
 }
 
 #[test]
-#[ignore = "red until part 5: an unlock over an untracked source file goes on and strands it"]
 fn an_unlock_over_an_untracked_source_file_moves_nothing() {
     let scratch = Scratch::new(&[(DOC_LOCK, "D\n"), (SRC, "S\n")]);
     scratch.put("crates/x/src/untracked.rs", "pub struct U;\n");
@@ -187,7 +185,6 @@ fn an_unlock_over_an_untracked_source_file_moves_nothing() {
 }
 
 #[test]
-#[ignore = "red until part 5: a transition renames a changelist with an edit in it, which the next commit refuses"]
 fn a_transition_over_an_uncommitted_changelist_edit_moves_nothing() {
     for verb in [Verb::Lock, Verb::Deprecate] {
         let scratch = Scratch::new(&[(DOC, "# doc changelist: x\n")]);

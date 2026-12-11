@@ -52,12 +52,13 @@ mod changelist_immutability;
 mod changelist_lock;
 pub mod changelist_required;
 mod changelist_seal;
-/// What `lock` asks before sealing a doc changelist: the design templates the
-/// gate would still let through uncommitted.
-pub use changelist_doc_gate::pending_doc_templates;
+mod changelist_verb_refusals;
 /// What `lock` and `close` ask before moving anything, since a hook-less
 /// commit never reaches the `changelist-seal` lint while it can still refuse.
 pub use changelist_seal::{active_round_findings, says_nothing};
+/// What a verb that renames changelists asks before it moves anything: the changelists that differ
+/// from `HEAD`, and the files the three design-round gates refuse in the phase the verb leads to.
+pub use changelist_verb_refusals::{GateRefusal, changelists_differing_from_head, gate_refusals};
 /// Test data for the recognisers of an agent identity, hidden from the documentation
 /// because a pack's own tests read it and no lint is promised anything by it.
 #[doc(hidden)]
@@ -70,6 +71,7 @@ mod export_count;
 mod file_size;
 pub mod fmt_only;
 mod forbidden_imports;
+pub mod lints_read_through_the_view;
 pub mod merge;
 mod merge_lines;
 #[cfg(test)]
@@ -90,8 +92,12 @@ mod no_self_define;
 mod no_todo;
 pub mod path_filter;
 pub mod round_id;
-pub mod lints_read_through_the_view;
-pub use lints_read_through_the_view::{Bypass, assert_lints_read_through_the_view, bypasses, bypasses_under};
+pub use lints_read_through_the_view::{
+    Bypass,
+    assert_lints_read_through_the_view,
+    bypasses,
+    bypasses_under,
+};
 mod registrable_completeness;
 mod repr_c_abi_safety;
 mod single_source;
@@ -118,6 +124,7 @@ pub use path_filter::{CrateFilters, PathFilter, PathFilters, glob_match, glob_ma
 pub mod allow;
 pub use allow::{allowed_at, honour_allows};
 pub use tool::{
+    ArgRoot,
     ArgSpec,
     NotALint,
     Outcome,
@@ -128,13 +135,11 @@ pub use tool::{
     contract_faults,
     duplicate_tool_names,
     maker_faults,
-    ArgRoot,
+    missing_required,
     resolve_writes,
     symlinked_writes,
-    missing_required,
     usage_line,
 };
-
 // Re-exported so a consumer whose `mock/lints/*.rs` compile into the
 // generated cdylib can name the grammar types. That cdylib depends on
 // this crate and on the declared packs, so without this there is no
@@ -150,7 +155,14 @@ pub use {tree_sitter, tree_sitter_rust};
 pub const PROC_MACRO_CRATES: &[&str] = &[];
 
 mod context;
-pub use context::{CrateInput, CrateSourceFile, LintContext, RepoContext, RepoInput, WorkspaceInput};
+pub use context::{
+    CrateInput,
+    CrateSourceFile,
+    LintContext,
+    RepoContext,
+    RepoInput,
+    WorkspaceInput,
+};
 pub mod reading;
 pub use reading::{Answer, Entry, Item, Listing, Reading, Trace, View};
 pub mod run;
@@ -2043,7 +2055,7 @@ mod pack_configuration_tests {
             invocation:  None,
             canon_paths: &[],
             open_panels: &[],
-            ref_files: &crate::src_layout::NO_REF_FILES,
+            ref_files:   &crate::src_layout::NO_REF_FILES,
             registry:    Box::leak(Box::new(Default::default())),
         }
     }
@@ -2121,7 +2133,8 @@ mod pack_configuration_tests {
             "configured: yes"
         );
         assert_eq!(
-            crate::testkit::check_repo(pack.repo_lints[0].as_ref(), empty_repo_context())[0].message,
+            crate::testkit::check_repo(pack.repo_lints[0].as_ref(), empty_repo_context())[0]
+                .message,
             "configured: yes"
         );
     }
@@ -2275,11 +2288,14 @@ mod repo_lint_tests {
             invocation:  None,
             canon_paths: &[],
             open_panels: &[],
-            ref_files: &crate::src_layout::NO_REF_FILES,
+            ref_files:   &crate::src_layout::NO_REF_FILES,
             registry:    &Default::default(),
         };
 
-        let pack = LintPack { repo_lints: vec![Box::new(AlwaysReports)], ..LintPack::default() };
+        let pack = LintPack {
+            repo_lints: vec![Box::new(AlwaysReports)],
+            ..LintPack::default()
+        };
         let errors = crate::testkit::run_repo(ctx, None, Some(&pack));
         let _ = std::fs::remove_dir_all(&tmp);
 
@@ -2389,10 +2405,13 @@ mod repo_lint_tests {
             invocation:  None,
             canon_paths: &[],
             open_panels: &[],
-            ref_files: &crate::src_layout::NO_REF_FILES,
+            ref_files:   &crate::src_layout::NO_REF_FILES,
             registry:    &Default::default(),
         };
-        let pack = LintPack { repo_lints: vec![lint], ..LintPack::default() };
+        let pack = LintPack {
+            repo_lints: vec![lint],
+            ..LintPack::default()
+        };
         let errors = crate::testkit::run_repo(ctx, cfg, Some(&pack));
         let _ = std::fs::remove_dir_all(&tmp);
         errors
@@ -2630,9 +2649,8 @@ mod declared_default_severity_tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use crate::testkit::LintFixture;
-
     use super::*;
+    use crate::testkit::LintFixture;
 
     /// A lint that always reports once, so whether it ran is observable.
     struct AlwaysFires(&'static str, Severity);
@@ -2677,13 +2695,24 @@ mod declared_default_severity_tests {
     }
 
     /// Every lint, built-in and the one crate lint given, over `fixture`.
-    fn run_with(fixture: &LintFixture, lint: Box<dyn CrateLint>, overrides: Option<&LintConfig>) -> Vec<LintError> {
-        let pack = LintPack { crate_lints: vec![lint], ..LintPack::default() };
+    fn run_with(
+        fixture: &LintFixture,
+        lint: Box<dyn CrateLint>,
+        overrides: Option<&LintConfig>,
+    ) -> Vec<LintError> {
+        let pack = LintPack {
+            crate_lints: vec![lint],
+            ..LintPack::default()
+        };
         crate::testkit::run(std::slice::from_ref(fixture), overrides, Some(&pack))
     }
 
     /// What one lint of the given name found over `fixture`, through the runner.
-    fn found_by(name: &str, fixture: &LintFixture, overrides: Option<&LintConfig>) -> Vec<LintError> {
+    fn found_by(
+        name: &str,
+        fixture: &LintFixture,
+        overrides: Option<&LintConfig>,
+    ) -> Vec<LintError> {
         crate::testkit::run(std::slice::from_ref(fixture), overrides, None)
             .into_iter()
             .filter(|e| e.lint_name == name)
@@ -2761,7 +2790,11 @@ mod declared_default_severity_tests {
             include: vec![],
             exclude: vec!["src/env.rs".into()],
         };
-        let found = found_by("no-todo", &crate_with_a_dirty_module(), Some(&filtered("no-todo", filter)));
+        let found = found_by(
+            "no-todo",
+            &crate_with_a_dirty_module(),
+            Some(&filtered("no-todo", filter)),
+        );
         assert!(
             found.is_empty(),
             "the only dirty file was excluded, got {found:?}"
@@ -2793,17 +2826,17 @@ mod declared_default_severity_tests {
         let seen = Arc::new(AtomicUsize::new(0));
         let fixture = crate_with_a_dirty_module();
         let _ = run_with(&fixture, Box::new(CountsSources(Arc::clone(&seen))), None);
-        assert_eq!(
-            seen.load(Ordering::SeqCst),
-            2,
-            "unfiltered control"
-        );
+        assert_eq!(seen.load(Ordering::SeqCst), 2, "unfiltered control");
 
         let filter = PathFilter {
             include: vec!["src/lib.rs".into()],
             exclude: vec![],
         };
-        let _ = run_with(&fixture, Box::new(CountsSources(Arc::clone(&seen))), Some(&filtered("counts-sources", filter)));
+        let _ = run_with(
+            &fixture,
+            Box::new(CountsSources(Arc::clone(&seen))),
+            Some(&filtered("counts-sources", filter)),
+        );
         assert_eq!(
             seen.load(Ordering::SeqCst),
             1,
@@ -2838,11 +2871,7 @@ mod declared_default_severity_tests {
                 .filter(|e| e.lint_name == "always-fires")
                 .count()
         };
-        assert_eq!(
-            fired(None),
-            1,
-            "control"
-        );
+        assert_eq!(fired(None), 1, "control");
 
         let filter = PathFilter {
             include: vec!["nothing/matches/this".into()],
@@ -3089,14 +3118,20 @@ mod declared_default_severity_tests {
                     .collect()
             }
         }
-        let pack = LintPack { workspace_lints: vec![Box::new(Across)], ..LintPack::default() };
+        let pack = LintPack {
+            workspace_lints: vec![Box::new(Across)],
+            ..LintPack::default()
+        };
         let kept = messages(crate::testkit::run(&[two_files()], None, Some(&pack)));
         assert_eq!(kept, ["other"]);
     }
 
     fn fired_across(lint: AlwaysFiresAcross, overrides: Option<&LintConfig>) -> usize {
         let name = lint.0;
-        let pack = LintPack { workspace_lints: vec![Box::new(lint)], ..LintPack::default() };
+        let pack = LintPack {
+            workspace_lints: vec![Box::new(lint)],
+            ..LintPack::default()
+        };
         crate::testkit::run(&[LintFixture::new("")], overrides, Some(&pack))
             .into_iter()
             .filter(|e| e.lint_name == name)

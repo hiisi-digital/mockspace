@@ -3,7 +3,7 @@
 **Date:** 2026-12-11
 **Doc changelist:** `202612110755-eomj_changelist.doc.lock.md`
 
-The doc changelist's parts 0 to 6 are built in this half in that order, each part its own commits, each green alone and pushed before the next begins. A section below is written when its part lands and says of the tree only what is true of it at that commit. Parts 0 to 4 have landed; parts 5 and 6 have not.
+The doc changelist's parts 0 to 6 are built in this half in that order, each part its own commits, each green alone and pushed before the next begins. A section below is written when its part lands and says of the tree only what is true of it at that commit. Parts 0 to 5 have landed; part 6 has not.
 
 ## Where the tests run
 
@@ -166,5 +166,30 @@ It does not reach the engine at all. `cargo mock test` runs the members of the `
 
 ### Not done
 
-- `close` still checks the phase at the command's entry and is not a method of the CLOSED mark, and `archive` takes no mark; the sentence of the verbs' topic that `close` is a method of `Closed` does not hold yet.
-- The check holds one refusal, as said above; part 5 puts the rest of what the topics give it into the check.
+- `close` still checks the phase at the command's entry and is not a method of the CLOSED mark, and `archive` takes no mark; the sentence of the verbs' topic that `close` is a method of `Closed` does not hold yet. The locked doc changelist gives it to no part, so it is left as it is.
+
+## Part 5: the refusals of every renaming verb
+
+`lock`, `unlock` and `deprecate` (and the retiring of a stub) now refuse before anything moves, naming each file once and saying what to do with it. The check of a tree holds what the topics give it, in place of the one refusal of part 4.
+
+### CHANGE: `lint-rules/src/changelist_required.rs`, `changelist_doc_gate.rs`, `changelist_lock.rs`
+
+- Each gate takes the phase as an argument: `changelist_required::refused_in`, `changelist_doc_gate::refused_in` and `changelist_lock::frozen_in` (which gives the doc templates and the source its locks freeze) are the files the gate refuses with the round in a phase, each with how it differs from `HEAD`. The lint of each asks its function with the phase the round is in and puts its message on each file, as it did; the verbs ask with the phase they lead to.
+- `pending_doc_templates` is private to the doc gate and no longer exported: `lock`'s own refusal over uncommitted templates is the doc gate's, asked with the phase `lock` leads to.
+
+### CHANGE: `lint-rules/src/changelist_verb_refusals.rs`, created; `lib.rs`
+
+- `changelists_differing_from_head`: the changelists of the round that differ from `HEAD`, staged, unstaged or untracked, read through the one reader of changed files the gates use. A text a transition left under two names differs, for the name it made is in no commit.
+- `gate_refusals`: the files the three gates refuse in a phase, each once under the first of `changelist-required`, `changelist-doc-gate` and `changelist-lock` that names it.
+
+### CHANGE: `src/design_round/phase.rs`, `src/entry/help.rs`
+
+- `CheckedTree::check` refuses, with one message naming every file, a changelist of the round that differs from `HEAD` and every file `gate_refusals` gives for the phase the verb leads to. For a changelist it says to commit it first. For source it says to commit it while the phase it is in takes it, or set it aside. For templates it says, where the verb leads to DRAFT or IMPL, that the lock ends the window they can be committed in, and otherwise that the edits of a design being withdrawn are not committed and are set aside or written again in the next doc window. `retire_stubs` asks for its own phase.
+- `lock`, `unlock` and `deprecate` in the command help say that they refuse, naming each file and moving nothing.
+
+### Tests of part 5
+
+- `src/design_round/tests/refusals.rs`: `a_renaming_verb_refuses_a_staged_source_file_the_phase_it_leads_to_refuses` (an unlock, a deprecate and a lock from IMPL, and a lock that leads to DRAFT), `a_deprecate_from_doc_refuses_an_uncommitted_template_and_says_to_set_it_aside`, `a_lock_refuses_a_changelist_edit_not_committed` (unstaged, staged and untracked, with the committed edit as the control), `a_renaming_verb_lets_through_what_the_gates_of_the_phase_it_leads_to_take`, `a_refusal_names_each_file_and_moves_nothing` and `a_text_left_under_two_names_is_refused_by_the_next_transition`.
+- In `src/design_round/tests/reopen.rs`, `an_unlock_over_uncommitted_source_moves_nothing_and_names_the_files`, `an_unlock_over_an_untracked_source_file_moves_nothing` and `a_transition_over_an_uncommitted_changelist_edit_moves_nothing` lose their `ignore` here and pass.
+- Shown failing under a mutant, then restored: the check returning nothing (the five refusal tests, the three tests of part 0, and the seal tests over a template), and the gates asked with TOPIC whatever the verb leads to (the test of what the gates of the phase let through).
+- A test of the seal changed: `a_src_lock_does_not_ask_about_templates` held that a src lock over an uncommitted template succeeds. The design asks the gates with the phase the verb leads to, and the doc gate refuses a template in CLOSED as it does in IMPL, so it is `a_src_lock_is_refused_over_a_template_the_doc_gate_refuses_in_closed` and holds the refusal and that nothing moves.
