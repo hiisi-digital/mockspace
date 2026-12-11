@@ -184,6 +184,7 @@ fn every_dispatched_subcommand_is_in_the_known_list() {
         "bench",
         "sketches",
         "test-units",
+        "registry-index",
     ] {
         assert!(
             super::known_subcommands().contains(&name),

@@ -468,6 +468,13 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
     // loaded: loading it generates the crate and asks cargo whether it is fresh, which is most of
     // the cost of a call and nothing these two read.
     match first_positional(&args) {
+        Some("registry-index") => {
+            let rest: Vec<String> = subcommand_args(&args, "registry-index")
+                .into_iter()
+                .map(str::to_string)
+                .collect();
+            return super::registry_index::run(&cfg, &rest);
+        },
         Some("sketches") => {
             let rest: Vec<String> = subcommand_args(&args, "sketches")
                 .into_iter()
