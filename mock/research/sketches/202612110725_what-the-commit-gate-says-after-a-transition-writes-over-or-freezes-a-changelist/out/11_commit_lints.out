@@ -1,0 +1,18 @@
+$ mock <sketch>/work/second-deprecate --lint-only --commit
+--- autofix: re-staged 1 file(s) after fixers ---
+--- cargo check skipped (lint-only mode) ---
+--- parsing crates ---
+--- running lints ---
+--- registry ---
+  generated 2 schema files
+  0 rows across 0 namespaces
+  warning: could not read <sketch>/work/second-deprecate/mock/mockspace.toml to check for unknown config keys: No such file or directory (os error 2)
+
+--- lint warnings (1) ---
+  [no-empty-crate] x:1: [warn] crate `x` has no type, trait, function, or macro definitions: populate it or remove it from the workspace
+
+--- lint errors (1) ---
+  [changelist-immutability] workspace:0: [error] changelist `202601010000-abcd_changelist.doc.deprecated.md` (staged) cannot be modified: it is deprecated and frozen forever.
+
+lint check failed: 1 violation(s)
+exit: 1
