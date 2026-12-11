@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-11
 **Outcome:** WORKS
-**Unblocks:** the doc changelist of round `202612110641-j5me`, which names each fault from these outputs
+**Unblocks:** the doc changelist of round `202612110755-eomj`, which names each fault from these outputs
 
 ## Hypothesis
 Read from the source at `3ae13e5b`: every deprecated name is `{id}_changelist.{kind}.deprecated.md` (`src/design_round/files.rs:42` to `:57`), and every rename is `fs::rename` with no look at the target (`files.rs:21` to `:39`), so a second deprecation of a kind replaces the first. `unlock` renames the active src changelist and then the locked one to the same name (`src/design_round/mod.rs:371` to `:398`). `changelist-required` refuses uncommitted and untracked source outside IMPL (`lint-rules/src/changelist_required.rs:66` to `:67`). Settled by running the engine built from that tree in scratch repositories.
@@ -17,7 +17,7 @@ Read from the source at `3ae13e5b`: every deprecated name is `{id}_changelist.{k
 
 ## The result
 At `3ae13e5b`:
-- A second `deprecate` and a second `unlock` in one round replace the earlier deprecated changelist of their kind, and the commit that would record it is refused by `changelist-immutability`.
+- A second `deprecate` and a second `unlock` in one round replace the earlier deprecated changelist of their kind, and the commit that would record it is refused by `changelist-immutability`. This sketch did not run that lint; `202612110725_what-the-commit-gate-says-after-a-transition-writes-over-or-freezes-a-changelist` does, in its `out/11_commit_lints.out`.
 - `unlock` in CLOSED with a stray loses the stray's text in the one call.
 - `unlock` over uncommitted source exits 0 into DOC. Every commit, the design correction's included, is then refused for that source, and the doc lock is refused until the correction is committed. No verb of the engine takes the source out or puts it back.
 

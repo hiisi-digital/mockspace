@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-11
 **Outcome:** WORKS
-**Unblocks:** the evidence for the gate after an overwrite, the fifth overwrite, and the refusal over uncommitted changelist edits in round `202612110641-j5me`
+**Unblocks:** the evidence for the gate after an overwrite, the fifth overwrite, and the refusal over uncommitted changelist edits in round `202612110755-eomj`
 
 ## Hypothesis
 - After a second deprecation, the staged overwrite is refused by `changelist-immutability`, which sketch `202612110637_what-a-second-deprecation-and-an-unlock-leave-in-a-round` did not run.

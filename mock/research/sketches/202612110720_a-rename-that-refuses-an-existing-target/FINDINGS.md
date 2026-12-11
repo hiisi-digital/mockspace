@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-11
 **Outcome:** WORKS
-**Unblocks:** the no-replace rename of round `202612110641-j5me`, its Linux call and its fallback
+**Unblocks:** the no-replace rename of round `202612110755-eomj`, its Linux call and its fallback
 
 ## Hypothesis
 `std::fs::rename` replaces an existing target on Linux. `renameat2` with `RENAME_NOREPLACE` refuses one in a single call. A hard link to the new name refuses one too, and a removal after it completes the move. A process stopped between the link and the removal leaves the text under both names and loses none.

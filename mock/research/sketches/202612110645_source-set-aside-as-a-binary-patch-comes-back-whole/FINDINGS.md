@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-11
 **Outcome:** WORKS
-**Unblocks:** the parking of a round's uncommitted source in round `202612110641-j5me` (`--park` and `cargo mock unpark`)
+**Unblocks:** the parking of a round's uncommitted source weighed in round `202612110755-eomj` (`--park` and `cargo mock unpark`), which that round withdrew
 
 ## Hypothesis
 Git alone can hold a round's uncommitted source as one file of the round:
