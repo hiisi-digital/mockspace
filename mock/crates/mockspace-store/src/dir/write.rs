@@ -371,12 +371,14 @@ pub(super) fn apply_with(
                 file,
             } => {
                 match seam.remove_file(file) {
-                    Ok(()) => {},
-                    Err(e) if e.kind() == io::ErrorKind::NotFound => {},
+                    Ok(()) => {
+                        removed.push(file);
+                        Some(path)
+                    },
+                    // already gone: the edit changed nothing there
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => None,
                     Err(e) => return fail_at("removing", file, e, &plan, changed),
                 }
-                removed.push(file);
-                Some(path)
             },
             Step::Rmdir(dir) => {
                 if let Err(e) = seam.remove_dir(dir) {

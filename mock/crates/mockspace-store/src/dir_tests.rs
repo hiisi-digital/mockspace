@@ -525,6 +525,9 @@ fn a_failed_staging_makes_no_directory() {
 #[path = "dir_tests_cases.rs"]
 mod cases;
 
+#[path = "dir_tests_gone.rs"]
+mod gone;
+
 fn read(root: &Path, path: &str) -> Option<Vec<u8>> {
     std::fs::read(root.join(path)).ok()
 }
