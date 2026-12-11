@@ -200,8 +200,9 @@ fn check_changelist_edit(cl: &ParsedChangelist, phase: Phase) -> Option<String> 
 ///
 /// Uses `git diff --name-status` to distinguish:
 /// - `A` (added): skip; first appearance of the file
-/// - `M` (modified), `R*` (renamed), `D` (deleted): include; an edit
-///   to an existing CL file
+/// - `M` (modified), `R*` (renamed): include; an edit to an existing CL file
+/// - `D` (deleted): collected like the others, but the lint looks up only the changelists still
+///   in the directory, so a deletion is never matched and is not refused
 fn get_modified_in_design_rounds(view: &crate::View<'_>, workspace_root: &Path) -> Vec<Modified> {
     let mut files: Vec<Modified> = Vec::new();
 
@@ -355,3 +356,7 @@ fn add_unique(list: &mut Vec<Modified>, file: &str, change: Change) {
 #[cfg(test)]
 #[path = "changelist_immutability_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "changelist_immutability_deletion_tests.rs"]
+mod deletion_tests;
