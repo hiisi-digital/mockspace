@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use crate::commit_reader::CommitReader;
 use crate::edit::Edit;
 use crate::error::StoreError;
+use crate::mode::Asked;
 use crate::ref_store::RefStore;
 use crate::store::Freshness;
 
@@ -65,11 +66,22 @@ impl RefStore {
     /// instance never follows a rewrite, and this does not move it. `None` where the remote has
     /// no such ref.
     pub fn fetch_for_reading(&self) -> Result<Option<String>, StoreError> {
-        let side = format!("refs/mock-read/{}", self.pair.local().trim_start_matches("refs/"));
+        let side = format!(
+            "refs/mock-read/{}",
+            self.pair.local().trim_start_matches("refs/")
+        );
         let spec = format!("+{}:{side}", self.pair.remote());
-        let out = self.git.run(&["fetch", "-q", self.remote.as_str(), spec.as_str()], &[], None)?;
+        let out = self.git.run(
+            &["fetch", "-q", self.remote.as_str(), spec.as_str()],
+            &[],
+            None,
+        )?;
         if out.ok() {
-            return Ok(Some(self.git.must(&["rev-parse", "--verify", &side], &[], None)?.text()));
+            return Ok(Some(
+                self.git
+                    .must(&["rev-parse", "--verify", &side], &[], None)?
+                    .text(),
+            ));
         }
         match self.remote_holds_ref() {
             Ok(false) => Ok(None),
@@ -216,11 +228,20 @@ impl RefStore {
         if let Some(tip) = tip {
             self.git.must(&["read-tree", tip], &env, None)?;
         }
-        let puts: Vec<(&str, &[u8])> = edit.entries().filter_map(|(p, b)| b.map(|b| (p, b))).collect();
+        let puts: Vec<(&str, &[u8])> = edit
+            .entries()
+            .filter_map(|(p, b)| b.map(|b| (p, b)))
+            .collect();
+        let tip_exec = self.exec_in_index(edit, &puts, &env)?;
         let blobs = self.write_blobs(&git_dir, &puts, &env)?;
         let mut lines = String::new();
         for ((path, _), blob) in puts.iter().zip(&blobs) {
-            let mode = crate::ids::Mode::of(edit.is_exec(path)).git();
+            let exec = match edit.asked(path) {
+                Asked::Plain => false,
+                Asked::Executable => true,
+                Asked::Kept => tip_exec.contains(*path),
+            };
+            let mode = crate::ids::Mode::of(exec).git();
             lines.push_str(&format!("{mode} {blob}\t{path}\0"));
         }
         for (path, bytes) in edit.entries() {
@@ -271,12 +292,42 @@ impl RefStore {
         Ok(Some(self.git.must(&args, &ident, None)?.text()))
     }
 
+    /// The paths of `puts` that ask for the mode of the file they replace and are executable in the
+    /// tree the index in `env` holds, which is the tip a commit is built on. None where no put asks.
+    fn exec_in_index(
+        &self,
+        edit: &Edit,
+        puts: &[(&str, &[u8])],
+        env: &[(&str, &str)],
+    ) -> Result<std::collections::HashSet<String>, StoreError> {
+        let mut executable = std::collections::HashSet::new();
+        if !puts.iter().any(|(path, _)| edit.asked(path) == Asked::Kept) {
+            return Ok(executable);
+        }
+        let listing = self.git.must(&["ls-files", "-s", "-z"], env, None)?;
+        // `<mode> SP <object> SP <stage> TAB <path>`, NUL-terminated
+        for entry in listing.stdout.split(|b| *b == 0).filter(|e| !e.is_empty()) {
+            let text = String::from_utf8_lossy(entry);
+            if let Some((meta, path)) = text.split_once('\t') {
+                if meta.starts_with("100755 ") {
+                    executable.insert(path.to_owned());
+                }
+            }
+        }
+        Ok(executable)
+    }
+
     /// Writes each of `puts` as a blob and gives their ids in order, in one git process for all
     /// of them: the bytes go to files of a directory in `git_dir` that is removed after, and git
     /// hashes those with no filter, so each blob holds the bytes exactly as `--stdin` would. `env`
     /// names the commit's own index, which the call does not read, so it is told apart from a
     /// copy's blob write.
-    fn write_blobs(&self, git_dir: &str, puts: &[(&str, &[u8])], env: &[(&str, &str)]) -> Result<Vec<String>, StoreError> {
+    fn write_blobs(
+        &self,
+        git_dir: &str,
+        puts: &[(&str, &[u8])],
+        env: &[(&str, &str)],
+    ) -> Result<Vec<String>, StoreError> {
         if puts.is_empty() {
             return Ok(Vec::new());
         }
@@ -300,7 +351,11 @@ impl RefStore {
             input.push_str(&file.display().to_string());
             input.push('\n');
         }
-        let out = self.git.must(&["hash-object", "-w", "--no-filters", "--stdin-paths"], env, Some(input.as_bytes()))?;
+        let out = self.git.must(
+            &["hash-object", "-w", "--no-filters", "--stdin-paths"],
+            env,
+            Some(input.as_bytes()),
+        )?;
         let blobs: Vec<String> = out.text().lines().map(str::to_owned).collect();
         if blobs.len() != puts.len() {
             return Err(StoreError::Git {
@@ -311,7 +366,6 @@ impl RefStore {
         Ok(blobs)
     }
 }
-
 
 /// Makes a directory of its own in `git_dir` for the bytes of one blob write, named by the first
 /// number no other is: making a directory fails where one is there, so two writers, in one process

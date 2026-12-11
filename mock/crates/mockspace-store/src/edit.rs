@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::error::StoreError;
+use crate::mode::Asked;
 use crate::path::validate_path;
 
 /// What a guarded entry says of the file at its path: it holds exactly these bytes, or it is
@@ -25,12 +26,12 @@ pub enum Drift {
     Appeared,
 }
 
-/// One path of an edit: the bytes to put or `None` to remove, whether a put is executable, and
-/// the guard where the entry has one.
+/// One path of an edit: the bytes to put or `None` to remove, the mode a put asks for, and the
+/// guard where the entry has one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Entry {
     bytes: Option<Vec<u8>>,
-    exec:  bool,
+    asked: Asked,
     guard: Option<Guard>,
 }
 
@@ -66,7 +67,7 @@ impl Edit {
     pub fn put(self, path: impl Into<String>, bytes: impl Into<Vec<u8>>) -> Self {
         self.entry(path.into(), Entry {
             bytes: Some(bytes.into()),
-            exec:  false,
+            asked: Asked::Plain,
             guard: None,
         })
     }
@@ -75,13 +76,14 @@ impl Edit {
     pub fn put_exec(self, path: impl Into<String>, bytes: impl Into<Vec<u8>>) -> Self {
         self.entry(path.into(), Entry {
             bytes: Some(bytes.into()),
-            exec:  true,
+            asked: Asked::Executable,
             guard: None,
         })
     }
 
     /// Put `to` at `path`, where the file holds exactly `from`: the write is refused, naming the
-    /// path, where it holds other bytes or is gone.
+    /// path, where it holds other bytes or is gone. The file keeps the mode it has on the state
+    /// the edit is written on.
     pub fn replace(
         self,
         path: impl Into<String>,
@@ -90,7 +92,7 @@ impl Edit {
     ) -> Self {
         self.entry(path.into(), Entry {
             bytes: Some(to.into()),
-            exec:  false,
+            asked: Asked::Kept,
             guard: Some(Guard::Holds(from.into())),
         })
     }
@@ -100,7 +102,7 @@ impl Edit {
     pub fn create(self, path: impl Into<String>, bytes: impl Into<Vec<u8>>) -> Self {
         self.entry(path.into(), Entry {
             bytes: Some(bytes.into()),
-            exec:  false,
+            asked: Asked::Plain,
             guard: Some(Guard::Absent),
         })
     }
@@ -109,7 +111,7 @@ impl Edit {
     pub fn remove_holding(self, path: impl Into<String>, from: impl Into<Vec<u8>>) -> Self {
         self.entry(path.into(), Entry {
             bytes: None,
-            exec:  false,
+            asked: Asked::Plain,
             guard: Some(Guard::Holds(from.into())),
         })
     }
@@ -121,14 +123,19 @@ impl Edit {
 
     /// Whether the put at `path` is executable.
     pub fn is_exec(&self, path: &str) -> bool {
-        self.files.get(path).is_some_and(|e| e.exec)
+        self.asked(path) == Asked::Executable
+    }
+
+    /// The mode the entry at `path` asks for, plain for a path that is no entry.
+    pub(crate) fn asked(&self, path: &str) -> Asked {
+        self.files.get(path).map_or(Asked::Plain, |e| e.asked)
     }
 
     /// Remove the file at `path`. Removing a file that is not there is not an error.
     pub fn remove(self, path: impl Into<String>) -> Self {
         self.entry(path.into(), Entry {
             bytes: None,
-            exec:  false,
+            asked: Asked::Plain,
             guard: None,
         })
     }

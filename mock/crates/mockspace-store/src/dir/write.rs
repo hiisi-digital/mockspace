@@ -15,7 +15,7 @@ use super::seam::Seam;
 use super::{DirStore, TMP_COUNTER, TMP_PREFIX, io_err, prune_empty_dirs, through_links};
 use crate::edit::Edit;
 use crate::error::StoreError;
-use crate::mode::with_exec_bit;
+use crate::mode::Asked;
 
 /// One step of the renames, in the order they are made.
 enum Step {
@@ -40,7 +40,7 @@ struct Staged<'a> {
     name:   PathBuf,
     target: PathBuf,
     bytes:  &'a [u8],
-    exec:   bool,
+    asked:  Asked,
     /// The bits of the file it replaces, none for a new file.
     base:   Option<u32>,
 }
@@ -126,7 +126,7 @@ fn plan<'a>(store: &DirStore, edit: &'a Edit) -> Result<Plan<'a>, StoreError> {
     let mut made: BTreeSet<PathBuf> = BTreeSet::new();
     for (path, bytes) in edit.entries() {
         let Some(bytes) = bytes else { continue };
-        let exec = edit.is_exec(path);
+        let asked = edit.asked(path);
         let land = through_links(&store.file(path));
         let base = fs::symlink_metadata(&land)
             .ok()
@@ -149,7 +149,7 @@ fn plan<'a>(store: &DirStore, edit: &'a Edit) -> Result<Plan<'a>, StoreError> {
             Err(e) => return Err(io_err(format!("reading `{}`", land.display()))(e)),
         };
         if let Some(bits) = base {
-            if with_exec_bit(bits, exec) == bits && holds.as_deref() == Some(bytes) {
+            if asked.bits(bits) == bits && holds.as_deref() == Some(bytes) {
                 continue;
             }
         }
@@ -195,7 +195,7 @@ fn plan<'a>(store: &DirStore, edit: &'a Edit) -> Result<Plan<'a>, StoreError> {
             )),
             target: land,
             bytes,
-            exec,
+            asked,
             base,
         });
         steps.push(Step::In {
@@ -270,7 +270,7 @@ pub(super) fn apply_with(
     }
     keep_copies(&plan)?;
     for staged in &plan.staged {
-        if let Err(e) = seam.stage(&staged.name, staged.bytes, staged.base, staged.exec) {
+        if let Err(e) = seam.stage(&staged.name, staged.bytes, staged.base, staged.asked) {
             drop_staged(&plan);
             return Err(failed("staging", &staged.name, e, Vec::new()));
         }

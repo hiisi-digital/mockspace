@@ -12,7 +12,6 @@ use mockspace_store::{
     DirStore,
     Drift,
     Edit,
-    Reader,
     Reapply,
     RefPair,
     RefStore,

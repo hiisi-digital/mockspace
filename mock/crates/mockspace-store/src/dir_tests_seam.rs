@@ -10,6 +10,7 @@ use super::seam::{Fs, Seam};
 use super::write::apply_with;
 use crate::edit::Edit;
 use crate::error::StoreError;
+use crate::mode::Asked;
 
 /// What a test makes a step do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,9 +61,9 @@ impl At {
 }
 
 impl Seam for At {
-    fn stage(&self, at: &Path, bytes: &[u8], base: Option<u32>, exec: bool) -> io::Result<()> {
+    fn stage(&self, at: &Path, bytes: &[u8], base: Option<u32>, asked: Asked) -> io::Result<()> {
         self.step("stage")?;
-        Fs.stage(at, bytes, base, exec)
+        Fs.stage(at, bytes, base, asked)
     }
 
     fn remove_file(&self, at: &Path) -> io::Result<()> {

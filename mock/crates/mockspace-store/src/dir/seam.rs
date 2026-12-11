@@ -8,13 +8,14 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::{fs, io};
 
-use crate::mode::with_exec_bit;
+use crate::mode::Asked;
 
 /// The steps of the write, each one call.
 pub(super) trait Seam {
-    /// Writes `bytes` at `at`, a name in flight, in the mode the one rule gives from `base`, the
-    /// bits of the file it will replace, or from the bits a new file gets where there is none.
-    fn stage(&self, at: &Path, bytes: &[u8], base: Option<u32>, exec: bool) -> io::Result<()>;
+    /// Writes `bytes` at `at`, a name in flight, in the mode `asked` gives from `base`, the bits of
+    /// the file it will replace, or from the bits a new file gets where there is none. A new file
+    /// that asks for the mode of the file it replaces is plain.
+    fn stage(&self, at: &Path, bytes: &[u8], base: Option<u32>, asked: Asked) -> io::Result<()>;
 
     /// Removes a file or a link.
     fn remove_file(&self, at: &Path) -> io::Result<()>;
@@ -33,13 +34,16 @@ pub(super) trait Seam {
 pub(super) struct Fs;
 
 impl Seam for Fs {
-    fn stage(&self, at: &Path, bytes: &[u8], base: Option<u32>, exec: bool) -> io::Result<()> {
+    fn stage(&self, at: &Path, bytes: &[u8], base: Option<u32>, asked: Asked) -> io::Result<()> {
         fs::write(at, bytes)?;
-        let base = match base {
-            Some(bits) => bits,
-            None => fs::metadata(at)?.permissions().mode() & 0o7777,
+        let (held, asked) = match base {
+            Some(bits) => (bits, asked),
+            None => {
+                let new = fs::metadata(at)?.permissions().mode() & 0o7777;
+                (new, if asked == Asked::Kept { Asked::Plain } else { asked })
+            },
         };
-        fs::set_permissions(at, fs::Permissions::from_mode(with_exec_bit(base, exec)))
+        fs::set_permissions(at, fs::Permissions::from_mode(asked.bits(held)))
     }
 
     fn remove_file(&self, at: &Path) -> io::Result<()> {
