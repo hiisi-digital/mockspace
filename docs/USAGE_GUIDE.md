@@ -48,8 +48,9 @@ Everything outside `mock/` is yours. Mockspace owns:
     ├── design_rounds/                        [authored: round state machine]
     │   ├── <round-id>_topic.<name>.md
     │   ├── <round-id>_research.<name>.md
-    │   ├── <round-id>_changelist.doc[.lock|.deprecated].md
-    │   ├── <round-id>_changelist.src[.lock|.deprecated].md
+    │   ├── <round-id>_changelist.doc[.lock|.deprecated[.<n>]].md
+    │   ├── <round-id>_changelist.src[.lock|.deprecated[.<n>]].md
+    │   ├── <round-id>_parked.<n>[.taken|.dropped].patch
     │   └── <archived-round>/                 [after `cargo mock close`]
     ├── research/                             [optional: round-independent material]
     ├── agent/                                [optional: agent template files]
@@ -84,11 +85,16 @@ Every round walks five phases. Each phase is detected from the presence and stat
 | `IMPL`      | `*_changelist.doc.lock.md` and `*_changelist.src.md` both exist |
 | `CLOSED`    | `*_changelist.doc.lock.md` and `*_changelist.src.lock.md`       |
 
+Deprecated changelists and parked patches do not count towards the phase.
+
 Filenames start with the round id:
 
 ```
-<id>_{topic|research|changelist}.{name|doc|src}[.lock|.deprecated].md
+<id>_{topic|research|changelist}.{name|doc|src}[.lock|.deprecated[.<n>]].md
+<id>_parked.<n>[.taken|.dropped].patch
 ```
+
+The first deprecated changelist of a kind in a round has no number, and the n-th, from the second on, carries `n`: `.deprecated.md`, then `.deprecated.2.md`. A parked patch holds source the round had not committed when its design was reopened, and is numbered from 1 (see "Reopening a round" below).
 
 An id is `YYYYMMDDHHMM-tttt`, the minute and a four character tag (a lowercase letter, then letters or digits). `cargo mock round-id` prints a fresh one and is how a round is opened: the tag is drawn from the branch, host and time, and the id is checked against the working tree, the `round/*` tags and `origin/dev` and `origin/main`, so two sessions that open a round in the same minute on separate branches do not meet in a collision when both close. A bare `YYYYMMDDHHMM` from an older round is still an id; the minute stays first, so ids sort by time across old and new. Two closed rounds that still share one id fail the merge of their `.meta` with `round id collision`, and `cargo mock rename-round <id>` renames one side (directory, files, the `round:` field, the local tags) on its own branch before the merge is tried again. An abandoned round keeps `-abandoned` through the rename and loses its `-N` count. A round already on `origin/dev` or `origin/main` exactly as it is committed has landed and is not renamed.
 
@@ -96,10 +102,11 @@ Transitions are subcommands, not manual renames:
 
 | Command                   | Effect                                                            | Valid phases            |
 |---------------------------|-------------------------------------------------------------------|-------------------------|
-| `cargo mock lock`         | Lock the active changelist (`DOC -> DRAFT`, `IMPL -> CLOSED`)     | `DOC`, `IMPL`           |
-| `cargo mock unlock`       | Deprecate src CL and unlock doc CL (destructive; source unchanged); prints the comparison the replacement owes the `deprecation-comparison` lint | `DRAFT`, `IMPL`, `CLOSED` |
-| `cargo mock deprecate`    | Deprecate the active CL; in `IMPL` also unlocks doc CL; a stub changelist (bare title) beside a locked one of its kind is retired instead, in any phase; otherwise prints the comparison the replacement owes the `deprecation-comparison` lint: the `## Comparison to deprecated changelist` section with a `###` subheader for each `##` header, and the names it must mention | `DOC`, `IMPL`, or any with a stub |
-| `cargo mock close`        | Archive the round into a `<round-id>/` subdir with `.meta` + `.history`; takes the changelists, the files carrying the id of one, the files one names, any flat file given as `--take <file>`, and lists the flat files it leaves; `--take` with no round open files the named flat topics under the newest closed round, and refuses a name no round id leads and a topic stamped after the minute the round closed | `CLOSED`, or `--take` with no round open |
+| `cargo mock lock`         | Lock the active changelist (`DOC -> DRAFT`, or `DOC -> IMPL` where a src CL is already active; `IMPL -> CLOSED`) | `DOC`, `IMPL`           |
+| `cargo mock unlock`       | Reopen the locked design: unlock the doc CL (`-> DOC`). In `DRAFT` nothing is deprecated; in `IMPL` the src CL stays active and nothing is owed; in `CLOSED` the src lock is deprecated under the next number and the comparison its replacement owes the `deprecation-comparison` lint is printed. Refuses over uncommitted source unless `--park` | `DRAFT`, `IMPL`, `CLOSED` |
+| `cargo mock deprecate`    | Withdraw the active CL of the open window only (`DOC -> TOPIC`, `IMPL -> DRAFT` with the doc CL still locked), under the next number; a stub changelist (bare title) beside a locked one of its kind is retired instead, in any phase; otherwise prints the comparison the replacement owes the `deprecation-comparison` lint: the `## Comparison to deprecated changelist` section with a `###` subheader for each `##` header, and the names it must mention. Where it changes the phase it refuses over uncommitted source unless `--park` | `DOC`, `IMPL`, or any with a stub |
+| `cargo mock unpark`       | Put back the newest parked source of the round; `--drop <n>` sets parked patch `n` aside for good, its text kept in the round | `IMPL`; `--drop` any |
+| `cargo mock close`        | Archive the round into a `<round-id>/` subdir with `.meta` + `.history`; takes the changelists, the files carrying the id of one, the files one names, any flat file given as `--take <file>`, and lists the flat files it leaves; refuses while a parked patch is neither taken nor dropped; `--take` with no round open files the named flat topics under the newest closed round, and refuses a name no round id leads and a topic stamped after the minute the round closed | `CLOSED`, or `--take` with no round open |
 | `cargo mock archive`      | Archive an abandoned round into a `<round-id>-abandoned/` subdir; with changelists it takes what `close` takes (without `--take`) and is named by their id, and in the TOPIC phase, with none, it takes every flat file and is named by the earliest | any                     |
 | `cargo mock migrate <name>` | Make one named change of the repo's shape (see below)          | any                     |
 | `cargo mock round-id`     | Print a fresh round id, `YYYYMMDDHHMM-tttt`                       | any                     |
@@ -110,6 +117,28 @@ All transition subcommands accept `--auto-commit`, which commits only the rename
 **That commit is written with git plumbing, so no hook runs and it is not signed.** `commit-tree` plus `update-ref` is what builds it, which means `core.hooksPath`, `pre-commit`, `commit-msg` and `commit.gpgsign` are all bypassed. If a repository relies on any of those, do the commit by hand: without the flag the subcommand prints the exact command to run.
 
 The "## Comparison to deprecated changelist" section of the active CL plus `BACKLOG.md.tmpl` together are the repository's memory of decisions not yet implemented.
+
+### Reopening a round
+
+A round can be reopened as often as it needs, and it keeps everything it set aside.
+
+Every changelist a round deprecates keeps a name of its own. The first deprecated changelist of a kind is `<id>_changelist.<kind>.deprecated.md` and the n-th, from the second on, `<id>_changelist.<kind>.deprecated.<n>.md`, where `n` is one past the highest number of that kind among the round's changelists, whatever their ids. `deprecated.1` is not a name, so the first has one spelling only. The deprecated changelists of a kind are read in the order of their numbers, and two with the same number, which only a round renamed by hand has, in the order of their ids.
+
+No transition writes over a file. A transition plans every rename it makes, checks that no target exists and no two renames share one, and moves nothing at all when the check fails, naming the file in the way. Each rename also refuses a target that has appeared since the check, rather than replacing it.
+
+A changelist that replaces a deprecated one owes its comparison to the newest deprecated changelist of its kind, the one with the highest number, and to no other: each earlier one was answered by the changelist that replaced it, and that answer is kept with it. The live changelist of a kind is its active one, or its locked one where it has none active.
+
+The two verbs that go back do one thing each. `deprecate` withdraws the plan of the open window: in `DOC` the doc changelist, back to `TOPIC`; in `IMPL` the src changelist, back to `DRAFT` with the design still locked, and a new src changelist opens `IMPL` again. `unlock` reopens the design: the doc changelist is unlocked in every phase it runs from, and nothing else changes in `DRAFT`. In `IMPL` the src changelist stays active, so a correction of the design made from the source window deprecates nothing and owes no comparison: `unlock`, correct the design, `lock`, and the round is back in `IMPL` with its own src changelist, which is revised there if the correction touches what it claims. In `CLOSED` the src lock claims the source matches a design that is now open again, so it is deprecated under the next number and the src changelist that replaces it owes it a comparison. A src lock is never unlocked; it is only deprecated.
+
+A design reopened from the source window may find source in the tree that the round has not committed: tracked files changed, staged or not, and files git does not track and does not ignore, under the source directories, which is what the source gate refuses outside `IMPL`. Files git has ignored are never read and never touched. `unlock`, and `deprecate` where it changes the phase, refuse while there is any, before anything is renamed, and name each file. There are two ways on: commit it, where the gate takes it, or run the verb again with `--park`. Committed source is not touched: the gates judge changes from `HEAD`, so it holds no later commit up, and what becomes of it is the next `IMPL`'s work.
+
+`--park` writes the uncommitted source as one binary patch into the round, `<id>_parked.<n>.patch`, numbered from 1. It holds the edits, the new files, their modes and binary files alike, and it is made through a temporary index, so whatever was staged stays staged. The verb then checks that the patch applies in reverse to the tree and applies it in reverse, which takes the edits back out and removes the new files. A patch that does not apply in reverse is refused, the patch file is removed, and nothing moves. Only then are the changelists renamed, and the tree is what the next phase's gates take, so the design correction commits and the doc changelist locks. With `--auto-commit` the patch is part of the transition's commit.
+
+`cargo mock unpark`, in `IMPL`, puts back the newest parked patch that is neither taken nor dropped. Where it applies as it is, the tree comes back as it was: edits unstaged, new files untracked, modes kept. Where a line it changes has moved since, as a merge from the trunk can move it, it is applied as a three-way merge: the files come back staged and a line both sides changed holds both, marked `ours` and `theirs`, and the command names each such file. Nothing picks a side. The patch is then renamed `<id>_parked.<n>.taken.patch`. `cargo mock unpark --drop <n>`, in any phase, renames patch `n` to `<id>_parked.<n>.dropped.patch` instead. Either way its text stays in the round, and a parked patch of any status is frozen as a deprecated changelist is.
+
+`close` refuses while the round holds a parked patch that is neither taken nor dropped, and says to `unpark` it or drop it. `close` and `archive` take every deprecated changelist and every parked patch with the round, since each carries the round's id; `archive` says when it takes a patch that was never taken back.
+
+A round opened under the earlier names reads as it stands, with no step to run: its one deprecated changelist of a kind has the unnumbered name, which is the first. A round that gave each replacement an id of its own, so that it holds several unnumbered deprecated changelists of a kind, reads them as the first, in the order of their ids, and its next deprecation is the second. A clone on an earlier engine reads the numbered names and the parked patches as other files of the round: its phase is the same and its `close` takes them by the round's id, but it does not guard them against edits until it runs this engine.
 
 ### Merging inside a round
 
