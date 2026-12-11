@@ -530,7 +530,20 @@ impl Round<Doc> {
         _tree: &CheckedTree<Draft>,
     ) -> Result<Landed, String> {
         self.is_the_round_of(&none.round)?;
+        self.holds_none()?;
         self.lock_doc(Phase::SrcPlan)
+    }
+
+    /// Whether no src changelist is beside the doc changelist, as the plan that kept none says.
+    fn holds_none(&self) -> Result<(), String> {
+        let Some(found) = the_one(&self.dir, ClKind::Src, ClStatus::Active) else {
+            return Ok(());
+        };
+        Err(format!(
+            "a plan that kept no src changelist was given, but {} now stands beside the doc changelist in {}\n  nothing is moved; read the round again and use the plan it gives",
+            found.name().file_name(),
+            self.dir.display()
+        ))
     }
 
     /// Whether the changelist a plan kept is still beside the doc changelist.
@@ -556,7 +569,8 @@ impl Round<Doc> {
 
     /// Withdraw the open doc changelist, and the src changelist `unlock` kept beside it where the
     /// plan names one, since that plan rests on the design withdrawn. The plan is the round's own
-    /// and is not looked for again.
+    /// and is not looked for again; where the directory no longer agrees with a plan of none, the
+    /// verb refuses before anything moves.
     pub fn deprecate(self, plan: DocPlan, _tree: &CheckedTree<Topic>) -> Result<Landed, String> {
         let kept = match plan {
             DocPlan::Kept(plan) => {
@@ -565,6 +579,7 @@ impl Round<Doc> {
             },
             DocPlan::None(none) => {
                 self.is_the_round_of(&none.round)?;
+                self.holds_none()?;
                 None
             },
         };

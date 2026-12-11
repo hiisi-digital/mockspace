@@ -132,26 +132,64 @@ fn a_plan_found_in_one_round_is_refused_by_the_verbs_of_another() {
     }
 }
 
-/// The plan a `deprecate` is given is the plan it uses: a round whose plan found no src changelist
-/// withdraws the doc changelist alone, though one has been written since, and does not look again.
+/// The plan a `deprecate` is given is the plan it uses and does not look again: where the directory
+/// agrees with a plan of none, the doc changelist alone is withdrawn; where a src changelist has
+/// been written since, the verb refuses and moves nothing.
 #[test]
 fn a_deprecate_in_doc_uses_the_plan_it_was_given_and_does_not_look_again() {
+    // The control: the directory agrees with the plan of none.
+    let agreeing = bare_doc();
+    let plan = doc_round(&agreeing).plan();
+    assert!(matches!(plan, DocPlan::None(_)));
+    let tree = CheckedTree::<Topic>::check(&agreeing.cfg(), Act::Deprecate, Phase::Doc).unwrap();
+    let landed = doc_round(&agreeing).deprecate(plan, &tree).unwrap();
+    assert_eq!(landed.steps.len(), 1, "the doc changelist alone");
+    let files = agreeing.files();
+    assert!(files.contains_key(DOC_DEP), "{files:?}");
+    assert!(!files.contains_key(SRC_DEP), "{files:?}");
+
+    // A src changelist written since the plan found none.
     let scratch = bare_doc();
     let plan = doc_round(&scratch).plan();
     assert!(matches!(plan, DocPlan::None(_)));
     scratch.put(&format!("design_rounds/{SRC}"), SRC_TEXT);
     scratch.commit("chore: a src changelist");
-
     let tree = CheckedTree::<Topic>::check(&scratch.cfg(), Act::Deprecate, Phase::Doc).unwrap();
-    let landed = doc_round(&scratch).deprecate(plan, &tree).unwrap();
-    assert_eq!(landed.steps.len(), 1, "the doc changelist alone");
-    let files = scratch.files();
-    assert!(files.contains_key(DOC_DEP), "{files:?}");
-    assert!(
-        files.contains_key(SRC),
-        "the src changelist stays active: {files:?}"
-    );
-    assert!(!files.contains_key(SRC_DEP), "{files:?}");
+    let before = scratch.files();
+    let said = doc_round(&scratch).deprecate(plan, &tree).unwrap_err();
+    assert!(said.contains(SRC), "what was found: {said}");
+    assert!(said.contains("read the round again"), "what to do: {said}");
+    assert_eq!(scratch.files(), before, "nothing moved");
+}
+
+/// A `lock` given a plan that kept none is refused, and moves nothing, where a src changelist has
+/// been written beside the doc changelist since; where the directory agrees, it locks.
+#[test]
+fn a_lock_without_a_plan_is_refused_where_a_src_changelist_stands_beside_the_doc_changelist() {
+    let agreeing = bare_doc();
+    let none = match doc_round(&agreeing).plan() {
+        DocPlan::None(none) => none,
+        DocPlan::Kept(_) => panic!("no src changelist is kept"),
+    };
+    let tree = CheckedTree::<Draft>::check(&agreeing.cfg(), Act::Lock, Phase::Doc).unwrap();
+    let landed = doc_round(&agreeing).lock_without_plan(none, &tree);
+    assert!(landed.is_ok(), "the directory agrees with the plan: {landed:?}");
+
+    let scratch = bare_doc();
+    let none = match doc_round(&scratch).plan() {
+        DocPlan::None(none) => none,
+        DocPlan::Kept(_) => panic!("no src changelist is kept"),
+    };
+    scratch.put(&format!("design_rounds/{SRC}"), SRC_TEXT);
+    scratch.commit("chore: a src changelist");
+    let tree = CheckedTree::<Draft>::check(&scratch.cfg(), Act::Lock, Phase::Doc).unwrap();
+    let before = scratch.files();
+    let said = doc_round(&scratch)
+        .lock_without_plan(none, &tree)
+        .unwrap_err();
+    assert!(said.contains(SRC), "what was found: {said}");
+    assert!(said.contains("read the round again"), "what to do: {said}");
+    assert_eq!(scratch.files(), before, "nothing moved");
 }
 
 /// The plan a `lock` is given is used: the src changelist it kept must still be beside the doc
