@@ -310,7 +310,7 @@ fn extract_h3_headers_lowercase(content: &str) -> Vec<String> {
 ///
 /// A deprecated changelist holding nothing but a bare title was a stub retired beside a changelist
 /// that was already the round's record, so it was replaced by nothing and has no headers or names to
-/// compare. That holds whatever the status of the changelist beside it, which `unlock` can reopen.
+/// compare. That holds whatever the status of the changelist beside it, which `unlock` can withdraw.
 pub(crate) fn owes_a_comparison(deprecated_text: &str, _replacement: ClStatus) -> bool {
     !crate::changelist_seal::is_bare_title(deprecated_text)
 }
@@ -332,7 +332,7 @@ mod tests {
         ));
         assert!(
             !owes_a_comparison("# src changelist\n\n", ClStatus::Active),
-            "the lock beside the stub may be reopened by `unlock`, and the stub is still no replaced draft"
+            "the lock beside the stub may be withdrawn by `unlock`, and the stub is still no replaced draft"
         );
     }
 

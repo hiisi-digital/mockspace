@@ -106,9 +106,9 @@ pub fn active_round_findings(view: &View<'_>, design_rounds: &Path) -> Vec<Strin
                  a locked changelist of the same kind, so one of them is not this \
                  round's record. `cargo mock deprecate` retires the unlocked one and \
                  leaves the locked changelists as they are; where its text was meant \
-                 for the round, `cargo mock unlock` deprecates the src changelists \
-                 and unlocks the doc changelist, and the text is carried into the \
-                 changelist of that kind which is opened next.",
+                 for the round, `cargo mock unlock` deprecates it and the lock of its \
+                 kind and returns the round to TOPIC, and the text is carried into \
+                 the changelist of that kind which is opened next.",
                 active = active.filename,
                 lock = lock.filename,
             ));
@@ -151,10 +151,10 @@ fn empty_lock(rel: &str) -> String {
     format!(
         "`{rel}` is locked holding nothing but a bare title. A lock freezes what \
          the changelist says, and this one says nothing; the text it was for is \
-         usually in an unlocked sibling. `cargo mock unlock` deprecates the src \
-         changelists and unlocks the doc changelist; write what this one should \
-         have said into the changelist of its kind that is left or opened next, \
-         and lock back up to where the round was."
+         usually in an unlocked sibling. `cargo mock unlock` deprecates the locks \
+         and returns the round to TOPIC; write what this one should have said \
+         into the changelist of its kind that is opened next, and lock back up \
+         to where the round was."
     )
 }
 

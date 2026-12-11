@@ -3,7 +3,7 @@
 **Date:** 2026-12-11
 **Doc changelist:** `202612110755-eomj_changelist.doc.lock.md`
 
-The doc changelist's parts 0 to 6 are built in this half in that order, each part its own commits, each green alone and pushed before the next begins. A section below is written when its part lands and says of the tree only what is true of it at that commit. Parts 0 to 3 have landed; parts 4 to 6 have not.
+The doc changelist's parts 0 to 6 are built in this half in that order, each part its own commits, each green alone and pushed before the next begins. A section below is written when its part lands and says of the tree only what is true of it at that commit. Parts 0 to 4 have landed; parts 5 and 6 have not.
 
 ## Where the tests run
 
@@ -121,3 +121,50 @@ The note a deprecation prints says that a later changelist of the kind answers t
 ### Tests of part 3
 
 `a_deprecated_changelist_answered_by_a_later_one_is_owed_nothing_more`, `the_live_changelist_answers_every_unanswered_deprecated_changelist_of_its_kind`, `a_stub_deprecated_beside_a_lock_is_no_way_round_the_comparison` and `the_live_changelist_of_a_kind_is_the_active_one_before_the_locked_one`, in `deprecation_comparison_tests.rs`. Shown failing under a mutant: no later changelist read as answering (the first and the live-selection tests, with the live changelist chosen locked first), a later stub read as answering (the stub test), and only the last owed changelist checked (the one-section test). The whole lint crate passes, and the earlier tests of the lint are unchanged. No test of part 0 changes in this part.
+
+## Part 4: the verbs and the phase's type
+
+Every sentence of the part holds at this commit but two, said under "Not done".
+
+### Whether the test verb runs documentation tests
+
+It does not reach the engine at all. `cargo mock test` runs the members of the `mock/` workspace; the engine is a member of the root workspace, and its library is not among them, so no documentation test of the engine runs under it, `--plain` included. The four compile-fail tests are therefore written where they are run: as documentation tests of the engine's library, which `cargo test -p mockspace --doc design_round` runs from the repository root, as every other test of the engine runs. The verb is not changed: making it reach the root workspace is the work on the test verb and not on a round's verbs.
+
+### CHANGE: `src/design_round/phase.rs`, created; `refused.rs`, created; `mod.rs`, `verbs.rs`
+
+- `Topic`, `Doc`, `Draft`, `Impl` and `Closed` are the marks of a phase (the sealed trait `Mark`), and `Round<M>` is a round read in the phase `M` stands for, made only by `ReadRound::read`, which reads the phase once and gives the round back as the variant of its mark. The marks, `Round`, `ReadRound`, `CheckedTree`, `Landed`, `Step`, `RenamePlan`, `Renamer`, `NoReplace` and `RenameResult` are public in the engine's library, which is the crate that reads the phase from the directory.
+- `unlock` is a method of the `Unlockable` marks, `Draft`, `Impl` and `Closed`; `deprecate` of `Doc`, `Impl` and `Topic`; `lock` of `Doc` and `Impl`; `retire_stubs` of every mark. The command still reads the phase at its entry, since the phase is read at run time.
+- `Round<Topic>::deprecate` is a method of every TOPIC round, and refuses at run time where none holds a kept src changelist: the mark is the phase's, and a kept plan is a fact of the directory, not a sixth phase.
+- A verb that renames takes a `&CheckedTree`. `CheckedTree` has a private field and `CheckedTree::check` returns it, for the phase the verb leads to; a verb refuses a tree checked for another phase. The check holds, at this commit, one refusal: the one `lock` made over doc templates not committed, asked when the transition leads to DRAFT or IMPL. The refusals of part 5 are not in it yet.
+- Each verb plans its renames in one `Transition` and runs it once, through the plan of part 2.
+- `unlock` in DRAFT, IMPL and CLOSED deprecates the doc lock, and the doc changelist beside it first where there is one, so the lock is the newest of its kind; an open src changelist in IMPL stays active; in CLOSED the src lock is deprecated too, after a src changelist beside it. The round reads TOPIC after it.
+- `deprecate` in DOC withdraws the doc changelist and a src changelist kept beside it, to TOPIC; in IMPL the src changelist, the doc changelist staying locked, to DRAFT; in TOPIC a kept src changelist, TOPIC staying. A stub beside a lock of its kind is retired in any phase, the phase kept. DRAFT and CLOSED with no stub are refused, naming `unlock`.
+- `lock` in DOC goes to IMPL where a src changelist is open and to DRAFT where none is.
+- `refused.rs` holds the four compile-fail documentation tests as items named for them: `an_unlock_of_a_round_read_in_doc_does_not_compile` (`E0599`), `a_plan_built_by_hand_does_not_compile` (`E0451`), `a_checked_tree_built_by_hand_does_not_compile` (`E0451`) and `a_renaming_verb_without_a_checked_tree_does_not_compile` (`E0061`).
+- `rename_cl` and `deprecate_cl` are gone from `transition.rs`: no verb renames one changelist outside a transition it plans.
+
+### CHANGE: `lint-rules/src/changelist_immutability.rs`
+
+- The table of lifecycle renames is active to locked, active to deprecated of any number, and locked to deprecated of any number. Locked to active is out of it.
+- A rename that makes a locked or a deprecated changelist active is reported with what it was, and refused in every phase: an active doc changelist is editable in DOC, so without the mark the rename would pass there.
+
+### CHANGE: the texts that say what the verbs do
+
+`src/render_agent/templates.rs` (the generated skill: the names, `lock`, the rule on revising, the phase table's note), `src/entry/help.rs` (`lock`, `unlock`, `deprecate`), the module documentation of `src/design_round/mod.rs`, `unlock`'s warning and `deprecate`'s refusals in `src/design_round/verbs.rs`, `src/design_round/subjects.rs` (the commit subjects of `unlock` and of `deprecate`), the seal lint's two messages in `lint-rules/src/changelist_seal.rs`, and two words in `lint-rules/src/deprecation_comparison.rs`.
+
+### Tests of part 4
+
+- `src/design_round/tests/reopen.rs`: `an_unlock_in_draft_deprecates_the_doc_lock_and_goes_to_topic`, `an_unlock_in_impl_keeps_the_src_changelist_active_and_owes_nothing_for_it`, `an_unlock_from_closed_deprecates_both_locks`, `an_unlock_leaves_the_lock_renamed_whole`, `a_deprecate_in_impl_returns_to_draft_with_the_doc_still_locked`, `a_deprecate_in_doc_withdraws_a_kept_src_changelist_beside_it`, `a_deprecate_in_topic_withdraws_a_kept_src_changelist` and `a_doc_lock_beside_an_active_src_changelist_returns_to_impl`.
+- `src/render_agent/write_guard_reopen_tests.rs`: `the_write_guard_lets_a_topic_be_written_after_unlock`, over a round unlocked from each of DRAFT, IMPL and CLOSED and committed.
+- `lint-rules/src/changelist_immutability.rs`: `a_locked_changelist_renamed_to_active_is_refused`, and the table of `every_status_transition_is_classified_for_both_kinds` with locked to active refused.
+- Part 0's two phase tests are rewritten to the new phases and renamed `unlock_from_draft_impl_and_closed_lands_in_the_phase_the_design_gives` and `deprecate_in_doc_and_in_impl_lands_in_the_phase_the_design_gives`, since their names said "today". `an_unlock_with_a_doc_stray_beside_the_doc_lock_keeps_both_texts` and `an_unlock_in_impl_keeps_the_src_changelist_active` lose their `ignore` here and pass. The verb half of part 2's `no_transition_renames_onto_a_file_that_exists_and_nothing_moves_when_one_would` asked an unlock over a doc changelist beside the lock to refuse; the design now deprecates that changelist first, so the test asserts the unlock keeps both texts, and the plan's refusals it also holds are unchanged.
+
+### What the runs gave
+
+- Shown failing under a mutant, then restored: the src lock left out of an unlock from CLOSED (the closed test, the phase test and the two stray and second-unlock tests that read it), and `lock` leading to DRAFT whatever is kept (the test of the doc lock beside a src changelist). The four documentation tests are pinned: one with its code changed to another failed.
+- `cargo test -p mockspace --lib` whole: 2003 passed, 4 failed, 35 ignored; the four are the known ones outside this round (`suggest_subcommand_declines_far_words` and the three `bench_builds::tests::a_sweep_*`), and `the_peers_lint_fails` of its own binary fails as before. `cargo test -p mockspace --doc design_round`: 4 passed. `cargo test -p mockspace-lint-rules` whole: 659 passed, 8 ignored; doc tests 4 passed, 4 ignored; integration 3 passed.
+
+### Not done
+
+- `close` still checks the phase at the command's entry and is not a method of the CLOSED mark, and `archive` takes no mark; the sentence of the verbs' topic that `close` is a method of `Closed` does not hold yet.
+- The check holds one refusal, as said above; part 5 puts the rest of what the topics give it into the check.

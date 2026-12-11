@@ -5,9 +5,14 @@
 
 //! Subcommands for managing design round lifecycle.
 //!
-//! `cargo mock lock`: lock the current phase's changelist.
-//! `cargo mock deprecate`: deprecate the current unlocked changelist.
-//! `cargo mock unlock`: destructive: nuke source, deprecate src CL, unlock doc CL.
+//! `cargo mock lock`: lock the open changelist: DOC to DRAFT, or to IMPL where a src changelist
+//! is kept; IMPL to CLOSED.
+//! `cargo mock deprecate`: withdraw the changelist of the open window: in DOC the doc changelist
+//! and a kept src changelist, to TOPIC; in IMPL the src changelist, to DRAFT; in TOPIC a kept src
+//! changelist. A stub beside a lock is retired in any phase.
+//! `cargo mock unlock`: withdraw the locked design so it can be written again: the doc lock (and
+//! in CLOSED the src lock) is deprecated under the next number, an open src changelist is kept,
+//! and the round is in TOPIC. Nothing is unlocked and no source is touched.
 //! `cargo mock close`: archive a completed round (CLOSED phase).
 //! `cargo mock archive`: archive an abandoned round from any phase.
 //! `cargo mock round-id`: print a fresh round id (see [`lint_rules::round_id`]).
@@ -32,6 +37,7 @@ use crate::config::Config;
 mod archive;
 pub(crate) use archive::*;
 mod files;
+pub use files::RenameResult;
 pub(crate) use files::*;
 mod git;
 pub(crate) use git::*;
@@ -39,6 +45,25 @@ mod rename;
 pub use rename::{cmd_rename_round, cmd_round_id};
 mod transition;
 pub(crate) use transition::*;
+pub use transition::{NoReplace, RenamePlan, Renamer};
+mod phase;
+pub use phase::{
+    CheckedTree,
+    Closed,
+    Doc,
+    Draft,
+    Impl,
+    Landed,
+    Mark,
+    ReadRound,
+    Round,
+    Step,
+    Topic,
+    Unlockable,
+};
+pub mod refused;
+mod verbs;
+pub use verbs::{cmd_deprecate, cmd_lock, cmd_unlock};
 pub(crate) mod round_merge;
 
 mod owed;
@@ -57,413 +82,6 @@ pub(crate) fn reading_of(dir: &Path) -> lint_rules::Reading {
 /// Options parsed from CLI flags for design round subcommands.
 pub struct SubcmdOpts {
     pub auto_commit: bool,
-}
-
-/// Refuse to lock a changelist that is a bare title.
-///
-/// Here as well as in the `changelist-seal` lint because `--auto-commit` commits
-/// the lock without running a hook, so the lint would only ever see the lock
-/// once it is history, where it no longer reads it.
-fn refuse_an_empty_lock(dr: &Path, cl: &ParsedChangelist) -> Option<ExitCode> {
-    if !lint_rules::says_nothing(&reading_of(dr).view(), &dr.join(&cl.filename)) {
-        return None;
-    }
-    eprintln!("error: {} holds nothing but a bare title", cl.filename);
-    eprintln!("  a lock freezes what a changelist says; write it, then lock");
-    Some(ExitCode::FAILURE)
-}
-
-/// Refuse to end the DOC window while a doc template it covers is not
-/// committed. Past the lock `changelist-doc-gate` refuses every one of them,
-/// so they would be stranded: reverted, or carried through a deprecation and a
-/// second doc changelist, for want of one commit made first.
-fn refuse_uncommitted_templates(cfg: &Config) -> Option<ExitCode> {
-    let pending = match crate::data_refs::ref_files(cfg) {
-        Ok(refs) => {
-            lint_rules::pending_doc_templates(
-                &reading_of(&cfg.mock_dir).view(),
-                &cfg.mock_dir,
-                &cfg.src_dirs,
-                &refs,
-            )
-        },
-        Err(why) => {
-            eprintln!("error: {why}");
-            return Some(ExitCode::FAILURE);
-        },
-    };
-    if pending.is_empty() {
-        return None;
-    }
-    eprintln!("error: doc templates are not committed, and the lock ends the window they can be");
-    for (file, how) in &pending {
-        eprintln!("  {file} ({how})");
-    }
-    eprintln!("  commit them, then lock");
-    Some(ExitCode::FAILURE)
-}
-
-pub fn cmd_lock(cfg: &Config, opts: &SubcmdOpts) -> ExitCode {
-    let dr = design_rounds_dir(cfg);
-    let phase = changelist_helpers::current_phase(&reading_of(&dr).view(), &dr);
-
-    match phase {
-        Phase::Doc => {
-            let cl = match changelist_helpers::find_active_doc_cl(&reading_of(&dr).view(), &dr) {
-                Some(cl) => cl,
-                None => {
-                    eprintln!(
-                        "error: phase is DOC but the doc changelist it was read from is gone"
-                    );
-                    eprintln!(
-                        "  {} is read twice and changed in between; re-run",
-                        dr.display()
-                    );
-                    return ExitCode::FAILURE;
-                },
-            };
-            if let Some(code) = refuse_an_empty_lock(&dr, &cl) {
-                return code;
-            }
-            if let Some(code) = refuse_uncommitted_templates(cfg) {
-                return code;
-            }
-            match rename_cl(&dr, &cl, ClStatus::Locked) {
-                Ok(r) => {
-                    eprintln!("locked doc changelist: {} → {}", cl.filename, r.new_name);
-                    eprintln!("  phase transition: DOC → DRAFT");
-                    eprintln!("  next: create a src changelist, then `cargo mock lock` again");
-                    let msg = subjects::lock_doc(&r.new_name);
-                    commit_or_suggest(cfg, opts, &[r.old_path, r.new_path], &msg);
-                    ExitCode::SUCCESS
-                },
-                Err(e) => {
-                    eprintln!("error: {e}");
-                    ExitCode::FAILURE
-                },
-            }
-        },
-        Phase::Src => {
-            let cl = match changelist_helpers::find_active_src_cl(&reading_of(&dr).view(), &dr) {
-                Some(cl) => cl,
-                None => {
-                    eprintln!(
-                        "error: phase is IMPL but the src changelist it was read from is gone"
-                    );
-                    eprintln!(
-                        "  {} is read twice and changed in between; re-run",
-                        dr.display()
-                    );
-                    return ExitCode::FAILURE;
-                },
-            };
-            if let Some(code) = refuse_an_empty_lock(&dr, &cl) {
-                return code;
-            }
-            match rename_cl(&dr, &cl, ClStatus::Locked) {
-                Ok(r) => {
-                    eprintln!("locked src changelist: {} → {}", cl.filename, r.new_name);
-                    eprintln!("  phase transition: IMPL → CLOSED");
-                    eprintln!("  next: `cargo mock close` to archive the round");
-                    let msg = subjects::lock_src(&r.new_name);
-                    commit_or_suggest(cfg, opts, &[r.old_path, r.new_path], &msg);
-                    ExitCode::SUCCESS
-                },
-                Err(e) => {
-                    eprintln!("error: {e}");
-                    ExitCode::FAILURE
-                },
-            }
-        },
-        Phase::Topic => {
-            eprintln!("error: no changelist to lock (TOPIC phase)");
-            eprintln!("  create a doc changelist first");
-            ExitCode::FAILURE
-        },
-        Phase::SrcPlan => {
-            eprintln!("error: doc CL already locked, no src CL to lock (DRAFT phase)");
-            eprintln!("  create a src changelist first");
-            ExitCode::FAILURE
-        },
-        Phase::Done => {
-            eprintln!("error: both changelists already locked (CLOSED phase)");
-            eprintln!("  use `cargo mock close` to archive the round");
-            ExitCode::FAILURE
-        },
-    }
-}
-
-// ---------------------------------------------------------------------------
-// deprecate
-// ---------------------------------------------------------------------------
-
-pub fn cmd_deprecate(cfg: &Config, opts: &SubcmdOpts) -> ExitCode {
-    let dr = design_rounds_dir(cfg);
-    let phase = changelist_helpers::current_phase(&reading_of(&dr).view(), &dr);
-
-    // A stub beside a locked changelist of its kind is what holds a round open whatever phase it
-    // reads as, and it is the one thing `deprecate` is asked to retire there.
-    let all_strays = changelist_helpers::stray_active_changelists(&reading_of(&dr).view(), &dr);
-    // Only a stub is retired unread. One with text may be the round's live work beside the locks of
-    // an earlier round, and renaming it would keep the dead locks and lose the work.
-    let (strays, written): (Vec<_>, Vec<_>) = all_strays
-        .into_iter()
-        .partition(|cl| lint_rules::says_nothing(&reading_of(&dr).view(), &dr.join(&cl.filename)));
-    if !written.is_empty() {
-        for cl in &written {
-            eprintln!(
-                "error: {} holds text and sits beside a locked changelist of its kind",
-                cl.filename
-            );
-        }
-        eprintln!(
-            "  it may be this round's work and the lock an earlier round's, so it is not retired unread"
-        );
-        eprintln!(
-            "  read both; `cargo mock unlock` reopens the round, or `git rm` the one that is not this round's"
-        );
-        return ExitCode::FAILURE;
-    }
-    if !strays.is_empty() {
-        let mut transition = Transition::over(&dr);
-        for cl in &strays {
-            if let Err(e) = transition.deprecate(cl) {
-                eprintln!("error: {e}");
-                return ExitCode::FAILURE;
-            }
-        }
-        let renamed = match transition.run() {
-            Ok(renamed) => renamed,
-            Err(e) => {
-                eprintln!("error: {e}");
-                return ExitCode::FAILURE;
-            },
-        };
-        let mut touched = Vec::new();
-        for (cl, r) in strays.iter().zip(renamed) {
-            eprintln!(
-                "deprecated {} changelist beside a locked one: {} → {}",
-                if cl.kind == ClKind::Doc { "doc" } else { "src" },
-                cl.filename,
-                r.new_name
-            );
-            touched.push(r.old_path);
-            touched.push(r.new_path);
-        }
-        let names: Vec<&str> = strays.iter().map(|cl| cl.filename.as_str()).collect();
-        let msg = subjects::deprecate_strays(names.len());
-        commit_or_suggest(cfg, opts, &touched, &msg);
-        return ExitCode::SUCCESS;
-    }
-
-    match phase {
-        Phase::Doc => {
-            let cl = match changelist_helpers::find_active_doc_cl(&reading_of(&dr).view(), &dr) {
-                Some(cl) => cl,
-                None => {
-                    eprintln!(
-                        "error: phase is DOC but the doc changelist it was read from is gone"
-                    );
-                    eprintln!(
-                        "  {} is read twice and changed in between; re-run",
-                        dr.display()
-                    );
-                    return ExitCode::FAILURE;
-                },
-            };
-            match deprecate_cl(&dr, &cl) {
-                Ok(r) => {
-                    eprintln!(
-                        "deprecated doc changelist: {} → {}",
-                        cl.filename, r.new_name
-                    );
-                    eprintln!("  phase transition: DOC → TOPIC");
-                    eprintln!("  next: create new topic files, then a new changelist");
-                    say_what_the_replacement_owes(&r.new_path);
-                    let msg = subjects::deprecate_doc(&cl.filename);
-                    commit_or_suggest(cfg, opts, &[r.old_path, r.new_path], &msg);
-                    ExitCode::SUCCESS
-                },
-                Err(e) => {
-                    eprintln!("error: {e}");
-                    ExitCode::FAILURE
-                },
-            }
-        },
-        Phase::Src => {
-            let cl = match changelist_helpers::find_active_src_cl(&reading_of(&dr).view(), &dr) {
-                Some(cl) => cl,
-                None => {
-                    eprintln!(
-                        "error: phase is IMPL but the src changelist it was read from is gone"
-                    );
-                    eprintln!(
-                        "  {} is read twice and changed in between; re-run",
-                        dr.display()
-                    );
-                    return ExitCode::FAILURE;
-                },
-            };
-
-            let mut transition = Transition::over(&dr);
-
-            // Step 1: deprecate the src CL
-            let src_step = match transition.deprecate(&cl) {
-                Ok(step) => step,
-                Err(e) => {
-                    eprintln!("error: {e}");
-                    return ExitCode::FAILURE;
-                },
-            };
-
-            // Step 2: unlock the doc CL (DRAFT is a useless intermediate state)
-            let doc_cl = changelist_helpers::find_locked_doc_cl(&reading_of(&dr).view(), &dr);
-            let doc_step = match &doc_cl {
-                Some(doc_cl) => {
-                    match transition.set(doc_cl, ClStatus::Active) {
-                        Ok(step) => Some(step),
-                        Err(e) => {
-                            eprintln!("error: {e}");
-                            return ExitCode::FAILURE;
-                        },
-                    }
-                },
-                None => None,
-            };
-
-            let renamed = match transition.run() {
-                Ok(renamed) => renamed,
-                Err(e) => {
-                    eprintln!("error: {e}");
-                    return ExitCode::FAILURE;
-                },
-            };
-            let mut touched = Vec::new();
-            let src = &renamed[src_step];
-            eprintln!(
-                "deprecated src changelist: {} → {}",
-                cl.filename, src.new_name
-            );
-            say_what_the_replacement_owes(&src.new_path);
-            if let (Some(doc_cl), Some(step)) = (&doc_cl, doc_step) {
-                eprintln!(
-                    "unlocked doc changelist: {} → {}",
-                    doc_cl.filename, renamed[step].new_name
-                );
-            }
-            for r in renamed {
-                touched.push(r.old_path);
-                touched.push(r.new_path);
-            }
-
-            eprintln!("  phase transition: IMPL → DOC");
-            eprintln!("  next: update doc templates, then lock and create new src changelist");
-            let msg = subjects::deprecate_src_and_unlock(&cl.filename);
-            commit_or_suggest(cfg, opts, &touched, &msg);
-            ExitCode::SUCCESS
-        },
-        Phase::Topic => {
-            eprintln!("error: no changelist to deprecate (TOPIC phase)");
-            ExitCode::FAILURE
-        },
-        Phase::SrcPlan => {
-            eprintln!("error: doc CL is locked (DRAFT phase)");
-            eprintln!("  use `cargo mock unlock` to unlock it first");
-            ExitCode::FAILURE
-        },
-        Phase::Done => {
-            eprintln!("error: both CLs locked (CLOSED phase)");
-            eprintln!("  use `cargo mock unlock` to unlock the src CL first");
-            ExitCode::FAILURE
-        },
-    }
-}
-
-// ---------------------------------------------------------------------------
-// unlock
-// ---------------------------------------------------------------------------
-
-pub fn cmd_unlock(cfg: &Config, opts: &SubcmdOpts) -> ExitCode {
-    let dr = design_rounds_dir(cfg);
-    let phase = changelist_helpers::current_phase(&reading_of(&dr).view(), &dr);
-
-    match phase {
-        Phase::SrcPlan | Phase::Src | Phase::Done => {},
-        _ => {
-            eprintln!(
-                "error: unlock requires a locked doc CL (current phase: {})",
-                phase.label()
-            );
-            eprintln!("  unlock is only available in DRAFT, IMPL, or CLOSED phases");
-            return ExitCode::FAILURE;
-        },
-    }
-
-    eprintln!("WARNING: `unlock` is destructive.");
-    eprintln!("  it will deprecate the src CL (if any) and unlock the doc CL.");
-    eprintln!("  source changes made during IMPL phase are NOT automatically reverted.");
-    eprintln!("  you must manually revert source changes if needed.");
-    eprintln!();
-
-    // Every rename is planned first and made together: the src changelists deprecated (the active
-    // one, then the locked one) and the doc lock made active again.
-    let mut transition = Transition::over(&dr);
-    let mut srcs = Vec::new();
-    let active_src = changelist_helpers::find_active_src_cl(&reading_of(&dr).view(), &dr);
-    let locked_src = changelist_helpers::find_locked_src_cl(&reading_of(&dr).view(), &dr);
-    for src_cl in active_src.into_iter().chain(locked_src) {
-        match transition.deprecate(&src_cl) {
-            Ok(step) => srcs.push((src_cl, step)),
-            Err(e) => {
-                eprintln!("error: {e}");
-                return ExitCode::FAILURE;
-            },
-        }
-    }
-    let doc_cl = changelist_helpers::find_locked_doc_cl(&reading_of(&dr).view(), &dr);
-    let doc_step = match &doc_cl {
-        Some(doc_cl) => {
-            match transition.set(doc_cl, ClStatus::Active) {
-                Ok(step) => Some(step),
-                Err(e) => {
-                    eprintln!("error: {e}");
-                    return ExitCode::FAILURE;
-                },
-            }
-        },
-        None => None,
-    };
-    let renamed = match transition.run() {
-        Ok(renamed) => renamed,
-        Err(e) => {
-            eprintln!("error: {e}");
-            return ExitCode::FAILURE;
-        },
-    };
-    for (src_cl, step) in &srcs {
-        eprintln!(
-            "  deprecated src CL: {} → {}",
-            src_cl.filename, renamed[*step].new_name
-        );
-        say_what_the_replacement_owes(&renamed[*step].new_path);
-    }
-    if let (Some(doc_cl), Some(step)) = (&doc_cl, doc_step) {
-        eprintln!(
-            "  unlocked doc CL: {} → {}",
-            doc_cl.filename, renamed[step].new_name
-        );
-    }
-    let mut touched = Vec::new();
-    for r in renamed {
-        touched.push(r.old_path);
-        touched.push(r.new_path);
-    }
-
-    eprintln!();
-    eprintln!("  phase transition: {} → DOC", phase.label());
-    let msg = subjects::unlock_round();
-    commit_or_suggest(cfg, opts, &touched, &msg);
-    ExitCode::SUCCESS
 }
 
 // ---------------------------------------------------------------------------

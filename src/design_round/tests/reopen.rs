@@ -3,9 +3,9 @@
 // SPDX-License-Identifier: MPL-2.0     https://mozilla.org/MPL/2.0        contact@hiisi.digital
 //--------------------------------------------------------------------------------------------------
 
-//! What the verbs do to a round whose design is withdrawn: the phases they land in today, and the
-//! faults of a second withdrawal, each as the outcome the design gives and not the one the engine
-//! has. A fault is landed ignored, with the part that turns it green in its reason.
+//! What the verbs do to a round whose design is withdrawn: the phases they land in, and the faults
+//! of a second withdrawal, each as the outcome the design gives. A fault whose part has not landed
+//! is ignored, with the part that turns it green in its reason.
 
 use std::collections::BTreeMap;
 
@@ -59,18 +59,18 @@ fn a_verb_is_driven_over_a_committed_repository_and_what_it_said_is_read() {
     assert_eq!(scratch.phase(), Phase::SrcPlan, "a refusal moves nothing");
 }
 
-// --- the phases the verbs land in today -------------------------------------------------------
+// --- the phases the verbs land in ---------------------------------------------------------------
 
 #[test]
-fn unlock_from_draft_impl_and_closed_lands_in_the_phase_it_lands_in_today() {
+fn unlock_from_draft_impl_and_closed_lands_in_the_phase_the_design_gives() {
     let cases: [(&str, Vec<(&str, &str)>, Vec<(&str, &str)>); 3] = [
-        ("DRAFT", vec![(DOC_LOCK, "D\n")], vec![(DOC, "D\n")]),
+        ("DRAFT", vec![(DOC_LOCK, "D\n")], vec![(DOC_DEP, "D\n")]),
         ("IMPL", vec![(DOC_LOCK, "D\n"), (SRC, "S\n")], vec![
-            (DOC, "D\n"),
-            (SRC_DEP, "S\n"),
+            (DOC_DEP, "D\n"),
+            (SRC, "S\n"),
         ]),
         ("CLOSED", vec![(DOC_LOCK, "D\n"), (SRC_LOCK, "S\n")], vec![
-            (DOC, "D\n"),
+            (DOC_DEP, "D\n"),
             (SRC_DEP, "S\n"),
         ]),
     ];
@@ -81,8 +81,8 @@ fn unlock_from_draft_impl_and_closed_lands_in_the_phase_it_lands_in_today() {
         assert!(run.ok, "{phase}: {}", run.said);
         assert_eq!(
             scratch.phase(),
-            Phase::Doc,
-            "{phase}: the round reads DOC after an unlock"
+            Phase::Topic,
+            "{phase}: the round reads TOPIC after an unlock"
         );
         assert_eq!(scratch.files(), expected(&after), "{phase}");
         assert_eq!(scratch.texts(), texts, "{phase}: no text is lost");
@@ -90,7 +90,7 @@ fn unlock_from_draft_impl_and_closed_lands_in_the_phase_it_lands_in_today() {
 }
 
 #[test]
-fn deprecate_in_doc_and_in_impl_lands_in_the_phase_it_lands_in_today() {
+fn deprecate_in_doc_and_in_impl_lands_in_the_phase_the_design_gives() {
     let cases: [(&str, Vec<(&str, &str)>, Phase, Vec<(&str, &str)>); 2] = [
         ("DOC", vec![(DOC, "D\n")], Phase::Topic, vec![(
             DOC_DEP, "D\n",
@@ -98,8 +98,8 @@ fn deprecate_in_doc_and_in_impl_lands_in_the_phase_it_lands_in_today() {
         (
             "IMPL",
             vec![(DOC_LOCK, "D\n"), (SRC, "S\n")],
-            Phase::Doc,
-            vec![(DOC, "D\n"), (SRC_DEP, "S\n")],
+            Phase::SrcPlan,
+            vec![(DOC_LOCK, "D\n"), (SRC_DEP, "S\n")],
         ),
     ];
     for (from, round, lands, after) in cases {
@@ -147,7 +147,6 @@ fn an_unlock_with_a_src_stray_beside_the_src_lock_keeps_both_texts() {
 }
 
 #[test]
-#[ignore = "red until part 4: an unlock renames the doc lock onto the doc changelist beside it and loses its text"]
 fn an_unlock_with_a_doc_stray_beside_the_doc_lock_keeps_both_texts() {
     let scratch = Scratch::new(&[(DOC_LOCK, "L\n"), (DOC, "T\n")]);
     let run = scratch.drive(Verb::Unlock);
@@ -209,11 +208,153 @@ fn a_transition_over_an_uncommitted_changelist_edit_moves_nothing() {
 }
 
 #[test]
-#[ignore = "red until part 4: an unlock in IMPL deprecates the src changelist, which was active and editable"]
 fn an_unlock_in_impl_keeps_the_src_changelist_active() {
     let scratch = Scratch::new(&[(DOC_LOCK, "D\n"), (SRC, "S\n")]);
     let run = scratch.drive(Verb::Unlock);
     assert!(run.ok, "{}", run.said);
     assert_eq!(scratch.files(), expected(&[(DOC_DEP, "D\n"), (SRC, "S\n")]));
     assert_eq!(scratch.phase(), Phase::Topic);
+}
+
+// --- the verbs per phase ----------------------------------------------------------------------
+
+/// The doc lock of a round is deprecated whole, and the round reads TOPIC.
+#[test]
+fn an_unlock_in_draft_deprecates_the_doc_lock_and_goes_to_topic() {
+    let scratch = Scratch::new(&[(DOC_LOCK, "D\n")]);
+    let run = scratch.drive(Verb::Unlock);
+    assert!(run.ok, "{}", run.said);
+    assert_eq!(scratch.files(), expected(&[(DOC_DEP, "D\n")]));
+    assert_eq!(scratch.phase(), Phase::Topic);
+    assert!(run.said.contains("DRAFT → TOPIC"), "{}", run.said);
+}
+
+/// An open src changelist stays, so what the unlock says of deprecated texts is the doc lock's
+/// alone, and the kept plan is named in no deprecation.
+#[test]
+fn an_unlock_in_impl_keeps_the_src_changelist_active_and_owes_nothing_for_it() {
+    let scratch = Scratch::new(&[(DOC_LOCK, "D\n"), (SRC, "S\n")]);
+    let run = scratch.drive(Verb::Unlock);
+    assert!(run.ok, "{}", run.said);
+    assert!(run.said.contains(DOC_LOCK), "{}", run.said);
+    assert!(
+        !run.said.contains(SRC),
+        "the kept src changelist is no part of what was deprecated: {}",
+        run.said
+    );
+    assert_eq!(scratch.files(), expected(&[(DOC_DEP, "D\n"), (SRC, "S\n")]));
+    // A later unlock-and-lock leaves the plan with no comparison owed: the src changelist is not
+    // deprecated, so no deprecated src text exists for a replacement to answer.
+    assert!(
+        !scratch
+            .files()
+            .keys()
+            .any(|name| name.contains("src.deprecated")),
+        "{:?}",
+        scratch.files().keys()
+    );
+}
+
+/// Both locks are withdrawn, since the src lock says the source matches the design withdrawn.
+#[test]
+fn an_unlock_from_closed_deprecates_both_locks() {
+    let scratch = Scratch::new(&[(DOC_LOCK, "D\n"), (SRC_LOCK, "S\n")]);
+    let run = scratch.drive(Verb::Unlock);
+    assert!(run.ok, "{}", run.said);
+    assert_eq!(
+        scratch.files(),
+        expected(&[(DOC_DEP, "D\n"), (SRC_DEP, "S\n")])
+    );
+    assert_eq!(scratch.phase(), Phase::Topic);
+}
+
+/// The lock is renamed and its text is not touched, which is what git reads as a rename.
+#[test]
+fn an_unlock_leaves_the_lock_renamed_whole() {
+    use super::harness::{git, git_text};
+
+    let scratch = Scratch::new(&[(DOC_LOCK, "a design\n\nwith more than a title\n")]);
+    let run = scratch.drive(Verb::Unlock);
+    assert!(run.ok, "{}", run.said);
+    git(scratch.root(), &["add", "-A"]);
+    let diff = git_text(scratch.root(), &["diff", "--cached", "--name-status", "-M"]);
+    assert!(
+        diff.lines().any(|line| {
+            line.starts_with("R100") && line.contains(DOC_LOCK) && line.contains(DOC_DEP)
+        }),
+        "{diff}"
+    );
+}
+
+/// The src changelist is withdrawn and the doc changelist stays locked: a new src changelist
+/// opens IMPL again.
+#[test]
+fn a_deprecate_in_impl_returns_to_draft_with_the_doc_still_locked() {
+    let scratch = Scratch::new(&[(DOC_LOCK, "D\n"), (SRC, "S\n")]);
+    let run = scratch.drive(Verb::Deprecate);
+    assert!(run.ok, "{}", run.said);
+    assert_eq!(
+        scratch.files(),
+        expected(&[(DOC_LOCK, "D\n"), (SRC_DEP, "S\n")])
+    );
+    assert_eq!(scratch.phase(), Phase::SrcPlan);
+    assert!(run.said.contains("IMPL → DRAFT"), "{}", run.said);
+}
+
+/// A plan kept beside the doc changelist rests on the design being withdrawn, so it goes with it.
+#[test]
+fn a_deprecate_in_doc_withdraws_a_kept_src_changelist_beside_it() {
+    let scratch = Scratch::new(&[(DOC, "D\n"), (SRC, "S\n")]);
+    assert_eq!(scratch.phase(), Phase::Doc);
+    let run = scratch.drive(Verb::Deprecate);
+    assert!(run.ok, "{}", run.said);
+    assert_eq!(
+        scratch.files(),
+        expected(&[(DOC_DEP, "D\n"), (SRC_DEP, "S\n")])
+    );
+    assert_eq!(scratch.phase(), Phase::Topic);
+}
+
+/// A kept plan with no doc changelist yet is withdrawn in TOPIC, which stays TOPIC; with none
+/// kept, there is nothing to withdraw.
+#[test]
+fn a_deprecate_in_topic_withdraws_a_kept_src_changelist() {
+    let scratch = Scratch::new(&[(DOC_DEP, "D\n"), (SRC, "S\n")]);
+    assert_eq!(scratch.phase(), Phase::Topic);
+    let run = scratch.drive(Verb::Deprecate);
+    assert!(run.ok, "{}", run.said);
+    assert_eq!(
+        scratch.files(),
+        expected(&[(DOC_DEP, "D\n"), (SRC_DEP, "S\n")])
+    );
+    assert_eq!(scratch.phase(), Phase::Topic);
+
+    let empty = Scratch::new(&[(DOC_DEP, "D\n")]);
+    let run = empty.drive(Verb::Deprecate);
+    assert!(!run.ok, "{}", run.said);
+    assert!(
+        run.said.contains("no changelist to deprecate"),
+        "{}",
+        run.said
+    );
+    assert_eq!(empty.files(), expected(&[(DOC_DEP, "D\n")]));
+}
+
+/// A doc changelist locked beside an open src changelist is in IMPL, the plan it had, and not in
+/// DRAFT; with no src changelist it is in DRAFT.
+#[test]
+fn a_doc_lock_beside_an_active_src_changelist_returns_to_impl() {
+    let text = "# doc changelist: x\n\nwhat it says\n";
+    let scratch = Scratch::new(&[(DOC, text), (SRC, "S\n")]);
+    let run = scratch.drive(Verb::Lock);
+    assert!(run.ok, "{}", run.said);
+    assert_eq!(scratch.files(), expected(&[(DOC_LOCK, text), (SRC, "S\n")]));
+    assert_eq!(scratch.phase(), Phase::Src);
+    assert!(run.said.contains("DOC → IMPL"), "{}", run.said);
+
+    let bare = Scratch::new(&[(DOC, text)]);
+    let run = bare.drive(Verb::Lock);
+    assert!(run.ok, "{}", run.said);
+    assert_eq!(bare.phase(), Phase::SrcPlan);
+    assert!(run.said.contains("DOC → DRAFT"), "{}", run.said);
 }

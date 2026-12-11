@@ -88,17 +88,19 @@ fn no_transition_renames_onto_a_file_that_exists_and_nothing_moves_when_one_woul
     assert!(RenamePlan::check(dir.path(), moves(&[("a", "x"), ("c", "y")])).is_ok());
     assert_eq!(texts(dir.path()), before);
 
-    // The verb: an unlock whose doc lock would be made active over a changelist that exists.
+    // The verb: an unlock over a doc changelist beside the lock deprecates that changelist first
+    // and the lock after it, each under a name that does not exist, so nothing is in the way and
+    // both texts stay.
     let scratch = Scratch::new(&[(DOC_LOCK, "L\n"), (DOC, "T\n")]);
-    let files = scratch.files();
     let run = scratch.drive(Verb::Unlock);
-    assert!(!run.ok, "{}", run.said);
-    assert!(
-        run.said.contains(DOC),
-        "the file in the way is named: {}",
-        run.said
+    assert!(run.ok, "{}", run.said);
+    assert_eq!(
+        scratch.files(),
+        of(&[
+            ("202612120900_changelist.doc.deprecated.md", "T\n"),
+            ("202612120900_changelist.doc.deprecated.2.md", "L\n"),
+        ])
     );
-    assert_eq!(scratch.files(), files, "nothing moved: {}", run.said);
 }
 
 /// The call that makes each rename refuses a target made after the plan was checked, and both

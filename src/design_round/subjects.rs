@@ -28,16 +28,21 @@ pub(crate) fn deprecate_strays(count: usize) -> String {
     format!("chore: deprecate {count} stray {noun}")
 }
 
-pub(crate) fn deprecate_doc(filename: &str) -> String {
-    format!("chore: deprecate doc changelist {}", round_id(filename))
+/// The doc changelist withdrawn, and with it the src changelist `unlock` kept beside it.
+pub(crate) fn deprecate_doc(filename: &str, with_kept_src: bool) -> String {
+    let tail = if with_kept_src { " and its src" } else { "" };
+    format!(
+        "chore: deprecate doc changelist {}{tail}",
+        round_id(filename)
+    )
 }
 
-pub(crate) fn deprecate_src_and_unlock(filename: &str) -> String {
-    format!("chore: deprecate src changelist {} and unlock doc", round_id(filename))
+pub(crate) fn deprecate_src(filename: &str) -> String {
+    format!("chore: deprecate src changelist {}", round_id(filename))
 }
 
 pub(crate) fn unlock_round() -> String {
-    "chore: unlock design round, deprecate src and unlock doc".to_string()
+    "chore: unlock design round, deprecate its locked design".to_string()
 }
 
 /// Names the new directory only: the old one carries the same tail, and both would not fit.
@@ -81,7 +86,10 @@ mod tests {
     #[test]
     fn the_gate_model_refuses_what_the_gate_refuses() {
         // the control: the subject `archive` used to print
-        assert!(gate_refusal("chore: archive design round 202604191100-abandoned (abandoned)").is_some());
+        assert!(
+            gate_refusal("chore: archive design round 202604191100-abandoned (abandoned)")
+                .is_some()
+        );
         assert!(gate_refusal("chore: close design round 202604191100").is_none());
         assert!(gate_refusal("Chore: x").is_some());
         assert!(gate_refusal("chore: Close it").is_some());
@@ -100,8 +108,9 @@ mod tests {
             ArchiveKind::Abandoned.commit_subject(&dir),
             lock_doc(&cl("doc")),
             lock_src(&cl("src")),
-            deprecate_doc(&cl("doc")),
-            deprecate_src_and_unlock(&cl("src")),
+            deprecate_doc(&cl("doc"), false),
+            deprecate_doc(&cl("doc"), true),
+            deprecate_src(&cl("src")),
             unlock_round(),
             rename_round(&format!("202610221530-ab12-abandoned-10")),
             rename_round(id),

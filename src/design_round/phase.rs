@@ -1,0 +1,468 @@
+//--------------------------------------------------------------------------------------------------
+// Copyright (c) 2026                   orgrinrt                 ort@hiisi.digital
+// SPDX-License-Identifier: MPL-2.0     https://mozilla.org/MPL/2.0        contact@hiisi.digital
+//--------------------------------------------------------------------------------------------------
+
+//! A round read from disk, as a value marked by its phase, and the verbs each phase has.
+//!
+//! [`ReadRound::read`] reads the phase once and hands the round back as the [`Round`] of that
+//! phase's mark. A verb is a method of the marks it applies in, so a verb a phase does not have
+//! does not compile. The phase is read at run time, so the command still checks it where it
+//! reads. A verb that renames takes a [`CheckedTree`], which only [`CheckedTree::check`] returns,
+//! and renames only through a [`RenamePlan`](super::RenamePlan), which only its check returns.
+
+use std::marker::PhantomData;
+
+use super::*;
+
+mod sealed {
+    pub trait Sealed {}
+}
+
+/// A phase a round is read in. Sealed: the five marks below are all there are.
+pub trait Mark: sealed::Sealed {
+    /// The phase this mark stands for.
+    const PHASE: Phase;
+}
+
+macro_rules! marks {
+    ($($(#[$doc:meta])* $name:ident => $phase:expr),* $(,)?) => {
+        $(
+            $(#[$doc])*
+            #[derive(Debug, Clone, Copy)]
+            pub struct $name;
+            impl sealed::Sealed for $name {}
+            impl Mark for $name {
+                const PHASE: Phase = $phase;
+            }
+        )*
+    };
+}
+
+marks! {
+    /// No doc changelist is open and none is locked: topics are written here.
+    Topic => Phase::Topic,
+    /// A doc changelist is open.
+    Doc => Phase::Doc,
+    /// The doc changelist is locked and no src changelist is open.
+    Draft => Phase::SrcPlan,
+    /// The doc changelist is locked and a src changelist is open.
+    Impl => Phase::Src,
+    /// Both changelists are locked.
+    Closed => Phase::Done,
+}
+
+/// A phase in which `unlock` withdraws the locked design.
+pub trait Unlockable: Mark {
+    /// Whether the src lock is withdrawn as well, since that lock says the source matches the
+    /// design withdrawn.
+    const WITHDRAWS_SRC_LOCK: bool;
+}
+
+impl Unlockable for Draft {
+    const WITHDRAWS_SRC_LOCK: bool = false;
+}
+
+impl Unlockable for Impl {
+    const WITHDRAWS_SRC_LOCK: bool = false;
+}
+
+impl Unlockable for Closed {
+    const WITHDRAWS_SRC_LOCK: bool = true;
+}
+
+/// A round in the phase `M` stands for. Made only by [`ReadRound::read`].
+#[derive(Debug)]
+pub struct Round<M: Mark> {
+    dir:  PathBuf,
+    mark: PhantomData<M>,
+}
+
+/// A round read from disk, in whichever phase its changelists give.
+#[derive(Debug)]
+pub enum ReadRound {
+    /// Read in TOPIC.
+    Topic(Round<Topic>),
+    /// Read in DOC.
+    Doc(Round<Doc>),
+    /// Read in DRAFT.
+    Draft(Round<Draft>),
+    /// Read in IMPL.
+    Impl(Round<Impl>),
+    /// Read in CLOSED.
+    Closed(Round<Closed>),
+}
+
+impl ReadRound {
+    /// The round whose changelists are in `dir`, marked by the phase they give now.
+    pub fn read(dir: &Path) -> Self {
+        let dir = dir.to_path_buf();
+        match changelist_helpers::current_phase(&reading_of(&dir).view(), &dir) {
+            Phase::Topic => ReadRound::Topic(Round::at(dir)),
+            Phase::Doc => ReadRound::Doc(Round::at(dir)),
+            Phase::SrcPlan => ReadRound::Draft(Round::at(dir)),
+            Phase::Src => ReadRound::Impl(Round::at(dir)),
+            Phase::Done => ReadRound::Closed(Round::at(dir)),
+        }
+    }
+
+    /// The phase this round was read in.
+    pub fn phase(&self) -> Phase {
+        match self {
+            ReadRound::Topic(_) => Topic::PHASE,
+            ReadRound::Doc(_) => Doc::PHASE,
+            ReadRound::Draft(_) => Draft::PHASE,
+            ReadRound::Impl(_) => Impl::PHASE,
+            ReadRound::Closed(_) => Closed::PHASE,
+        }
+    }
+
+    /// `retire_stubs` of whichever mark this is.
+    pub fn retire_stubs(self, tree: &CheckedTree) -> Result<Landed, String> {
+        match self {
+            ReadRound::Topic(round) => round.retire_stubs(tree),
+            ReadRound::Doc(round) => round.retire_stubs(tree),
+            ReadRound::Draft(round) => round.retire_stubs(tree),
+            ReadRound::Impl(round) => round.retire_stubs(tree),
+            ReadRound::Closed(round) => round.retire_stubs(tree),
+        }
+    }
+}
+
+/// The tree of the repository, found fit for a transition at one moment: the check returned, and
+/// the tree can change after it. Made only by [`CheckedTree::check`], and every verb that renames
+/// takes one.
+#[derive(Debug)]
+pub struct CheckedTree {
+    led_to: Phase,
+}
+
+impl CheckedTree {
+    /// Check the tree for a transition that leads to `led_to`. What it holds today is the refusal
+    /// `lock` made over doc templates not committed, asked where the lock ends the window they
+    /// can be.
+    pub fn check(cfg: &Config, led_to: Phase) -> Result<Self, String> {
+        if matches!(led_to, Phase::SrcPlan | Phase::Src) {
+            refuse_uncommitted_templates(cfg)?;
+        }
+        Ok(Self {
+            led_to,
+        })
+    }
+
+    /// The phase this tree was checked for.
+    pub fn led_to(&self) -> Phase {
+        self.led_to
+    }
+
+    fn is_for(&self, led_to: Phase) -> Result<(), String> {
+        if self.led_to == led_to {
+            return Ok(());
+        }
+        Err(format!(
+            "the tree was checked for a transition to {}, not to {}",
+            self.led_to.label(),
+            led_to.label()
+        ))
+    }
+}
+
+/// One changelist a verb renamed.
+#[derive(Debug)]
+pub struct Step {
+    /// The changelist as it was.
+    pub changelist: ParsedChangelist,
+    /// Where it went.
+    pub made:       RenameResult,
+}
+
+impl Step {
+    /// The status the changelist has now.
+    pub fn status(&self) -> ClStatus {
+        ChangelistName::parse(&self.made.new_name)
+            .map(|name| name.status())
+            .unwrap_or(self.changelist.status)
+    }
+}
+
+/// What a verb did: the phase it ran in, the phase the round is in now, and each rename in order.
+#[derive(Debug)]
+pub struct Landed {
+    /// The phase the verb ran in.
+    pub from:   Phase,
+    /// The phase the round reads now.
+    pub led_to: Phase,
+    /// Each changelist renamed, in the order the renames were made.
+    pub steps:  Vec<Step>,
+}
+
+impl Landed {
+    /// Every path a rename touched, old and new, for the commit.
+    pub fn touched(&self) -> Vec<PathBuf> {
+        self.steps
+            .iter()
+            .flat_map(|step| [step.made.old_path.clone(), step.made.new_path.clone()])
+            .collect()
+    }
+}
+
+/// The renames of one verb, planned in order and made together.
+struct Moves {
+    transition: Transition,
+    taken:      Vec<ParsedChangelist>,
+}
+
+impl Moves {
+    fn over(dir: &Path) -> Self {
+        Self {
+            transition: Transition::over(dir),
+            taken:      Vec::new(),
+        }
+    }
+
+    fn deprecate(&mut self, cl: &ParsedChangelist) -> Result<(), String> {
+        self.transition.deprecate(cl)?;
+        self.taken.push(cl.clone());
+        Ok(())
+    }
+
+    fn lock(&mut self, cl: &ParsedChangelist) -> Result<(), String> {
+        self.transition.set(cl, ClStatus::Locked)?;
+        self.taken.push(cl.clone());
+        Ok(())
+    }
+
+    fn run(self, from: Phase, led_to: Phase) -> Result<Landed, String> {
+        let renamed = self.transition.run()?;
+        let steps = self
+            .taken
+            .into_iter()
+            .zip(renamed)
+            .map(|(changelist, made)| {
+                Step {
+                    changelist,
+                    made,
+                }
+            })
+            .collect();
+        Ok(Landed {
+            from,
+            led_to,
+            steps,
+        })
+    }
+}
+
+fn changelists(dir: &Path) -> Vec<ParsedChangelist> {
+    changelist_helpers::find_changelists(&reading_of(dir).view(), dir)
+}
+
+fn the_one(dir: &Path, kind: ClKind, status: ClStatus) -> Option<ParsedChangelist> {
+    changelists(dir)
+        .into_iter()
+        .find(|cl| cl.kind == kind && cl.status == status)
+}
+
+fn gone(what: &str, phase: Phase, dir: &Path) -> String {
+    format!(
+        "phase is {} but the {what} changelist it was read from is gone\n  {} is read twice and changed in between; re-run",
+        phase.label(),
+        dir.display()
+    )
+}
+
+/// The active changelists beside a locked one of their kind, split into those that say nothing
+/// and those that hold text. Only the first are retired unread.
+pub(crate) fn strays_of(dir: &Path) -> (Vec<ParsedChangelist>, Vec<ParsedChangelist>) {
+    changelist_helpers::stray_active_changelists(&reading_of(dir).view(), dir)
+        .into_iter()
+        .partition(|cl| lint_rules::says_nothing(&reading_of(dir).view(), &dir.join(&cl.filename)))
+}
+
+/// Refuse a changelist that is a bare title: a lock freezes what it says.
+///
+/// Here as well as in the `changelist-seal` lint because `--auto-commit` commits the lock without
+/// running a hook, so the lint would only ever see the lock once it is history, where it no longer
+/// reads it.
+fn refuse_an_empty_lock(dir: &Path, cl: &ParsedChangelist) -> Result<(), String> {
+    if !lint_rules::says_nothing(&reading_of(dir).view(), &dir.join(&cl.filename)) {
+        return Ok(());
+    }
+    Err(format!(
+        "{} holds nothing but a bare title\n  a lock freezes what a changelist says; write it, then lock",
+        cl.filename
+    ))
+}
+
+/// Refuse to end the DOC window while a doc template it covers is not committed. Past the lock
+/// `changelist-doc-gate` refuses every one of them, so they would be stranded: reverted, or
+/// carried through a deprecation and a second doc changelist, for want of one commit made first.
+fn refuse_uncommitted_templates(cfg: &Config) -> Result<(), String> {
+    let refs = crate::data_refs::ref_files(cfg)?;
+    let pending = lint_rules::pending_doc_templates(
+        &reading_of(&cfg.mock_dir).view(),
+        &cfg.mock_dir,
+        &cfg.src_dirs,
+        &refs,
+    );
+    if pending.is_empty() {
+        return Ok(());
+    }
+    let mut said =
+        String::from("doc templates are not committed, and the lock ends the window they can be");
+    for (file, how) in &pending {
+        said.push_str(&format!("\n  {file} ({how})"));
+    }
+    said.push_str("\n  commit them, then lock");
+    Err(said)
+}
+
+impl<M: Mark> Round<M> {
+    fn at(dir: PathBuf) -> Self {
+        Self {
+            dir,
+            mark: PhantomData,
+        }
+    }
+
+    /// The directory of the round's changelists.
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    /// Retire every stub beside a locked changelist of its kind, the phase kept. A stub is a
+    /// changelist that is a bare title; one with text is the round's work and is not retired.
+    pub fn retire_stubs(self, tree: &CheckedTree) -> Result<Landed, String> {
+        tree.is_for(M::PHASE)?;
+        let (stubs, _) = strays_of(&self.dir);
+        let mut moves = Moves::over(&self.dir);
+        for stub in &stubs {
+            moves.deprecate(stub)?;
+        }
+        moves.run(M::PHASE, M::PHASE)
+    }
+}
+
+impl<M: Unlockable> Round<M> {
+    /// The phase `unlock` leads to.
+    pub const UNLOCK_LEADS_TO: Phase = Phase::Topic;
+
+    /// Withdraw the locked design: the doc lock is deprecated, after the doc changelist that sits
+    /// beside it, so the lock is the newest of its kind. A src changelist kept in IMPL stays
+    /// active; in CLOSED the src lock is deprecated too, after its own stray. The round reads
+    /// TOPIC after it.
+    pub fn unlock(self, tree: &CheckedTree) -> Result<Landed, String> {
+        tree.is_for(Self::UNLOCK_LEADS_TO)?;
+        let cls = changelists(&self.dir);
+        let mut moves = Moves::over(&self.dir);
+        withdraw_lock_of(&mut moves, &cls, ClKind::Doc)?;
+        if M::WITHDRAWS_SRC_LOCK {
+            withdraw_lock_of(&mut moves, &cls, ClKind::Src)?;
+        }
+        moves.run(M::PHASE, Self::UNLOCK_LEADS_TO)
+    }
+}
+
+/// Deprecate the lock of `kind` and the changelists of its kind that sit beside it, those first.
+fn withdraw_lock_of(
+    moves: &mut Moves,
+    cls: &[ParsedChangelist],
+    kind: ClKind,
+) -> Result<(), String> {
+    let Some(lock) = cls
+        .iter()
+        .find(|cl| cl.kind == kind && cl.status == ClStatus::Locked)
+    else {
+        return Ok(());
+    };
+    for stray in cls
+        .iter()
+        .filter(|cl| cl.kind == kind && cl.status == ClStatus::Active)
+    {
+        moves.deprecate(stray)?;
+    }
+    moves.deprecate(lock)
+}
+
+impl Round<Doc> {
+    /// The phase `deprecate` leads to.
+    pub const DEPRECATE_LEADS_TO: Phase = Phase::Topic;
+
+    /// The phase `lock` leads to: IMPL where a src changelist is kept beside the doc changelist,
+    /// DRAFT where there is none.
+    pub fn lock_leads_to(&self) -> Phase {
+        match the_one(&self.dir, ClKind::Src, ClStatus::Active) {
+            Some(_) => Phase::Src,
+            None => Phase::SrcPlan,
+        }
+    }
+
+    /// Lock the doc changelist.
+    pub fn lock(self, tree: &CheckedTree) -> Result<Landed, String> {
+        tree.is_for(self.lock_leads_to())?;
+        let cl = the_one(&self.dir, ClKind::Doc, ClStatus::Active)
+            .ok_or_else(|| gone("doc", Phase::Doc, &self.dir))?;
+        refuse_an_empty_lock(&self.dir, &cl)?;
+        let mut moves = Moves::over(&self.dir);
+        moves.lock(&cl)?;
+        moves.run(Phase::Doc, self.lock_leads_to())
+    }
+
+    /// Withdraw the open doc changelist, and a src changelist `unlock` kept beside it, since that
+    /// plan rests on the design withdrawn.
+    pub fn deprecate(self, tree: &CheckedTree) -> Result<Landed, String> {
+        tree.is_for(Self::DEPRECATE_LEADS_TO)?;
+        let cl = the_one(&self.dir, ClKind::Doc, ClStatus::Active)
+            .ok_or_else(|| gone("doc", Phase::Doc, &self.dir))?;
+        let mut moves = Moves::over(&self.dir);
+        moves.deprecate(&cl)?;
+        if let Some(kept) = the_one(&self.dir, ClKind::Src, ClStatus::Active) {
+            moves.deprecate(&kept)?;
+        }
+        moves.run(Phase::Doc, Self::DEPRECATE_LEADS_TO)
+    }
+}
+
+impl Round<Impl> {
+    /// The phase `deprecate` leads to: the doc changelist stays locked.
+    pub const DEPRECATE_LEADS_TO: Phase = Phase::SrcPlan;
+    /// The phase `lock` leads to.
+    pub const LOCK_LEADS_TO: Phase = Phase::Done;
+
+    /// Lock the src changelist.
+    pub fn lock(self, tree: &CheckedTree) -> Result<Landed, String> {
+        tree.is_for(Self::LOCK_LEADS_TO)?;
+        let cl = the_one(&self.dir, ClKind::Src, ClStatus::Active)
+            .ok_or_else(|| gone("src", Phase::Src, &self.dir))?;
+        refuse_an_empty_lock(&self.dir, &cl)?;
+        let mut moves = Moves::over(&self.dir);
+        moves.lock(&cl)?;
+        moves.run(Phase::Src, Self::LOCK_LEADS_TO)
+    }
+
+    /// Withdraw the open src changelist; a new one opens IMPL again.
+    pub fn deprecate(self, tree: &CheckedTree) -> Result<Landed, String> {
+        tree.is_for(Self::DEPRECATE_LEADS_TO)?;
+        let cl = the_one(&self.dir, ClKind::Src, ClStatus::Active)
+            .ok_or_else(|| gone("src", Phase::Src, &self.dir))?;
+        let mut moves = Moves::over(&self.dir);
+        moves.deprecate(&cl)?;
+        moves.run(Phase::Src, Self::DEPRECATE_LEADS_TO)
+    }
+}
+
+impl Round<Topic> {
+    /// The phase `deprecate` leads to.
+    pub const DEPRECATE_LEADS_TO: Phase = Phase::Topic;
+
+    /// Withdraw a src changelist `unlock` kept, while no doc changelist is open. Refused where
+    /// there is none: a round in TOPIC with no kept plan has nothing to deprecate.
+    pub fn deprecate(self, tree: &CheckedTree) -> Result<Landed, String> {
+        tree.is_for(Self::DEPRECATE_LEADS_TO)?;
+        let cl = the_one(&self.dir, ClKind::Src, ClStatus::Active)
+            .ok_or_else(|| "no changelist to deprecate (TOPIC phase)".to_string())?;
+        let mut moves = Moves::over(&self.dir);
+        moves.deprecate(&cl)?;
+        moves.run(Phase::Topic, Self::DEPRECATE_LEADS_TO)
+    }
+}

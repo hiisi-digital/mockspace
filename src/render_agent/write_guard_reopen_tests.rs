@@ -19,6 +19,7 @@ use mockspace_lint_rules::changelist_helpers::{
 };
 
 use super::write_guard_phase_tests::{
+    git,
     guard_for,
     refused,
     repo_with_rounds,
@@ -67,6 +68,58 @@ fn the_phase_table_and_the_generated_guard_table_agree_over_every_combination() 
             read,
             phase_of(facts).label(),
             "{facts:?} ({names:?}): the guard and the table disagree"
+        );
+    }
+}
+
+/// After an `unlock`, committed, the write guard reads TOPIC and lets a topic be written, whichever
+/// phase the round was unlocked from, and an open src changelist kept in IMPL does not hold the
+/// round in another phase.
+#[test]
+fn the_write_guard_lets_a_topic_be_written_after_unlock() {
+    use crate::design_round::{CheckedTree, ReadRound};
+
+    let doc_lock = name(ClKind::Doc, ClStatus::Locked);
+    let src = name(ClKind::Src, ClStatus::Active);
+    let src_lock = name(ClKind::Src, ClStatus::Locked);
+    let rounds: [(&str, Vec<&str>); 3] = [
+        ("DRAFT", vec![&doc_lock]),
+        ("IMPL", vec![&doc_lock, &src]),
+        ("CLOSED", vec![&doc_lock, &src_lock]),
+    ];
+    for (from, names) in rounds {
+        let repo = repo_with_rounds("unlock-topic", &names);
+        let guard = guard_for(&repo);
+        let topic = repo.join("mock/design_rounds/202612020000_topic.probe.md");
+        assert!(
+            refused(&run_from(&repo, &guard, &write_payload(&topic))),
+            "{from}: a topic is refused before the unlock"
+        );
+
+        let rounds_dir = repo.join("mock/design_rounds");
+        let cfg = crate::config::Config::from_dir(&repo.join("mock"));
+        let tree = CheckedTree::check(&cfg, Phase::Topic).unwrap();
+        let landed = match ReadRound::read(&rounds_dir) {
+            ReadRound::Draft(round) => round.unlock(&tree),
+            ReadRound::Impl(round) => round.unlock(&tree),
+            ReadRound::Closed(round) => round.unlock(&tree),
+            _ => panic!("{from}: the round was not read in a phase that unlocks"),
+        };
+        landed.unwrap();
+        git(&repo, &["add", "-A"]);
+        git(&repo, &[
+            "commit",
+            "-q",
+            "--no-verify",
+            "-m",
+            "chore: unlock a round",
+        ]);
+
+        let guard = guard_for(&repo);
+        let out = run_from(&repo, &guard, &write_payload(&topic));
+        assert!(
+            !refused(&out),
+            "{from}: a topic is written after the unlock: {out}"
         );
     }
 }

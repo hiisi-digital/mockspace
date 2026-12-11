@@ -69,23 +69,32 @@ const COMMANDS: &[Cmd] = &[
         summary: "seal the active changelist, advancing the round's phase",
         args:    &[],
         help:    "Seals the active changelist (doc or src), advancing the round \
-                  from DOC to DRAFT or from IMPL to CLOSED. Accepts --auto-commit \
+                  from DOC to DRAFT, or to IMPL where a src changelist is kept \
+                  beside the doc one, and from IMPL to CLOSED. Accepts --auto-commit \
                   to commit the rename with git plumbing (unsigned, no hooks run).",
     },
     Cmd {
         name:    "unlock",
-        summary: "deprecate the src changelist and reopen the doc one",
+        summary: "withdraw the locked design, returning the round to TOPIC",
         args:    &[],
-        help:    "Deprecates the src changelist and reopens the doc one. \
-                  Destructive to the changelist bookkeeping only: source is left \
-                  exactly as it is. Accepts --auto-commit.",
+        help:    "Withdraws the locked design so it can be written again: the doc \
+                  lock is deprecated under the next number of its kind, a src \
+                  changelist that is open stays as it is, and in CLOSED the src \
+                  lock is deprecated too. The round is in TOPIC after it, where \
+                  topics may be added; nothing is unlocked, and source is left \
+                  exactly as it is. A changelist unlocked beside the lock of its \
+                  kind is deprecated first, the lock after it. Accepts --auto-commit.",
     },
     Cmd {
         name:    "deprecate",
         summary: "supersede the active changelist, keeping it as an audit trail",
         args:    &[],
-        help:    "Supersedes the active changelist rather than deleting it, so it \
-                  stays as an audit trail. In IMPL this also unlocks the doc \
+        help:    "Supersedes the changelist of the open window rather than \
+                  deleting it, so it stays as an audit trail, under the next \
+                  number of its kind. In DOC that is the doc changelist and a \
+                  src changelist `unlock` kept beside it, and the round is in \
+                  TOPIC; in IMPL it is the src changelist, the doc one stays \
+                  locked, and the round is in DRAFT; in TOPIC it is a kept src \
                   changelist. A stub (a bare title) beside a locked changelist \
                   of its kind is retired instead, in any phase, and nothing \
                   else happens on that run; one with text is refused. Accepts --auto-commit.",

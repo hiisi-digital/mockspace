@@ -75,7 +75,7 @@ impl RepoLint for ChangelistImmutability {
                 None => continue,
             };
 
-            if let Some(msg) = check_changelist_edit(cl, phase) {
+            if let Some(msg) = refusal(cl, phase, &source) {
                 errors.push(LintError::error(
                     "workspace".to_string(),
                     0,
@@ -87,6 +87,19 @@ impl RepoLint for ChangelistImmutability {
 
         errors
     }
+}
+
+/// What refuses the change an entry reports: a rename out of a locked or deprecated name, which
+/// no phase admits, or else the edit of a changelist by its status and the phase.
+fn refusal(cl: &ParsedChangelist, phase: Phase, source: &str) -> Option<String> {
+    if source.contains(RENAMED_FROM_FROZEN) {
+        return Some(
+            "cannot be active again: a locked or deprecated changelist is frozen forever. \
+             Deprecate the design and write the corrected one as a new changelist."
+                .to_string(),
+        );
+    }
+    check_changelist_edit(cl, phase)
 }
 
 /// Check if editing a changelist is forbidden given the current phase.
@@ -195,16 +208,16 @@ fn split_dir(path: &str) -> Option<(&str, ChangelistName)> {
 /// mockspace subcommands perform.
 ///
 /// The subcommands move a changelist between statuses by renaming it, leaving
-/// the content untouched. Four transitions are reachable:
+/// the content untouched. Three transitions are reachable:
 ///
 /// - `lock` renames active to locked.
 /// - `deprecate` renames active to deprecated, under whatever number.
-/// - `unlock` renames locked back to active.
-/// - `unlock` followed by `deprecate` composes, in one staged diff, to locked
-///   renamed straight to deprecated.
+/// - `unlock` renames locked to deprecated, under whatever number.
 ///
-/// Nothing leads out of deprecated: a deprecated changelist is frozen forever,
-/// so a rename that would resurrect one is a violation and not a transition.
+/// Nothing leads out of locked or deprecated to active: a locked or deprecated
+/// changelist is frozen forever, and a design that must change is deprecated
+/// and the corrected one is new. A rename that would make one active again is a
+/// violation and not a transition, and so is one out of deprecated.
 /// The directory, the round id and the kind must be identical either way, since
 /// a transition never renames the changelist itself.
 fn is_status_suffix_rename(old: &str, new: &str) -> bool {
@@ -218,9 +231,20 @@ fn is_status_suffix_rename(old: &str, new: &str) -> bool {
         (old.status(), new.status()),
         (ClStatus::Active, ClStatus::Locked)
             | (ClStatus::Active, ClStatus::Deprecated(_))
-            | (ClStatus::Locked, ClStatus::Active)
             | (ClStatus::Locked, ClStatus::Deprecated(_))
     )
+}
+
+/// What an entry says of a changelist that a rename took out of a locked or deprecated name and
+/// made active: no transition does that, so no phase admits the edit that follows it.
+const RENAMED_FROM_FROZEN: &str = "renamed from a frozen changelist";
+
+/// Whether renaming `old` to `new` makes a locked or deprecated changelist active again.
+fn is_frozen_made_active(old: &str, new: &str) -> bool {
+    let (Some((_, old)), Some((_, new))) = (split_dir(old), split_dir(new)) else {
+        return false;
+    };
+    new.status() == ClStatus::Active && old.status() != ClStatus::Active
 }
 
 /// Parse `git diff --name-status` output and append non-A entries.
@@ -241,6 +265,7 @@ fn collect_non_additions(output: &str, source: &str, files: &mut Vec<(String, St
             // Pure addition: first appearance, nothing to protect.
             continue;
         }
+        let mut how = source.to_string();
         // For modifications, take the first path field. For renames
         // (`R100\t<old>\t<new>`), git lists both; take the new path.
         let path = if status.starts_with('R') || status.starts_with('C') {
@@ -261,6 +286,9 @@ fn collect_non_additions(output: &str, source: &str, files: &mut Vec<(String, St
             if status == "R100" && is_status_suffix_rename(old, new) {
                 continue;
             }
+            if is_frozen_made_active(old, new) {
+                how = format!("{source}, {RENAMED_FROM_FROZEN}");
+            }
             new
         } else {
             match parts.next() {
@@ -270,7 +298,7 @@ fn collect_non_additions(output: &str, source: &str, files: &mut Vec<(String, St
         };
         let trimmed = path.trim();
         if !trimmed.is_empty() {
-            add_unique(files, trimmed, source);
+            add_unique(files, trimmed, &how);
         }
     }
 }
@@ -339,7 +367,7 @@ mod tests {
         const ALLOWED: [[bool; 5]; 5] = [
             //  ->active  ->lock  ->deprecated x3
             [false, true, true, true, true],     // from active
-            [true, false, true, true, true],     // from locked
+            [false, false, true, true, true],    // from locked
             [false, false, false, false, false], // from deprecated
             [false, false, false, false, false], // from deprecated.2
             [false, false, false, false, false], // from deprecated.17
@@ -596,6 +624,44 @@ mod tests {
             must(&mock, &["add", CL]);
             let files = get_modified_in_design_rounds(&crate::Reading::new(&mock).view(), &mock);
             assert_eq!(files, vec![(CL.to_string(), "staged".to_string())]);
+        }
+
+        /// A locked changelist renamed to active is no transition: the entry carries what the
+        /// rename was, so no phase admits it, in DOC included, where an active doc changelist is
+        /// editable.
+        #[test]
+        fn a_locked_changelist_renamed_to_active_is_refused() {
+            let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+            let (root, mock) = (tmp.path(), tmp.path().join("mock"));
+            must(root, &["init", "-q", "-b", "trunk"]);
+            must(root, &["config", "user.email", "t@example.com"]);
+            must(root, &["config", "user.name", "t"]);
+            must(root, &["config", "commit.gpgsign", "false"]);
+            let locked = "design_rounds/202603071430_changelist.doc.lock.md";
+            let active = "design_rounds/202603071430_changelist.doc.md";
+            std::fs::create_dir_all(mock.join("design_rounds")).unwrap();
+            std::fs::write(mock.join(locked), "# doc changelist: x\n\nwhat it says\n").unwrap();
+            must(root, &["add", "-A"]);
+            must(root, &["commit", "-q", "-m", "base"]);
+            must(&mock, &["mv", locked, active]);
+            let files = get_modified_in_design_rounds(&crate::Reading::new(&mock).view(), &mock);
+            assert_eq!(files.len(), 1, "{files:?}");
+            assert_eq!(files[0].0, active);
+            assert!(
+                files[0].1.contains(super::super::RENAMED_FROM_FROZEN),
+                "{files:?}"
+            );
+            let cl = crate::changelist_helpers::parse_changelist(
+                active.strip_prefix("design_rounds/").unwrap(),
+            )
+            .unwrap();
+            let phase = crate::changelist_helpers::Phase::Doc;
+            assert!(
+                super::super::check_changelist_edit(&cl, phase).is_none(),
+                "an active doc changelist is editable in DOC, so the mark is what refuses this one"
+            );
+            let said = super::super::refusal(&cl, phase, &files[0].1).expect("refused");
+            assert!(said.contains("cannot be active again"), "{said}");
         }
 
         #[test]

@@ -16,13 +16,13 @@ use std::io;
 use super::*;
 
 /// One rename of a file to a name, which is never made over a file that exists.
-pub(crate) trait Renamer {
+pub trait Renamer {
     /// Move `from` to `to`, refusing with `AlreadyExists` where `to` exists.
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()>;
 }
 
 /// The system's own refusing rename.
-pub(crate) struct NoReplace;
+pub struct NoReplace;
 
 impl Renamer for NoReplace {
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
@@ -108,7 +108,7 @@ fn rename_by_the_system(from: &Path, to: &Path) -> io::Result<()> {
 
 /// Every rename of a transition, checked: no target exists and no two renames share one. Made only
 /// by [`RenamePlan::check`].
-pub(crate) struct RenamePlan {
+pub struct RenamePlan {
     dir:   PathBuf,
     moves: Vec<(String, String)>,
 }
@@ -184,24 +184,6 @@ impl RenamePlan {
         }
         said
     }
-}
-
-/// Rename one changelist to `status`, as a transition of its own.
-pub(crate) fn rename_cl(
-    dir: &Path,
-    cl: &ParsedChangelist,
-    status: ClStatus,
-) -> Result<RenameResult, String> {
-    let mut transition = Transition::over(dir);
-    transition.set(cl, status)?;
-    Ok(transition.run()?.remove(0))
-}
-
-/// Rename one changelist to the next deprecated name of its kind, as a transition of its own.
-pub(crate) fn deprecate_cl(dir: &Path, cl: &ParsedChangelist) -> Result<RenameResult, String> {
-    let mut transition = Transition::over(dir);
-    transition.deprecate(cl)?;
-    Ok(transition.run()?.remove(0))
 }
 
 /// The renames of one transition, collected, numbered and checked, then made together.

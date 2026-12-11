@@ -11,10 +11,14 @@ pub(crate) fn design_rounds_dir(cfg: &Config) -> PathBuf {
 }
 
 /// Result of a changelist rename: old and new absolute paths + the new filename.
-pub(crate) struct RenameResult {
-    pub(crate) old_path: PathBuf,
-    pub(crate) new_path: PathBuf,
-    pub(crate) new_name: String,
+#[derive(Debug)]
+pub struct RenameResult {
+    /// Where the changelist was.
+    pub old_path: PathBuf,
+    /// Where it is now.
+    pub new_path: PathBuf,
+    /// Its new file name.
+    pub new_name: String,
 }
 
 // ---------------------------------------------------------------------------
