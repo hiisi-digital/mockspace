@@ -6,8 +6,9 @@
 //! What the phase types refuse to compile.
 //!
 //! Each item is a documentation test that must fail, pinned to the error it fails with, so it
-//! fails for the reason it states and not for a missing name or the privacy of a module. They run
-//! under `cargo test --doc -p mockspace`.
+//! fails for the reason it states and not for a missing name or the privacy of a module. The
+//! items are private: a documentation test runs on a private item as well, and the library's
+//! public surface is the types, not the tests. They run under `cargo test --doc -p mockspace`.
 
 /// `unlock` on a round marked DOC does not compile: only the marks that can be unlocked have it.
 ///
@@ -18,7 +19,19 @@
 ///     let _ = round.unlock(tree);
 /// }
 /// ```
-pub mod an_unlock_of_a_round_read_in_doc_does_not_compile {}
+mod an_unlock_of_a_round_read_in_doc_does_not_compile {}
+
+/// `close` on a round marked DRAFT does not compile: only the round read in CLOSED has it.
+///
+/// ```compile_fail,E0599
+/// use mockspace::design_round::{Draft, Round, SubcmdOpts};
+/// use mockspace::config::Config;
+///
+/// fn close_a_round_read_in_draft(round: Round<Draft>, cfg: &Config, opts: &SubcmdOpts) {
+///     let _ = round.close(cfg, opts, &[]);
+/// }
+/// ```
+mod a_close_of_a_round_read_in_draft_does_not_compile {}
 
 /// A plan written out by hand does not compile: its fields are private, and only its check
 /// returns one.
@@ -33,7 +46,7 @@ pub mod an_unlock_of_a_round_read_in_doc_does_not_compile {}
 ///     }
 /// }
 /// ```
-pub mod a_plan_built_by_hand_does_not_compile {}
+mod a_plan_built_by_hand_does_not_compile {}
 
 /// A checked tree written out by hand does not compile: its field is private, and only its check
 /// returns one.
@@ -47,7 +60,7 @@ pub mod a_plan_built_by_hand_does_not_compile {}
 ///     }
 /// }
 /// ```
-pub mod a_checked_tree_built_by_hand_does_not_compile {}
+mod a_checked_tree_built_by_hand_does_not_compile {}
 
 /// A renaming verb called without a checked tree does not compile. This holds the signature
 /// only: it says the verb takes one, and nothing about what the check refused.
@@ -59,4 +72,4 @@ pub mod a_checked_tree_built_by_hand_does_not_compile {}
 ///     let _ = round.lock();
 /// }
 /// ```
-pub mod a_renaming_verb_without_a_checked_tree_does_not_compile {}
+mod a_renaming_verb_without_a_checked_tree_does_not_compile {}

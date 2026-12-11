@@ -61,7 +61,7 @@ pub use phase::{
     Topic,
     Unlockable,
 };
-pub mod refused;
+mod refused;
 mod verbs;
 pub use verbs::{cmd_deprecate, cmd_lock, cmd_unlock};
 pub(crate) mod round_merge;
@@ -95,7 +95,6 @@ pub fn cmd_close(cfg: &Config, opts: &SubcmdOpts) -> ExitCode {
 /// `close`, taking the flat files named in `take` into the round as well.
 pub fn cmd_close_taking(cfg: &Config, opts: &SubcmdOpts, take: &[String]) -> ExitCode {
     let dr = design_rounds_dir(cfg);
-    let phase = changelist_helpers::current_phase(&reading_of(&dr).view(), &dr);
 
     // A topic a close left flat, with no round open: `--take` files it under the newest closed
     // round, since the close that left it cannot be run again.
@@ -103,31 +102,42 @@ pub fn cmd_close_taking(cfg: &Config, opts: &SubcmdOpts, take: &[String]) -> Exi
         return adopt_into_last_round(cfg, opts, &dr, take);
     }
 
-    if phase != Phase::Done {
-        eprintln!(
-            "error: can only close a round in CLOSED phase (current: {})",
-            phase.label()
-        );
-        eprintln!("  both doc and src changelists must be locked");
-        eprintln!("  for an abandoned round, use `cargo mock archive` instead");
-        return ExitCode::FAILURE;
+    match ReadRound::read(&dr) {
+        ReadRound::Closed(round) => round.close(cfg, opts, take),
+        other => {
+            eprintln!(
+                "error: can only close a round in CLOSED phase (current: {})",
+                other.phase().label()
+            );
+            eprintln!("  both doc and src changelists must be locked");
+            eprintln!("  for an abandoned round, use `cargo mock archive` instead");
+            ExitCode::FAILURE
+        },
     }
+}
 
-    // Before anything moves: `--auto-commit` commits the close without a hook,
-    // so the `changelist-seal` lint would first see this round as history.
-    let findings = lint_rules::active_round_findings(&reading_of(&dr).view(), &dr);
-    if !findings.is_empty() {
-        eprintln!("error: the round is not sealed, so it is not closed");
-        for finding in &findings {
-            eprintln!("  {finding}");
+impl Round<Closed> {
+    /// Archive the round, taking the flat files named in `take` into it as well. A method of the
+    /// round read in CLOSED alone: no other phase has it.
+    pub fn close(self, cfg: &Config, opts: &SubcmdOpts, take: &[String]) -> ExitCode {
+        let dr = self.dir();
+
+        // Before anything moves: `--auto-commit` commits the close without a hook,
+        // so the `changelist-seal` lint would first see this round as history.
+        let findings = lint_rules::active_round_findings(&reading_of(dr).view(), dr);
+        if !findings.is_empty() {
+            eprintln!("error: the round is not sealed, so it is not closed");
+            for finding in &findings {
+                eprintln!("  {finding}");
+            }
+            return ExitCode::FAILURE;
         }
-        return ExitCode::FAILURE;
+
+        let all_cls = changelist_helpers::find_changelists(&reading_of(dr).view(), dr);
+        let round_name = determine_round_name(&all_cls);
+
+        perform_archive(cfg, opts, dr, &round_name, ArchiveKind::Closed, take)
     }
-
-    let all_cls = changelist_helpers::find_changelists(&reading_of(&dr).view(), &dr);
-    let round_name = determine_round_name(&all_cls);
-
-    perform_archive(cfg, opts, &dr, &round_name, ArchiveKind::Closed, take)
 }
 
 /// Moves the flat files `take` names into the newest closed round of `dr`, the one with a `.meta`
