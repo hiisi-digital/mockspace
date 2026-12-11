@@ -82,33 +82,51 @@ fn an_unlock_lands_in_topic(from: &str, round: &[(&str, &str)], after: &[(&str, 
     );
 }
 
+type Files = &'static [(&'static str, &'static str)];
+
+const DRAFT_ROUND: Files = &[(DOC_LOCK, "D\n")];
+const DRAFT_AFTER: Files = &[(DOC_DEP, "D\n")];
+const IMPL_ROUND: Files = &[(DOC_LOCK, "D\n"), (SRC, "S\n")];
+const IMPL_AFTER: Files = &[(DOC_DEP, "D\n"), (SRC, "S\n")];
+const CLOSED_ROUND: Files = &[(DOC_LOCK, "D\n"), (SRC_LOCK, "S\n")];
+const CLOSED_AFTER: Files = &[(DOC_DEP, "D\n"), (SRC_DEP, "S\n")];
+
 /// The doc lock is withdrawn, and the round is in TOPIC.
 #[test]
 fn an_unlock_in_draft_deprecates_the_doc_lock_and_goes_to_topic() {
-    an_unlock_lands_in_topic("DRAFT", &[(DOC_LOCK, "D\n")], &[(DOC_DEP, "D\n")]);
+    an_unlock_lands_in_topic("DRAFT", DRAFT_ROUND, DRAFT_AFTER);
 }
 
 /// An open src changelist is no part of the withdrawal: it stays active, beside the doc lock now
 /// deprecated, and the round reads TOPIC with the plan kept.
 #[test]
 fn an_unlock_in_impl_keeps_the_src_changelist_active() {
-    an_unlock_lands_in_topic("IMPL", &[(DOC_LOCK, "D\n"), (SRC, "S\n")], &[
-        (DOC_DEP, "D\n"),
-        (SRC, "S\n"),
-    ]);
+    an_unlock_lands_in_topic("IMPL", IMPL_ROUND, IMPL_AFTER);
 }
 
 /// Both locks are withdrawn, since the src lock says the source matches the design withdrawn.
 #[test]
 fn an_unlock_from_closed_deprecates_both_locks() {
-    an_unlock_lands_in_topic("CLOSED", &[(DOC_LOCK, "D\n"), (SRC_LOCK, "S\n")], &[
-        (DOC_DEP, "D\n"),
-        (SRC_DEP, "S\n"),
-    ]);
+    an_unlock_lands_in_topic("CLOSED", CLOSED_ROUND, CLOSED_AFTER);
 }
 
+/// An unlock from each of DRAFT, IMPL and CLOSED lands in the phase it lands in today: TOPIC. It is
+/// the same claim the three tests above hold per phase, run over the helper they share, with no
+/// assertion of its own beyond the phase each lands in.
 #[test]
-fn deprecate_in_doc_and_in_impl_lands_in_the_phase_the_design_gives() {
+fn unlock_from_draft_impl_and_closed_lands_in_the_phase_it_lands_in_today() {
+    for (from, round, after) in [
+        ("DRAFT", DRAFT_ROUND, DRAFT_AFTER),
+        ("IMPL", IMPL_ROUND, IMPL_AFTER),
+        ("CLOSED", CLOSED_ROUND, CLOSED_AFTER),
+    ] {
+        an_unlock_lands_in_topic(from, round, after);
+    }
+}
+
+/// A deprecate in DOC lands in TOPIC and one in IMPL lands in DRAFT, no text lost.
+#[test]
+fn deprecate_in_doc_and_in_impl_lands_in_the_phase_it_lands_in_today() {
     let cases: [(&str, Vec<(&str, &str)>, Phase, Vec<(&str, &str)>); 2] = [
         ("DOC", vec![(DOC, "D\n")], Phase::Topic, vec![(
             DOC_DEP, "D\n",
