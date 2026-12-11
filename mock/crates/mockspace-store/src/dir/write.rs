@@ -4,8 +4,9 @@
 //! of the edit is changed, so a failure while staging changes nothing a reader sees. The guards of
 //! the edit are checked again once every file is staged, and a file another writer changed since
 //! the first check refuses the write. The renames come after, removals first, and each path goes
-//! from as it was to as the edit makes it in one step. No record is kept and nothing is undone: a failure in the renames leaves each path as it
-//! was or as the edit makes it and names the paths it changed, and a kill leaves the same.
+//! from as it was to as the edit makes it in one step. No record is kept and nothing is undone: a
+//! failure in the renames leaves each path as it was or as the edit makes it and names the paths it
+//! changed, and a kill leaves the same.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::os::unix::fs::PermissionsExt;

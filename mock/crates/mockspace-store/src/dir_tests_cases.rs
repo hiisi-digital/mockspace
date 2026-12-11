@@ -58,8 +58,8 @@ fn a_file_changed_between_the_stage_and_the_rename_is_refused() {
     assert_eq!(after.get("c/new"), Some(&Node::File(b"n1".to_vec(), 0o644)));
 }
 
-// Mutation: leave the copies a write kept where they are when the run ends, as the matrices did,
-// which filled the disk of the machine with copies nobody reads.
+// Mutation: leave the copies a write kept where they are when the run ends. A test that runs a
+// write over files under a scratch root takes the copies of those files away with the run.
 #[test]
 fn a_run_leaves_no_copy_behind_once_it_ends() {
     let root = {

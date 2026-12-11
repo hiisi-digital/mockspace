@@ -164,8 +164,8 @@ impl Edit {
             .map(|(p, e)| (p.as_str(), e.bytes.as_deref()))
     }
 
-    /// Every path must be a valid store path, and no path may sit under
-    /// another one that is also an entry (a file and a directory of one name).
+    /// Every path must be a valid store path, no path may be given twice where one of the entries
+    /// is guarded, and no put may lie under another put (a file and a directory of one name).
     pub fn validate(&self) -> Result<(), StoreError> {
         for path in self.files.keys() {
             validate_path(path)?;
@@ -203,8 +203,10 @@ impl Edit {
 impl Edit {
     /// The edit against the state it is to be written on: a file may not be put where a
     /// directory of files stands, nor below a path that is a file, unless the same edit
-    /// removes what is in the way. Both backends refuse the same edits, a path beginning with a double quote included.
-    /// The state is asked once, about the paths of the puts only, so what it costs follows the edit.
+    /// removes what is in the way. Both backends refuse the same edits, a path beginning with a
+    /// double quote included. The state is asked once, about the paths of the puts only, so what
+    /// it costs follows the edit. Then each guard is compared with the state, and every guarded
+    /// path that does not hold is named.
     pub fn check_against(&self, base: &dyn crate::reader::Reader) -> Result<(), StoreError> {
         self.check_shape(base)?;
         self.check_guards(base)

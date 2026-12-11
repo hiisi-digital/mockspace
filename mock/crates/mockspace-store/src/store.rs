@@ -56,10 +56,12 @@ pub trait Store: Reader {
     /// guards of the edit are checked again before the first is renamed into place, so a failure
     /// before that changes nothing a reader sees. A writer outside the store that changes a file
     /// after that second check is not seen; a caller that needs it seen uses the ref backend, which
-    /// checks the guards against the tip its commit is built on and pushes with a lease on it. A failure in the renames, or a call that is killed there, leaves each path of
-    /// the edit as it was or as the edit makes it, and the error names the paths already
-    /// changed. Nothing is undone and no record is kept, so a caller that computes its edit from
-    /// what the files hold finishes a part write by running again.
+    /// checks the guards against the tip its commit is built on and pushes with a lease on it.
+    /// A failure in the renames leaves each path of the edit as it was or as the edit makes it,
+    /// and the error names the paths already changed; a call that is killed there leaves the
+    /// same, and returns no error to say so. Nothing is undone and no record is kept, so a
+    /// caller that computes its edit from what the files hold finishes a part write by running
+    /// again.
     fn apply(
         &self,
         edit: &Edit,
