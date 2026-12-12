@@ -45,6 +45,12 @@
 //! back to where it was when the write fails part way, so a store that keeps running after a
 //! failed write leaves nothing of it behind.
 //!
+//! **A key is text and a value is any bytes**, which [`DiskVerdicts::remember_bytes`] and
+//! [`DiskVerdicts::replay_bytes`] keep and give back whole. The lints keep their verdicts as text
+//! through the seam they are handed (`VerdictCache`), and read a value that is not text as no
+//! verdict. The recovery after a damaged record rests on the checksum and not on what a value
+//! holds, so a value may hold the magic or a whole record.
+//!
 //! The older layout of one file per verdict, which released engines still write into the same
 //! directory and which holds no mark, is removed only once both its access and its modification
 //! time are [`KEPT`] old, so an engine still in use keeps its own.
@@ -62,8 +68,11 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use mockspace_lint_rules::verdict::VerdictCache;
 use sha2::{Digest, Sha256};
 
+#[path = "verdicts_index.rs"]
+mod index;
 #[path = "verdicts_live.rs"]
 mod live;
+pub use index::IndexStore;
 #[path = "verdicts_record.rs"]
 mod record;
 use record::{encode, parse};
@@ -108,7 +117,7 @@ struct State {
 }
 
 struct Saved {
-    value:   String,
+    value:   Vec<u8>,
     /// Whether the value is in this generation's file, so a replay need not copy it there.
     current: bool,
 }
@@ -127,6 +136,30 @@ impl DiskVerdicts {
             return None;
         }
         Self::open_in(&base_dir()?, repo, pack_identity)
+    }
+
+    /// The directory of the registry index's store for a verdict store kept at `base`: beside it,
+    /// under the same name with a suffix, so a lint run opens no record of the index and the sweep
+    /// of one never meets the other's files.
+    #[must_use]
+    pub fn index_directory(base: &Path) -> PathBuf {
+        let mut name = base.file_name().unwrap_or_default().to_os_string();
+        name.push("-registry-index");
+        base.with_file_name(name)
+    }
+
+    /// [`Self::open`] in the index's own directory, as the store of the registry index is opened:
+    /// switched off by the same variable, and moved by the same one.
+    #[must_use]
+    pub fn open_beside(repo: &Path, pack_identity: &str) -> Option<Self> {
+        #[cfg(test)]
+        if let Some(base) = test_base::get() {
+            return Self::open_in(&Self::index_directory(&base), repo, pack_identity);
+        }
+        if std::env::var_os(OFF).is_some_and(|v| !v.is_empty() && v != "0") {
+            return None;
+        }
+        Self::open_in(&Self::index_directory(&base_dir()?), repo, pack_identity)
     }
 
     /// The store of `repo` under `pack_identity` for this run: opened by the first ask in the
@@ -160,6 +193,18 @@ impl DiskVerdicts {
     #[must_use]
     pub fn open_in(base: &Path, repo: &Path, pack_identity: &str) -> Option<Self> {
         Self::open_at(base, repo, pack_identity, SystemTime::now())
+    }
+
+    /// [`Self::open_in`] as it opens once the generation has turned: the generation after the
+    /// present one, in which every record the generation before holds is found and written again
+    /// as it is replayed. For a caller that weighs that first open, which waits a generation.
+    #[must_use]
+    pub fn open_in_the_next_generation(
+        base: &Path,
+        repo: &Path,
+        pack_identity: &str,
+    ) -> Option<Self> {
+        Self::open_at(base, repo, pack_identity, SystemTime::now() + KEPT)
     }
 
     /// [`Self::open_in`] as it would open at `now`.
@@ -203,7 +248,7 @@ impl DiskVerdicts {
     }
 
     /// Appends one record to this generation's file, and says whether all of it is there.
-    fn append(&self, file: &mut Option<File>, key: &str, value: &str) -> bool {
+    fn append(&self, file: &mut Option<File>, key: &str, value: &[u8]) -> bool {
         let Some(record) = encode(key, value) else { return false };
         if file.is_none() {
             *file = self.open_current();
@@ -371,17 +416,7 @@ impl VerdictCache for DiskVerdicts {
     }
 
     fn replay(&self, key: &str) -> Option<String> {
-        let mut state = self.state.lock().ok()?;
-        let State {
-            entries,
-            file,
-        } = &mut *state;
-        let saved = entries.get_mut(key)?;
-        // Read from the generation before: copied into this one, so it lasts another generation.
-        if !saved.current && self.append(file, key, &saved.value) {
-            saved.current = true;
-        }
-        Some(saved.value.clone())
+        String::from_utf8(self.replayed(key, true)?).ok()
     }
 
     fn tally(&self, hit: bool, lint: &str) {
@@ -391,6 +426,20 @@ impl VerdictCache for DiskVerdicts {
     }
 
     fn remember(&self, key: &str, encoded: &str) {
+        self.remember_bytes(key, encoded.as_bytes());
+    }
+}
+
+impl DiskVerdicts {
+    /// The value saved under `key`, whole, whatever bytes it holds, or `None` where none is saved.
+    #[must_use]
+    pub fn replay_bytes(&self, key: &str) -> Option<Vec<u8>> {
+        self.replayed(key, false)
+    }
+
+    /// Save `value` under `key`, whatever bytes it holds. Nothing is saved where the record cannot
+    /// be written whole.
+    pub fn remember_bytes(&self, key: &str, value: &[u8]) {
         let Ok(mut state) = self.state.lock() else { return };
         let State {
             entries,
@@ -398,16 +447,35 @@ impl VerdictCache for DiskVerdicts {
         } = &mut *state;
         if entries
             .get(key)
-            .is_some_and(|s| s.current && s.value == encoded)
+            .is_some_and(|s| s.current && s.value == value)
         {
             return;
         }
-        if self.append(file, key, encoded) {
+        if self.append(file, key, value) {
             entries.insert(key.to_string(), Saved {
-                value:   encoded.to_string(),
+                value:   value.to_vec(),
                 current: true,
             });
         }
+    }
+
+    /// The value saved under `key`; where `text_only` is set, only one that is text, so a value
+    /// that is not is no verdict and is not copied forward.
+    fn replayed(&self, key: &str, text_only: bool) -> Option<Vec<u8>> {
+        let mut state = self.state.lock().ok()?;
+        let State {
+            entries,
+            file,
+        } = &mut *state;
+        let saved = entries.get_mut(key)?;
+        if text_only && std::str::from_utf8(&saved.value).is_err() {
+            return None;
+        }
+        // Read from the generation before: copied into this one, so it lasts another generation.
+        if !saved.current && self.append(file, key, &saved.value) {
+            saved.current = true;
+        }
+        Some(saved.value.clone())
     }
 }
 
@@ -491,6 +559,10 @@ pub(crate) mod test_base {
 #[cfg(test)]
 #[path = "verdicts_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "verdicts_bytes_tests.rs"]
+mod bytes_tests;
 
 #[cfg(all(test, target_os = "linux"))]
 #[path = "verdicts_process_tests.rs"]

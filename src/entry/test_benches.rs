@@ -56,7 +56,7 @@ const BUILD_LOCKFILE: &str = "Cargo.lock";
 
 /// What the digest is made of, bumped when that changes so a record kept under
 /// the old makeup never equals one taken under the new.
-const SCHEME: &str = "1";
+const SCHEME: &str = "3";
 
 /// A manifest or source `mock bench` generates under `target/`, which no file
 /// listing sees.
@@ -84,6 +84,14 @@ pub(crate) fn entries(
     bench_dir: &Path,
 ) -> Result<Vec<(String, Vec<u8>)>, String> {
     let (files, generated) = inputs(repo_root, mock_dir, bench_dir)?;
+    Ok(named(repo_root, &files, generated))
+}
+
+fn named(
+    repo_root: &Path,
+    files: &[PathBuf],
+    generated: Vec<Generated>,
+) -> Vec<(String, Vec<u8>)> {
     let mut out: Vec<(String, Vec<u8>)> = files
         .iter()
         .map(|f| (label(repo_root, f), std::fs::read(f).unwrap_or_default()))
@@ -93,7 +101,7 @@ pub(crate) fn entries(
             .into_iter()
             .map(|g| (g.label, g.text.into_bytes())),
     );
-    Ok(out)
+    out
 }
 
 /// The digest of named byte strings under the scheme this build uses.
@@ -140,6 +148,9 @@ fn label(repo_root: &Path, f: &Path) -> String {
 ///   transitively, the generated arm manifests and the support crates among
 ///   them (a workspace-inherited path included), wherever in the repository
 ///   they sit;
+/// - the files those sources compile in by `#[path]`, and the files those name
+///   in turn, plain modules of the included files among them, wherever in the
+///   repository they sit;
 /// - the files every build in the workspace reads, which the members'
 ///   fingerprints are salted with ([`WORKSPACE_INPUTS`]);
 /// - the text of what `mock bench` generates: the manifests of arms that have
@@ -148,6 +159,76 @@ pub(crate) fn inputs(
     repo_root: &Path,
     mock_dir: &Path,
     bench_dir: &Path,
+) -> Result<(Vec<PathBuf>, Vec<Generated>), String> {
+    let (own, generated) = own_inputs(repo_root, mock_dir, bench_dir)?;
+    let mut out: BTreeSet<PathBuf> = own.into_iter().collect();
+    out.extend(workspace_files(repo_root, mock_dir));
+    Ok((out.into_iter().collect(), generated))
+}
+
+/// The files every build in the workspace reads, those of them that exist.
+fn workspace_files(repo_root: &Path, mock_dir: &Path) -> Vec<PathBuf> {
+    [mock_dir, repo_root]
+        .iter()
+        .flat_map(|base| WORKSPACE_INPUTS.iter().map(|name| base.join(name)))
+        .filter(|p| p.is_file())
+        .collect()
+}
+
+/// [`own_entries_of`] with the files every build in the workspace reads.
+pub(crate) fn entries_of(
+    repo_root: &Path,
+    mock_dir: &Path,
+    tree_dir: &Path,
+    bench: &str,
+) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let mut out = own_entries_of(repo_root, mock_dir, tree_dir, bench)?;
+    out.extend(named(repo_root, &workspace_files(repo_root, mock_dir), Vec::new()));
+    Ok(out)
+}
+
+/// Which generated texts a listing holds: those of the tree at `plan_dir` whole, or, where `only`
+/// names a bench of it, the manifests of that bench's arms and nothing of the driver, which is
+/// the tree's.
+#[derive(Clone, Copy)]
+pub(crate) struct Scope<'a> {
+    pub plan_dir: &'a Path,
+    pub only:     Option<&'a str>,
+}
+
+/// [`inputs`] less the files every build in the workspace reads: the files of the bench's own
+/// crates and the generated texts.
+fn own_inputs(
+    repo_root: &Path,
+    mock_dir: &Path,
+    bench_dir: &Path,
+) -> Result<(Vec<PathBuf>, Vec<Generated>), String> {
+    own_inputs_in(repo_root, mock_dir, bench_dir, Scope {
+        plan_dir: bench_dir,
+        only:     None,
+    })
+}
+
+/// [`own_inputs`] for the one bench `bench` of the tree at `tree_dir`: its files and crates, and
+/// the manifests generated for its arms.
+pub(crate) fn own_entries_of(
+    repo_root: &Path,
+    mock_dir: &Path,
+    tree_dir: &Path,
+    bench: &str,
+) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let (files, generated) = own_inputs_in(repo_root, mock_dir, &tree_dir.join(bench), Scope {
+        plan_dir: tree_dir,
+        only:     Some(bench),
+    })?;
+    Ok(named(repo_root, &files, generated))
+}
+
+fn own_inputs_in(
+    repo_root: &Path,
+    mock_dir: &Path,
+    bench_dir: &Path,
+    scope: Scope<'_>,
 ) -> Result<(Vec<PathBuf>, Vec<Generated>), String> {
     let tracked = fingerprint::tracked_files(repo_root)?;
     let committed: BTreeSet<PathBuf> = fingerprint::committed_files(repo_root)?
@@ -184,7 +265,7 @@ pub(crate) fn inputs(
         .filter(|f| f.file_name().is_some_and(|n| n == "Cargo.toml"))
         .filter_map(|f| Some((f.parent()?.to_path_buf(), std::fs::read_to_string(f).ok()?)))
         .collect();
-    let generated = generated(mock_dir, bench_dir);
+    let generated = generated(mock_dir, scope);
     manifests.extend(
         generated
             .iter()
@@ -221,27 +302,26 @@ pub(crate) fn inputs(
         }
     }
 
-    for base in [mock_dir, repo_root] {
-        for name in WORKSPACE_INPUTS {
-            let p = base.join(name);
-            if p.is_file() {
-                out.insert(p);
-            }
-        }
-    }
+    let named = path_included(&out);
+    out.extend(named);
     Ok((out.into_iter().collect(), generated))
 }
 
 /// What `mock bench` writes under `target/`: a manifest for each arm that has
 /// none, and the driver's manifest and source. Digested as text because what they say depends on this build of
 /// mockspace as much as on any file the consumer keeps.
-fn generated(mock_dir: &Path, bench_dir: &Path) -> Vec<Generated> {
+fn generated(mock_dir: &Path, scope: Scope<'_>) -> Vec<Generated> {
+    let bench_dir = scope.plan_dir;
     let mut out = Vec::new();
     let Ok(plan) = crate::bench_gen::plan(bench_dir) else {
         return out;
     };
     let dep = crate::bench_gen::mockspace_dep(&plan.manifest);
-    for arm in plan.arms.iter().filter(|a| !a.has_manifest) {
+    for arm in plan
+        .arms
+        .iter()
+        .filter(|a| !a.has_manifest && scope.only.is_none_or(|b| a.bench == b))
+    {
         if let Ok(text) = crate::bench_gen::arm_cargo_toml(arm, &dep, &plan.support) {
             out.push(Generated {
                 dir: Some(crate::bench_gen::arm_gen_dir(mock_dir, arm)),
@@ -249,6 +329,9 @@ fn generated(mock_dir: &Path, bench_dir: &Path) -> Vec<Generated> {
                 text,
             });
         }
+    }
+    if scope.only.is_some() {
+        return out;
     }
     if let Ok(text) = crate::bench_gen::driver_cargo_toml(
         &dep,
@@ -320,6 +403,106 @@ fn path_dependencies(text: &str, dir: &Path, inherited: &[(PathBuf, String)]) ->
         }
     }
     out
+}
+
+/// The files that Rust sources among `files` compile in by `#[path]`, and the files those name in
+/// turn, wherever in the repository they sit. A path is read relative to the directory of the
+/// file that holds it, as the compiler reads one on a module declared outside any inline module;
+/// one that names no file is no input until the file exists. A line in a comment names nothing.
+///
+/// A plain `mod x;` in a file compiled in by `#[path]` is followed too: the compiler reads an
+/// included file as a `mod.rs` file, so the module is `x.rs` or `x/mod.rs` in the directory of the
+/// included file, and the modules of that file in the directory named for it.
+fn path_included(files: &BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
+    /// A file to read, and the directory its own plain `mod x;` declarations are read in: none for
+    /// a source of the tree itself, whose modules are listed with it.
+    struct Source {
+        file:    PathBuf,
+        modules: Option<PathBuf>,
+    }
+    let mut found: BTreeSet<PathBuf> = BTreeSet::new();
+    let mut seen: BTreeSet<PathBuf> = BTreeSet::new();
+    let mut queue: Vec<Source> = files
+        .iter()
+        .filter(|f| f.extension().is_some_and(|e| e == "rs"))
+        .map(|f| {
+            Source {
+                file:    f.clone(),
+                modules: None,
+            }
+        })
+        .collect();
+    while let Some(Source { file, modules }) = queue.pop() {
+        let (Some(dir), Ok(text)) = (file.parent(), std::fs::read_to_string(&file)) else {
+            continue;
+        };
+        let mut named_by_path = false;
+        for line in text.lines() {
+            if let Some(named) = path_attribute(line) {
+                named_by_path = true;
+                let target = normalise(&dir.join(named));
+                if target.is_file() && seen.insert(target.clone()) {
+                    if !files.contains(&target) {
+                        found.insert(target.clone());
+                    }
+                    queue.push(Source {
+                        modules: target.parent().map(Path::to_path_buf),
+                        file:    target,
+                    });
+                }
+                continue;
+            }
+            let plain = module_declared(line);
+            // A declaration the attribute above it names is read from that path, not from here.
+            let by_path = std::mem::replace(&mut named_by_path, false);
+            let (Some(name), Some(base), false) = (plain, modules.as_ref(), by_path) else {
+                continue;
+            };
+            let beside = base.join(format!("{name}.rs"));
+            let (target, below) = if beside.is_file() {
+                (beside, base.join(name))
+            } else {
+                let inner = base.join(name).join("mod.rs");
+                (inner, base.join(name))
+            };
+            if target.is_file() && seen.insert(target.clone()) {
+                if !files.contains(&target) {
+                    found.insert(target.clone());
+                }
+                queue.push(Source {
+                    file:    target,
+                    modules: Some(below),
+                });
+            }
+        }
+    }
+    found
+}
+
+/// The name a line declares as a module whose body is a file, `mod x;` with or without a
+/// visibility, when it opens with that.
+fn module_declared(line: &str) -> Option<&str> {
+    let mut rest = line.trim_start();
+    if let Some(after) = rest.strip_prefix("pub") {
+        rest = match after.trim_start().strip_prefix('(') {
+            Some(inside) => inside.split_once(')')?.1,
+            None => after,
+        };
+    }
+    let rest = rest.trim_start().strip_prefix("mod")?;
+    if !rest.starts_with(char::is_whitespace) {
+        return None;
+    }
+    let name = rest.trim().strip_suffix(';')?.trim();
+    (!name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_')).then_some(name)
+}
+
+/// The path a line of Rust names by `#[path = "..."]`, when it opens with that attribute.
+fn path_attribute(line: &str) -> Option<&str> {
+    let rest = line.trim_start().strip_prefix("#[path")?;
+    let rest = rest.trim_start().strip_prefix('=')?.trim_start();
+    let rest = rest.strip_prefix('"')?;
+    rest.split_once('"').map(|(named, _)| named)
 }
 
 /// `a/b/../c` as `a/c`, without touching the disk.

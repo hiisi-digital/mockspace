@@ -4,18 +4,15 @@
 //--------------------------------------------------------------------------------------------------
 
 //! The headers a text writes, each named as the carrier reads it, and the one test of whether they
-//! name a wanted kind. A source read and a source the index holds are both asked through it, the
-//! second from the headers its entry kept of the bytes it was made from.
+//! name a wanted kind. A partial load reads the headers of every source it opens from its bytes.
 
 use std::collections::BTreeSet;
 
-use serde::{Deserialize, Serialize};
-
-use crate::typed::fold_name;
+use crate::typed::{RawRow, fold_name};
 
 /// The kinds a text's `[[...]]` headers name, folded as every kind is, and whether one of them
 /// names a kind this reading cannot tell, which it takes as naming every kind.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Headers {
     kinds: BTreeSet<String>,
     every: bool,
@@ -42,6 +39,14 @@ impl Headers {
             }
         }
         out
+    }
+
+    /// The kinds the kept rows of a source name, which a source's headers name the same.
+    pub(crate) fn of_rows(rows: &[RawRow]) -> Self {
+        Self {
+            kinds: rows.iter().map(|r| fold_name(&r.kind)).collect(),
+            every: false,
+        }
     }
 
     /// Whether these headers name a kind of `wanted`.

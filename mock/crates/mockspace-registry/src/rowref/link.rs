@@ -191,21 +191,31 @@ pub fn links_of(reg: &TextView, kinds: &Kinds, qualified: &str) -> Links {
 ///
 /// The registry stores each link once, on the row that states it, so there is
 /// no second place to keep in step. This is the tool that shows the other end.
-pub fn cmd_links(cfg: &dyn RegistryEnv, id: &str) -> std::process::ExitCode {
+///
+/// The registry loads through `keeper`, as [`load_registry_kept`] does, or from nothing where it
+/// is `None`.
+pub fn cmd_links(
+    cfg: &dyn RegistryEnv,
+    id: &str,
+    keeper: Option<&dyn IndexKeeper>,
+) -> std::process::ExitCode {
     use std::process::ExitCode;
 
     if id.trim().is_empty() {
         eprintln!("usage: cargo mock links <namespace>::<slug>");
         return ExitCode::FAILURE;
     }
-    let registry = match load_registry_for(cfg) {
-        Ok(r) => r,
+    let (kinds, _) = Kinds::from_layers(&cfg.declarations());
+    let registry = match cfg
+        .registry_stores()
+        .and_then(|s| load_registry_kept(&s, &kinds, None, keeper))
+    {
+        Ok((r, _)) => r,
         Err(e) => {
             eprintln!("error: {e}");
             return ExitCode::FAILURE;
         },
     };
-    let (kinds, _) = Kinds::from_layers(&cfg.declarations());
     match links_report(&TextView::of(&registry), &kinds, id) {
         Ok(text) => {
             print!("{text}");

@@ -3,7 +3,7 @@
   "flavour": "",
   "member": "mockspace-cli",
   "green": {
-    "full": "9896cf9d54967da22de7bda779b20e62b2a775ce772d421cf20676521314405c",
+    "full": "cd1a7564cc31f824a54860fc8b2a9529ca757b65feb11e8b4552d160921da563",
     "own": {
       "mockspace-cli": "e9d15496b2465db8a3c71c3659f3691bb3b435dcdc23c711fb38876480d919c5",
       "mockspace-config": "437ed265c24d77625dfbc82568772d76aeaa869d951a1792a682aaf288fa29f2",
@@ -17,16 +17,16 @@
   },
   "tests": {},
   "bins": {
-    "mockspace-cli::bin/mock": "175171b2ba94092347f54e3d675bd735794bf3905a4e290993d6cf176366aafd",
-    "mockspace-cli::cli": "957cc9744ff8fc47ddfc5476262773d6997c565223c68ec0f799c5a08e21b1c0",
-    "mockspace-cli::e2e_check": "e9cd04f97fe66e8456726262fb79f5f83ace2817e73ca65a07e1dd694d34a26c",
-    "mockspace-cli::e2e_close": "f26f9eda08d495f5a242f6e3101c454fb16af984e3472056c0907c9fb5c18218",
-    "mockspace-cli::e2e_explain": "c6b36b860899224fbbd35a67b512aeff70776927688e7afe81b5b2883a31fc1e",
-    "mockspace-cli::e2e_install": "06fd161ae5ac7de960102001f84d4771d89797008b901a3df04f696613b2cd37",
-    "mockspace-cli::e2e_migrate": "37840cbb9e5587ba97a47d7c0b2b5675bf77777cdaf23edc56ba10fa27cc373f",
-    "mockspace-cli::e2e_phase": "8f8eb44146dccb556d8d3c381758b390fc5728d71bc3d4982ba48450988fb5b8",
-    "mockspace-cli::e2e_regenerate": "89dc5b93626019fdc4e4c96f828d3dc5334e1c8842fb899a90101347c90f783b",
-    "mockspace-cli::e2e_task": "f2d81eca4423635f7d0d79696ce4c0cada8d013dd9d0c940f32eb03bc8428f7b",
-    "mockspace-cli::e2e_tree_of_refs": "541d2c250e60543451ff80936c6758c0da7b42a1d00d8efd6f34beba35edea4c"
+    "mockspace-cli::bin/mock": "19bbd25d575397abd27ed4f582e57918976fa4738c568c4e0b367e6c59524137",
+    "mockspace-cli::cli": "feb31dc4a4497085944605ec0fd50ac71e933dd0f2450597bb13c7a5dc30ceb4",
+    "mockspace-cli::e2e_check": "03bde1152e9692a904d1f29e548ff2afc97c913abb4e676f47cb9a57eedf9a36",
+    "mockspace-cli::e2e_close": "89c96511da150fd9ac3dc4569332d9f51c0ca358ee146e6ebeaf9f176134d47b",
+    "mockspace-cli::e2e_explain": "ca5e41edd2dfa6a25c2584525c2c9329d0bdc32ea3296761133f525e92744605",
+    "mockspace-cli::e2e_install": "ec33186cc07ace65e92a484b76472ed1424ad2cbec4470ac7947a605139bb1d7",
+    "mockspace-cli::e2e_migrate": "7e42f199b90f6e1d2604206502f4f1af16fe07586c7699731accfb5de785c924",
+    "mockspace-cli::e2e_phase": "6460dc013eaf4e0510e9299242fd56ea965655121526c434dc94ea77deb17d44",
+    "mockspace-cli::e2e_regenerate": "3a167f3d0937ba8b99a4c5bd09cf862a028c720bd44ae6b028d37b3967ffd0e7",
+    "mockspace-cli::e2e_task": "eedd4a9b19affe4a9282733ad2ff6ec4b7f41559ea7f41c69051ff96f186ef35",
+    "mockspace-cli::e2e_tree_of_refs": "da578230f0da547dd85db8f0ef0dd67687b236c686bcfe606ed952ddb578c951"
   }
 }

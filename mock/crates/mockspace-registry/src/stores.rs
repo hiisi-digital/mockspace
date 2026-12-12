@@ -20,7 +20,17 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use mockspace_store::{DirStore, Edit, Oid, RefPair, RefStore, RemoteForm, Store, StoreError};
+use mockspace_store::{
+    DirStore,
+    Edit,
+    Oid,
+    Reader,
+    RefPair,
+    RefStore,
+    RemoteForm,
+    Store,
+    StoreError,
+};
 use serde::Deserialize;
 
 /// Why a registry could not be read or written.
@@ -67,17 +77,46 @@ impl std::fmt::Display for RegistryStoreError {
 
 impl std::error::Error for RegistryStoreError {}
 
-/// One source of a registry: its path under the registry's root, and the id of its content its
-/// store vouches for without reading it, or none.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RegistrySource {
-    pub path: String,
-    pub id:   Option<Oid>,
-}
-
 struct Mount {
     dir:   String,
     store: Box<dyn Store>,
+}
+
+/// One source as a load lists it: its path under the registry's root, and the blob id the tree of
+/// its ref names for it, or none where its store names none.
+pub(crate) struct Listed {
+    pub(crate) path: String,
+    pub(crate) id:   Option<Oid>,
+}
+
+/// The sources of a registry listed once, and the readers of the refs among them, each fixed to
+/// the tip that was listed.
+pub(crate) struct Listing {
+    pub(crate) sources: Vec<Listed>,
+    pinned:             BTreeMap<String, Box<dyn Reader>>,
+}
+
+impl Listing {
+    /// The bytes of the source at `rel`, read at the tip it was listed at where its store is a
+    /// ref.
+    pub(crate) fn read(
+        &self,
+        stores: &RegistryStores,
+        rel: &str,
+    ) -> Result<Option<Vec<u8>>, RegistryStoreError> {
+        let (_, held, inner) = stores.route(rel);
+        match self.pinned.get(&held) {
+            Some(reader) => {
+                reader.read(&inner).map_err(|source| {
+                    RegistryStoreError::Store {
+                        held,
+                        source,
+                    }
+                })
+            },
+            None => stores.read(rel),
+        }
+    }
 }
 
 /// The stores that together hold one registry.
@@ -202,35 +241,19 @@ impl RegistryStores {
     /// has always met them: by name at every level, a directory in place among its siblings, and
     /// no directory whose name begins with a dot.
     pub fn files(&self) -> Result<Vec<String>, RegistryStoreError> {
-        self.refresh()?;
-        let mut out: Vec<String> = Vec::new();
-        let listed = |store: &dyn Store, held: &str| {
-            store.list("").map_err(|source| {
-                RegistryStoreError::Store {
-                    held: held.to_string(),
-                    source,
-                }
-            })
-        };
-        for p in listed(self.default.as_ref(), ".")? {
-            if self.mount_of(&p).is_none() {
-                out.push(p);
-            }
-        }
-        for m in &self.mounts {
-            for p in listed(m.store.as_ref(), &m.dir)? {
-                out.push(format!("{}/{p}", m.dir));
-            }
-        }
-        out.retain(|p| is_registry_file(p));
-        out.sort_by(|a, b| a.split('/').cmp(b.split('/')));
-        Ok(out)
+        Ok(self
+            .listing()?
+            .sources
+            .into_iter()
+            .map(|s| s.path)
+            .collect())
     }
 
-    /// Every source of the registry, as [`Self::files`] lists them, each with the id its store
-    /// vouches for, or none.
-    pub fn sources(&self) -> Result<Vec<RegistrySource>, RegistryStoreError> {
-        let files = self.files()?;
+    /// Every source of the registry as [`Self::files`] lists them, listed once for a load: each
+    /// directory mounted on a ref is listed at one tip, with the blob id its tree names for each
+    /// file and no second listing, and the load reads those files at that tip.
+    pub(crate) fn listing(&self) -> Result<Listing, RegistryStoreError> {
+        self.refresh()?;
         let fail = |held: &str| {
             let held = held.to_string();
             move |source| {
@@ -240,57 +263,53 @@ impl RegistryStores {
                 }
             }
         };
-        let mut ids: BTreeMap<String, Oid> = self
-            .default
-            .vouched("")
-            .map_err(fail("."))?
-            .unwrap_or_default();
-        ids.retain(|p, _| self.mount_of(p).is_none());
-        for m in &self.mounts {
-            let held = m.store.vouched("").map_err(fail(&m.dir))?;
-            ids.extend(
-                held.unwrap_or_default()
-                    .into_iter()
-                    .map(|(p, id)| (format!("{}/{p}", m.dir), id)),
-            );
-        }
-        Ok(files
-            .into_iter()
-            .map(|path| {
-                RegistrySource {
-                    id: ids.remove(&path),
+        let mut sources: Vec<Listed> = Vec::new();
+        let mut pinned: BTreeMap<String, Box<dyn Reader>> = BTreeMap::new();
+        for path in self.default.list("").map_err(fail("."))? {
+            if self.mount_of(&path).is_none() {
+                sources.push(Listed {
                     path,
-                }
-            })
-            .collect())
-    }
-
-    /// For each of `claims`, a path under the root, the id its source was listed with and the
-    /// bytes read of it, whether the store holding the path confirms the bytes as the id's.
-    pub(crate) fn confirm(
-        &self,
-        claims: &[(&str, &Oid, &[u8])],
-    ) -> Result<Vec<bool>, RegistryStoreError> {
-        let mut answers = vec![false; claims.len()];
-        let mut by_store: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-        for (i, (path, ..)) in claims.iter().enumerate() {
-            by_store.entry(self.route(path).1).or_default().push(i);
-        }
-        for (held, at) in by_store {
-            let store = self.route(claims[at[0]].0).0;
-            let asked: Vec<(&Oid, &[u8])> =
-                at.iter().map(|i| (claims[*i].1, claims[*i].2)).collect();
-            let said = store.confirm(&asked).map_err(|source| {
-                RegistryStoreError::Store {
-                    held,
-                    source,
-                }
-            })?;
-            for (i, yes) in at.into_iter().zip(said) {
-                answers[i] = yes;
+                    id: None,
+                });
             }
         }
-        Ok(answers)
+        for m in &self.mounts {
+            let at = |p: String| format!("{}/{p}", m.dir);
+            let Some(reader) = m.store.pinned().map_err(fail(&m.dir))? else {
+                for path in m.store.list("").map_err(fail(&m.dir))? {
+                    sources.push(Listed {
+                        path: at(path),
+                        id:   None,
+                    });
+                }
+                continue;
+            };
+            match reader.vouched("").map_err(fail(&m.dir))? {
+                Some(named) => {
+                    for (path, id) in named {
+                        sources.push(Listed {
+                            path: at(path),
+                            id:   Some(id),
+                        });
+                    }
+                },
+                None => {
+                    for path in reader.list("").map_err(fail(&m.dir))? {
+                        sources.push(Listed {
+                            path: at(path),
+                            id:   None,
+                        });
+                    }
+                },
+            }
+            pinned.insert(m.dir.clone(), reader);
+        }
+        sources.retain(|s| is_registry_file(&s.path));
+        sources.sort_by(|a, b| a.path.split('/').cmp(b.path.split('/')));
+        Ok(Listing {
+            sources,
+            pinned,
+        })
     }
 
     /// The bytes of the file at `rel`, or `None` where there is none.

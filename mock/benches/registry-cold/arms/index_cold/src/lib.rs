@@ -1,9 +1,8 @@
 //! `registry-cold`, arm `index_cold`: the check through the registry index from an empty store, as
-//! a first run has it. The store is emptied in the untimed setup; the timed run opens it, lists the
-//! sources with their ids, reads every one, carries and gathers them, has the store confirm the
-//! bytes, keeps the entries, then closes and checks. After the timed part a load through the store
-//! must read no source, which fails the arm where the first run kept nothing, and the check must
-//! find a planted fault in a registry of its own.
+//! a first run has it. The store is emptied in the untimed setup; the timed run opens it, reads
+//! every source, carries and types them, keeps the entries, then closes and checks. After the timed
+//! part a load through the store must carry no source, which fails the arm where the first run kept
+//! nothing, and the check must find a planted fault in a registry of its own.
 
 use mockspace_bench_core::{FfiBenchCall, abi_hash, timed};
 use registry_cold_world::parts::check_finds;
@@ -33,8 +32,8 @@ pub extern "C" fn bench_abi_hash() -> u64 {
     abi_hash()
 }
 
-/// One `u64`: 1 where the check read every source, gave every row, found nothing, kept the index,
-/// and the planted fault was found.
+/// One `u64`: 1 where the check carried every source, gave every row, found nothing, kept the
+/// index, and the planted fault was found.
 #[unsafe(no_mangle)]
 pub extern "C" fn bench_output_size(_n: usize) -> usize {
     core::mem::size_of::<u64>()

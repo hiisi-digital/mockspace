@@ -1,10 +1,10 @@
-//! `registry-cold`, arm `lint_open_bare`: the open of the verdict store by a run of the lints with
-//! nothing of the registry in it, the same open as `lint_open_index` over an emptied directory, for
-//! the open's own cost at every point. After the timed part a load through the store opened must
-//! read every source, which fails the arm where the store was not empty.
+//! `registry-cold`, arm `lint_open_bare`: the open of the lints' store by a run of the lints with
+//! nothing in it, while the registry index is kept beside it, warmed in the untimed setup. The
+//! timed run is the open alone, and after it the index beside must be as it was: a load through
+//! it carries no source.
 
 use mockspace_bench_core::{FfiBenchCall, abi_hash, timed};
-use registry_cold_world::{bare, cold_over, lint_open_bare, world};
+use registry_cold_world::{bare_lints, lints_beside_index, open_lints, warm, world};
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bench_entry(
@@ -14,9 +14,9 @@ pub unsafe extern "C" fn bench_entry(
 ) -> FfiBenchCall {
     let output = unsafe { &mut *(output_ptr as *mut u64) };
     timed! {
-        setup { let w = world(n); let dir = bare(w); }
-        run { let store = lint_open_bare(w, &dir); }
-        *output = cold_over(w, &store);
+        setup { let w = world(n); warm(w); let base = bare_lints(w); }
+        run { let lints = open_lints(w, &base); }
+        *output = lints_beside_index(w, &lints);
     }
 }
 
@@ -30,7 +30,8 @@ pub extern "C" fn bench_abi_hash() -> u64 {
     abi_hash()
 }
 
-/// One `u64`: 1 where the store opened was empty, so a load through it read every source.
+/// One `u64`: 1 where the lints' store opened, in a directory apart from the index's, and a load
+/// through the index still carries no source.
 #[unsafe(no_mangle)]
 pub extern "C" fn bench_output_size(_n: usize) -> usize {
     core::mem::size_of::<u64>()

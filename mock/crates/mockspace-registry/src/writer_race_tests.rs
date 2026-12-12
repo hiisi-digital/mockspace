@@ -156,7 +156,8 @@ fn a_failed_fetch_reaches_the_callers_as_an_error_too() {
         load_registry_for_expr_from(
             &stores,
             &crate::Kinds::from_layers(&cfg.declarations()).0,
-            "ticket"
+            "ticket",
+            None
         )
         .is_err(),
         "the query's load"

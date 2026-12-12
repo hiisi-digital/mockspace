@@ -10,14 +10,14 @@ path = "src/lib.rs"
 
 [dependencies]
 mockspace-registry = { path = "../../../../crates/mockspace-registry" }
-# What the engine's verdict store, compiled here from the engine's own source, is built on. The
-# engine itself is not linked: it takes the bench crates by path, and an arm takes them from the
-# engine's repository by revision, so a build holding both names one of them twice.
+# What the engine's store of the index, compiled here from the engine's own source, is built on.
+# The engine itself is not linked: it takes the bench crates by path, and an arm takes them from
+# the engine's repository by revision, so a build holding both names one of them twice.
 mockspace-verdicts = { path = "../../../../../verdicts" }
 mockspace-lint-rules = { path = "../../../../../lint-rules" }
 sha2 = "0.10"
 
-# The tests of that verdict store come along with its source, and they name these two.
+# The tests of that store come along with its source, and they name these two.
 [dev-dependencies]
 mockspace-manifest = { path = "../../../../../mockspace-manifest", features = ["_internal-test-scratch"] }
 

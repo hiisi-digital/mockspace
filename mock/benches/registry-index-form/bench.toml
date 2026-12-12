@@ -1,0 +1,47 @@
+# What a kept form of the registry index costs part by part, over the generated world of
+# `registry-cold`: the read and the parse a kept entry could stand in for, the decode of every
+# source's record in each candidate encoding, and the cost of each candidate key of a source.
+# Points are rows, as `registry-cold` has them: 100, 1000 and 10000 over three kinds, 3000 over
+# fifteen, 30000 over three. Every arm times one part over every source of the world, made from
+# what the untimed setup gave, and outputs 1 only where its part gave the whole of what it should,
+# checked against an answer made another way.
+#
+#   read             every file listed and read
+#   parse            every file carried into raw rows
+#   decode_toml      every record decoded through toml_edit
+#   decode_json      every record decoded from JSON
+#   decode_postcard  every record decoded from postcard's binary form
+#   key_git_blob     the blob id of every file's bytes, computed in the process
+#   key_sha256       the SHA-256 of every file's bytes
+#   key_stat         every file's length and modification time, no byte read
+#   key_tree         every file's blob id by one listing of a tree
+title = "registry-index-form: what a kept form of the registry index costs, part by part"
+workload = "default"
+arms = [
+    "parse",
+    "read",
+    "decode_toml",
+    "decode_json",
+    "decode_postcard",
+    "key_git_blob",
+    "key_sha256",
+    "key_stat",
+    "key_tree",
+]
+points = [100, 1000, 3000, 10000, 30000]
+baseline = "parse"
+may_differ = false
+required = true
+
+[timing]
+passes = 3
+runs_per_pass = 5
+batch_size = 1
+harness_runs = 1
+cooldowns_ms = [0]
+validation_seeds = 2
+determinism_check_seeds = 1
+
+[quiet]
+cpu_pressure_max = 50
+processes_max = 2

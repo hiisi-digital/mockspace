@@ -3,7 +3,7 @@
   "flavour": "",
   "member": "mockspace-config",
   "green": {
-    "full": "9dfbe16e66aa44cb73e9e053b2145d22a03ee005760884a00fdfd3649a197a16",
+    "full": "2d513d3095ceaad6db7bc3079bc958afdaa97c556c588d4de9c29d4803aefe55",
     "own": {
       "mockspace-config": "729c2c0cdb6008d5c17a3ff9f24e0dbdcc3f5c9692f35a587ca40eed787e42ad",
       "mockspace-refnames": "198b4d67edafe8b3e1e79fe5426dc13b56445a928ad111671cd4e511205dab8a"
@@ -11,8 +11,8 @@
   },
   "tests": {},
   "bins": {
-    "mockspace-config": "efdaafec40900da8d4198877a28d9e45956802bc34ac61f1a72d88fb639354ad",
-    "mockspace-config::smoke": "6b6fae1148838a8d0521d0e313ce181d2644de54f5ab0ec58def4974fec9344d",
-    "mockspace-config::where_the_schema_is_strict": "ffd0c1a19272c317705f3318d4eb30f1396a880c3ad68475a80e3e017fdadb33"
+    "mockspace-config": "c54693eceab65ba1918feaa0501c0707d83cea3cb1f862b9aa1c6c4e535574b2",
+    "mockspace-config::smoke": "e774cce9d3b44003486280cc35d1ad11be03f45009f7e383a9bf142cefaef1c8",
+    "mockspace-config::where_the_schema_is_strict": "6b9925ee9e6cd8fa468e45bea334c61d80d66b05614ee5e1a937ae48e8735ad2"
   }
 }

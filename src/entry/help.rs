@@ -287,6 +287,20 @@ const COMMANDS: &[Cmd] = &[
                   written it. Exit status 0 passes, 1 refuses.",
     },
     Cmd {
+        name:    "registry-index",
+        summary: "build the registry index whole, and bring it current",
+        args:    &[],
+        help:    "Loads the registry through its index, in a store of the index's own beside \
+                  the lints', and keeps every source it carries. The first call carries every \
+                  source; each call after it carries only the sources whose content has no \
+                  entry, keeps those, and says how many of the sources it carried and how \
+                  many it took from the index. With the store switched off \
+                  (`MOCKSPACE_NO_VERDICTS=1`) every source is carried and none kept, and the \
+                  call says so. Gated by no bench; a run of the engine reads the index only \
+                  where the engine says it does. Exit status 0 on a load, 1 where the \
+                  registry cannot be listed or read.",
+    },
+    Cmd {
         name:    "rows-gate",
         summary: "gate a commit of console-direct registry rows by the registry check alone",
         args:    &[],

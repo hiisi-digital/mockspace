@@ -46,6 +46,9 @@ pub(crate) use dispatch::*;
 mod nuke;
 pub(crate) use nuke::*;
 mod panel;
+pub(crate) mod registry_index;
+#[cfg(test)]
+mod registry_index_tests;
 pub(crate) mod registry_scope;
 #[cfg(test)]
 mod registry_scope_tests;

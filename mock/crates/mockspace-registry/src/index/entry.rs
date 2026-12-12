@@ -3,88 +3,65 @@
 // SPDX-License-Identifier: MPL-2.0     https://mozilla.org/MPL/2.0        contact@hiisi.digital
 //--------------------------------------------------------------------------------------------------
 
-//! One source's entry in the index: the headers its text writes, and the raw rows its carrier
-//! read, each kept as a record of its own so a source is passed over by its headers without its
-//! rows being decoded. Both are written and read back through serde, and are kept only by a load,
-//! once the store confirmed the bytes they were made from as the content of the id they are kept
-//! under.
+//! One source's entry in the index: one record, the raw rows its carrier read, encoded by postcard
+//! as bytes of any byte, under a key made of the content the source had. A record that does not
+//! decode is no entry.
 
 use mockspace_store::Oid;
-use mockspace_verdicts::VerdictCache;
 use serde::{Deserialize, Serialize};
 
-use super::headers::Headers;
 use crate::typed::RawRow;
 
-/// What every key of the index starts with, so no other verdict of the same keeper meets one.
-const TAG: &[u8] = b"registry-index";
+/// The contract the registry index is kept through: where an entry is replayed from and kept
+/// into, by a caller that supplies the place and the salt of what it keeps.
+pub trait IndexKeeper {
+    /// The key made of `parts`, each told apart from the next and salted by what made the code
+    /// that wrote the entry, so an entry written by other code is never found.
+    fn digest(&self, parts: &[&[u8]]) -> String;
 
-/// The key of one record of a source's entry: `record` is `headers` or `rows`, `form` the
-/// carrier's, `path` the path the carrier was handed, `id` the content id its store vouched for.
-/// These, and the keeper's own salt, are the whole of what an entry is found again under.
-pub(crate) fn key(
-    keeper: &dyn VerdictCache,
-    record: &str,
-    form: &str,
-    path: &str,
-    id: &Oid,
-) -> String {
-    keeper.digest(&[
-        TAG,
-        record.as_bytes(),
-        form.as_bytes(),
-        path.as_bytes(),
-        id.as_str().as_bytes(),
-    ])
+    /// The record kept under `key`, whole, or `None` where none is kept.
+    fn replay(&self, key: &str) -> Option<Vec<u8>>;
+
+    /// Keep `record` under `key`, where it can be kept whole; nothing is kept where it cannot.
+    fn keep(&self, key: &str, record: &[u8]);
 }
 
-#[derive(Serialize, Deserialize)]
-struct RowsRecord {
+/// What every key of the index starts with, so no other record of the same keeper meets one.
+const TAG: &[u8] = b"registry-index";
+
+/// The key of a source on a directory, made of its bytes: the keeper's digest of the carrier's
+/// form, the path the carrier is handed, and the bytes read.
+pub(crate) fn bytes_key(keeper: &dyn IndexKeeper, form: &str, path: &str, bytes: &[u8]) -> String {
+    keeper.digest(&[TAG, b"bytes", form.as_bytes(), path.as_bytes(), bytes])
+}
+
+/// The key of a source on a mounted ref, made of the blob id its tree names. The kind of key is in
+/// it, so an entry made under one is never asked for under the other.
+pub(crate) fn tree_key(keeper: &dyn IndexKeeper, form: &str, path: &str, id: &Oid) -> String {
+    keeper.digest(&[TAG, b"tree", form.as_bytes(), path.as_bytes(), id.as_str().as_bytes()])
+}
+
+#[derive(Deserialize)]
+struct Record {
     rows: Vec<RawRow>,
 }
 
-/// The headers kept of a source, or `None` where none are kept or what is kept does not decode.
-pub(super) fn kept_headers(
-    keeper: &dyn VerdictCache,
-    form: &str,
-    path: &str,
-    id: &Oid,
-) -> Option<Headers> {
-    let text = keeper.replay(&key(keeper, "headers", form, path, id))?;
-    toml_edit::de::from_str::<Headers>(&text).ok()
+#[derive(Serialize)]
+struct RecordOf<'a> {
+    rows: &'a [RawRow],
 }
 
-/// The raw rows kept of a source, or `None` where none are kept or what is kept does not decode.
-pub(super) fn kept_rows(
-    keeper: &dyn VerdictCache,
-    form: &str,
-    path: &str,
-    id: &Oid,
-) -> Option<Vec<RawRow>> {
-    let text = keeper.replay(&key(keeper, "rows", form, path, id))?;
-    toml_edit::de::from_str::<RowsRecord>(&text)
-        .ok()
-        .map(|r| r.rows)
+/// The raw rows kept under `key`, or `None` where none are kept or what is kept does not decode.
+pub(super) fn kept_rows(keeper: &dyn IndexKeeper, key: &str) -> Option<Vec<RawRow>> {
+    let record = keeper.replay(key)?;
+    postcard::from_bytes::<Record>(&record).ok().map(|r| r.rows)
 }
 
-/// What one confirmed read of a source leaves to keep: its headers, and its rows where the
-/// carrier was handed it and refused nothing.
-pub(super) struct Read<'a> {
-    pub(super) headers: &'a Headers,
-    pub(super) rows:    Option<&'a [RawRow]>,
-}
-
-/// Keep a confirmed read of a source: the rows first, so headers found with no rows beside them
-/// read the source again rather than miss it.
-pub(super) fn keep(keeper: &dyn VerdictCache, form: &str, path: &str, id: &Oid, read: Read<'_>) {
-    if let Some(rows) = read.rows {
-        let record = RowsRecord {
-            rows: rows.to_vec(),
-        };
-        let Ok(text) = toml_edit::ser::to_string(&record) else { return };
-        keeper.remember(&key(keeper, "rows", form, path, id), &text);
-    }
-    if let Ok(text) = toml_edit::ser::to_string(read.headers) {
-        keeper.remember(&key(keeper, "headers", form, path, id), &text);
+/// Keep the raw rows a carrier read of a source, under `key`.
+pub(super) fn keep(keeper: &dyn IndexKeeper, key: &str, rows: &[RawRow]) {
+    if let Ok(record) = postcard::to_allocvec(&RecordOf {
+        rows,
+    }) {
+        keeper.keep(key, &record);
     }
 }

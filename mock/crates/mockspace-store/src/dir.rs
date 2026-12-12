@@ -35,6 +35,12 @@ static TMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64:
 /// A symlinked directory is walked into and a symlinked file is written through, as the walk and
 /// the `fs::write` of the registry did before it used a store. The test history wrote a temporary
 /// file and renamed it over the path, which replaced a link; through a store it writes through one.
+///
+/// A link brings three refusals to a put, each made before anything is staged: a put below a link
+/// that leads nowhere is refused as a put below a file; a put that would make a file of a
+/// directory is refused where a link lies on the way to the directory, its last part included;
+/// and a put whose bytes land by way of a link inside a directory the same edit makes a file of
+/// is refused as a put under another put.
 #[derive(Debug, Clone)]
 pub struct DirStore {
     root: PathBuf,
@@ -173,24 +179,6 @@ impl Reader for DirStore {
             }
         }
         Ok(out)
-    }
-
-    fn vouched(
-        &self,
-        prefix: &str,
-    ) -> Result<Option<std::collections::BTreeMap<String, crate::ids::Oid>>, StoreError> {
-        crate::vouched::of_dir(&self.root, prefix)
-    }
-
-    fn confirm(&self, claims: &[(&crate::ids::Oid, &[u8])]) -> Result<Vec<bool>, StoreError> {
-        if claims.is_empty() || !self.root.is_dir() {
-            return Ok(vec![false; claims.len()]);
-        }
-        let git = crate::git::Git::new(self.root.clone());
-        if git.work_tree_top()?.is_none() {
-            return Ok(vec![false; claims.len()]);
-        }
-        crate::vouched::confirm(&git, claims)
     }
 }
 

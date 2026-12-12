@@ -160,8 +160,8 @@ impl Reader for RefStore {
         self.committed()?.vouched(prefix)
     }
 
-    fn confirm(&self, claims: &[(&crate::ids::Oid, &[u8])]) -> Result<Vec<bool>, StoreError> {
-        self.committed()?.confirm(claims)
+    fn pinned(&self) -> Result<Option<Box<dyn Reader>>, StoreError> {
+        Ok(Some(Box::new(self.committed()?)))
     }
 }
 

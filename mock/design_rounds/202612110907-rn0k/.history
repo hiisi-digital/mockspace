@@ -1,0 +1,50 @@
+a451b042 chore: lock the source changelist of the index round
+93f0df2c docs: correct nine statements of the index round
+6ff31a49 docs: say what the runs with every arm measured in the changelist
+0f8ba3b0 docs: write the findings of the runs with every arm
+68794171 bench: add the third run of every arm of the registry index
+4b810c27 bench: add the second run of every arm of the registry index
+6b3b3c6d bench: add the run of every arm of the registry index
+1a6695ba docs: regenerate the store document for the pinned reader
+4a5afe90 docs: bring the source changelist to the corrected design
+7020de9e chore: lock doc changelist 202612110907-rn0k
+d3a2f5e2 docs: name the pinned reader in the store's design
+a292b19b docs: write the corrected doc changelist of the registry index
+db5c81ef docs: add the topic correcting what the locked index design said
+9d5f37d8 chore: unlock design round, deprecate its locked design
+82762673 Merge remote-tracking branch 'origin/dev' into work/the-index-kept-by-its-numbers
+f5260e69 docs: archive the first writing of the reopened round design
+ef89fd4f chore: archive abandoned round 202612110641-j5me-abandoned
+bf6ea315 docs: add the first writing of the reopened round design
+4dbeed66 test: record the whole run of the mock test history
+426626b1 docs: record what the path-included module sketch found
+04efdc7e docs: say of the run and the gate what the record shows
+7fcaa15a docs: say the source half as the tree holds it
+21fad1e6 test: move the byte tests and the ref law into files of their own
+3d15b89c bench: write the listing and the lints' store open arms again
+f5b8c5c0 fix: tie a run to the manifests generated for its arms
+3475cbc0 test: read the committed results into the run the gate judges
+d228dce2 fix: drop the allow of unused imports from the pinned reader tests
+b671e118 fix: follow a plain module of a file compiled in by path
+03df0cdb test: probe where a plain module of an included file is read
+36d18fd3 refactor: derive the registry's file list from its listing
+57028478 refactor: read the keeper's run and a cell's quiet into closed types
+209f3361 chore: regenerate generated files after merge
+60295541 Merge remote-tracking branch 'origin/dev' into work/the-index-kept-by-its-numbers
+01e81468 feat: take the query and links keeper from the one function
+35b11f07 feat: reopen a design round any number of times
+53dd6435 fix: seed the lock narrowing from the bench's own crates
+d22fd030 chore: close design round 202612110755-eomj
+53eed553 chore: lock src changelist 202612110755-eomj
+4992bebf docs: bring the counts of the whole runs current
+ca9965cc docs: bring the source changelist true of the tree and the design
+68906aa7 fix: say the text stands under both names where a link is left
+7d920365 test: catalogue the deletion of a frozen changelist as not refused
+7596ebe3 test: give the two phase tests of part 0 their owed names back
+a77728cf test: hold the new doc changelist and the kept src after an unlock
+522e5653 fix: refuse a plan of none where a src changelist now stands
+3c96aa6e feat: hand the registry index to a load only behind a gate
+5899a273 bench: record the registry check on the built index form
+d50969b4 chore: lock doc changelist 202612110755-eomj
+030e0248 docs: correct where the round's compile-fail tests run
+6b449f70 docs: say where the compile-fail tests of the round run
