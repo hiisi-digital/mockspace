@@ -149,7 +149,6 @@ pub(super) fn run(
         },
     };
 
-
     // ── seed range of the measures: the block given, or the first block no
     // earlier run of the cell at this commit measured ──
     let cell = cell_of(&config);
