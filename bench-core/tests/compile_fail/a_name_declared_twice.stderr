@@ -1,0 +1,19 @@
+error[E0080]: evaluation panicked: an arm declares each measure once
+ --> tests/compile_fail/a_name_declared_twice.rs:9:29
+  |
+9 | static TWICE: Measures<2> = Measures::new([A, A]);
+  |                             ^^^^^^^^^^^^^^^^^^^^^ evaluation of `TWICE` failed inside this call
+  |
+note: inside `Measures::<2>::new`
+ --> $RUST/core/src/panic.rs
+  |
+  |           $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the failure occurred here
+  |
+ ::: src/measure.rs
+  |
+  | /                 assert!(
+  | |                     !same(name, list[j].name().as_bytes()),
+  | |                     "an arm declares each measure once"
+  | |                 );
+  | |_________________- in this macro invocation

@@ -28,6 +28,7 @@ fn nothing_but_the_dylib_takes_every_default() {
             max_call_us: None,
             threaded:    false,
             seeds:       None,
+            measure:     None,
         })
     );
 }
@@ -112,4 +113,24 @@ fn seeds_outside_validate_are_not_read() {
     // Only a validate worker checks seeds, so a list on another mode is left
     // alone rather than refused.
     assert_eq!(read(&["--seeds", "junk"]).map(|a| a.seeds), Ok(None));
+}
+
+#[test]
+fn a_measure_worker_reads_its_range_and_its_check() {
+    assert_eq!(
+        read(&["--mode", "measure", "--seed", "0x10", "--seed-start", "8", "--seed-count", "4", "--check", "2"])
+            .map(|a| (a.seed, a.measure)),
+        Ok((16, Some(MeasureArgs { start: 8, count: 4, check: 2 })))
+    );
+}
+
+#[test]
+fn a_measure_worker_with_no_range_or_a_bad_one_is_refused() {
+    let e = read(&["--mode", "measure"]).unwrap_err();
+    assert!(e.contains("--seed-count"), "{e}");
+    let e = read(&["--mode", "measure", "--seed-count", "0"]).unwrap_err();
+    assert!(e.contains("--seed-count"), "{e}");
+    let e = read(&["--mode", "measure", "--seed-count", "4", "--seed-start", "x"]).unwrap_err();
+    assert!(e.contains("--seed-start") && e.contains("`--seed-start x`"), "{e}");
+    assert_eq!(read(&["--seed-count", "4"]).map(|a| a.measure), Ok(None), "only a measure worker reads it");
 }

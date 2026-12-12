@@ -56,6 +56,7 @@ pub mod inline_bench;
 pub mod interval;
 pub mod library;
 pub mod matrix;
+pub mod measure;
 pub mod meta_report;
 pub mod observe;
 pub mod perf;

@@ -14,6 +14,8 @@ A benchmark that compares implementations of one algorithm needs the same input,
 
 Timing is by hardware counter, `CNTVCT_EL0` on aarch64 and `rdtsc` on x86_64, through the `counter` module, and the `timed!` macro wraps a setup, run and teardown block with it. The crate is `no_std` by default, which is enough for a variant to time itself in an `extern "C"` entry point, with the harness side adding `std`.
 
+Time is one measure among others. The `measure` module declares what a measure is, a name, a unit, whether its value depends on the machine or on the seed alone, and which way is better, and `export_measures!` lets a variant report its own beside its time or instead of it, one value per seed: an error against a reference, a count, memory, a settle time in simulated seconds. A declaration the harness would refuse, and a report function returning another number of values than its list declares, does not compile.
+
 ## Usage
 
 The crate is not on crates.io, so a consumer takes it from git:

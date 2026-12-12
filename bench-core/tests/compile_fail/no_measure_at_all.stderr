@@ -1,0 +1,16 @@
+error[E0080]: evaluation panicked: an arm that declares measures declares at least one
+ --> tests/compile_fail/no_measure_at_all.rs:8:28
+  |
+8 | static NONE: Measures<0> = Measures::new([]);
+  |                            ^^^^^^^^^^^^^^^^^ evaluation of `NONE` failed inside this call
+  |
+note: inside `Measures::<0>::new`
+ --> $RUST/core/src/panic.rs
+  |
+  |         $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the failure occurred here
+  |
+ ::: src/measure.rs
+  |
+  |         assert!(K > 0, "an arm that declares measures declares at least one");
+  |         --------------------------------------------------------------------- in this macro invocation

@@ -1,0 +1,19 @@
+error[E0080]: evaluation panicked: `time`, `instructions` and `cycles` are the harness's own measures
+ --> tests/compile_fail/a_name_of_the_harness.rs:9:29
+  |
+9 | static TAKEN: Measures<1> = Measures::new([T]);
+  |                             ^^^^^^^^^^^^^^^^^^ evaluation of `TAKEN` failed inside this call
+  |
+note: inside `Measures::<1>::new`
+ --> $RUST/core/src/panic.rs
+  |
+  |           $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the failure occurred here
+  |
+ ::: src/measure.rs
+  |
+  | /                 assert!(
+  | |                     !same(name, BUILTIN[b].name().as_bytes()),
+  | |                     "`time`, `instructions` and `cycles` are the harness's own measures"
+  | |                 );
+  | |_________________- in this macro invocation

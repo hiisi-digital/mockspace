@@ -42,11 +42,35 @@ pub fn hooks() -> Hooks {
 
 ## The layers
 
-- `mockspace-bench-core`, what an arm links: `FfiBenchCall`, `timed!`, `timed_calibrated!`, `abi_hash`, `byte_routine_dispatch!`. An arm cdylib exports `bench_entry`, `bench_name`, `bench_abi_hash`, `bench_output_size`; `#[bench_variant]` generates them. A hand-written arm adds `extern "C" fn bench_output_size(n: usize) -> usize` or is refused. An arm whose output size differs from the resolved routine's buffer is refused; a bench missing from `routine_for` falls through to bytes at `[dispatch] out`, unnoticed if the sizes match.
+- `mockspace-bench-core`, what an arm links: `FfiBenchCall`, `timed!`, `timed_calibrated!`, `abi_hash`, `byte_routine_dispatch!`, `measure` (`Measure`, `Measures`, `Unit`, `Depends`, `Better`, `export_measures!`). An arm cdylib exports `bench_entry`, `bench_name`, `bench_abi_hash`, `bench_output_size`; `#[bench_variant]` generates them. A hand-written arm adds `extern "C" fn bench_output_size(n: usize) -> usize` or is refused. An arm whose output size differs from the resolved routine's buffer is refused; a bench missing from `routine_for` falls through to bytes at `[dispatch] out`, unnoticed if the sizes match.
 - `mockspace-bench-harness`, transport: cdylib-per-arm isolation, subprocess driver, workloads, validation, analysis, history, codegen (`MatrixSpec` / `expand` / `render` / `generate`). It does not judge honesty. It records how busy the machine was around a cell's timed passes and compares that with the bounds a bench declares; the verdict is about the machine, never about an arm. A driver timing arms from a shared target dir runs from a staged build: `<dir>/release/`, `binaries.sha256`, `build.txt`; `staging::StagedBuild::of_current_exe` refuses an unstaged driver, `verify` checks digests, `link_into` (feature `stage-link`) returns a `StageLink` removed on drop.
 - `mockspace-bench-matrix`: any comparison over more than one axis.
 
 What the framework already does, never re-rolled: per-arm release, fat LTO, one codegen unit, own subprocess; a realistic workload around the call; validation over deterministic seeds before timing (a mismatch is the finding); disassembly dedup before timing, with one disassembler per run (`llvm-objdump`, the `llvm-tools` one, GNU or Apple `objdump`, `otool`, `dumpbin`, in that order), symbols spelled as the library's own object format spells them; quintiles, autocorrelation, bootstrap CIs, sign test, Benjamini-Hochberg; per-run `summary.tsv` compared only within one machine class.
+
+## Measures
+
+A measure is a named quantity of an arm with a unit, what it depends on and which way is better. Time, `instructions` and `cycles` are the harness's own; an arm declares more and reports one value of each per seed: an error against a reference, a count, memory, recall, a settle time in simulated seconds. Never a loop, a log or a file of your own for one.
+
+```rust
+use mockspace_bench_core::measure::{Better, Depends, Measure, Measures, Unit};
+
+const ERROR: Measure = Measure::new("abs_error", Unit::RATIO, Depends::Seed, Better::Lower);
+const SETTLE: Measure = Measure::new("settle_time", Unit::new("sim_s"), Depends::Seed, Better::Lower);
+static MEASURES: Measures<2> = Measures::new([ERROR, SETTLE]);
+
+fn report(seed: u64, input: &[u8], n: usize) -> [f64; 2] { /* one value per measure, in order */ }
+
+mockspace_bench_core::export_measures!(MEASURES, report);
+```
+
+- A malformed name or unit, a name twice, `time`/`instructions`/`cycles`, or a report function returning another count does not build. Names are lowercase `snake_case`; a value is finite.
+- `Depends::Seed`: the value is fixed by the seed, so runs on every machine pool their seeds at one commit. The harness measures the first `determinism_check_seeds` seeds twice and refuses an arm whose value moves. `Depends::Machine` (peak memory, anything timed): compared within one machine class.
+- Two arms declaring one name agree on its unit, dependence and direction, or the whole cell is refused before it is timed or measured, and the run fails.
+- `seeds = <count>` in `bench.toml` (default 16, zero does not parse); each run takes the first block of that many seed indices no accepted run of the commit measured. `--seed-block <k>` on `cargo mock bench run` takes block `k`: give each machine its own.
+- `timed = false`: an experiment. Its arms export `bench_name`, `bench_abi_hash` and the measures, no `bench_entry`; nothing is timed, outputs are not compared, and the run writes no `samples.csv` or `summary.tsv`.
+- A timed bench whose arms export measures gets the measure pass after the timed passes, in its own worker process per arm.
+- Differences from `baseline` are paired by seed. Quote a measure with its run directory, its seeds and its interval; a pooled number from `results/INDEX.md` with its commit, seeds and classes.
 
 ## Hardware counters
 
@@ -61,13 +85,14 @@ What the framework already does, never re-rolled: per-arm release, fat LTO, one 
 ## Configuration
 
 - Root `{mock_dir}/benches/bench.toml`: `[timing]`, `[dispatch]`, `[build]`, `[workload.*]`, optional `[bench.<name>]`, and membership in `[benchspace]` (`members = ["**"]` default, `exclude = []`; globs or literal dirs, a literal must exist).
-- A bench's `bench.toml` has fields at top level: `title`, `workload`, `arms`, `points`, `master_seed`, `may_differ`, `required`, `threaded`, `baseline`, `floor`, `delta`, and a `timing` override (`passes`, `runs_per_pass`, `batch_size`, `harness_runs`, `cooldowns_ms`, `validation_seeds`, `determinism_check_seeds`). `[sweep.<name>]` overrides both.
+- A bench's `bench.toml` has fields at top level: `title`, `workload`, `arms`, `points`, `master_seed`, `may_differ`, `required`, `threaded`, `timed`, `seeds`, `baseline`, `floor`, `delta`, and a `timing` override (`passes`, `runs_per_pass`, `batch_size`, `harness_runs`, `cooldowns_ms`, `validation_seeds`, `determinism_check_seeds`). `[sweep.<name>]` overrides both.
 - Set `may_differ = false`, `required = true` unless stated otherwise. An expensive arm lowers the seed counts; zero is refused.
 - What a bench needs of the machine is `[quiet]` (root) or a `quiet` override of one bench, where `timing` is overridden: `cpu_pressure_max` (percent, over the timed passes), `processes_max` (at their start and end), `processes` (default `cargo`, `rustc`); `[sweep.<name>]` overrides it too, and the levels merge key by key as `timing` does. No bound ships. A cell always runs and carries its verdict (`met`, `unmet`, `unknown`, `undeclared`). The USAGE_GUIDE section on bench runs has the rest.
 
 ## Deliverable
 
-- Each run lands in `results/<bench>/<sweep>_n<point>/<machine class>/<run>/` (`samples.csv`, `meta.json`, `report.md`, `summary.tsv`, hook output), run = `<UTC start>-<commit>`. Written once, tracked, never replaced; reruns sit beside it. Output anywhere else is refused by the lint `bench-results-live-in-the-harness-layout`.
+- Each run lands in `results/<bench>/<sweep>_n<point>/<machine class>/<run>/` (`samples.csv`, `meta.json`, `report.md`, `summary.tsv`, and where arms declare measures `measures.csv` and `measures.tsv`, hook output), run = `<UTC start>-<commit>`.
+- `measures.csv` holds every value (`variant,measure,seed_index,seed,value`); `measures.tsv` one row per arm and measure (`# measures_v1`: unit, depends, better, seeds, median, 95% interval, mean, min, max); `meta.json` the group `measures` (`timed`, `harness`, `catalogue`, `seeds`, `analysis`, `dropped`). An `unmet` cell keeps its rows of measures of the seed and withholds those of the machine. `results/INDEX.md` pools each cell's measures at its newest commit, only what each run's `measures.tsv` took in. Written once, tracked, never replaced; reruns sit beside it. Output anywhere else is refused by the lint `bench-results-live-in-the-harness-layout`.
 - The recorded commit is `-dirty` only when a file the arms build from differs.
 - `meta.json` holds the readings under `observed`, the bounds under `config.quiet`, the verdict under `execution.quiet`, and at `analysis.<arm>.warm` each arm's median of every warm batch, its bounds from the worker processes, `workers`, `workers_short` and `coverage`. An `unmet` cell writes no `summary.tsv`; the row keeps its nine columns. A number quoted from a run is quoted with its verdict, its `workers` and its `coverage`.
 - A findings note in `{mock_dir}/research/`: what was measured, the numbers with run directory and profile, what it decides and what it does not. Quote the absolute delta, not only the ratio.

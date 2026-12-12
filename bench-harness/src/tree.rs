@@ -127,6 +127,10 @@ struct ComposedBench {
     #[serde(default)]
     threaded:    bool,
     #[serde(default)]
+    timed:       Option<bool>,
+    #[serde(default)]
+    seeds:       Option<std::num::NonZeroUsize>,
+    #[serde(default)]
     baseline:    Option<String>,
     #[serde(default)]
     floor:       Option<String>,
@@ -165,6 +169,10 @@ struct SweepSection {
     required:    Option<bool>,
     #[serde(default)]
     threaded:    Option<bool>,
+    #[serde(default)]
+    timed:       Option<bool>,
+    #[serde(default)]
+    seeds:       Option<std::num::NonZeroUsize>,
     #[serde(default)]
     baseline:    Option<String>,
     #[serde(default)]
@@ -543,6 +551,8 @@ fn compose_composed_member(
             may_differ:  None,
             required:    None,
             threaded:    None,
+            timed:       None,
+            seeds:       None,
             baseline:    None,
             floor:       None,
             delta:       None,
@@ -608,6 +618,8 @@ fn compose_composed_member(
             may_differ:  sweep.may_differ.unwrap_or(parsed.may_differ),
             required:    sweep.required.unwrap_or(parsed.required),
             threaded:    sweep.threaded.unwrap_or(parsed.threaded),
+            timed:       sweep.timed.or(parsed.timed).unwrap_or(true),
+            seeds:       sweep.seeds.or(parsed.seeds),
             baseline:    sweep.baseline.clone().or_else(|| parsed.baseline.clone()),
             floor:       sweep.floor.clone().or_else(|| parsed.floor.clone()),
             delta:       sweep.delta.clone().or_else(|| parsed.delta.clone()),
@@ -867,6 +879,37 @@ mod tests {
         );
         let p = c.variant_paths[0].display().to_string();
         assert!(p.contains("target/mock-arms/hash/fnv/release/"), "{p}");
+    }
+
+    /// `timed` and `seeds` are read at the top of a composed bench and in a
+    /// sweep, the sweep's own winning where it says one.
+    #[test]
+    fn a_sweep_inherits_timed_and_seeds_or_says_its_own() {
+        let t = Tree::new("measures");
+        t.write("bench.toml", EMPTY_ROOT);
+        t.write(
+            "sim/bench.toml",
+            r#"
+            title = "Settling"
+            arms = ["a"]
+            timed = false
+            seeds = 5
+
+            [sweep.coarse]
+            points = [1]
+
+            [sweep.fine]
+            points = [2]
+            timed = true
+            seeds = 9
+            "#,
+        );
+        t.mkdir("sim/arms/a/src");
+        let tree = load(&t.root).unwrap();
+        let coarse = tree.manifest.for_size("sim/coarse", 0, &t.root).unwrap();
+        assert_eq!((coarse.timed, coarse.measure_seeds.get()), (false, 5));
+        let fine = tree.manifest.for_size("sim/fine", 0, &t.root).unwrap();
+        assert_eq!((fine.timed, fine.measure_seeds.get()), (true, 9));
     }
 
     #[test]

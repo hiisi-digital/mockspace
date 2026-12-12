@@ -17,3 +17,7 @@ std = []
 [lib]
 name = "mockspace_bench_core"
 path = "src/lib.rs"
+
+[dev-dependencies]
+# The refusals of `measure` are compile errors, each checked with its message.
+trybuild = "1"
