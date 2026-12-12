@@ -202,12 +202,6 @@ impl Moved {
     }
 }
 
-fn median_of(mut v: Vec<f64>) -> f64 {
-    v.sort_by(f64::total_cmp);
-    let n = v.len();
-    if n % 2 == 0 { (v[n / 2 - 1] + v[n / 2]) / 2.0 } else { v[n / 2] }
-}
-
 /// Each current row against the last `window` earlier rows of the same arm,
 /// measure and point. A measure that depends only on the seed is compared with
 /// the rows of other commits, from every machine class, since a run of the same
@@ -239,9 +233,9 @@ pub fn detect_moves(current: &[SummaryRow], historical: &[SummaryRow], window: u
             continue;
         }
         let w = &past[past.len() - k ..];
-        let med = median_of(w.iter().map(|h| h.median).collect());
-        let his = median_of(w.iter().map(|h| h.hi).collect());
-        let los = median_of(w.iter().map(|h| h.lo).collect());
+        let med = crate::analysis::median(&w.iter().map(|h| h.median).collect::<Vec<f64>>());
+        let his = crate::analysis::median(&w.iter().map(|h| h.hi).collect::<Vec<f64>>());
+        let los = crate::analysis::median(&w.iter().map(|h| h.lo).collect::<Vec<f64>>());
         let pct = if med != 0.0 { (c.median - med) / med.abs() * 100.0 } else { 0.0 };
         let worse = match c.better {
             Better::Lower => c.lo > his,

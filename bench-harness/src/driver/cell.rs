@@ -19,34 +19,53 @@ use crate::spec::RoutineSpec;
 use crate::workload::Workload;
 use crate::{harness, validation};
 
+/// What a cell that ran gives: its result, the analysis of its time where it
+/// was timed, its measures where its arms declare any, and the arms dropped on
+/// the way.
+pub(super) struct Ran {
+    pub(super) result:   BenchResult,
+    pub(super) analysis: Option<Analysis>,
+    pub(super) measures: Option<CellMeasures>,
+    pub(super) dropped:  Vec<String>,
+}
+
 /// How a cell came out.
 pub(super) enum Step {
-    /// It ran: its result, the analysis of its time where it was timed, its
-    /// measures where its arms declare any, and the arms dropped on the way.
-    Ran {
-        result:   BenchResult,
-        analysis: Option<Analysis>,
-        measures: Option<CellMeasures>,
-        dropped:  Vec<String>,
-    },
+    /// It ran, boxed since a result is far larger than the other outcomes.
+    Ran(Box<Ran>),
     /// Nothing of it is recorded; the lines above say why.
     Skip,
     /// The run stops.
     Abort,
 }
 
-/// Run one cell. `refused_failure` and `required_failure` are set as the
-/// driver's exit status reads them.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn run(
-    config: &mut BenchConfig,
-    routine: &RoutineSpec,
-    workload: &Workload,
-    results_root: &Path,
-    findings_path: &str,
-    refused_failure: &mut bool,
-    required_failure: &mut bool,
-) -> Step {
+/// What one cell runs with besides its config: the routine its inputs come
+/// from, the workload around a timed call, the results root its earlier runs
+/// are in, and the report path an experiment's result names.
+pub(super) struct Inputs<'a> {
+    pub(super) routine:       &'a RoutineSpec,
+    pub(super) workload:      &'a Workload,
+    pub(super) results_root:  &'a Path,
+    pub(super) findings_path: &'a str,
+}
+
+/// The failures that decide the run's exit status, as the cells set them.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Failures {
+    /// An arm or a cell was refused before it ran.
+    pub(super) refused:  bool,
+    /// A `required` bench dropped an arm.
+    pub(super) required: bool,
+}
+
+/// Run one cell, setting `failures` as the driver's exit status reads them.
+pub(super) fn run(config: &mut BenchConfig, inputs: &Inputs<'_>, failures: &mut Failures) -> Step {
+    let &Inputs {
+        routine,
+        workload,
+        results_root,
+        findings_path,
+    } = inputs;
     // ── preflight: every variant loads and fits its routine ──
     // Before validation, which needs two variants and so never sees a
     // bench of one, and before any worker, which would run a refused
@@ -69,7 +88,7 @@ pub(super) fn run(
                 Ok(()) => true,
                 Err(reason) => {
                     eprintln!("  REFUSED: {} :: {reason}", path.display());
-                    *refused_failure = true;
+                    failures.refused = true;
                     false
                 },
             }
@@ -102,7 +121,7 @@ pub(super) fn run(
         // legitimately-identical pair is the bench's call, not a hard error.
         crate::disasm::check_duplicates(&path_strings);
         let outcome = validation::validate(
-            &routine,
+            routine,
             &path_strings,
             config.n,
             &config.bench_name,
@@ -122,7 +141,7 @@ pub(super) fn run(
         dropped.extend(lost);
         config.variant_paths = timeable.iter().map(PathBuf::from).collect();
         if config.required && !dropped.is_empty() {
-            *required_failure = true;
+            failures.required = true;
         }
         if config.variant_paths.is_empty() {
             eprintln!(
@@ -144,19 +163,19 @@ pub(super) fn run(
         Ok(d) => d,
         Err(reason) => {
             eprintln!("  REFUSED: `{}` n={}: {reason}", config.bench_name, config.n);
-            *refused_failure = true;
+            failures.refused = true;
             return Step::Skip;
         },
     };
 
     // ── seed range of the measures: the block given, or the first block no
     // earlier run of the cell at this commit measured ──
-    let cell = cell_of(&config);
+    let cell = cell_of(config);
     let seeds = match measures::seed_range(config, results_root, &cell, &crate::env::run_commit()) {
         Ok(s) => s,
         Err(reason) => {
             eprintln!("  REFUSED: `{}` n={}: {reason}", config.bench_name, config.n);
-            *refused_failure = true;
+            failures.refused = true;
             return Step::Skip;
         },
     };
@@ -165,12 +184,12 @@ pub(super) fn run(
     // measures; an experiment runs the measure pass alone, around which the
     // machine is read ──
     let (result, analysis, cell_measures) = if config.timed {
-        let result = match harness::run_orchestrator(&config, &routine, &workload) {
+        let result = match harness::run_orchestrator(config, routine, workload) {
             Ok(r) => r,
             Err(e) => {
                 eprintln!("error: bench `{}` n={}: {e}", config.bench_name, config.n);
                 if config.required {
-                    *required_failure = true;
+                    failures.required = true;
                 }
                 return Step::Skip;
             },
@@ -225,14 +244,14 @@ pub(super) fn run(
             crate::interval::batches_per_worker(config.runs_per_pass, config.batch_size),
             config.master_seed,
         );
-        let m = measures::run_pass(&config, &declaring, seeds, &result.samples);
+        let m = measures::run_pass(config, &declaring, seeds, &result.samples);
         (result, Some(analysis), m)
     } else {
         let (m, observed) = crate::observe::observe(
             &crate::observe::LiveMachine,
             &crate::observe::MonotonicClock::start(),
             &config.quiet.processes,
-            || measures::run_pass(&config, &declaring, seeds, &[]),
+            || measures::run_pass(config, &declaring, seeds, &[]),
         );
         // The environment is collected after the pass, as a timed cell's is
         // after its last timed pass.
@@ -256,9 +275,9 @@ pub(super) fn run(
             // as one refused at preflight; a timed arm's measures are
             // dropped as a validation drop is.
             if !config.timed {
-                *refused_failure = true;
+                failures.refused = true;
             } else if config.required {
-                *required_failure = true;
+                failures.required = true;
             }
         }
     }
@@ -269,10 +288,10 @@ pub(super) fn run(
         );
         return Step::Skip;
     }
-    Step::Ran {
+    Step::Ran(Box::new(Ran {
         result,
         analysis,
         measures: cell_measures,
         dropped,
-    }
+    }))
 }

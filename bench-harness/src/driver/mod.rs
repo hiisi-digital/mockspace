@@ -52,7 +52,7 @@ use mockspace_bench_layout::{self as layout, Cell};
 use crate::sample::BenchResult;
 use crate::spec::RoutineSpec;
 use crate::workload::Workload;
-use crate::{harness, validation};
+use crate::harness;
 
 /// Root directory (relative to `mock/benches/`) of every run.
 pub use mockspace_bench_layout::RESULTS_DIR;
@@ -487,9 +487,8 @@ fn drive_parsed(spec: &DriverSpec, root: &Path, cli: &Cli) -> ExitCode {
     });
 
     let mut summary: Vec<SummaryRow> = Vec::new();
-    let mut required_failure = false;
+    let mut failures = cell::Failures::default();
     let mut hook_failure = false;
-    let mut refused_failure = false;
     // The declared bounds the machine gave nothing for, named once a run.
     let mut unread_named: std::collections::BTreeSet<crate::quiet::Bound> =
         std::collections::BTreeSet::new();
@@ -589,21 +588,22 @@ fn drive_parsed(spec: &DriverSpec, root: &Path, cli: &Cli) -> ExitCode {
 
         // ── preflight, validation, the measures' declarations, the timed run
         // and the measure pass ──
-        let (result, analysis, cell_measures, dropped) = match cell::run(
-            &mut config,
-            &routine,
-            &workload,
-            &results_root,
-            &findings_path,
-            &mut refused_failure,
-            &mut required_failure,
-        ) {
-            cell::Step::Ran {
-                result,
-                analysis,
-                measures,
-                dropped,
-            } => (result, analysis, measures, dropped),
+        let inputs = cell::Inputs {
+            routine:       &routine,
+            workload:      &workload,
+            results_root:  &results_root,
+            findings_path: &findings_path,
+        };
+        let (result, analysis, cell_measures, dropped) = match cell::run(&mut config, &inputs, &mut failures) {
+            cell::Step::Ran(ran) => {
+                let cell::Ran {
+                    result,
+                    analysis,
+                    measures,
+                    dropped,
+                } = *ran;
+                (result, analysis, measures, dropped)
+            },
             cell::Step::Skip => continue,
             cell::Step::Abort => return ExitCode::FAILURE,
         };
@@ -626,11 +626,11 @@ fn drive_parsed(spec: &DriverSpec, root: &Path, cli: &Cli) -> ExitCode {
             eprintln!("error: writing the run: {e}");
             return ExitCode::FAILURE;
         }
-        if let Some(m) = &cell_measures {
-            if let Err(e) = measures::write_values(&dir, m) {
-                eprintln!("error: {e}");
-                return ExitCode::FAILURE;
-            }
+        if let Some(m) = &cell_measures
+            && let Err(e) = measures::write_values(&dir, m)
+        {
+            eprintln!("error: {e}");
+            return ExitCode::FAILURE;
         }
         if config.timed {
             // Report generation, normalised against the declared baseline
@@ -656,11 +656,11 @@ fn drive_parsed(spec: &DriverSpec, root: &Path, cli: &Cli) -> ExitCode {
                 let rs = crate::summary::summarise(&ds, &result.title, config.master_seed);
                 eprint!("{}", rs.render_terminal(&findings_path));
             }
-        } else if let Some(m) = &cell_measures {
-            if let Err(e) = std::fs::write(&findings_path, measures::experiment_report(&result.title, m)) {
-                eprintln!("error: writing report: {e}");
-                return ExitCode::FAILURE;
-            }
+        } else if let Some(m) = &cell_measures
+            && let Err(e) = std::fs::write(&findings_path, measures::experiment_report(&result.title, m))
+        {
+            eprintln!("error: writing report: {e}");
+            return ExitCode::FAILURE;
         }
         if let Some(m) = &cell_measures {
             eprint!("{}", measures::terminal(m));
@@ -695,17 +695,19 @@ fn drive_parsed(spec: &DriverSpec, root: &Path, cli: &Cli) -> ExitCode {
 
         // ── the measures' history: their summary and the check of it ──
         if let Some(m) = &cell_measures {
-            if let Err(e) = measures::write_history(
-                &dir,
-                &results_root,
-                &config,
-                &cell,
-                &machine,
-                &result.env.git_commit,
-                m,
+            let run = measures::CellRun {
+                dir:          &dir,
+                results_root: &results_root,
+                config:       &config,
+                cell:         &cell,
+                machine:      &machine,
+                commit:       &result.env.git_commit,
+            };
+            let outcome = measures::Outcome {
                 cell_failed,
-                execution.verdict(),
-            ) {
+                verdict: execution.verdict(),
+            };
+            if let Err(e) = measures::write_history(&run, m, outcome) {
                 eprintln!("error: {e}");
                 return ExitCode::FAILURE;
             }
@@ -800,7 +802,7 @@ fn drive_parsed(spec: &DriverSpec, root: &Path, cli: &Cli) -> ExitCode {
     let wall = started.elapsed().as_secs_f64();
     eprintln!("\ntotal: {wall:.1}s");
 
-    final_exit(refused_failure, required_failure, hook_failure)
+    final_exit(failures.refused, failures.required, hook_failure)
 }
 
 /// Fold the three failure classes into the process exit. A variant

@@ -107,22 +107,22 @@ impl Catalogue {
             if names.contains(&d.name) {
                 return Err(format!("arm `{arm}` declares `{}` twice", d.name));
             }
-            if let Some(known) = self.measures.get(&d.name) {
-                if known != d {
-                    let other = self
-                        .arms
-                        .iter()
-                        .find(|(_, ms)| ms.contains(&d.name))
-                        .map(|(a, _)| a.as_str())
-                        .unwrap_or("another arm");
-                    return Err(format!(
-                        "arms `{other}` and `{arm}` declare `{}` differently: {} against {}; \
-                         one name is one quantity, so give them one declaration or two names",
-                        d.name,
-                        describe(known),
-                        describe(d)
-                    ));
-                }
+            if let Some(known) = self.measures.get(&d.name)
+                && known != d
+            {
+                let other = self
+                    .arms
+                    .iter()
+                    .find(|(_, ms)| ms.contains(&d.name))
+                    .map(|(a, _)| a.as_str())
+                    .unwrap_or("another arm");
+                return Err(format!(
+                    "arms `{other}` and `{arm}` declare `{}` differently: {} against {}; \
+                     one name is one quantity, so give them one declaration or two names",
+                    d.name,
+                    describe(known),
+                    describe(d)
+                ));
             }
             names.push(d.name.clone());
         }

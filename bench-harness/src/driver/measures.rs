@@ -143,6 +143,26 @@ pub(super) fn write_values(dir: &Path, m: &CellMeasures) -> Result<(), String> {
         .map_err(|e| format!("writing {}: {e}", layout::MEASURES_FILE))
 }
 
+/// Where one cell's run is written and what it is read against: its run
+/// directory, the results root its history is in, its config, its cell, the
+/// machine class it ran on and the commit it measured.
+pub(super) struct CellRun<'a> {
+    pub(super) dir:          &'a Path,
+    pub(super) results_root: &'a Path,
+    pub(super) config:       &'a BenchConfig,
+    pub(super) cell:         &'a Cell,
+    pub(super) machine:      &'a str,
+    pub(super) commit:       &'a str,
+}
+
+/// How a cell came out once it was measured: whether its `after_cell` hook
+/// failed it, and the verdict on how quiet the machine was.
+#[derive(Clone, Copy)]
+pub(super) struct Outcome {
+    pub(super) cell_failed: bool,
+    pub(super) verdict:     Verdict,
+}
+
 /// The run's measure summary and the check of it against the history.
 ///
 /// Withheld whole where the `after_cell` hook failed the cell. Where the
@@ -150,18 +170,19 @@ pub(super) fn write_values(dir: &Path, m: &CellMeasures) -> Result<(), String> {
 /// machine are withheld and those of measures of the seed alone written, since
 /// how busy the machine was moves a timing and never a value the seed decides.
 /// A row worse than the history is printed as a regression.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn write_history(
-    dir: &Path,
-    results_root: &Path,
-    config: &BenchConfig,
-    cell: &Cell,
-    machine: &str,
-    commit: &str,
-    m: &CellMeasures,
-    cell_failed: bool,
-    verdict: Verdict,
-) -> Result<(), String> {
+pub(super) fn write_history(run: &CellRun<'_>, m: &CellMeasures, outcome: Outcome) -> Result<(), String> {
+    let &CellRun {
+        dir,
+        results_root,
+        config,
+        cell,
+        machine,
+        commit,
+    } = run;
+    let Outcome {
+        cell_failed,
+        verdict,
+    } = outcome;
     let rows = measure::summary_rows(
         &m.group.analysis,
         &m.group.catalogue,
@@ -262,8 +283,16 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let config = BenchConfig::default();
         let cell = Cell { sweep: "b".into(), n: 1 };
-        write_history(&dir, &root.join("results"), &config, &cell, "m", "c", &cell_measures(), cell_failed, verdict)
-            .unwrap();
+        let results_root = root.join("results");
+        let run = CellRun {
+            dir:          &dir,
+            results_root: &results_root,
+            config:       &config,
+            cell:         &cell,
+            machine:      "m",
+            commit:       "c",
+        };
+        write_history(&run, &cell_measures(), Outcome { cell_failed, verdict }).unwrap();
         let out = match std::fs::read_to_string(dir.join(layout::MEASURE_SUMMARY_FILE)) {
             Ok(text) => measure::parse_summary(&text).unwrap().into_iter().map(|r| r.measure).collect(),
             Err(_) => Vec::new(),
