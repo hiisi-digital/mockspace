@@ -261,6 +261,11 @@ fn runs_pool_by_seed_across_machines_and_by_class_for_the_machine() {
     assert_eq!(err.runs, 3);
     assert_eq!(err.machines.iter().map(String::as_str).collect::<Vec<_>>(), [HERE, THERE]);
     assert_eq!(err.conflicts, 1, "seed 5 measured as 5 and as -1");
+    assert!(
+        err.values.contains(&(seed_at(7, 5), 5.0)),
+        "the earlier run's value stands, whichever class it ran on: {:?}",
+        err.values
+    );
     assert_eq!(err.newest, "20261211T000200Z-c1");
 
     let peak = get("c1", "peak");

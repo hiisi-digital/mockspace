@@ -9,7 +9,8 @@
 //! never a file of its own. A measure that depends only on the seed has one
 //! value per seed whichever machine measured it: its pool is every run at the
 //! commit on every machine class, one value per seed, and a seed two runs
-//! measured differently is counted as a conflict, since a value that depends
+//! measured differently is counted as a conflict, the earlier run's value
+//! standing in the pool, since a value that depends
 //! on the machine was declared as one that does not. A measure that depends on
 //! the machine pools only the runs of one machine class, every value kept.
 
@@ -100,7 +101,12 @@ pub fn measured_indices(results_root: &Path, bench: &str, cell: &Cell, commit: &
 pub fn pool(results_root: &Path, bench: &str, cell: &Cell, machine: &str) -> Result<Vec<Pooled>, String> {
     let mut groups: BTreeMap<(String, String, String), Pooled> = BTreeMap::new();
     let mut seen: BTreeMap<(String, String, String), BTreeMap<u64, f64>> = BTreeMap::new();
-    for r in layout::runs(results_root) {
+    // Oldest run first across every machine class, a run id opening with its
+    // UTC start: where two runs measured a seed differently, the value the
+    // earlier one measured stands in the pool and the later one is the conflict.
+    let mut runs = layout::runs(results_root);
+    runs.sort_by(|a, b| (&a.run, &a.machine).cmp(&(&b.run, &b.machine)));
+    for r in runs {
         if r.bench != bench || &r.cell != cell {
             continue;
         }
