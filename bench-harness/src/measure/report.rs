@@ -32,12 +32,12 @@ pub fn render_markdown(analysis: &Analysis, catalogue: &Catalogue, seeds: Seeds)
          seeds. A measure that depends only on the seed is the same on every machine, so the runs of \
          this commit on other machines add seeds to it; one that depends on the machine is compared \
          within one machine class.\n\n",
-        seeds.start,
-        seeds.start + seeds.count.saturating_sub(1),
-        seeds.master
+        seeds.start(),
+        seeds.indices().end - 1,
+        seeds.master()
     ));
     if let Some(base) = &analysis.baseline {
-        md.push_str(&format!("Baseline for the differences: **{base}**.\n\n"));
+        md.push_str(&format!("Baseline for the differences: `{base}`.\n\n"));
     }
     for (name, d) in &catalogue.measures {
         md.push_str(&format!(

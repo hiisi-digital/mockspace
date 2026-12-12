@@ -320,4 +320,38 @@ seeds = 3
     for run in runs_of(&bench_dir, "wobble") {
         assert!(!run.join("measures.csv").exists(), "nothing of the refused arm is recorded");
     }
+
+    // ── two timed arms declaring one name differently refuse the whole cell,
+    // before anything is timed, and fail the run though the bench is not
+    // `required` ──
+    write(
+        &bench_dir.join("clash").join("bench.toml"),
+        r#"
+title = "Clash"
+arms = ["seedy", "machiny"]
+points = [64]
+master_seed = 7
+seeds = 3
+"#,
+    );
+    for (arm, depends) in [("seedy", "Seed"), ("machiny", "Machine")] {
+        let lib = TIMED
+            .replace("plusone", arm)
+            .replace(r#"Measure::new("ones", Unit::COUNT, Depends::Seed"#, &format!(
+                r#"Measure::new("ones", Unit::COUNT, Depends::{depends}"#
+            ));
+        assert!(lib.contains(&format!("Depends::{depends}")), "the arm declares its own dependence");
+        write(&bench_dir.join(format!("clash/arms/{arm}/src/lib.rs")), &lib);
+    }
+    let code = mockspace::bench::cmd(&cfg, &["run", "clash"]);
+    assert_eq!(
+        format!("{code:?}"),
+        format!("{:?}", std::process::ExitCode::FAILURE),
+        "a cell whose arms disagree on a measure is refused"
+    );
+    for run in runs_of(&bench_dir, "clash") {
+        for file in ["meta.json", "samples.csv", "measures.csv", "summary.tsv"] {
+            assert!(!run.join(file).exists(), "the refused cell records no {file}");
+        }
+    }
 }

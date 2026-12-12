@@ -16,19 +16,54 @@ use crate::measure::{self, Analysis, Better, Decl, Group, Row, Seeds};
 use crate::quiet::Verdict;
 use crate::sample::Sample;
 
+/// How many seeds a run of the cell measures, as the range takes it.
+pub(super) fn seed_count(config: &BenchConfig) -> std::num::NonZeroU64 {
+    // A `usize` fits a `u64` on every target the harness builds for, and a
+    // nonzero one stays nonzero.
+    std::num::NonZeroU64::try_from(config.measure_seeds).unwrap_or(std::num::NonZeroU64::MAX)
+}
+
 /// The seed range this run of the cell measures: the block the command line
 /// gave, or the first block no earlier run of the cell at `commit` from the
-/// same master seed measured, on any machine class.
-pub(super) fn seed_range(config: &BenchConfig, results_root: &Path, cell: &Cell, commit: &str) -> Seeds {
-    let count = config.measure_seeds as u64;
-    match config.seed_block {
+/// same master seed measured, on any machine class. Refused where the block's
+/// indices do not fit a `u64`, or where an earlier run of the cell does not
+/// read.
+pub(super) fn seed_range(config: &BenchConfig, results_root: &Path, cell: &Cell, commit: &str) -> Result<Seeds, String> {
+    let count = seed_count(config);
+    let range = match config.seed_block {
         Some(block) => Seeds::block(config.master_seed, block, count),
         None => {
             let measured =
-                measure::measured_indices(results_root, &config.bench, cell, commit, config.master_seed);
+                measure::measured_indices(results_root, &config.bench, cell, commit, config.master_seed)?;
             Seeds::next_free(config.master_seed, count, &measured)
         },
+    };
+    range.ok_or_else(|| {
+        format!(
+            "seed block {:?} of {count} seeds runs past the last seed index",
+            config.seed_block
+        )
+    })
+}
+
+/// The paths of the cell's arms that declare measures, every arm of an
+/// experiment and in a timed cell those that export them, once their
+/// declarations are read and agree. An arm whose declarations do not read, and
+/// two arms declaring one name differently, refuse the whole cell: the reason
+/// names the arm, or both arms and the measure.
+pub(super) fn declarations(config: &BenchConfig) -> Result<Vec<String>, String> {
+    let mut catalogue = measure::Catalogue::default();
+    let mut declaring = Vec::new();
+    for path in config.variant_paths.iter().map(|p| p.display().to_string()) {
+        if config.timed && !measure::worker::exports_measures(&path) {
+            continue;
+        }
+        let (arm, decls) =
+            measure::worker::preflight_measures(&path).map_err(|e| format!("{path}: its measures: {e}"))?;
+        catalogue.add(&arm, &decls)?;
+        declaring.push(path);
     }
+    Ok(declaring)
 }
 
 /// What the measure pass gave a cell: the record's group and every value.
@@ -57,13 +92,13 @@ pub(super) fn run_pass(config: &BenchConfig, arms: &[String], seeds: Seeds, samp
     if arms.is_empty() {
         return None;
     }
-    let check = config.tuning.determinism_check_seeds.min(config.measure_seeds);
+    let check = config.tuning.determinism_check_seeds.min(config.measure_seeds.get());
     eprintln!(
         "  measures: {} arm(s) at seed indices {}..{} of {:#x}",
         arms.len(),
-        seeds.start,
-        seeds.start + seeds.count,
-        seeds.master
+        seeds.start(),
+        seeds.indices().end,
+        seeds.master()
     );
     let measured = match measure::worker::measure_arms(arms, &config.bench_name, config.n, seeds, check, config.threaded) {
         Ok(m) => m,
@@ -182,4 +217,69 @@ pub(super) fn terminal(m: &CellMeasures) -> String {
 /// Whether the pass measured nothing: it ran and refused every arm.
 pub(super) fn nothing_measured(m: &CellMeasures) -> bool {
     m.group.catalogue.is_empty()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::measure::{Catalogue, Depends, Entry};
+
+    /// A cell whose arm reports one measure of the seed and one of the machine.
+    fn cell_measures() -> CellMeasures {
+        let decl = |name: &str, depends| Decl {
+            name: name.into(),
+            unit: "1".into(),
+            depends,
+            better: Better::Lower,
+        };
+        let mut catalogue = Catalogue::default();
+        catalogue
+            .add("arm", &[decl("error", Depends::Seed), decl("peak", Depends::Machine)])
+            .unwrap();
+        let entry = Entry::of(&[1.0, 2.0, 3.0], 1).unwrap();
+        let mut analysis = Analysis::default();
+        let per_arm = analysis.arms.entry("arm".into()).or_default();
+        per_arm.insert("error".into(), entry);
+        per_arm.insert("peak".into(), entry);
+        CellMeasures {
+            group: Group {
+                timed: false,
+                harness: Vec::new(),
+                catalogue,
+                seeds: Seeds::block(1, 0, std::num::NonZeroU64::new(3).unwrap()).unwrap(),
+                analysis,
+                dropped: Vec::new(),
+            },
+            rows:  Vec::new(),
+        }
+    }
+
+    /// The measures written to the history for one verdict and hook outcome.
+    fn written(verdict: Verdict, cell_failed: bool) -> Vec<String> {
+        let root = mockspace_manifest::scratch::held();
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = root.join("run");
+        std::fs::create_dir_all(&dir).unwrap();
+        let config = BenchConfig::default();
+        let cell = Cell { sweep: "b".into(), n: 1 };
+        write_history(&dir, &root.join("results"), &config, &cell, "m", "c", &cell_measures(), cell_failed, verdict)
+            .unwrap();
+        let out = match std::fs::read_to_string(dir.join(layout::MEASURE_SUMMARY_FILE)) {
+            Ok(text) => measure::parse_summary(&text).unwrap().into_iter().map(|r| r.measure).collect(),
+            Err(_) => Vec::new(),
+        };
+        std::fs::remove_dir_all(&root).ok();
+        out
+    }
+
+    /// A quiet machine writes every row; a busy one keeps the rows of the seed
+    /// and withholds those of the machine; a cell the hook failed writes none.
+    #[test]
+    fn the_history_keeps_only_what_the_cell_s_outcome_admits() {
+        assert_eq!(written(Verdict::Met, false), ["error", "peak"]);
+        assert_eq!(written(Verdict::Undeclared, false), ["error", "peak"]);
+        assert_eq!(written(Verdict::Unmet, false), ["error"]);
+        assert_eq!(written(Verdict::Met, true), Vec::<String>::new());
+        assert_eq!(written(Verdict::Unmet, true), Vec::<String>::new());
+    }
 }

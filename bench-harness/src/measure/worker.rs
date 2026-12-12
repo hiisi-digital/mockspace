@@ -84,8 +84,8 @@ unsafe fn load(dylib_path: &str) -> Result<(libloading::Library, Loaded), String
     }
     // SAFETY: `bench_name` returns a NUL-terminated static string.
     let name = unsafe { crate::harness::variant_name(name_fn) };
-    let mut len = 0usize;
-    let ptr = list_fn(&mut len);
+    let list = list_fn();
+    let (ptr, len) = (list.ptr, list.len);
     if ptr.is_null() || len == 0 {
         return Err("bench_measures declares no measure".into());
     }
@@ -107,12 +107,16 @@ unsafe fn load(dylib_path: &str) -> Result<(libloading::Library, Loaded), String
     }))
 }
 
-/// Load an arm of an experiment in this process, run the checks the measure
-/// worker runs on load, and unload it. The report function is never called.
-pub fn preflight_measures(dylib_path: &str) -> Result<(), String> {
+/// Load an arm in this process, run the checks the measure worker runs on load,
+/// and unload it, answering its name and its declarations. The report function
+/// is never called.
+pub fn preflight_measures(dylib_path: &str) -> Result<(String, Vec<Decl>), String> {
     // SAFETY: loading an arm runs its initialisers, as measuring it does; only
     // its hash, its name and its declarations are read.
-    unsafe { load(dylib_path) }.map(|_| ())
+    let (lib, arm) = unsafe { load(dylib_path) }?;
+    let decls = arm.decls.iter().map(Decl::of).collect();
+    drop(lib);
+    Ok((arm.name, decls))
 }
 
 /// Run as a measure worker: load the arm, print its declarations, then its
@@ -192,6 +196,7 @@ pub(crate) struct Report {
 pub(crate) fn read_report(stdout: &str, seeds: Seeds) -> Result<Report, String> {
     let mut decls = Vec::new();
     let mut rows = Vec::new();
+    let mut indices = std::collections::BTreeSet::new();
     let mut arm = String::new();
     for line in stdout.lines() {
         let f: Vec<&str> = line.split('\t').collect();
@@ -212,6 +217,15 @@ pub(crate) fn read_report(stdout: &str, seeds: Seeds) -> Result<Report, String> 
                 arm = f[1].to_string();
                 let index: u64 = f[2].parse().map_err(|_| format!("bad line `{line}`"))?;
                 let seed: u64 = f[3].parse().map_err(|_| format!("bad line `{line}`"))?;
+                if !seeds.contains(index) {
+                    return Err(format!("`{line}` reports seed index {index}, outside the range it was given"));
+                }
+                if seed != super::seed_at(seeds.master(), index) {
+                    return Err(format!("`{line}` reports seed {seed} at index {index}, which is not the seed there"));
+                }
+                if !indices.insert(index) {
+                    return Err(format!("`{line}` reports seed index {index} a second time"));
+                }
                 for (d, v) in decls.iter().zip(&f[4 ..]) {
                     let value: f64 = v.parse().map_err(|_| format!("bad line `{line}`"))?;
                     rows.push(Row {
@@ -226,11 +240,11 @@ pub(crate) fn read_report(stdout: &str, seeds: Seeds) -> Result<Report, String> 
             _ => {},
         }
     }
-    let got = rows.iter().map(|r| r.index).collect::<std::collections::BTreeSet<_>>().len() as u64;
-    if decls.is_empty() || got != seeds.count {
+    let got = indices.len() as u64;
+    if decls.is_empty() || got != seeds.count() {
         return Err(format!(
             "the worker reported {got} of {} seeds and {} measures; it stopped early",
-            seeds.count,
+            seeds.count(),
             decls.len()
         ));
     }
@@ -282,11 +296,11 @@ pub fn measure_arms(
                 "--n",
                 &n.to_string(),
                 "--seed",
-                &seeds.master.to_string(),
+                &seeds.master().to_string(),
                 "--seed-start",
-                &seeds.start.to_string(),
+                &seeds.start().to_string(),
                 "--seed-count",
-                &seeds.count.to_string(),
+                &seeds.count().to_string(),
                 "--check",
                 &check.to_string(),
             ])

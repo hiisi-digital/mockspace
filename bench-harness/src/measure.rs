@@ -77,7 +77,7 @@ pub struct Group {
 }
 
 /// The seeds a cell measures per run where its bench names none.
-pub const DEFAULT_SEEDS: usize = 16;
+pub const DEFAULT_SEEDS: std::num::NonZeroUsize = std::num::NonZeroUsize::new(16).unwrap();
 
 /// The seed at `index` of the sequence `master` opens: SplitMix64 over the
 /// master advanced by the index, so every index has its own well-mixed seed and
@@ -91,47 +91,110 @@ pub const fn seed_at(master: u64, index: u64) -> u64 {
 }
 
 /// The range of seed indices one run of a cell measures, and the master seed
-/// the indices are taken from.
+/// the indices are taken from. Made only by [`Seeds::block`], or read from a
+/// record and checked as it is made, so its first index and its end both fit a
+/// `u64` and it holds at least one index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(try_from = "RawSeeds")]
 pub struct Seeds {
-    /// The master seed of the cell.
-    pub master: u64,
-    /// The first index.
-    pub start:  u64,
-    /// How many indices from `start`.
-    pub count:  u64,
+    master: u64,
+    start:  u64,
+    count:  u64,
+}
+
+/// A seed range as a record holds it, before it is checked.
+#[derive(serde::Deserialize)]
+struct RawSeeds {
+    master: u64,
+    start:  u64,
+    count:  u64,
+}
+
+impl TryFrom<RawSeeds> for Seeds {
+    type Error = String;
+
+    fn try_from(r: RawSeeds) -> Result<Self, Self::Error> {
+        std::num::NonZeroU64::new(r.count)
+            .and_then(|count| Seeds::range(r.master, r.start, count))
+            .ok_or_else(|| format!("seeds from {} for {} is no range of indices", r.start, r.count))
+    }
 }
 
 impl Seeds {
-    /// Every index of the range with its seed.
-    pub fn iter(&self) -> impl Iterator<Item = (u64, u64)> + '_ {
-        (self.start .. self.start + self.count).map(|i| (i, seed_at(self.master, i)))
+    /// `count` indices from `start`. `None` where the range's end does not fit
+    /// a `u64`.
+    #[must_use]
+    pub const fn range(master: u64, start: u64, count: std::num::NonZeroU64) -> Option<Seeds> {
+        let count = count.get();
+        if start.checked_add(count).is_none() {
+            return None;
+        }
+        Some(Seeds { master, start, count })
     }
 
     /// The range a run takes: `count` indices from block `block`, where a block
-    /// is `count` indices wide. Two machines given two blocks measure disjoint
-    /// seeds.
+    /// is `count` indices wide, so two machines given two blocks measure
+    /// disjoint seeds. `None` where the block's end does not fit a `u64`.
     #[must_use]
-    pub const fn block(master: u64, block: u64, count: u64) -> Seeds {
-        Seeds {
-            master,
-            start: block * count,
-            count,
+    pub const fn block(master: u64, block: u64, count: std::num::NonZeroU64) -> Option<Seeds> {
+        match block.checked_mul(count.get()) {
+            Some(start) => Seeds::range(master, start, count),
+            None => None,
         }
+    }
+
+    /// The master seed.
+    #[must_use]
+    pub const fn master(&self) -> u64 {
+        self.master
+    }
+
+    /// The first index.
+    #[must_use]
+    pub const fn start(&self) -> u64 {
+        self.start
+    }
+
+    /// How many indices.
+    #[must_use]
+    pub const fn count(&self) -> u64 {
+        self.count
+    }
+
+    /// The indices, first to last.
+    #[must_use]
+    pub const fn indices(&self) -> std::ops::Range<u64> {
+        self.start .. self.start + self.count
+    }
+
+    /// Whether `index` is one of the range's.
+    #[must_use]
+    pub const fn contains(&self, index: u64) -> bool {
+        index >= self.start && index - self.start < self.count
+    }
+
+    /// Every index of the range with its seed.
+    pub fn iter(&self) -> impl Iterator<Item = (u64, u64)> + '_ {
+        self.indices().map(|i| (i, seed_at(self.master, i)))
     }
 
     /// The range a run takes when it is given no block: the first block of
     /// `count` indices that no earlier run of the cell at this commit measured,
     /// on any machine class. `measured` holds the indices measured so far.
+    /// `None` only where every block that fits a `u64` is touched.
     #[must_use]
-    pub fn next_free(master: u64, count: u64, measured: &std::collections::BTreeSet<u64>) -> Seeds {
-        let mut block = 0;
+    pub fn next_free(
+        master: u64,
+        count: std::num::NonZeroU64,
+        measured: &std::collections::BTreeSet<u64>,
+    ) -> Option<Seeds> {
+        let mut block = 0u64;
         loop {
-            let s = Seeds::block(master, block, count);
-            if !(s.start .. s.start + s.count).any(|i| measured.contains(&i)) {
-                return s;
+            let s = Seeds::block(master, block, count)?;
+            if measured.range(s.indices()).next().is_none() {
+                return Some(s);
             }
-            block += 1;
+            block = block.checked_add(1)?;
         }
     }
 }

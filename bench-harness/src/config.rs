@@ -273,10 +273,10 @@ pub struct BenchSection {
     #[serde(default = "yes")]
     pub timed:       bool,
     /// How many seeds each run measures the declared measures at, for arms
-    /// that declare any. Absent: [`crate::measure::DEFAULT_SEEDS`]. Zero is
-    /// refused.
+    /// that declare any. Absent: [`crate::measure::DEFAULT_SEEDS`]. Zero does
+    /// not parse.
     #[serde(default)]
-    pub seeds:       Option<usize>,
+    pub seeds:       Option<std::num::NonZeroUsize>,
     /// Declared role: the arm every delta is computed against. The
     /// flattened spelling of `[bench.<name>.normalise] baseline`;
     /// writing both forms is refused at load.
@@ -914,14 +914,6 @@ impl BenchManifest {
                 .or(self.timing.determinism_check_seeds),
         )?;
         let measure_seeds = section.seeds.unwrap_or(crate::measure::DEFAULT_SEEDS);
-        if measure_seeds == 0 {
-            return Err(BenchError::InvalidConfig {
-                reason: format!(
-                    "bench `{bench_name}` declares `seeds = 0`, which measures nothing; an arm too \
-                     expensive for the default takes a small count, not none"
-                ),
-            });
-        }
         Ok(BenchConfig {
             bench_name: bench_name.to_string(),
             bench,
@@ -1025,7 +1017,7 @@ pub struct BenchConfig {
     /// measures.
     pub timed:              bool,
     /// How many seeds a run measures the declared measures at.
-    pub measure_seeds:      usize,
+    pub measure_seeds:      std::num::NonZeroUsize,
     /// The block of seed indices this run measures, `measure_seeds` wide, as
     /// the command line gave it; `None` takes the first block no earlier run of
     /// the cell at this commit measured.
@@ -1167,11 +1159,11 @@ mod tests {
         let experiment = format!("{BASE}\ntimed = false\nseeds = 3\n");
         let c = manifest(&experiment).for_size("b", 0, Path::new("/root")).unwrap();
         assert!(!c.timed);
-        assert_eq!(c.measure_seeds, 3);
+        assert_eq!(c.measure_seeds.get(), 3);
 
         let none = format!("{BASE}\nseeds = 0\n");
-        let e = manifest(&none).for_size("b", 0, Path::new("/root")).unwrap_err().to_string();
-        assert!(e.contains("seeds = 0"), "{e}");
+        let e = toml::from_str::<BenchManifest>(&none).expect_err("a count of none does not parse").to_string();
+        assert!(e.contains("nonzero") && e.contains("seeds"), "{e}");
     }
 
     #[test]

@@ -25,6 +25,7 @@
 
 pub mod hooks;
 mod index;
+mod cell;
 mod measures;
 mod samples;
 mod seed;
@@ -387,6 +388,14 @@ fn drive_parsed(spec: &DriverSpec, root: &Path, cli: &Cli) -> ExitCode {
                         c.master_seed = seed;
                     }
                     if let Some(block) = cli.seed_block {
+                        if crate::measure::Seeds::block(0, block, measures::seed_count(&c)).is_none() {
+                            eprintln!(
+                                "error: `--seed-block {block}` of `{name}` runs past the last seed index \
+                                 at {} seeds a block",
+                                c.measure_seeds
+                            );
+                            return ExitCode::FAILURE;
+                        }
                         c.seed_block = Some(block);
                     }
                     configs.push(c);
@@ -578,217 +587,27 @@ fn drive_parsed(spec: &DriverSpec, root: &Path, cli: &Cli) -> ExitCode {
             eprintln!("  master seed: {random:#x} (replay with --seed {random:#x})");
         }
 
-        // ── preflight: every variant loads and fits its routine ──
-        // Before validation, which needs two variants and so never sees a
-        // bench of one, and before any worker, which would run a refused
-        // variant into an empty sample set. A refusal fails the run and
-        // takes out only its own variant; the rest of the cell, and every
-        // other cell, still runs and is promoted.
-        // An experiment's arms export measures and need not export a timed
-        // entry, so they are checked for what the measure worker loads.
-        {
-            let (n, output_size, timed) = (config.n, routine.bridge.output_size, config.timed);
-            let preflight = |p: &str| {
-                if timed {
-                    harness::preflight_variant(p, n, output_size)
-                } else {
-                    crate::measure::worker::preflight_measures(p)
-                }
-            };
-            config.variant_paths.retain(|path| {
-                match preflight(&path.display().to_string()) {
-                    Ok(()) => true,
-                    Err(reason) => {
-                        eprintln!("  REFUSED: {} :: {reason}", path.display());
-                        refused_failure = true;
-                        false
-                    },
-                }
-            });
-            if config.variant_paths.is_empty() {
-                eprintln!(
-                    "  SKIPPED: every variant of `{}` n={} was refused; nothing to measure",
-                    config.bench_name, config.n
-                );
-                continue;
-            }
-        }
-
-        // ── pre-run validation (feeds `required`) ──
-        // An experiment's arms are not compared by their outputs: each answers
-        // with its measures, which the measure pass checks seed by seed.
-        let mut dropped: Vec<String> = Vec::new();
-        if config.timed && config.variant_paths.len() >= 2 {
-            let path_strings: Vec<String> = config
-                .variant_paths
-                .iter()
-                .map(|p| p.display().to_string())
-                .collect();
-            // Disassembly dup-check before timing: two variants that compile to
-            // identical machine code will benchmark identically, so a measured
-            // "difference" between them would be pure noise. This is a fairness
-            // guard (it catches a comparison that is secretly against itself, e.g.
-            // an axis value that the optimizer collapsed into another), and it is
-            // cheap (one objdump per variant, once, before the run). Warn-only: a
-            // legitimately-identical pair is the bench's call, not a hard error.
-            crate::disasm::check_duplicates(&path_strings);
-            let outcome = validation::validate(
-                &routine,
-                &path_strings,
-                config.n,
-                &config.bench_name,
-                config.max_call_us,
-                Some(&config.tuning),
-            );
-            match &outcome {
-                Ok(survivors) => {
-                    let lost = path_strings.len() - survivors.len();
-                    if lost > 0 {
-                        eprintln!("  VALIDATION: {lost} variant(s) dropped");
-                    }
-                },
-                Err(e) => eprintln!("  VALIDATION ERROR: {e}"),
-            }
-            let (timeable, lost) = timeable_after_validation(outcome.as_deref(), &path_strings);
-            dropped.extend(lost);
-            config.variant_paths = timeable.iter().map(PathBuf::from).collect();
-            if config.required && !dropped.is_empty() {
-                required_failure = true;
-            }
-            if config.variant_paths.is_empty() {
-                eprintln!(
-                    "  SKIPPED: every variant of `{}` n={} failed validation; \
-                     nothing to measure",
-                    config.bench_name, config.n
-                );
-                continue;
-            }
-        } else {
-            // A single-variant bench has nothing to cross-validate
-            // against; `validate` requires two, so it is skipped and
-            // the `required` flag has no validation to act on here.
-        }
-
-        // ── seed range of the measures: the block given, or the first block no
-        // earlier run of the cell at this commit measured ──
-        let cell = cell_of(&config);
-        let seeds = measures::seed_range(&config, &results_root, &cell, &crate::env::run_commit());
-
-        // ── timed run, then the measure pass over the arms that declare
-        // measures; an experiment runs the measure pass alone, around which the
-        // machine is read ──
-        let (result, analysis, cell_measures) = if config.timed {
-            let result = match harness::run_orchestrator(&config, &routine, &workload) {
-                Ok(r) => r,
-                Err(e) => {
-                    eprintln!("error: bench `{}` n={}: {e}", config.bench_name, config.n);
-                    if config.required {
-                        required_failure = true;
-                    }
-                    continue;
-                },
-            };
-            // Samples are labelled by the variant's exported `bench_name`, and
-            // every grouping downstream keys on that label. Two dylibs exporting
-            // one name therefore merge into a single arm carrying samples from
-            // both, and the median that comes out is internally consistent and
-            // describes neither of them, which is the worst shape a wrong number
-            // can take. The manifest cannot catch this: the name lives in the
-            // dylib, not in the path.
-            // A worker that failed or was killed leaves no samples and so no name
-            // either, which reads exactly like a collision; no samples at all is
-            // only ever that, and fewer names with some samples is either.
-            {
-                let labels: Vec<&str> = result.samples.iter().map(|s| s.variant.as_str()).collect();
-                match samples::names(&labels, config.variant_paths.len()) {
-                    samples::Names::Whole => {},
-                    samples::Names::NoneLeft => {
-                        eprintln!(
-                            "error: bench `{}` n={} ran {} variants and none left a sample: \
-                             every worker failed or was killed, as the lines above say.",
-                            config.bench_name,
-                            config.n,
-                            config.variant_paths.len(),
-                        );
-                        return ExitCode::FAILURE;
-                    },
-                    samples::Names::Fewer {
-                        names,
-                    } => {
-                        eprintln!(
-                            "error: bench `{}` n={} ran {} variants whose samples carry only \
-                             {names} distinct names: a worker above failed or was killed, or \
-                             two variants export the same `bench_name`, so their samples \
-                             merged and the reported median would describe neither. Give each \
-                             variant its own name.",
-                            config.bench_name,
-                            config.n,
-                            config.variant_paths.len(),
-                        );
-                        return ExitCode::FAILURE;
-                    },
-                }
-            }
-            // Each arm's numbers, worked out once from the samples and used three
-            // times: the record, which is written here, before the report and the
-            // hook; the rows of the run's summary; and the table the run prints.
-            let analysis = Analysis::of(
-                &result.samples,
-                ROW_MODE,
-                crate::interval::batches_per_worker(config.runs_per_pass, config.batch_size),
-                config.master_seed,
-            );
-            let declaring: Vec<String> = config
-                .variant_paths
-                .iter()
-                .map(|p| p.display().to_string())
-                .filter(|p| crate::measure::worker::exports_measures(p))
-                .collect();
-            let m = measures::run_pass(&config, &declaring, seeds, &result.samples);
-            (result, Some(analysis), m)
-        } else {
-            let arms: Vec<String> = config.variant_paths.iter().map(|p| p.display().to_string()).collect();
-            let (m, observed) = crate::observe::observe(
-                &crate::observe::LiveMachine,
-                &crate::observe::MonotonicClock::start(),
-                &config.quiet.processes,
-                || measures::run_pass(&config, &arms, seeds, &[]),
-            );
-            // The environment is collected after the pass, as a timed cell's is
-            // after its last timed pass.
-            let mut env = crate::env::collect_env_meta();
-            env.observed = Some(observed);
-            let result = BenchResult {
-                title: config.title.clone(),
-                env,
-                samples: Vec::new(),
-                cache_path: String::new(),
-                report_path: findings_path.clone(),
-            };
-            (result, None, m)
+        // ── preflight, validation, the measures' declarations, the timed run
+        // and the measure pass ──
+        let (result, analysis, cell_measures, dropped) = match cell::run(
+            &mut config,
+            &routine,
+            &workload,
+            &results_root,
+            &findings_path,
+            &mut refused_failure,
+            &mut required_failure,
+        ) {
+            cell::Step::Ran {
+                result,
+                analysis,
+                measures,
+                dropped,
+            } => (result, analysis, measures, dropped),
+            cell::Step::Skip => continue,
+            cell::Step::Abort => return ExitCode::FAILURE,
         };
-        if let Some(m) = &cell_measures {
-            for (path, reason) in &m.group.dropped {
-                dropped.push(format!("{path} (measures: {reason})"));
-            }
-            if !m.group.dropped.is_empty() {
-                // An experiment's arm refused by the pass did not run at all,
-                // as one refused at preflight; a timed arm's measures are
-                // dropped as a validation drop is.
-                if !config.timed {
-                    refused_failure = true;
-                } else if config.required {
-                    required_failure = true;
-                }
-            }
-        }
-        if !config.timed && cell_measures.as_ref().is_none_or(measures::nothing_measured) {
-            eprintln!(
-                "  SKIPPED: no arm of `{}` n={} reported a measure; nothing to record",
-                config.bench_name, config.n
-            );
-            continue;
-        }
+        let cell = cell_of(&config);
         // How busy the machine was around the timed passes, or around an
         // experiment's measure pass, against the bounds the bench declared: the
         // verdict, worked out here and written into the record with the

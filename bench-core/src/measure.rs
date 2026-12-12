@@ -15,138 +15,48 @@
 //! runs on several machines add seeds to one pool. One that depends on the
 //! machine (time, peak memory) is compared within one machine class only.
 //!
-//! Every constructor is a `const fn` that refuses a malformed name or unit, so
-//! a declaration written as a `const` or a `static` that the harness would
-//! refuse does not build:
-//!
-//! ```compile_fail,E0080
-//! use mockspace_bench_core::measure::{Better, Depends, Measure, Unit};
-//! const BAD: Measure = Measure::new("Settle Time", Unit::SECONDS, Depends::Seed, Better::Lower);
-//! ```
-//!
-//! ```compile_fail,E0080
-//! use mockspace_bench_core::measure::{Better, Depends, Measure, Measures, Unit};
-//! const A: Measure = Measure::new("error", Unit::RATIO, Depends::Seed, Better::Lower);
-//! static TWICE: Measures<2> = Measures::new([A, A]);
-//! ```
-//!
-//! ```compile_fail,E0080
-//! use mockspace_bench_core::measure::{Better, Depends, Measure, Measures, Unit};
-//! const T: Measure = Measure::new("time", Unit::NANOSECONDS, Depends::Machine, Better::Lower);
-//! static TAKEN: Measures<1> = Measures::new([T]);
-//! ```
-//!
-//! An arm exports its measures with [`export_measures!`](crate::export_measures),
-//! whose report function returns exactly as many values as the list declares,
-//! or does not build:
-//!
-//! ```compile_fail,E0308
-//! use mockspace_bench_core::measure::{Better, Depends, Measure, Measures, Unit};
-//! const ERR: Measure = Measure::new("error", Unit::RATIO, Depends::Seed, Better::Lower);
-//! static MEASURES: Measures<1> = Measures::new([ERR]);
-//! fn report(_seed: u64, _input: &[u8], _n: usize) -> [f64; 2] { [0.0, 0.0] }
-//! mockspace_bench_core::export_measures!(MEASURES, report);
-//! ```
+//! Every constructor is a `const fn` that refuses what the harness would
+//! refuse, so a declaration written as a `const` or a `static` with a malformed
+//! name or unit, a name twice, one of the harness's own names or no measure at
+//! all does not build, and neither does a report function returning another
+//! count of values than its list declares. `tests/compile_fail/` holds one case
+//! of each, with the compiler's words.
+
+mod ffi;
+mod vocab;
+
+#[cfg(test)]
+mod tests;
+
+pub use ffi::{MeasureFn, MeasureList, MeasuresFn, values};
+use vocab::vocabulary;
 
 /// The longest name a measure may carry.
 pub const NAME_MAX: usize = 48;
 /// The longest unit symbol a measure may carry.
 pub const UNIT_MAX: usize = 16;
 
-/// What a measured value depends on, which decides where its samples pool.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum Depends {
-    /// The machine that measured it: compared within one machine class only.
-    Machine,
-    /// The seed alone: the same on every machine, so runs on several machines
-    /// pool their seeds. The harness checks it by measuring a seed twice.
-    Seed,
-}
-
-impl Depends {
-    /// The word the results write for it.
-    #[must_use]
-    pub const fn word(self) -> &'static str {
-        match self {
-            Depends::Machine => "machine",
-            Depends::Seed => "seed",
-        }
-    }
-
-    /// The value read back from its word, or `None` for any other word.
-    #[must_use]
-    pub fn from_word(word: &str) -> Option<Self> {
-        match word {
-            "machine" => Some(Depends::Machine),
-            "seed" => Some(Depends::Seed),
-            _ => None,
-        }
-    }
-
-    const fn code(self) -> u8 {
-        match self {
-            Depends::Machine => 0,
-            Depends::Seed => 1,
-        }
-    }
-
-    const fn of_code(code: u8) -> Option<Self> {
-        match code {
-            0 => Some(Depends::Machine),
-            1 => Some(Depends::Seed),
-            _ => None,
-        }
+vocabulary! {
+    /// What a measured value depends on, which decides where its samples pool.
+    pub enum Depends {
+        /// The machine that measured it: compared within one machine class only.
+        Machine = 0 => "machine",
+        /// The seed alone: the same on every machine, so runs on several
+        /// machines pool their seeds. The harness checks it by measuring a seed
+        /// twice.
+        Seed = 1 => "seed",
     }
 }
 
-/// Which way a value of the measure is better.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum Better {
-    /// Smaller is better: time, error, memory.
-    Lower,
-    /// Larger is better: recall, throughput.
-    Higher,
-    /// Neither: a quantity recorded to be read, not ranked.
-    Neither,
-}
-
-impl Better {
-    /// The word the results write for it.
-    #[must_use]
-    pub const fn word(self) -> &'static str {
-        match self {
-            Better::Lower => "lower",
-            Better::Higher => "higher",
-            Better::Neither => "neither",
-        }
-    }
-
-    /// The value read back from its word, or `None` for any other word.
-    #[must_use]
-    pub fn from_word(word: &str) -> Option<Self> {
-        match word {
-            "lower" => Some(Better::Lower),
-            "higher" => Some(Better::Higher),
-            "neither" => Some(Better::Neither),
-            _ => None,
-        }
-    }
-
-    const fn code(self) -> u8 {
-        match self {
-            Better::Lower => 0,
-            Better::Higher => 1,
-            Better::Neither => 2,
-        }
-    }
-
-    const fn of_code(code: u8) -> Option<Self> {
-        match code {
-            0 => Some(Better::Lower),
-            1 => Some(Better::Higher),
-            2 => Some(Better::Neither),
-            _ => None,
-        }
+vocabulary! {
+    /// Which way a value of the measure is better.
+    pub enum Better {
+        /// Smaller is better: time, error, memory.
+        Lower = 0 => "lower",
+        /// Larger is better: recall, throughput.
+        Higher = 1 => "higher",
+        /// Neither: a quantity recorded to be read, not ranked.
+        Neither = 2 => "neither",
     }
 }
 
@@ -170,6 +80,18 @@ impl Text {
             ptr: s.as_ptr(),
             len: s.len(),
         }
+    }
+
+    /// The text as a string.
+    ///
+    /// # Safety
+    ///
+    /// `self` points at `len` readable bytes of UTF-8 for as long as the result
+    /// lives: it was made by [`Text::of`], or read from a dylib that stays
+    /// loaded and checked to hold such bytes.
+    const unsafe fn as_str<'a>(self) -> &'a str {
+        // SAFETY: the caller's contract.
+        unsafe { core::str::from_utf8_unchecked(core::slice::from_raw_parts(self.ptr, self.len)) }
     }
 
     /// # Safety
@@ -288,14 +210,14 @@ impl Measure {
         // SAFETY: a `Measure` made by `new` holds a `&'static str`'s pointer and
         // length; one read from a dylib is only ever handed out by `read`, after
         // its bytes were checked to be a name.
-        unsafe { core::str::from_utf8_unchecked(core::slice::from_raw_parts(self.name.ptr, self.name.len)) }
+        unsafe { self.name.as_str() }
     }
 
     /// The unit symbol.
     #[must_use]
     pub const fn unit(&self) -> &'static str {
         // SAFETY: as for `name`.
-        unsafe { core::str::from_utf8_unchecked(core::slice::from_raw_parts(self.unit.0.ptr, self.unit.0.len)) }
+        unsafe { self.unit.0.as_str() }
     }
 
     /// What its values depend on.
@@ -322,8 +244,8 @@ impl Measure {
     ///
     /// # Safety
     ///
-    /// `raw` was written by an arm's `bench_measures` export and its two texts
-    /// point at memory that stays readable while the dylib stays loaded.
+    /// `raw` was handed over by an arm's `bench_measures` export and its two
+    /// texts point at memory that stays readable while the dylib stays loaded.
     #[must_use]
     pub unsafe fn read(raw: &Measure) -> Option<Measure> {
         // SAFETY: the caller's contract.
@@ -412,203 +334,5 @@ impl<const K: usize> Measures<K> {
     #[must_use]
     pub const fn as_slice(&self) -> &[Measure] {
         &self.0
-    }
-}
-
-/// Ties a report function's values to the list it reports: one value per
-/// declared measure, in its order, as the types say. Used by
-/// [`export_measures!`](crate::export_measures).
-#[inline(always)]
-#[must_use]
-pub const fn values<const K: usize>(_measures: &Measures<K>, values: [f64; K]) -> [f64; K] {
-    values
-}
-
-/// What an arm exports so the harness reads its measures: the list.
-pub type MeasuresFn = extern "C" fn(len: *mut usize) -> *const Measure;
-
-/// What an arm exports so the harness reads its measures: one value per
-/// declared measure for one seed, written to `values`. `input` and `input_len`
-/// are the bytes the bench's routine built from `seed`, and `n` the point.
-pub type MeasureFn = unsafe extern "C" fn(
-    seed: u64,
-    input: *const u8,
-    input_len: usize,
-    n: usize,
-    values: *mut f64,
-);
-
-/// Export an arm's measures: the list as `bench_measures` and the report
-/// function as `bench_measure`.
-///
-/// `$list` is a `static` [`Measures`]; `$report` a function
-/// `fn(seed: u64, input: &[u8], n: usize) -> [f64; K]` returning one value per
-/// declared measure, in the list's order, for the seed. A count that differs
-/// from the list's does not build. A value must be finite; the harness refuses
-/// an arm that reports otherwise.
-///
-/// ```ignore
-/// use mockspace_bench_core::measure::{Better, Depends, Measure, Measures, Unit};
-///
-/// const SETTLE: Measure = Measure::new("settle_time", Unit::new("sim_s"), Depends::Seed, Better::Lower);
-/// const ERROR: Measure = Measure::new("error_rate", Unit::RATIO, Depends::Seed, Better::Lower);
-/// static MEASURES: Measures<2> = Measures::new([SETTLE, ERROR]);
-///
-/// fn report(seed: u64, _input: &[u8], n: usize) -> [f64; 2] {
-///     let run = simulate(seed, n);
-///     [run.settle_s, run.error_rate]
-/// }
-///
-/// mockspace_bench_core::export_measures!(MEASURES, report);
-/// ```
-#[macro_export]
-macro_rules! export_measures {
-    ($list:path, $report:path) => {
-        #[unsafe(no_mangle)]
-        pub extern "C" fn bench_measures(len: *mut usize) -> *const $crate::measure::Measure {
-            let list = $list.as_slice();
-            // SAFETY: the harness hands a pointer to one writable `usize`.
-            unsafe { *len = list.len() };
-            list.as_ptr()
-        }
-
-        /// # Safety
-        ///
-        /// `input` points at `input_len` readable bytes and `values` at one
-        /// writable `f64` per declared measure.
-        #[unsafe(no_mangle)]
-        pub unsafe extern "C" fn bench_measure(
-            seed: u64,
-            input: *const u8,
-            input_len: usize,
-            n: usize,
-            values: *mut f64,
-        ) {
-            // SAFETY: the caller's contract.
-            let input = if input_len == 0 {
-                &[][..]
-            } else {
-                unsafe { ::core::slice::from_raw_parts(input, input_len) }
-            };
-            let out = $crate::measure::values(&$list, $report(seed, input, n));
-            // SAFETY: the caller's contract: room for one value per measure.
-            unsafe { ::core::ptr::copy_nonoverlapping(out.as_ptr(), values, out.len()) };
-        }
-    };
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_name_is_lowercase_snake_and_bounded() {
-        for ok in ["time", "settle_time", "p99", "a", "error_rate_2"] {
-            assert!(is_name(ok.as_bytes()), "{ok}");
-        }
-        let long = [b'a'; NAME_MAX + 1];
-        for bad in ["", "Time", "2fast", "_x", "with space", "a,b", "a-b", "a.b", "ä"] {
-            assert!(!is_name(bad.as_bytes()), "{bad}");
-        }
-        assert!(is_name(&long[.. NAME_MAX]));
-        assert!(!is_name(&long));
-    }
-
-    #[test]
-    fn a_unit_carries_no_delimiter() {
-        for ok in ["ns", "s", "B", "1", "%", "sim_s", "px/frame", "m^2"] {
-            assert!(is_unit(ok.as_bytes()), "{ok}");
-        }
-        for bad in ["", "two words", "a,b", "a\tb", "\"q\"", "a\\b", "seventeen_letters"] {
-            assert!(!is_unit(bad.as_bytes()), "{bad}");
-        }
-    }
-
-    #[test]
-    fn the_harness_readings_are_measures() {
-        let names: [&str; 3] = [BUILTIN[0].name(), BUILTIN[1].name(), BUILTIN[2].name()];
-        assert_eq!(names, ["time", "instructions", "cycles"]);
-        assert_eq!(TIME.unit(), "ns");
-        assert_eq!(TIME.depends(), Depends::Machine);
-        assert_eq!(TIME.better(), Better::Lower);
-    }
-
-    #[test]
-    fn a_word_reads_back_as_its_value() {
-        for d in [Depends::Machine, Depends::Seed] {
-            assert_eq!(Depends::from_word(d.word()), Some(d));
-        }
-        for b in [Better::Lower, Better::Higher, Better::Neither] {
-            assert_eq!(Better::from_word(b.word()), Some(b));
-        }
-        assert_eq!(Depends::from_word("Seed"), None);
-        assert_eq!(Better::from_word("up"), None);
-    }
-
-    /// What a dylib hands over is checked again: a measure whose bytes were
-    /// written past `new` (a hand-written arm) with a bad name, unit or code is
-    /// refused, and a good one comes back whole.
-    #[test]
-    fn a_measure_read_from_an_arm_is_checked_again() {
-        const GOOD: Measure = Measure::new("recall", Unit::RATIO, Depends::Seed, Better::Higher);
-        // SAFETY: every text here points at a `&'static str`.
-        let back = unsafe { Measure::read(&GOOD) }.expect("a good measure reads back");
-        assert_eq!(back.name(), "recall");
-        assert_eq!(back.better(), Better::Higher);
-
-        let mut bad_name = GOOD;
-        bad_name.name = Text::of("Recall");
-        let mut bad_unit = GOOD;
-        bad_unit.unit = Unit(Text::of("a b"));
-        let mut bad_depends = GOOD;
-        bad_depends.depends = 7;
-        let mut bad_better = GOOD;
-        bad_better.better = 3;
-        for (what, m) in [
-            ("name", bad_name),
-            ("unit", bad_unit),
-            ("depends", bad_depends),
-            ("better", bad_better),
-        ] {
-            // SAFETY: as above.
-            assert!(unsafe { Measure::read(&m) }.is_none(), "a bad {what} is refused");
-        }
-    }
-
-    static TWO: Measures<2> = Measures::new([
-        Measure::new("error", Unit::RATIO, Depends::Seed, Better::Lower),
-        Measure::new("peak", Unit::BYTES, Depends::Machine, Better::Lower),
-    ]);
-
-    fn report(seed: u64, input: &[u8], n: usize) -> [f64; 2] {
-        [seed as f64 + input.len() as f64, n as f64]
-    }
-
-    mod exported {
-        crate::export_measures!(super::TWO, super::report);
-    }
-
-    /// The two exports carry the list and the values through the dylib's
-    /// calling convention exactly as the harness calls them.
-    #[test]
-    fn the_exports_hand_over_the_list_and_one_value_per_measure() {
-        let mut len = 0usize;
-        let ptr = exported::bench_measures(&mut len);
-        assert_eq!(len, 2);
-        // SAFETY: `bench_measures` returned the static list's pointer and length.
-        let list = unsafe { core::slice::from_raw_parts(ptr, len) };
-        assert_eq!(list[0].name(), "error");
-        assert_eq!(list[1].unit(), "B");
-
-        let input = [1u8, 2, 3];
-        let mut values = [f64::NAN; 2];
-        // SAFETY: three readable input bytes, room for two values.
-        unsafe { exported::bench_measure(40, input.as_ptr(), input.len(), 9, values.as_mut_ptr()) };
-        assert_eq!(values, [43.0, 9.0]);
-
-        let mut empty = [f64::NAN; 2];
-        // SAFETY: an empty input with a null pointer is read as no bytes.
-        unsafe { exported::bench_measure(5, core::ptr::null(), 0, 1, empty.as_mut_ptr()) };
-        assert_eq!(empty, [5.0, 1.0]);
     }
 }

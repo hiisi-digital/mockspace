@@ -498,6 +498,8 @@ pub const fn abi_hash() -> u64 {
     // struct.
     h ^= core::mem::size_of::<measure::Measure>() as u64;
     h = h.wrapping_mul(0x100000001B3);
+    h ^= core::mem::size_of::<measure::MeasureList>() as u64;
+    h = h.wrapping_mul(0x100000001B3);
     h
 }
 

@@ -1,0 +1,20 @@
+error[E0080]: evaluation panicked: a measure's name is 1 to 48 bytes of lowercase ASCII letters, digits and `_`, starting with a letter
+ --> tests/compile_fail/a_name_with_a_capital_or_a_space.rs:8:22
+  |
+8 | const BAD: Measure = Measure::new("Settle Time", Unit::SECONDS, Depends::Seed, Better::Lower);
+  |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `BAD` failed inside this call
+  |
+note: inside `Measure::new`
+ --> $RUST/core/src/panic.rs
+  |
+  |           $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the failure occurred here
+  |
+ ::: src/measure.rs
+  |
+  | /         assert!(
+  | |             is_name(name.as_bytes()),
+  | |             "a measure's name is 1 to 48 bytes of lowercase ASCII letters, digits and `_`, \
+  | |              starting with a letter"
+  | |         );
+  | |_________- in this macro invocation

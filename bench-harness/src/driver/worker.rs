@@ -88,10 +88,11 @@ pub(super) fn drive_worker(spec: &DriverSpec, cli: &Cli) -> ExitCode {
         return ExitCode::SUCCESS;
     }
     if let Some(m) = measure {
-        let range = crate::measure::Seeds {
-            master: seed,
-            start:  m.start,
-            count:  m.count,
+        let Some(range) = std::num::NonZeroU64::new(m.count)
+            .and_then(|count| crate::measure::Seeds::range(seed, m.start, count))
+        else {
+            eprintln!("error: worker: seeds from {} for {} run past the last index", m.start, m.count);
+            return ExitCode::FAILURE;
         };
         crate::measure::worker::run_worker_measure(&routine, &dylib_path, range, n, m.check, threaded);
         return ExitCode::SUCCESS;

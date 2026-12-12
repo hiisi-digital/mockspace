@@ -129,7 +129,7 @@ struct ComposedBench {
     #[serde(default)]
     timed:       Option<bool>,
     #[serde(default)]
-    seeds:       Option<usize>,
+    seeds:       Option<std::num::NonZeroUsize>,
     #[serde(default)]
     baseline:    Option<String>,
     #[serde(default)]
@@ -172,7 +172,7 @@ struct SweepSection {
     #[serde(default)]
     timed:       Option<bool>,
     #[serde(default)]
-    seeds:       Option<usize>,
+    seeds:       Option<std::num::NonZeroUsize>,
     #[serde(default)]
     baseline:    Option<String>,
     #[serde(default)]
@@ -907,9 +907,9 @@ mod tests {
         t.mkdir("sim/arms/a/src");
         let tree = load(&t.root).unwrap();
         let coarse = tree.manifest.for_size("sim/coarse", 0, &t.root).unwrap();
-        assert_eq!((coarse.timed, coarse.measure_seeds), (false, 5));
+        assert_eq!((coarse.timed, coarse.measure_seeds.get()), (false, 5));
         let fine = tree.manifest.for_size("sim/fine", 0, &t.root).unwrap();
-        assert_eq!((fine.timed, fine.measure_seeds), (true, 9));
+        assert_eq!((fine.timed, fine.measure_seeds.get()), (true, 9));
     }
 
     #[test]
