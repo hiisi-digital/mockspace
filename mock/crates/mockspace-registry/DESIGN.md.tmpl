@@ -25,6 +25,8 @@ Two declarations of one `key` in one layer are refused as `duplicate-namespace-k
 
 Entries of one `key`, and fields of one `name`, are one entry, and two such entries meet key by key. That rule is this crate's; the rest is the merge rule's. Field order is the order of first appearance, the lower layer first, each layer in document order. A layer adds and replaces. It does not take a field or a kind out, and it does not narrow a closed set.
 
+The crate takes the merge rule at every candidate of its crate it has been built against, and only at those: the requirement is a range from the oldest such candidate to the newest, both included. A workspace that takes this crate and a newer candidate of the merge rule's crate for its own use so resolves with one version of it, and a candidate this crate has not been built against is refused by the resolver rather than met in a build. The newest bound moves only with a test that builds this crate against that candidate.
+
 ## The kinds table
 
 `Kinds` is made only from layers, and holds each `Kind` with its fields as `Field`. Every check of a declaration runs once, on the folded kinds, where a bound declared in one layer and a type in another meet:
