@@ -32,7 +32,14 @@ pub(super) fn fmt_ns(ns: f64) -> String {
     }
 }
 
-/// Regenerate `results/INDEX.md` from the runs under `root`.
+/// Write `results/INDEX.md` from the runs under `root`, and return its path.
+///
+/// The index is generated on the machine that reads it and is in no commit:
+/// git ignores it ([`layout::index_ignore_line`]), every run writes it again
+/// at its end and `mock bench index` writes it on demand. Nothing reads it
+/// back. Every write renders it whole from the run directories, so a copy
+/// left from before is replaced, never trusted, and two branches that each
+/// add runs share no file to meet in.
 ///
 /// Derived from the run directories alone, so two machines that each ran a
 /// bench produce the same index once both runs are in the tree, and a
@@ -45,19 +52,27 @@ pub(super) fn fmt_ns(ns: f64) -> String {
 /// `after_cell` hook failed, and one whose machine was not quiet enough
 /// (`unmet` in its record), which keeps its readings, its verdict and each
 /// arm's numbers and writes no row. The table is the newest run's that has one.
-pub(super) fn write_index(root: &Path) -> Result<(), BenchError> {
+///
+/// # Errors
+///
+/// The write of the file failing. A `root` that does not exist writes nothing
+/// and returns `None`.
+pub fn write_index(root: &Path) -> Result<Option<std::path::PathBuf>, BenchError> {
     if !root.exists() {
-        return Ok(());
+        return Ok(None);
     }
-    std::fs::write(root.join(layout::INDEX_FILE), render_index(root))
-        .map_err(|e| BenchError::io("writing results/INDEX.md", e))
+    let path = root.join(layout::INDEX_FILE);
+    std::fs::write(&path, render_index(root))
+        .map_err(|e| BenchError::io("writing results/INDEX.md", e))?;
+    Ok(Some(path))
 }
 
 fn render_index(root: &Path) -> String {
     let mut md = String::from(
-        "# Bench Results Index\n\nGenerated from the runs under `results/`, one directory \
-         per run at `<bench>/<cell>/<machine class>/<run>/`, and regenerated from them on \
-         every run. Each run holds its samples, meta, report and summary.\n",
+        "# Bench Results Index\n\nGenerated on this machine from the runs under `results/`, one \
+         directory per run at `<bench>/<cell>/<machine class>/<run>/`, by every run and by \
+         `mock bench index`. Ignored by git and in no commit: the runs are the record. Each run \
+         holds its samples, meta, report and summary.\n",
     );
     let runs = layout::runs(root);
     let mut groups: BTreeMap<(String, String, String), Vec<&layout::RunDir>> = BTreeMap::new();
@@ -163,6 +178,10 @@ fn measures_section(root: &Path, bench: &str, cell: &str, machines: &[&str]) -> 
     }
     md
 }
+
+#[cfg(test)]
+#[path = "index_tests.rs"]
+mod record_tests;
 
 #[cfg(test)]
 mod tests {
