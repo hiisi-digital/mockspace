@@ -30,7 +30,7 @@ append_only = ["content/strings/en.toml", "<crate directory>/src/tests/mod.rs"]
 ```
 
 - Each entry is a `.gitattributes` pattern relative to the repository root, as narrow as the file. A directory is not an entry (attributes are not inherited by what is inside it; a trailing `/` is dropped with a warning). Name the files. Run `cargo mock` to write the lines; an entry removed from the list is removed from `.gitattributes` on the next run. Any line ending `merge=mockspace-append` is the driver's block, a hand-written one included, and is rewritten.
-- A file a tool regenerates (a results index the bench driver rewrites, a lockfile) is not append-only; regenerate it after the merge.
+- A file a tool regenerates (a lockfile) is not append-only; regenerate it after the merge. The bench results index is in no commit and never meets a merge: `cargo mock bench index` writes it from the runs where it is read.
 
 ## A merge inside a design round
 
