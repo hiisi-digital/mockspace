@@ -39,7 +39,8 @@ pub(super) fn fmt_ns(ns: f64) -> String {
 pub struct IndexWritten {
     /// `results/INDEX.md`.
     pub path:    std::path::PathBuf,
-    /// The results directory's ignore file names the index.
+    /// An ignore file names the index: the results directory's by its line, or
+    /// any other of the clone's, as git reads them.
     pub ignored: bool,
     /// git tracks the index in the clone `results/` sits in.
     pub tracked: bool,
@@ -61,8 +62,8 @@ impl IndexWritten {
         }
         if !self.ignored {
             return Some(format!(
-                "the bench results index {} is not ignored: the `{}` beside it has no `/{}` line. \
-                 Add it, so no commit takes the index in.",
+                "the bench results index {} is not ignored: the `{}` beside it has no `/{}` line \
+                 and no other ignore file names it. Add the line, so no commit takes the index in.",
                 self.path.display(),
                 layout::GITIGNORE_FILE,
                 layout::INDEX_FILE
@@ -110,7 +111,9 @@ pub fn write_index(root: &Path) -> Result<Option<IndexWritten>, BenchError> {
         .map_err(|e| BenchError::io("writing results/INDEX.md", e))?;
     let ignore = root.join(layout::GITIGNORE_FILE);
     let ignored = match std::fs::read_to_string(&ignore) {
-        Ok(text) => text.lines().any(|l| l.trim() == format!("/{}", layout::INDEX_FILE)),
+        Ok(text) => {
+            text.lines().any(|l| l.trim() == format!("/{}", layout::INDEX_FILE)) || ignored_by_git(root)
+        },
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             std::fs::write(&ignore, layout::RESULTS_GITIGNORE)
                 .map_err(|e| BenchError::io("writing results/.gitignore", e))?;
@@ -126,11 +129,23 @@ pub fn write_index(root: &Path) -> Result<Option<IndexWritten>, BenchError> {
 }
 
 /// Whether git tracks `results/INDEX.md` in the clone `root` sits in. Outside
-/// a clone, or with no git to ask, it is not. The variables a git hook sets
-/// are cleared so the question is asked of the clone `root` is in.
+/// a clone, or with no git to ask, it is not.
 fn tracked(root: &Path) -> bool {
+    git_says(root, &["ls-files", "--error-unmatch", "--", layout::INDEX_FILE])
+}
+
+/// Whether an ignore pattern of the clone `root` sits in, any of its ignore
+/// files or its exclude file, names `results/INDEX.md`, tracked or not.
+/// Outside a clone, or with no git to ask, none does.
+fn ignored_by_git(root: &Path) -> bool {
+    git_says(root, &["check-ignore", "-q", "--no-index", "--", layout::INDEX_FILE])
+}
+
+/// Whether `git -C root <args>` succeeds, its output dropped. The variables a
+/// git hook sets are cleared so the question is asked of the clone `root` is in.
+fn git_says(root: &Path, args: &[&str]) -> bool {
     let mut cmd = std::process::Command::new("git");
-    cmd.arg("-C").arg(root).args(["ls-files", "--error-unmatch", "--", layout::INDEX_FILE]);
+    cmd.arg("-C").arg(root).args(args);
     for k in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_COMMON_DIR"] {
         cmd.env_remove(k);
     }
