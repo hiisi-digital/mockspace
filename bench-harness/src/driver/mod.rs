@@ -38,7 +38,7 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 pub use hooks::{AfterCell, CellVerdict, Hooks, InitContext, InitVerdict, RunPlan};
-pub use index::write_index;
+pub use index::{IndexWritten, write_index};
 use index::{SummaryRow, fmt_ns};
 
 mod staging;
@@ -797,8 +797,14 @@ fn drive_parsed(spec: &DriverSpec, root: &Path, cli: &Cli) -> ExitCode {
             );
         }
     }
-    if let Err(e) = write_index(&results_root) {
-        eprintln!("  index write failed: {e}");
+    match write_index(&results_root) {
+        Ok(Some(w)) => {
+            if let Some(line) = w.warning() {
+                eprintln!("warning: {line}");
+            }
+        },
+        Ok(None) => {},
+        Err(e) => eprintln!("  index write failed: {e}"),
     }
 
     let wall = started.elapsed().as_secs_f64();
