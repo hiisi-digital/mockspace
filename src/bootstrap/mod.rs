@@ -244,7 +244,6 @@ pub(crate) fn ensure_gate_in(
     // skipped.
     if std::env::var("MOCKSPACE_NO_AUTO_ACTIVATE").is_ok() {
         ensure_gitignore(repo_root, &mut actions);
-        ensure_results_index_ignored(repo_root, mock_dir, &mut actions);
         flush(&actions, say);
         return;
     }
@@ -290,7 +289,6 @@ pub(crate) fn ensure_gate_in(
     }
     flush(&actions, say);
     ensure_gitignore(repo_root, &mut actions);
-    ensure_results_index_ignored(repo_root, mock_dir, &mut actions);
     flush(&actions, say);
 }
 
