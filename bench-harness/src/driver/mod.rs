@@ -21,7 +21,8 @@
 //! flag, one run directory per cell under `results/` keyed by machine class
 //! and run (see [`mockspace_bench_layout`]), regression detection against the
 //! earlier runs of the same cell on the same machine class, an end-of-run
-//! summary table, and the index over every run.
+//! summary table, and the index over every run, generated on this machine and
+//! ignored by git.
 
 pub mod hooks;
 mod index;
@@ -37,7 +38,8 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 pub use hooks::{AfterCell, CellVerdict, Hooks, InitContext, InitVerdict, RunPlan};
-use index::{SummaryRow, fmt_ns, write_index};
+pub use index::write_index;
+use index::{SummaryRow, fmt_ns};
 
 mod staging;
 use worker::drive_worker;
