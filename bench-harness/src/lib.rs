@@ -119,6 +119,7 @@ pub use driver::{
     InitVerdict,
     RunPlan,
     drive_spec,
+    write_index,
 };
 pub use env::{EnvMeta, collect_env_meta};
 pub use error::BenchError;
