@@ -23,6 +23,7 @@ mod bench_arms;
 mod bench_builds;
 mod bench_commit;
 mod bench_disasm;
+mod bench_index;
 pub mod bench_docs;
 mod bench_migrate;
 mod bench_stream;
