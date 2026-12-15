@@ -225,3 +225,14 @@ fn outside_a_crate_a_bare_output_is_still_an_output() {
     assert_eq!(among("results/hash/hash_n64.csv", &[]), legacy("hash", "hash", 64, Part::Samples));
     assert_eq!(among(".bench_history/hash_n64.tsv", &[]), legacy("hash", "hash", 64, Part::History));
 }
+
+/// The ignore line names the index of the one bench tree, anchored at the
+/// repository root, with no wildcard: another tree's index is another line.
+#[test]
+fn the_index_ignore_line_names_the_index_of_its_tree_alone() {
+    let line = index_ignore_line(Path::new("mock/benches"));
+    assert_eq!(line, "/mock/benches/results/INDEX.md");
+    assert_eq!(index_ignore_line(Path::new("./benches")), "/benches/results/INDEX.md");
+    assert_ne!(index_ignore_line(Path::new("other/benches")), line);
+    assert!(!line.contains('*'), "a pattern would reach other files: {line}");
+}

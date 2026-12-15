@@ -34,8 +34,9 @@
 //! across them; there is no separate ledger.
 //!
 //! Beside the runs the harness owns `results/INDEX.md` (derived from the runs,
-//! regenerated), `results/<bench>/disasm/` (one named function's disassembly
-//! per file, see [`disasm_rel`]), `results/void/` (crash-borne runs, kept as evidence) and
+//! generated where it is read, ignored by git), `results/<bench>/disasm/`
+//! (one named function's disassembly per file, see [`disasm_rel`]),
+//! `results/void/` (crash-borne runs, kept as evidence) and
 //! `results/.inflight/` (a run in progress). Nothing else under the bench tree
 //! is a bench output, and [`place`] says which of the older layouts a stray one
 //! came from and whether it translates.
@@ -62,8 +63,25 @@ pub const MEASURE_SUMMARY_FILE: &str = "measures.tsv";
 /// Every file a run directory may hold.
 pub const RUN_FILES: [&str; 6] =
     [SAMPLES_FILE, META_FILE, REPORT_FILE, SUMMARY_FILE, MEASURES_FILE, MEASURE_SUMMARY_FILE];
-/// The index of every run, derived from the runs.
+/// The index of every run, derived from the runs. Generated on the machine
+/// that reads it and ignored by git ([`index_ignore_line`]), so it is in no
+/// commit and two branches that add runs never meet in it.
 pub const INDEX_FILE: &str = "INDEX.md";
+/// The `.gitignore` line, anchored at the repository root, that keeps the
+/// generated index of the bench tree at `bench_tree` out of every commit:
+/// `/<bench_tree>/results/INDEX.md`, with `/` between the parts whatever the
+/// platform. `bench_tree` is relative to the repository root.
+#[must_use]
+pub fn index_ignore_line(bench_tree: &Path) -> String {
+    let mut line = String::new();
+    for part in bench_tree.components() {
+        if let std::path::Component::Normal(p) = part {
+            line.push('/');
+            line.push_str(&p.to_string_lossy());
+        }
+    }
+    format!("{line}/{RESULTS_DIR}/{INDEX_FILE}")
+}
 /// Crash-borne runs, quarantined by the harness.
 pub const VOID_DIR: &str = "void";
 /// A run in progress, staged until it completes.
