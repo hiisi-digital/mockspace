@@ -5,7 +5,7 @@
 
 //! `mock bench index` on a tree whose runs arrived without a run here, as on a
 //! fresh clone or after a merge of result branches: it writes the index from
-//! the run directories over a stale copy, without building anything, and
+//! the run directories over a stale copy, with the ignore file beside it, and
 //! refuses arguments and a missing bench tree.
 
 use std::path::Path;
@@ -64,9 +64,10 @@ fn the_index_verb_writes_the_index_from_the_runs_over_a_stale_copy() {
         let l = format!("(levels/room_n{n}/{M}/{r}/report.md)");
         assert!(md.contains(&l), "{l} is not listed:\n{md}");
     }
-    assert!(
-        !bench_dir.join("target").exists() && !root.path().join("target").exists(),
-        "the verb built something"
+    assert_eq!(
+        std::fs::read_to_string(results.join(layout::GITIGNORE_FILE)).unwrap(),
+        layout::RESULTS_GITIGNORE,
+        "the verb adds the ignore file beside the index"
     );
 
     // Refusals: an argument, and a tree with no benches.
