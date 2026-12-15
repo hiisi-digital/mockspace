@@ -32,16 +32,58 @@ pub(super) fn fmt_ns(ns: f64) -> String {
     }
 }
 
-/// Write `results/INDEX.md` from the runs under `root`, and return its path.
+/// What a write of the index did: where it is, whether the results
+/// directory's ignore file names it, and whether the repository still tracks
+/// it, which no ignore file undoes.
+#[derive(Debug)]
+pub struct IndexWritten {
+    /// `results/INDEX.md`.
+    pub path:    std::path::PathBuf,
+    /// The results directory's ignore file names the index.
+    pub ignored: bool,
+    /// git tracks the index in the clone `results/` sits in.
+    pub tracked: bool,
+}
+
+impl IndexWritten {
+    /// One line for the person running the write, where the index is not kept
+    /// out of git, naming what keeps it out; `None` where it is.
+    #[must_use]
+    pub fn warning(&self) -> Option<String> {
+        if self.tracked {
+            return Some(format!(
+                "the bench results index {} is tracked by git, so every branch that adds a run \
+                 changes it and two such branches conflict in it. It is generated where it is \
+                 read: take it out with `git rm --cached {}` and commit that.",
+                self.path.display(),
+                self.path.display()
+            ));
+        }
+        if !self.ignored {
+            return Some(format!(
+                "the bench results index {} is not ignored: the `{}` beside it has no `/{}` line. \
+                 Add it, so no commit takes the index in.",
+                self.path.display(),
+                layout::GITIGNORE_FILE,
+                layout::INDEX_FILE
+            ));
+        }
+        None
+    }
+}
+
+/// Write `results/INDEX.md` from the runs under `root`.
 ///
 /// The index is generated on the machine that reads it and is in no commit:
 /// every run writes it again at its end and `mock bench index` writes it on
-/// demand, and each write keeps it out of git in the clone it is written in,
-/// by its line ([`layout::index_ignore_line`]) in the clone's own
-/// `info/exclude`, which no commit carries and no checkout changes. Nothing
-/// reads it back. Every write renders it whole from the run directories, so a
-/// copy left from before is replaced, never trusted, and two branches that
-/// each add runs share no file to meet in.
+/// demand. Git ignores it through the results directory's own ignore file,
+/// which the write adds with [`layout::RESULTS_GITIGNORE`] where the directory
+/// has none and never rewrites: the same bytes on every branch, tracked, so
+/// two branches that each add it merge with no conflict and nothing in the
+/// clone's git directory is written. Nothing reads the index back. Every write
+/// renders it whole from the run directories, so a copy left from before is
+/// replaced, never trusted, and two branches that each add runs share no file
+/// to meet in.
 ///
 /// Derived from the run directories alone, so two machines that each ran a
 /// bench produce the same index once both runs are in the tree, and a
@@ -57,58 +99,45 @@ pub(super) fn fmt_ns(ns: f64) -> String {
 ///
 /// # Errors
 ///
-/// The write of the index or of the exclude line failing. A `root` that does
-/// not exist writes nothing and returns `None`; a `root` outside a git clone
-/// gets the index and no exclude line.
-pub fn write_index(root: &Path) -> Result<Option<std::path::PathBuf>, BenchError> {
+/// The write of the index or of a missing ignore file failing. A `root` that
+/// does not exist writes nothing and returns `None`.
+pub fn write_index(root: &Path) -> Result<Option<IndexWritten>, BenchError> {
     if !root.exists() {
         return Ok(None);
     }
     let path = root.join(layout::INDEX_FILE);
     std::fs::write(&path, render_index(root))
         .map_err(|e| BenchError::io("writing results/INDEX.md", e))?;
-    keep_out_of_git(root)?;
-    Ok(Some(path))
+    let ignore = root.join(layout::GITIGNORE_FILE);
+    let ignored = match std::fs::read_to_string(&ignore) {
+        Ok(text) => text.lines().any(|l| l.trim() == format!("/{}", layout::INDEX_FILE)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            std::fs::write(&ignore, layout::RESULTS_GITIGNORE)
+                .map_err(|e| BenchError::io("writing results/.gitignore", e))?;
+            true
+        },
+        Err(e) => return Err(BenchError::io("reading results/.gitignore", e)),
+    };
+    Ok(Some(IndexWritten {
+        tracked: tracked(root),
+        path,
+        ignored,
+    }))
 }
 
-/// Put the index's line in the `info/exclude` of the clone `root` sits in,
-/// once. A branch that still tracks the index keeps tracking it: an exclude
-/// line does not untrack a file, `git rm --cached` does.
-fn keep_out_of_git(root: &Path) -> Result<(), BenchError> {
-    let git = |args: &[&str]| {
-        std::process::Command::new("git")
-            .arg("-C")
-            .arg(root)
-            .args(args)
-            .output()
-            .ok()
-            .filter(|o| o.status.success())
-            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-    };
-    let (Some(top), Some(exclude)) = (
-        git(&["rev-parse", "--show-toplevel"]),
-        git(&["rev-parse", "--path-format=absolute", "--git-path", "info/exclude"]),
-    ) else {
-        return Ok(());
-    };
-    let (Ok(top), Some(Ok(tree))) = (Path::new(&top).canonicalize(), root.parent().map(Path::canonicalize)) else {
-        return Ok(());
-    };
-    let Ok(rel) = tree.strip_prefix(&top) else {
-        return Ok(());
-    };
-    let line = layout::index_ignore_line(rel);
-    let exclude = std::path::PathBuf::from(exclude);
-    let existing = std::fs::read_to_string(&exclude).unwrap_or_default();
-    if existing.lines().any(|l| l.trim() == line) {
-        return Ok(());
+/// Whether git tracks `results/INDEX.md` in the clone `root` sits in. Outside
+/// a clone, or with no git to ask, it is not. The variables a git hook sets
+/// are cleared so the question is asked of the clone `root` is in.
+fn tracked(root: &Path) -> bool {
+    let mut cmd = std::process::Command::new("git");
+    cmd.arg("-C").arg(root).args(["ls-files", "--error-unmatch", "--", layout::INDEX_FILE]);
+    for k in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_COMMON_DIR"] {
+        cmd.env_remove(k);
     }
-    let sep = if existing.is_empty() || existing.ends_with('\n') { "" } else { "\n" };
-    if let Some(dir) = exclude.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| BenchError::io("making the clone's info directory", e))?;
-    }
-    std::fs::write(&exclude, format!("{existing}{sep}{line}\n"))
-        .map_err(|e| BenchError::io("writing the index's line to info/exclude", e))
+    cmd.stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
 }
 
 fn render_index(root: &Path) -> String {
