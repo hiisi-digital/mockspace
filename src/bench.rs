@@ -22,6 +22,8 @@
 //! render a report for any run that has none, from its samples, without re-running the
 //! harness. `mock bench migrate` moves results and history written in an
 //! older layout into the one layout, where the translation is one to one.
+//! `mock bench index` writes the index over every run from the runs, the
+//! copy a run writes at its end; it is ignored by git and in no commit.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -171,7 +173,7 @@ type Subcommand = (&'static str, fn(&Config, &[&str]) -> ExitCode);
 /// Every subcommand `mock bench` takes, and the one place each is dispatched
 /// from: a name is a subcommand exactly when it is here, and `mock help bench`
 /// and the usage guide are held to name each one.
-pub(crate) const SUBCOMMANDS: [Subcommand; 8] = [
+pub(crate) const SUBCOMMANDS: [Subcommand; 9] = [
     ("init", |cfg, _| cmd_init(cfg)),
     ("run", cmd_run),
     ("report", cmd_report),
@@ -180,6 +182,7 @@ pub(crate) const SUBCOMMANDS: [Subcommand; 8] = [
     ("add", cmd_add),
     ("disasm", crate::bench_disasm::cmd),
     ("migrate", bench_migrate::cmd),
+    ("index", crate::bench_index::cmd),
 ];
 
 pub fn cmd(cfg: &Config, args: &[&str]) -> ExitCode {
@@ -221,6 +224,8 @@ pub(crate) const HELP: &str = concat!(
     "           mock bench disasm <bench> <arm> <symbol>\n",
     "  migrate  move results and history in an older layout into runs:\n",
     "           mock bench migrate [--machine-class <class>] [--dry-run]\n",
+    "  index    write results/INDEX.md from the runs, ignored by git and in no\n",
+    "           commit; every run writes it too\n",
     "\n",
     "`run` and `report` accept bench names to restrict the pass:\n",
     "  mock bench run <name> [<name> ...]   run only the named benches\n",
