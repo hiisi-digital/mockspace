@@ -34,7 +34,8 @@
 //! across them; there is no separate ledger.
 //!
 //! Beside the runs the harness owns `results/INDEX.md` (derived from the runs,
-//! generated where it is read, ignored by git), `results/<bench>/disasm/`
+//! generated where it is read, ignored by git through `results/.gitignore`,
+//! which it owns too), `results/<bench>/disasm/`
 //! (one named function's disassembly per file, see [`disasm_rel`]),
 //! `results/void/` (crash-borne runs, kept as evidence) and
 //! `results/.inflight/` (a run in progress). Nothing else under the bench tree
@@ -64,25 +65,20 @@ pub const MEASURE_SUMMARY_FILE: &str = "measures.tsv";
 pub const RUN_FILES: [&str; 6] =
     [SAMPLES_FILE, META_FILE, REPORT_FILE, SUMMARY_FILE, MEASURES_FILE, MEASURE_SUMMARY_FILE];
 /// The index of every run, derived from the runs. Generated on the machine
-/// that reads it and ignored by git ([`index_ignore_line`]), so it is in no
-/// commit and two branches that add runs never meet in it.
+/// that reads it and ignored by git through the results directory's own
+/// ignore file ([`RESULTS_GITIGNORE`]), so it is in no commit and two branches
+/// that add runs never meet in it.
 pub const INDEX_FILE: &str = "INDEX.md";
-/// The ignore line, anchored at the repository root, that keeps the generated
-/// index of the bench tree at `bench_tree` out of every commit, for a clone's
-/// `info/exclude` or a repository's `.gitignore`:
-/// `/<bench_tree>/results/INDEX.md`, with `/` between the parts whatever the
-/// platform. `bench_tree` is relative to the repository root.
-#[must_use]
-pub fn index_ignore_line(bench_tree: &Path) -> String {
-    let mut line = String::new();
-    for part in bench_tree.components() {
-        if let std::path::Component::Normal(p) = part {
-            line.push('/');
-            line.push_str(&p.to_string_lossy());
-        }
-    }
-    format!("{line}/{RESULTS_DIR}/{INDEX_FILE}")
-}
+/// The name of git's ignore file, the one the results directory carries.
+pub const GITIGNORE_FILE: &str = ".gitignore";
+/// What `results/.gitignore` holds: the index, anchored at the results
+/// directory, and nothing else. The harness writes it where it is missing and
+/// it is tracked, the same bytes on every branch, so two branches that each
+/// add it merge with no conflict.
+pub const RESULTS_GITIGNORE: &str =
+    "# The index is generated from the runs where it is read, by every run and\n\
+     # `mock bench index`, and is in no commit.\n\
+     /INDEX.md\n";
 /// Crash-borne runs, quarantined by the harness.
 pub const VOID_DIR: &str = "void";
 /// A run in progress, staged until it completes.
@@ -409,7 +405,7 @@ pub fn place(rel: &Path, exists: impl Fn(&Path) -> bool) -> Placement {
 
 fn place_in_results(parts: &[&str]) -> Placement {
     match parts {
-        [_, file] if *file == INDEX_FILE => Placement::InLayout,
+        [_, file] if *file == INDEX_FILE || *file == GITIGNORE_FILE => Placement::InLayout,
         [_, dir, ..] if *dir == VOID_DIR || *dir == INFLIGHT_DIR => Placement::InLayout,
         [_, bench, dir, machine, run, arm, file]
             if *dir == DISASM_DIR
