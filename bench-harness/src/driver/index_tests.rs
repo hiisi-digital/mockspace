@@ -4,11 +4,11 @@
 //--------------------------------------------------------------------------------------------------
 
 //! The index as a generated file in no commit: it lists every run there is,
-//! it is rebuilt whole over a stale copy, and with it ignored two result
-//! branches cut from one trunk merge with no conflict while a run changes no
-//! tracked file outside its run directory. Each git case has its control, the
-//! same steps with the index tracked, which must fail the way the tracked
-//! index used to.
+//! it is rebuilt whole over a stale copy, it is ignored by the results
+//! directory's own ignore file and nothing in the clone's git directory, two
+//! result branches cut from one trunk merge with no conflict, a run changes
+//! no tracked file outside its run directory, and a tracked index is reported.
+//! Each git case has its control, the same steps with the index tracked.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -60,7 +60,7 @@ fn the_generated_index_lists_every_run_that_is_there() {
     for (b, s, n, m, r) in runs {
         run(&results, b, s, n, m, r);
     }
-    let path = write_index(&results).unwrap().expect("a results tree writes an index");
+    let path = write_index(&results).unwrap().expect("a results tree writes an index").path;
     assert_eq!(path, results.join(layout::INDEX_FILE));
     let md = std::fs::read_to_string(&path).unwrap();
     for (b, s, n, m, r) in runs {
@@ -114,11 +114,25 @@ fn git_ok(dir: &Path, args: &[&str]) {
     assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
 }
 
+fn index_rel() -> String {
+    format!("{BENCH_TREE}/{}/{}", layout::RESULTS_DIR, layout::INDEX_FILE)
+}
+
+/// How the trunk holds the index when the result branches are cut from it.
+#[derive(Clone, Copy)]
+enum Trunk {
+    /// The index written and ignored, the ignore file committed.
+    Ignored,
+    /// One run committed and no index ever written: neither the index nor the
+    /// ignore file is on the trunk, so each branch adds the ignore file.
+    Fresh,
+    /// The index tracked, as a repository did before: the control.
+    Tracked,
+}
+
 /// A repository whose trunk holds one run, with nothing of the index in its
-/// `.gitignore`: the write keeps the index out by the clone's exclude line. For
-/// the control the trunk tracks the index all the same, as a repository did
-/// before, which no ignore line undoes.
-fn trunk(ignored: bool) -> (PathBuf, PathBuf) {
+/// root `.gitignore`.
+fn trunk(how: Trunk) -> (PathBuf, PathBuf) {
     let root = mockspace_manifest::scratch::held();
     let results = root.join(BENCH_TREE).join(layout::RESULTS_DIR);
     git_ok(&root, &["init", "-q", "-b", "dev"]);
@@ -127,10 +141,12 @@ fn trunk(ignored: bool) -> (PathBuf, PathBuf) {
     }
     std::fs::write(root.join(".gitignore"), "target/\n").unwrap();
     run(&results, "levels", "room", 7, M2, "20261214T182715Z-first");
-    write_index(&results).unwrap();
+    if !matches!(how, Trunk::Fresh) {
+        write_index(&results).unwrap();
+    }
     git_ok(&root, &["add", ".gitignore", BENCH_TREE]);
-    if !ignored {
-        git_ok(&root, &["add", "-f", &format!("{BENCH_TREE}/{}/{}", layout::RESULTS_DIR, layout::INDEX_FILE)]);
+    if matches!(how, Trunk::Tracked) {
+        git_ok(&root, &["add", "-f", &index_rel()]);
     }
     git_ok(&root, &["commit", "-q", "-m", "trunk"]);
     (root, results)
@@ -149,8 +165,8 @@ fn result_branch(root: &Path, results: &Path, name: &str, run_id: &str) {
 }
 
 /// Merge each branch onto the trunk in turn; whether every merge was clean.
-fn merge_all(ignored: bool) -> bool {
-    let (root, results) = trunk(ignored);
+fn merge_all(how: Trunk) -> bool {
+    let (root, results) = trunk(how);
     let ids = ["20261214T193148Z-a", "20261214T193156Z-b", "20261214T200816Z-c"];
     for (i, id) in ids.iter().enumerate() {
         result_branch(&root, &results, &format!("bench/{i}"), id);
@@ -159,13 +175,34 @@ fn merge_all(ignored: bool) -> bool {
 }
 
 /// Three result branches cut from one trunk commit, each adding its own run
-/// and writing the index, merge one after the other with no conflict when the
-/// index is kept out of git by its write. Control: a trunk that tracks the
-/// index, where the second merge conflicts in it.
+/// and writing the index, merge one after the other with no conflict, whether
+/// the trunk carries the ignore file or each branch adds it. Control: a trunk
+/// that tracks the index, where the second merge conflicts in it.
 #[test]
 fn result_branches_cut_from_one_trunk_merge_with_no_conflict() {
-    assert!(merge_all(true), "a result branch conflicted with the index ignored");
-    assert!(!merge_all(false), "control: the tracked index should conflict");
+    assert!(merge_all(Trunk::Ignored), "a result branch conflicted with the index ignored");
+    assert!(merge_all(Trunk::Fresh), "two branches that each add the ignore file conflicted");
+    assert!(!merge_all(Trunk::Tracked), "control: the tracked index should conflict");
+}
+
+/// A branch cut while the trunk tracked the index, merged after the trunk took
+/// it out of git, stops on the index alone, as a modify/delete, and on no run
+/// file: keeping the removal is the whole of its resolution.
+#[test]
+fn a_branch_cut_while_the_index_was_tracked_stops_on_the_index_alone() {
+    let (root, results) = trunk(Trunk::Tracked);
+    result_branch(&root, &results, "bench/old", "20261214T193148Z-old");
+    git_ok(&root, &["rm", "-q", "--cached", &index_rel()]);
+    git_ok(&root, &["add", BENCH_TREE]);
+    git_ok(&root, &["commit", "-q", "-m", "untrack"]);
+    let merged = git(&root, &["merge", "-q", "--no-edit", "bench/old"]);
+    let unmerged = git(&root, &["diff", "--name-only", "--diff-filter=U"]);
+    assert!(!merged.status.success(), "the merge stops");
+    assert_eq!(String::from_utf8_lossy(&unmerged.stdout).trim(), index_rel());
+    git_ok(&root, &["rm", "-q", "--cached", &index_rel()]);
+    git_ok(&root, &["commit", "-q", "--no-edit"]);
+    let ls = git(&root, &["ls-files", "--", &index_rel()]);
+    assert!(ls.stdout.is_empty(), "the index came back into git");
 }
 
 /// After a run on a clean trunk, every path git reports changed or new lies
@@ -173,8 +210,8 @@ fn result_branches_cut_from_one_trunk_merge_with_no_conflict() {
 /// index is among them.
 #[test]
 fn a_run_changes_no_tracked_file_outside_its_run_directory() {
-    let outside = |ignored: bool| -> Vec<String> {
-        let (root, results) = trunk(ignored);
+    let outside = |how: Trunk| -> Vec<String> {
+        let (root, results) = trunk(how);
         let a = run(&results, "levels", "room", 7, M2, "20261215T000000Z-new");
         let b = run(&results, "levels", "room", 8, M2, "20261215T000000Z-new");
         write_index(&results).unwrap();
@@ -187,25 +224,64 @@ fn a_run_changes_no_tracked_file_outside_its_run_directory() {
             .filter(|p| !p.starts_with(&a) && !p.starts_with(&b))
             .collect()
     };
-    assert_eq!(outside(true), Vec::<String>::new());
-    assert_eq!(outside(false), [format!("{BENCH_TREE}/{}/{}", layout::RESULTS_DIR, layout::INDEX_FILE)]);
+    assert_eq!(outside(Trunk::Ignored), Vec::<String>::new());
+    assert_eq!(outside(Trunk::Tracked), [index_rel()]);
 }
 
-/// Each write keeps the index out of git by one line in the clone's own
-/// `info/exclude`, which is not a tracked file: written once however often
-/// the index is, and nothing at all outside a git clone.
+/// The write keeps the index out of git by the results directory's own
+/// ignore file and touches nothing of the clone's git directory: a line a data
+/// ref instance wrote to `info/exclude` stays byte for byte. Outside a git
+/// clone the write is the same.
 #[test]
-fn the_write_keeps_the_index_out_of_git_by_one_exclude_line() {
-    let (root, results) = trunk(true);
+fn the_write_ignores_the_index_by_the_results_ignore_file_alone() {
+    let (root, results) = trunk(Trunk::Fresh);
+    let exclude = root.join(".git/info/exclude");
+    std::fs::create_dir_all(exclude.parent().unwrap()).unwrap();
+    std::fs::write(&exclude, "/mock/research/\n").unwrap();
     write_index(&results).unwrap();
     write_index(&results).unwrap();
-    let exclude = std::fs::read_to_string(root.join(".git/info/exclude")).unwrap();
-    let line = layout::index_ignore_line(Path::new(BENCH_TREE));
-    assert_eq!(exclude.lines().filter(|l| *l == line).count(), 1, "{exclude}");
-    let ls = git(&root, &["ls-files", "--", ".git"]);
-    assert!(ls.stdout.is_empty(), "the exclude file is tracked");
-    // Control: the line is what keeps it out; without it git sees the index.
-    std::fs::write(root.join(".git/info/exclude"), "").unwrap();
+    assert_eq!(std::fs::read_to_string(&exclude).unwrap(), "/mock/research/\n");
+    let ignore = results.join(layout::GITIGNORE_FILE);
+    assert_eq!(std::fs::read_to_string(&ignore).unwrap(), layout::RESULTS_GITIGNORE);
+    let why = git(&root, &["check-ignore", "-v", &index_rel()]);
+    let why = String::from_utf8_lossy(&why.stdout);
+    assert!(why.starts_with(&format!("{BENCH_TREE}/{}/{}", layout::RESULTS_DIR, layout::GITIGNORE_FILE)), "{why}");
+    // Control: without the ignore file git sees the index.
+    std::fs::remove_file(&ignore).unwrap();
     let out = git(&root, &["status", "--porcelain=v1", "--untracked-files=all"]);
     assert!(String::from_utf8_lossy(&out.stdout).contains(layout::INDEX_FILE));
+
+    let bare = mockspace_manifest::scratch::held();
+    run(&bare, "levels", "room", 7, M2, "20261214T182715Z-first");
+    write_index(&bare).unwrap();
+    assert!(bare.join(layout::INDEX_FILE).is_file());
+    assert_eq!(std::fs::read_to_string(bare.join(layout::GITIGNORE_FILE)).unwrap(), layout::RESULTS_GITIGNORE);
+}
+
+/// An ignore file the repository already has in the results directory is
+/// never rewritten, whether it holds the index's line or not: a run changes no
+/// tracked file. Where it lacks the line the index is reported as not ignored.
+#[test]
+fn an_ignore_file_already_there_is_left_as_it_is() {
+    for (body, ignored) in [("/INDEX.md\n*.tmp\n", true), ("*.tmp\n", false)] {
+        let results = mockspace_manifest::scratch::held();
+        run(&results, "levels", "room", 7, M2, "20261214T182715Z-first");
+        std::fs::write(results.join(layout::GITIGNORE_FILE), body).unwrap();
+        let w = write_index(&results).unwrap().expect("an index");
+        assert_eq!(std::fs::read_to_string(results.join(layout::GITIGNORE_FILE)).unwrap(), body);
+        assert_eq!(w.ignored, ignored, "{body}");
+    }
+}
+
+/// A repository that still tracks the index is told so by the write, and one
+/// that does not is not. Control: the same tree before and after the untracking.
+#[test]
+fn a_tracked_index_is_reported_by_the_write() {
+    let (root, results) = trunk(Trunk::Tracked);
+    let w = write_index(&results).unwrap().expect("an index");
+    assert!(w.tracked, "the trunk tracks the index");
+    git_ok(&root, &["rm", "-q", "--cached", &index_rel()]);
+    git_ok(&root, &["commit", "-q", "-m", "untrack"]);
+    let w = write_index(&results).unwrap().expect("an index");
+    assert!(!w.tracked, "the index is no longer tracked");
 }
