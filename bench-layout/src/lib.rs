@@ -67,8 +67,9 @@ pub const RUN_FILES: [&str; 6] =
 /// that reads it and ignored by git ([`index_ignore_line`]), so it is in no
 /// commit and two branches that add runs never meet in it.
 pub const INDEX_FILE: &str = "INDEX.md";
-/// The `.gitignore` line, anchored at the repository root, that keeps the
-/// generated index of the bench tree at `bench_tree` out of every commit:
+/// The ignore line, anchored at the repository root, that keeps the generated
+/// index of the bench tree at `bench_tree` out of every commit, for a clone's
+/// `info/exclude` or a repository's `.gitignore`:
 /// `/<bench_tree>/results/INDEX.md`, with `/` between the parts whatever the
 /// platform. `bench_tree` is relative to the repository root.
 #[must_use]
