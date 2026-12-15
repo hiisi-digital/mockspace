@@ -152,6 +152,7 @@ mod tests {
             format!("{RUN}/report.md"),
             format!("{RUN}/summary.tsv"),
             "results/INDEX.md".to_string(),
+            "results/.gitignore".to_string(),
             "results/void/1-2/hash/hash_n64.csv".to_string(),
             "target/release/x_n64.csv".to_string(),
             // Input data and golden files that carry the shape of an output but
