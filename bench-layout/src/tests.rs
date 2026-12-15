@@ -226,13 +226,18 @@ fn outside_a_crate_a_bare_output_is_still_an_output() {
     assert_eq!(among(".bench_history/hash_n64.tsv", &[]), legacy("hash", "hash", 64, Part::History));
 }
 
-/// The ignore line names the index of the one bench tree, anchored at the
-/// repository root, with no wildcard: another tree's index is another line.
+/// The results directory's own ignore file names the index alone, anchored at
+/// that directory, with nothing but comments beside it.
 #[test]
-fn the_index_ignore_line_names_the_index_of_its_tree_alone() {
-    let line = index_ignore_line(Path::new("mock/benches"));
-    assert_eq!(line, "/mock/benches/results/INDEX.md");
-    assert_eq!(index_ignore_line(Path::new("./benches")), "/benches/results/INDEX.md");
-    assert_ne!(index_ignore_line(Path::new("other/benches")), line);
-    assert!(!line.contains('*'), "a pattern would reach other files: {line}");
+fn the_results_ignore_file_names_the_index_alone() {
+    let lines: Vec<&str> = RESULTS_GITIGNORE.lines().filter(|l| !l.starts_with('#') && !l.is_empty()).collect();
+    assert_eq!(lines, [format!("/{INDEX_FILE}")]);
+    assert!(RESULTS_GITIGNORE.ends_with('\n'));
+}
+
+/// The ignore file is the layout's own, beside the index; one deeper is not.
+#[test]
+fn the_results_ignore_file_is_in_the_layout() {
+    assert_eq!(at(&format!("results/{GITIGNORE_FILE}")), Placement::InLayout);
+    assert_ne!(at(&format!("results/hash/{GITIGNORE_FILE}")), Placement::InLayout);
 }
