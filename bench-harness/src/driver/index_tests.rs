@@ -206,8 +206,9 @@ fn a_branch_cut_while_the_index_was_tracked_stops_on_the_index_alone() {
 }
 
 /// After a run on a clean trunk, every path git reports changed or new lies
-/// inside the run's own directories. Control: with the index tracked, the
-/// index is among them.
+/// inside the run's own directories, but for the ignore file a first run adds
+/// where the trunk has none. Control: with the index tracked, the index is
+/// among them.
 #[test]
 fn a_run_changes_no_tracked_file_outside_its_run_directory() {
     let outside = |how: Trunk| -> Vec<String> {
@@ -225,6 +226,11 @@ fn a_run_changes_no_tracked_file_outside_its_run_directory() {
             .collect()
     };
     assert_eq!(outside(Trunk::Ignored), Vec::<String>::new());
+    assert_eq!(
+        outside(Trunk::Fresh),
+        [format!("{BENCH_TREE}/{}/{}", layout::RESULTS_DIR, layout::GITIGNORE_FILE)],
+        "a first run on a trunk without it adds the ignore file and nothing else"
+    );
     assert_eq!(outside(Trunk::Tracked), [index_rel()]);
 }
 
@@ -284,4 +290,44 @@ fn a_tracked_index_is_reported_by_the_write() {
     git_ok(&root, &["commit", "-q", "-m", "untrack"]);
     let w = write_index(&results).unwrap().expect("an index");
     assert!(!w.tracked, "the index is no longer tracked");
+}
+
+/// The warning a write gives: none where the index is ignored and untracked,
+/// one naming `git rm --cached` on the index where git tracks it, one naming
+/// the missing `/INDEX.md` line where the ignore file lacks it.
+#[test]
+fn the_warning_names_its_command_where_it_fires_and_is_silent_otherwise() {
+    let (root, results) = trunk(Trunk::Ignored);
+    let w = write_index(&results).unwrap().expect("an index");
+    assert_eq!(w.warning(), None, "an ignored, untracked index warns of nothing");
+
+    let (_, tracked) = trunk(Trunk::Tracked);
+    let w = write_index(&tracked).unwrap().expect("an index");
+    let line = w.warning().expect("a tracked index warns");
+    assert!(line.contains(&format!("git rm --cached {}", w.path.display())), "{line}");
+
+    std::fs::write(results.join(layout::GITIGNORE_FILE), "*.tmp\n").unwrap();
+    git_ok(&root, &["add", BENCH_TREE]);
+    git_ok(&root, &["commit", "-q", "-m", "an ignore file of the owner's"]);
+    let w = write_index(&results).unwrap().expect("an index");
+    let line = w.warning().expect("an index the ignore file misses warns");
+    assert!(line.contains(&format!("`/{}`", layout::INDEX_FILE)), "{line}");
+    assert!(line.contains(layout::GITIGNORE_FILE), "{line}");
+}
+
+/// An index the repository ignores some other way, by its root ignore file,
+/// is ignored, and the write asks no line of the results ignore file for it.
+/// Control: the same tree without the root line warns.
+#[test]
+fn an_index_ignored_by_the_root_ignore_file_is_not_warned_of() {
+    for (root_line, warned) in [(true, false), (false, true)] {
+        let (root, results) = trunk(Trunk::Fresh);
+        std::fs::write(results.join(layout::GITIGNORE_FILE), "*.tmp\n").unwrap();
+        if root_line {
+            std::fs::write(root.join(".gitignore"), format!("target/\n/{}\n", index_rel())).unwrap();
+        }
+        let w = write_index(&results).unwrap().expect("an index");
+        assert_eq!(w.ignored, !warned, "root line {root_line}");
+        assert_eq!(w.warning().is_some(), warned, "root line {root_line}: {:?}", w.warning());
+    }
 }
