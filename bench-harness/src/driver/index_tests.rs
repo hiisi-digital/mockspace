@@ -307,7 +307,8 @@ fn the_warning_names_its_command_where_it_fires_and_is_silent_otherwise() {
     assert!(line.contains(&format!("git rm --cached {}", w.path.display())), "{line}");
 
     std::fs::write(results.join(layout::GITIGNORE_FILE), "*.tmp\n").unwrap();
-    git_ok(&root, &["add", BENCH_TREE]);
+    let ignore_rel = format!("{BENCH_TREE}/{}/{}", layout::RESULTS_DIR, layout::GITIGNORE_FILE);
+    git_ok(&root, &["add", &ignore_rel]);
     git_ok(&root, &["commit", "-q", "-m", "an ignore file of the owner's"]);
     let w = write_index(&results).unwrap().expect("an index");
     let line = w.warning().expect("an index the ignore file misses warns");
