@@ -115,6 +115,7 @@ pub use driver::{
     CellVerdict,
     DriverSpec,
     Hooks,
+    IndexWritten,
     InitContext,
     InitVerdict,
     RunPlan,
