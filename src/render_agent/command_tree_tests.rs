@@ -184,17 +184,40 @@ fn a_move_inside_a_group_ends_with_the_group() {
 /// Commands that write [`NEW_TOPIC`] from a directory only the shell can tell.
 fn writes_from_nowhere_known() -> Vec<String> {
     let mut all: Vec<String> =
-        ["cd \"$TREE\"", "cd `pwd`", "cd $(git rev-parse --show-toplevel)", "cd \"$(mktemp -d)\""]
+        ["cd \"$TREE\"", "cd `cat where`", "cd $(dirname \"$TREE\")", "cd \"$(mktemp -d)\""]
             .iter()
             .map(|moved| format!("{moved} && tee {NEW_TOPIC}"))
             .collect();
-    for front in ["$TREE", "\"$TREE\"", "`pwd`", "$(git rev-parse --show-toplevel)"] {
+    for front in ["$TREE", "\"$TREE\"", "`cat where`", "$(dirname \"$TREE\")"] {
         all.push(format!("tee {front}/{NEW_TOPIC}"));
     }
-    all.push(format!("R=$(git rev-parse --show-toplevel); tee \"$R/{NEW_TOPIC}\""));
+    all.push(format!("R=$(mktemp -d); tee \"$R/{NEW_TOPIC}\""));
     all.push("cd \"$TREE/mock\" && tee design_rounds/202609070101_topic.new.md".to_string());
     all.push("cd \"$TREE\" && cd mock/design_rounds && tee 202609070101_topic.new.md".to_string());
     all
+}
+
+#[test]
+fn a_directory_the_reader_has_is_never_asked_for() {
+    // The trees differ, so a directory taken for unknown would be refused.
+    let (repo, tree) = clone_and_tree(TOPIC, IMPL);
+    let (t, l) = (tree.display(), "mock/crates/x/src/lib.rs");
+    let here = vec![
+        format!("cd \"$(git rev-parse --show-toplevel)\" && tee {NEW_TOPIC}"),
+        format!("R=$(git rev-parse --show-toplevel 2>/dev/null); tee \"$R/{NEW_TOPIC}\""),
+        format!("cd `pwd` && tee {NEW_TOPIC}"),
+        format!("tee \"$PWD/{NEW_TOPIC}\""),
+        format!("tee $(pwd)/{NEW_TOPIC}"),
+    ];
+    let bad = wrong(&repo, here, |o| !refused(o));
+    assert!(bad.is_empty(), "the clone is in TOPIC: {bad:#?}");
+    let there = vec![
+        format!("cd {t} && tee \"$PWD/{l}\""),
+        format!("cd {t} && D=$(pwd) && cd / && tee $D/{l}"),
+        format!("for w in {t}; do tee $w/{l}; done"),
+    ];
+    let bad = wrong(&repo, there, |o| !refused(o));
+    assert!(bad.is_empty(), "the worktree is in IMPL: {bad:#?}");
 }
 
 /// The commands of `all` whose answer from the clone is not what `right` says it should be.
@@ -260,6 +283,14 @@ fn no_shape_the_reader_misses_turns_a_refusal_into_a_pass() {
         format!("for f in mock/crates/x/src/*.rs; do rm $f; done"),
         format!("timeout 5 rm mock/agent/x {l}"),
         format!("git rm mock/agent/x {l}"),
+        // seen by the reader and not placed by it
+        format!("python3 -c \"open('{l}','w').write('x')\" && rm -f /tmp/x"),
+        format!("python3 -c \"\np = '{l}'\nopen(p,'w')\n\" && rm -f /tmp/x"),
+        format!("X=${{X:-{l}}}; sed -i s/a/b/ $X"),
+        "cd mock/crates/x && find . -name '*.rs' -exec sed -i s/a/b/ {} +".to_string(),
+        "cd mock/crates/x && python3 gen.py && rm /tmp/x".to_string(),
+        format!("FILES=({l}); sed -i s/a/b/ \"${{FILES[@]}}\""),
+        "cp -tmock/crates/x/src /tmp/a.rs".to_string(),
     ];
     let bad = wrong(&repo, all, refused);
     assert!(bad.is_empty(), "let through: {bad:#?}");
@@ -277,6 +308,7 @@ fn a_move_that_ends_does_not_place_what_comes_after_it() {
         format!("pushd {t}; popd; rm {l}"),
         format!("x=\"$(cd {t} && pwd)\"; rm {l}"),
         format!("x=`cd {t}`; rm {l}"),
+        format!("cd {t} && make & rm {l}"),
         format!("cd link && cd .. && rm {l}"),
     ];
     let bad = wrong(&repo, all, |o| refused(o) && o.contains("Phase: TOPIC"));
@@ -296,9 +328,22 @@ fn a_command_that_writes_nothing_gated_is_let_by() {
         "T=/tmp/a-scratch; cp -r mock \"$T/copy\" && rm -rf \"$T/copy\"".to_string(),
         format!("cat {l}"),
         "rm mock/agent/x.md; cp mock/agent/a.md mock/agent/b.md".to_string(),
+        "cd mock/crates && cargo test 2>&1 | tee /tmp/log".to_string(),
+        "cd mock/crates && cargo test >&2 | tee /tmp/log 2>&1".to_string(),
+        format!("git commit -m \"fix: rm {l} at last\" && rm /tmp/x"),
     ];
     let bad = wrong(&repo, all, |o| !refused(o));
     assert!(bad.is_empty(), "refused: {bad:#?}");
+}
+
+#[test]
+fn an_array_is_read_past_its_first_element() {
+    // In DOC the template may be written and the source file may not, and the source file is first.
+    let (repo, _) = clone_and_tree(DOC, DOC);
+    let command = format!(
+        "FILES=(mock/crates/x/src/lib.rs {TEMPLATE})\nfor f in \"${{FILES[@]}}\"; do sed -i s/a/b/ \"$f\"; done"
+    );
+    assert!(refused(&guard_says(&repo, &command)), "the first element lost its directory");
 }
 
 #[test]
@@ -324,6 +369,8 @@ fn many_paths_of_one_tree_read_its_phase_once() {
     assert_eq!(listed(&format!("rm {many}")), one, "read again for each path");
     let both = format!("rm {many} && cd {} && rm {many}", tree.display());
     assert_eq!(listed(&both), 2 * one, "once for each of the two trees");
+    let unknown = format!("cd \"$TREE\" && rm {many}");
+    assert_eq!(listed(&unknown), 2 * one, "once for each tree a path may be in");
 }
 
 #[test]
@@ -332,7 +379,7 @@ fn an_expression_beside_a_path_is_no_path_and_a_name_that_only_holds_the_mock_di
     let t = tree.display();
     // in TOPIC nothing under the crates may be written, so a word taken for a path there is refused
     for command in [
-        format!("cd {t}/mock/crates/x && sed -i s/a/b/ {t}/README.md"),
+        format!("cd {t}/mock && sed -i s/a/b/ {t}/README.md"),
         format!("cd {t} && rm mockup/crates/x/src/lib.rs"),
         "cd \"$ANYWHERE\" && rm mockup.txt".to_string(),
     ] {
@@ -503,6 +550,9 @@ fn a_message_file_is_read_from_the_directory_the_commit_runs_in() {
         assert!(text.contains("written in the worktree"), "{command}: {text}");
         assert!(!text.contains("written in the clone"), "{command}: {text}");
     }
+    // where the directory cannot be told, the hook's own is read and not nothing
+    let text = message_seen(&repo, "cd \"$TREE\" && git commit -F message.txt").1;
+    assert!(text.contains("written in the clone"), "a message file went unread: {text}");
     let text = message_seen(&repo, "git commit -F message.txt").1;
     assert!(text.contains("written in the clone"), "the control: {text}");
 }
