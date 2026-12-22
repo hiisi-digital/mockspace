@@ -158,6 +158,11 @@ pub(crate) fn left_notice(left: &[String]) -> Option<String> {
     Some(out)
 }
 
+/// What the archive of `round` says of the flat files it left, once its `.meta` is written.
+pub(crate) fn leaving(_cfg: &Config, _dr: &Path, _round: &str, left: &[String]) -> Option<String> {
+    left_notice(left)
+}
+
 /// Move the files `files_of_round` takes (every one, for an abandoned round
 /// with no changelist) under `dr` into a `<archive_dir_name>/` subdirectory and
 /// emit `.meta` + `.history` metadata. Stages the moves
