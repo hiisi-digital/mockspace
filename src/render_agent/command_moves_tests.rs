@@ -15,7 +15,7 @@ const L: &str = "mock/crates/x/src/lib.rs";
 
 /// Commands whose write lands in the clone or in the worktree `t`, and only the shell can tell which.
 fn either(t: &str) -> Vec<String> {
-    [
+    vec![
         format!("if [ -d /nope ]; then cd {t}; fi; rm {L}"),
         format!("if a; then cd {t}; elif b; then ls; fi\nrm {L}"),
         format!("if a; then ls; else cd {t}; fi; rm {L}"),
@@ -31,7 +31,6 @@ fn either(t: &str) -> Vec<String> {
         // the way back is the one that may not be taken
         format!("cd {t}; if a; then cd -; fi; rm {L}"),
     ]
-    .to_vec()
 }
 
 #[test]
@@ -68,7 +67,7 @@ fn a_write_after_a_move_into_a_directory_that_is_not_there_is_judged_where_the_s
 
 /// Commands whose write lands in the worktree `t` or is not made at all.
 fn moved(t: &str) -> Vec<String> {
-    [
+    vec![
         format!("if a; then cd {t}; rm {L}; fi"),
         format!("if cd {t}; then rm {L}; fi"),
         format!("if ! cd {t}; then exit 1; fi; rm {L}"),
@@ -89,7 +88,6 @@ fn moved(t: &str) -> Vec<String> {
         format!("set -e; cd {t}/nope; rm ../{L}"),
         format!("set -euo pipefail\ncd {t}/nope\nrm ../{L}"),
     ]
-    .to_vec()
 }
 
 #[test]
@@ -106,7 +104,7 @@ fn a_write_that_is_made_only_where_the_move_was_is_judged_there_alone() {
 
 /// Commands whose move is over, or was never this shell's, before the write into the clone.
 fn stayed(t: &str) -> Vec<String> {
-    [
+    vec![
         format!("if a; then cd {t}; else rm {L}; fi"),
         format!("if a; then cd {t}; exit; fi; rm {L}"),
         format!("f() {{ cd {t}; exit 1; }}; rm {L}"),
@@ -117,7 +115,6 @@ fn stayed(t: &str) -> Vec<String> {
         format!("a && cd {t} & rm {L}"),
         format!("{{ cd {t}; ls; }} > {L}"),
     ]
-    .to_vec()
 }
 
 #[test]

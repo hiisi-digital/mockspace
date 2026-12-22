@@ -214,7 +214,7 @@ pub(crate) fn generate_lint_derived_content(
         "forbidden-imports",
         "TREE",
     );
-    let command_tree = super::command_tree::COMMAND_TREE;
+    let command_tree = super::command_tree::command_tree();
     let mock_rel = repo_relative(cfg, &cfg.mock_dir);
     let hook_body = format!(
         "#!/usr/bin/env bash\n\

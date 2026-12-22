@@ -179,6 +179,7 @@ fn a_topic_of_an_archived_round_is_copied_out_to_be_filed_again() {
 fn a_copy_into_a_directory_is_judged_by_the_file_that_lands_there() {
     // in DOC the template may be written and the source file may not
     let (repo, _) = clone_and_tree(DOC, DOC);
+    std::fs::create_dir_all(repo.join(X).join("src")).unwrap();
     for command in [
         format!("cp /tmp/lib.rs {X}/src/"),
         format!("cp /tmp/lib.rs {X}/src"),
