@@ -181,29 +181,149 @@ fn a_move_inside_a_group_ends_with_the_group() {
     assert!(!refused(&out), "the group's directory outlived it: {out}");
 }
 
-#[test]
-fn a_relative_path_after_a_move_only_the_shell_can_work_out_is_refused_with_the_way_through() {
-    // Every phase here would let the write pass, so the refusal is not a phase's.
-    let (repo, tree) = clone_and_tree(TOPIC, TOPIC);
-    for moved in ["cd \"$TREE\"", "cd `pwd`", "cd -", "popd", "cd $(git rev-parse --show-toplevel)"] {
-        let out = guard_says(&repo, &format!("{moved} && tee {NEW_TOPIC}"));
-        assert!(refused(&out), "{moved}: {out}");
-        assert!(out.contains("absolute path"), "{moved}: the way through is not said: {out}");
-        let whole = format!("{moved} && tee {}", tree.join(NEW_TOPIC).display());
-        assert!(!refused(&guard_says(&repo, &whole)), "{moved}: an absolute path needs no directory");
+/// Commands that write [`NEW_TOPIC`] from a directory only the shell can tell.
+fn writes_from_nowhere_known() -> Vec<String> {
+    let mut all: Vec<String> =
+        ["cd \"$TREE\"", "cd `pwd`", "cd $(git rev-parse --show-toplevel)", "cd \"$(mktemp -d)\""]
+            .iter()
+            .map(|moved| format!("{moved} && tee {NEW_TOPIC}"))
+            .collect();
+    for front in ["$TREE", "\"$TREE\"", "`pwd`", "$(git rev-parse --show-toplevel)"] {
+        all.push(format!("tee {front}/{NEW_TOPIC}"));
     }
+    all.push(format!("R=$(git rev-parse --show-toplevel); tee \"$R/{NEW_TOPIC}\""));
+    all.push("cd \"$TREE/mock\" && tee design_rounds/202609070101_topic.new.md".to_string());
+    all.push("cd \"$TREE\" && cd mock/design_rounds && tee 202609070101_topic.new.md".to_string());
+    all
+}
+
+/// The commands of `all` whose answer from the clone is not what `right` says it should be.
+fn wrong(repo: &Path, all: Vec<String>, right: impl Fn(&str) -> bool) -> Vec<String> {
+    all.into_iter().filter(|c| !right(&guard_says(repo, c))).collect()
 }
 
 #[test]
-fn a_path_whose_front_only_the_shell_can_work_out_is_refused_the_same_way() {
+fn a_directory_only_the_shell_can_tell_is_asked_for_only_where_the_trees_differ() {
+    let (repo, tree) = clone_and_tree(TOPIC, IMPL);
+    let bad = wrong(&repo, writes_from_nowhere_known(), |o| refused(o) && o.contains("absolute path"));
+    assert!(bad.is_empty(), "the trees differ and the way through is not said: {bad:#?}");
+    let whole = format!("cd \"$TREE\" && tee {}", repo.join(NEW_TOPIC).display());
+    assert!(!refused(&guard_says(&repo, &whole)), "an absolute path needs no directory");
+    // every tree would let it by, and then every tree would refuse it, in the words of the phase
     let (repo, _) = clone_and_tree(TOPIC, TOPIC);
-    for path in ["$TREE/mock", "\"$TREE\"/mock", "`pwd`/mock"] {
-        let out = guard_says(&repo, &format!("tee {path}/design_rounds/202609070101_topic.new.md"));
-        assert!(refused(&out) && out.contains("absolute path"), "{path}: {out}");
-    }
-    // the control: a variable below the mock directory leaves the tree known
-    let out = guard_says(&repo, "tee mock/design_rounds/202609070101_topic.$name.md");
-    assert!(!refused(&out), "{out}");
+    let bad = wrong(&repo, writes_from_nowhere_known(), |o| !refused(o));
+    assert!(bad.is_empty(), "refused though every tree is in TOPIC: {bad:#?}");
+    let (repo, _) = clone_and_tree(IMPL, IMPL);
+    let bad = wrong(&repo, writes_from_nowhere_known(), |o| refused(o) && o.contains("Phase: IMPL"));
+    assert!(bad.is_empty(), "passed though every tree is in IMPL: {bad:#?}");
+    // a clone with no worktree beside it has one answer, and it is never asked
+    drop(tree);
+    let alone = repo_with_rounds("alone", TOPIC);
+    let bad = wrong(&alone, writes_from_nowhere_known(), |o| !refused(o));
+    assert!(bad.is_empty(), "refused in a repository of one tree: {bad:#?}");
+}
+
+#[test]
+fn no_shape_the_reader_misses_turns_a_refusal_into_a_pass() {
+    // Both trees are in TOPIC, where nothing under the crates may be written, so every one of these
+    // is refused wherever its path is placed. Each writes the source file, beside things that hide it.
+    let (repo, tree) = clone_and_tree(TOPIC, TOPIC);
+    let (l, t) = ("mock/crates/x/src/lib.rs", tree.display());
+    let all = vec![
+        // a path held in a variable
+        format!("F={l}; rm $F"),
+        format!("F={t}/{l} && sed -i 's/a/b/' $F"),
+        "DIR=mock/crates/x && rm $DIR/src/lib.rs".to_string(),
+        format!("FILES=\"{l} {TEMPLATE}\"; rm $FILES"),
+        format!("export F={l} && rm \"${{F}}\""),
+        // quoting that goes on past a commit message
+        format!("git commit -m \"$(cat <<'EOF'\nfix: a 6\" gap\nEOF\n)\" && rm {l}"),
+        format!("git commit -m \"$(cat <<'EOF'\nfix: say \"can't\" once\nEOF\n)\" && rm {l}"),
+        format!("echo $'it\\'s' && rm {l}"),
+        // a write of an allowed path beside it, before and after
+        format!("echo x > {l} && rm mock/agent/old.md"),
+        format!("rm mock/agent/old.md && echo x > {l}"),
+        format!("touch {l}; rm mock/agent/x"),
+        format!("sed -E -i s/a/b/ {l}; rm mock/agent/x"),
+        format!("rm mock/agent/x; sed --in-place s/a/b/ {l}"),
+        format!("cp /tmp/a {l} -f; cp /tmp/a mock/agent/b"),
+        // a new file named from inside the mock directory
+        "cd mock/crates/x && echo a | tee src/new.rs > /dev/null".to_string(),
+        "cd mock/crates/x && tee src/new.rs >/dev/null <<'EOF'\nx\nEOF".to_string(),
+        "cd mock/crates/x && mkdir -p src/n && cp /tmp/a src/n/new.rs".to_string(),
+        // constructs that look like others
+        format!("(( y = 1 << 3 ))\nrm {l}"),
+        format!("echo $((1 << 3))\nrm {l}"),
+        format!("bash <<'EOF'\nrm {l}\nEOF"),
+        format!("bash -c \"cd {t} && rm {l}\""),
+        format!("find mock/crates/x -name '*.rs' | xargs rm"),
+        format!("for f in mock/crates/x/src/*.rs; do rm $f; done"),
+        format!("timeout 5 rm mock/agent/x {l}"),
+        format!("git rm mock/agent/x {l}"),
+    ];
+    let bad = wrong(&repo, all, refused);
+    assert!(bad.is_empty(), "let through: {bad:#?}");
+}
+
+#[test]
+fn a_move_that_ends_does_not_place_what_comes_after_it() {
+    // The clone is in TOPIC, where the source file is refused, and the worktree in IMPL, where it is not.
+    let (repo, tree) = clone_and_tree(TOPIC, IMPL);
+    let (l, t) = ("mock/crates/x/src/lib.rs", tree.display());
+    std::os::unix::fs::symlink(tree.join("mock/crates"), repo.join("link")).unwrap();
+    let all = vec![
+        format!("cd {t} | cat; rm {l}"),
+        format!("cd {t} && cd - && rm {l}"),
+        format!("pushd {t}; popd; rm {l}"),
+        format!("x=\"$(cd {t} && pwd)\"; rm {l}"),
+        format!("x=`cd {t}`; rm {l}"),
+        format!("cd link && cd .. && rm {l}"),
+    ];
+    let bad = wrong(&repo, all, |o| refused(o) && o.contains("Phase: TOPIC"));
+    assert!(bad.is_empty(), "placed in the worktree: {bad:#?}");
+    // the mirror: a `)` of a case pattern ends no group
+    let still = format!("(cd {t}; case a in a) ls ;; esac; rm {l})");
+    assert!(!refused(&guard_says(&repo, &still)), "the group ended early");
+}
+
+#[test]
+fn a_command_that_writes_nothing_gated_is_let_by() {
+    let (repo, tree) = clone_and_tree(TOPIC, TOPIC);
+    let l = "mock/crates/x/src/lib.rs";
+    let all = vec![
+        format!("cp {l} /tmp/out.rs"),
+        format!("cp {}/{l} /tmp/out.rs", tree.display()),
+        "T=/tmp/a-scratch; cp -r mock \"$T/copy\" && rm -rf \"$T/copy\"".to_string(),
+        format!("cat {l}"),
+        "rm mock/agent/x.md; cp mock/agent/a.md mock/agent/b.md".to_string(),
+    ];
+    let bad = wrong(&repo, all, |o| !refused(o));
+    assert!(bad.is_empty(), "refused: {bad:#?}");
+}
+
+#[test]
+fn many_paths_of_one_tree_read_its_phase_once() {
+    // Counted, not timed: the guard lists the tracked rounds of a tree through `git ls-files`.
+    let (repo, tree) = clone_and_tree(DOC, DOC);
+    let log = mockspace_manifest::scratch::held().join("calls");
+    let real = Command::new("sh").args(["-c", "command -v git"]).output().unwrap();
+    let real = String::from_utf8(real.stdout).unwrap();
+    let bin = programs(&[(
+        "git",
+        &format!("case \"$*\" in *'ls-files mock/design_rounds/') echo x >> {} ;; esac\nexec {} \"$@\"", log.display(), real.trim()),
+    )]);
+    let listed = |command: &str| {
+        let _ = std::fs::remove_file(&log);
+        let out = run_with(&repo, &bin, &guard_for(&repo), &bash_payload(command));
+        assert!(!refused(&out), "{command}: {out}");
+        std::fs::read_to_string(&log).unwrap().lines().count()
+    };
+    let one = listed(&format!("rm {TEMPLATE}"));
+    assert!(one > 0, "the count sees nothing");
+    let many = (0 .. 20).map(|n| format!("mock/crates/x/D{n}.md.tmpl")).collect::<Vec<_>>().join(" ");
+    assert_eq!(listed(&format!("rm {many}")), one, "read again for each path");
+    let both = format!("rm {many} && cd {} && rm {many}", tree.display());
+    assert_eq!(listed(&both), 2 * one, "once for each of the two trees");
 }
 
 #[test]
@@ -278,9 +398,20 @@ fn gate_says(repo: &Path, repairs: bool, command: &str) -> String {
     run_with(repo, &bin, &rendered(repo, &builtin_mockspace_gate()), &bash_payload(command))
 }
 
-fn commits_in(tree: &Path) -> [String; 2] {
+fn commits_in(tree: &Path) -> Vec<String> {
     let t = tree.display();
-    [format!("cd {t} && git commit -m x"), format!("git -C {t} commit -m x")]
+    vec![
+        format!("cd {t} && git commit -m x"),
+        format!("git -C {t} commit -m x"),
+        format!("cd {t} && echo msg | git commit -F -"),
+        format!("cd {t} && out=\"$(git commit -m x 2>&1)\""),
+        format!("cd {t} && timeout 60 git commit -m x"),
+        format!("cd {t} && nice -n 5 git commit -m x"),
+        format!("cd {t} && /usr/bin/git commit -m x"),
+        format!("W={t}; cd $W && git commit -m x"),
+        format!("W={t}; git -C \"$W\" commit -m x"),
+        format!("cd {t} && git commit -m \"$(cat <<'EOF'\nfix: a 6\" gap\nEOF\n)\""),
+    ]
 }
 
 #[test]
@@ -304,8 +435,15 @@ fn the_gate_reads_and_repairs_the_validator_of_the_tree_the_commit_is_made_in() 
     }
     assert!(refused(&gate_says(&repo, false, "git commit -m x")));
     // two commits in one command, and the second tree is the broken one
-    let both = format!("cd {} && git commit -m x && git -C {} push", tree.display(), repo.display());
-    assert!(refused(&gate_says(&repo, false, &both)), "the second tree went unread");
+    let (t, r) = (tree.display(), repo.display());
+    for both in [
+        format!("cd {t} && git commit -m x && git -C {r} push"),
+        format!("cd {t} && git commit -m \"$(cat <<'EOF'\nfix: a 6\" gap\nEOF\n)\" && git -C {r} push"),
+    ] {
+        assert!(refused(&gate_says(&repo, false, &both)), "the second tree went unread: {both}");
+    }
+    // where the directory cannot be told, the clone is the one read
+    assert!(refused(&gate_says(&repo, false, "cd \"$TREE\" && git commit -m x")));
 }
 
 #[test]
