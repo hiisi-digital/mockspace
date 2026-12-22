@@ -7,10 +7,14 @@ use super::world::Clone;
 
 /// `len` bytes from a fixed generator, so a binary file is the same on every run and every host.
 pub fn bytes(seed: u64, len: usize) -> Vec<u8> {
-    let mut s = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-    (0..len)
+    let mut s = seed
+        .wrapping_mul(6364136223846793005)
+        .wrapping_add(1442695040888963407);
+    (0 .. len)
         .map(|_| {
-            s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            s = s
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             (s >> 33) as u8
         })
         .collect()
@@ -24,7 +28,10 @@ pub fn exec(c: &Clone, rel: &str) {
 
 /// An executable among the benches that is not a runner: a prebuilt input, no shebang and no
 /// script extension, since dev's `a-bench-runs-only-on-the-generated-driver` refuses a script there.
-pub const BENCH_EXEC: (&str, &[u8]) = ("benches/hot/sampler.bin", b"\x7fELF a prebuilt input generator\n");
+pub const BENCH_EXEC: (&str, &[u8]) = (
+    "benches/hot/sampler.bin",
+    b"\x7fELF a prebuilt input generator\n",
+);
 
 pub const MANAGED_IGNORE: &str = "# === mockspace-managed build artifacts (do not edit) ===\n# Catch-all: every cargo build dir, including nested ones under benches/,\n# tests/, and research sketches. A leading-slash /target would miss those.\ntarget/\n# === end mockspace-managed build artifacts ===\n";
 
@@ -54,44 +61,92 @@ pub fn add_ignored_output(c: &Clone) {
     }
     c.write("mock/target/debug/junk.o", &bytes(4, 2048));
     c.write("mock/benches/hot/target/release/out.bin", &bytes(5, 2048));
-    c.write("mock/research/sketches/probe/target/debug/x", &bytes(6, 512));
+    c.write(
+        "mock/research/sketches/probe/target/debug/x",
+        &bytes(6, 512),
+    );
 }
 
 /// The consumer over several commits, pushed on `dev`, with nothing ignored on disk.
 pub fn build_tracked(c: &Clone) {
     // commit 1: the skeleton and the sources
     c.write(".gitignore", MANAGED_IGNORE.as_bytes());
-    c.write("mock/mockspace.toml", b"project_name = \"fixture\"\ncrate_prefix = \"fixture\"\n");
-    c.write("mock/Cargo.toml", b"[workspace]\nmembers = []\nresolver = \"2\"\n");
+    c.write(
+        "mock/mockspace.toml",
+        b"project_name = \"fixture\"\ncrate_prefix = \"fixture\"\n",
+    );
+    c.write(
+        "mock/Cargo.toml",
+        b"[workspace]\nmembers = []\nresolver = \"2\"\n",
+    );
     c.write("README.md", b"# fixture\n");
     for k in ["alpha", "beta"] {
-        c.write(&format!("mock/crates/{k}/Cargo.toml"), format!("[package]\nname = \"{k}\"\nversion = \"0.1.0\"\n").as_bytes());
-        c.write(&format!("mock/crates/{k}/src/lib.rs"), format!("pub fn {k}() {{}}\n").as_bytes());
-        c.write(&format!("mock/crates/{k}/README.md.tmpl"), format!("readme of {k}\n").as_bytes());
-        c.write(&format!("mock/crates/{k}/docs/GUIDE.md.tmpl"), format!("guide of {k}\n").as_bytes());
+        c.write(
+            &format!("mock/crates/{k}/Cargo.toml"),
+            format!("[package]\nname = \"{k}\"\nversion = \"0.1.0\"\n").as_bytes(),
+        );
+        c.write(
+            &format!("mock/crates/{k}/src/lib.rs"),
+            format!("pub fn {k}() {{}}\n").as_bytes(),
+        );
+        c.write(
+            &format!("mock/crates/{k}/README.md.tmpl"),
+            format!("readme of {k}\n").as_bytes(),
+        );
+        c.write(
+            &format!("mock/crates/{k}/docs/GUIDE.md.tmpl"),
+            format!("guide of {k}\n").as_bytes(),
+        );
     }
     c.write("mock/ROOT.md.tmpl", b"the root template\n");
     c.write("mock/OVERVIEW.md.tmpl", b"the overview template\n");
     c.commit_all("chore: skeleton");
 
     // commit 2: design rounds, closed and active
-    c.write("mock/design_rounds/202609010000/topic.md", b"closed round one\n");
-    c.write("mock/design_rounds/202609010000/changelist.md", b"- one\n- two\n");
-    c.write("mock/design_rounds/202610010000/topic.md", b"closed round two\n");
-    c.write("mock/design_rounds/202611010000_topic.md", b"the active round, a flat file\n");
+    c.write(
+        "mock/design_rounds/202609010000/topic.md",
+        b"closed round one\n",
+    );
+    c.write(
+        "mock/design_rounds/202609010000/changelist.md",
+        b"- one\n- two\n",
+    );
+    c.write(
+        "mock/design_rounds/202610010000/topic.md",
+        b"closed round two\n",
+    );
+    c.write(
+        "mock/design_rounds/202611010000_topic.md",
+        b"the active round, a flat file\n",
+    );
     c.commit_all("docs: rounds");
 
     // commit 3: research with binaries, odd names, an empty file, a large file
-    c.write("mock/research/20261001_alpha/NOTES.md", b"findings on alpha\n");
+    c.write(
+        "mock/research/20261001_alpha/NOTES.md",
+        b"findings on alpha\n",
+    );
     c.write("mock/research/20261001_alpha/figure.png", &bytes(1, 4096));
     c.write("mock/research/20261001_alpha/data.bin", &bytes(2, 65537));
-    c.write("mock/research/notes with spaces.md", b"spaces in the name\n");
-    c.write("mock/research/n\u{e4}kym\u{e4}/\u{e4}\u{e4}kk\u{f6}set.md", "non-ascii path\n".as_bytes());
-    c.write("mock/research/\u{65e5}\u{672c}\u{8a9e}.md", "wide characters\n".as_bytes());
+    c.write(
+        "mock/research/notes with spaces.md",
+        b"spaces in the name\n",
+    );
+    c.write(
+        "mock/research/n\u{e4}kym\u{e4}/\u{e4}\u{e4}kk\u{f6}set.md",
+        "non-ascii path\n".as_bytes(),
+    );
+    c.write(
+        "mock/research/\u{65e5}\u{672c}\u{8a9e}.md",
+        "wide characters\n".as_bytes(),
+    );
     c.write("mock/research/empty.txt", b"");
     c.write("mock/research/large.bin", &bytes(3, 3 * 1024 * 1024));
     c.write("mock/research/crlf.txt", b"one\r\ntwo\r\n");
-    c.write("mock/research/sketches/probe/src/main.rs", b"fn main() {}\n");
+    c.write(
+        "mock/research/sketches/probe/src/main.rs",
+        b"fn main() {}\n",
+    );
     c.commit_all("docs: research");
 
     // commit 4: benches, tools and lints with their own lockfiles, executables
@@ -101,7 +156,10 @@ pub fn build_tracked(c: &Clone) {
     c.write(&exe, BENCH_EXEC.1);
     exec(c, &exe);
     for k in ["tools/probe", "lints/shape"] {
-        c.write(&format!("mock/{k}/Cargo.toml"), b"[package]\nname = \"x\"\nversion = \"0.1.0\"\n");
+        c.write(
+            &format!("mock/{k}/Cargo.toml"),
+            b"[package]\nname = \"x\"\nversion = \"0.1.0\"\n",
+        );
         c.write(&format!("mock/{k}/Cargo.lock"), b"# lock\nversion = 3\n");
         c.write(&format!("mock/{k}/src/main.rs"), b"fn main() {}\n");
     }
@@ -109,7 +167,10 @@ pub fn build_tracked(c: &Clone) {
     c.commit_all("feat: benches, tools and lints");
 
     // commit 5: an edit, so a file has more than one version
-    c.write("mock/research/20261001_alpha/NOTES.md", b"findings on alpha, revised\n");
+    c.write(
+        "mock/research/20261001_alpha/NOTES.md",
+        b"findings on alpha, revised\n",
+    );
     c.commit_all("docs: revise the alpha notes");
 
     c.push();
@@ -117,8 +178,10 @@ pub fn build_tracked(c: &Clone) {
 
 /// The flags of one `directory-to-ref` call.
 pub fn migrate_args(ns: &str, path: &str, include: &[&str]) -> Vec<String> {
-    let mut a: Vec<String> =
-        ["migrate", "directory-to-ref", "--namespace", ns, "--path", path].iter().map(|s| s.to_string()).collect();
+    let mut a: Vec<String> = ["migrate", "directory-to-ref", "--namespace", ns, "--path", path]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
     for i in include {
         a.push("--include".into());
         a.push((*i).into());
@@ -143,7 +206,14 @@ pub fn migrate_all(c: &Clone) {
 }
 
 pub fn decls() -> Vec<super::check::Held> {
-    REFS.iter().map(|(ns, path, _)| super::check::Held { ns, path }).collect()
+    REFS.iter()
+        .map(|(ns, path, _)| {
+            super::check::Held {
+                ns,
+                path,
+            }
+        })
+        .collect()
 }
 
 /// Track a symlink among the research files, and commit it.

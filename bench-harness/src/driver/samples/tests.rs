@@ -14,7 +14,10 @@ fn declares_nothing(_n: usize) -> Option<u64> {
 
 #[test]
 fn a_routines_declared_bound_is_the_bound_when_nothing_is_configured() {
-    assert_eq!(call_bound(None, declares_four_hours, 1), Some(14_400_000_000));
+    assert_eq!(
+        call_bound(None, declares_four_hours, 1),
+        Some(14_400_000_000)
+    );
 }
 
 #[test]
@@ -47,6 +50,10 @@ fn one_name_per_variant_is_whole() {
 
 #[test]
 fn fewer_names_than_variants_counts_the_distinct_ones() {
-    assert_eq!(names(&["margin", "margin", "margin"], 2), Names::Fewer { names: 1 });
-    assert_eq!(names(&["a", "b", "a"], 3), Names::Fewer { names: 2 });
+    assert_eq!(names(&["margin", "margin", "margin"], 2), Names::Fewer {
+        names: 1,
+    });
+    assert_eq!(names(&["a", "b", "a"], 3), Names::Fewer {
+        names: 2,
+    });
 }

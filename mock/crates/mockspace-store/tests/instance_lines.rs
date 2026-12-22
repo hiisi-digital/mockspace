@@ -15,7 +15,10 @@ use mockspace_store::{Held, exclude_lines, sparse_lines};
 #[test]
 fn a_pattern_is_followed_by_the_line_that_takes_directories_back_out() {
     let held = Held::new(&["notes/*"]).unwrap();
-    assert_eq!(exclude_lines("mock/research", Some(&held)), ["/mock/research/notes/*", "!/mock/research/notes/*/"]);
+    assert_eq!(exclude_lines("mock/research", Some(&held)), [
+        "/mock/research/notes/*",
+        "!/mock/research/notes/*/"
+    ]);
 }
 
 /// Every path of the world below, as `git` names it.
@@ -46,22 +49,37 @@ fn excluded(dir: &Path, lines: &[String]) -> BTreeSet<String> {
         .spawn()
         .and_then(|mut child| {
             use std::io::Write;
-            child.stdin.take().unwrap().write_all((PATHS.join("\n") + "\n").as_bytes())?;
+            child
+                .stdin
+                .take()
+                .unwrap()
+                .write_all((PATHS.join("\n") + "\n").as_bytes())?;
             child.wait_with_output()
         })
         .unwrap();
-    String::from_utf8_lossy(&out.stdout).lines().map(str::to_owned).collect()
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(str::to_owned)
+        .collect()
 }
 
 /// The paths git leaves out of the work tree with `lines` as the managed part of the sparse file.
 fn left_out(dir: &Path, lines: &[String]) -> BTreeSet<String> {
-    let file = std::iter::once("/*".to_string()).chain(lines.iter().cloned()).collect::<Vec<_>>().join("\n") + "\n";
+    let file = std::iter::once("/*".to_string())
+        .chain(lines.iter().cloned())
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n";
     git(dir, &["config", "core.sparseCheckout", "true"]);
     git(dir, &["config", "core.sparseCheckoutCone", "false"]);
     std::fs::write(dir.join(".git/info/sparse-checkout"), file).unwrap();
     git(dir, &["read-tree", "-mu", "HEAD"]);
     let listed = git(dir, &["ls-files", "-t"]);
-    let out = listed.lines().filter_map(|l| l.strip_prefix("S ")).map(str::to_owned).collect();
+    let out = listed
+        .lines()
+        .filter_map(|l| l.strip_prefix("S "))
+        .map(str::to_owned)
+        .collect();
     git(dir, &["config", "core.sparseCheckout", "false"]);
     git(dir, &["read-tree", "-mu", "HEAD"]);
     out
@@ -82,11 +100,22 @@ fn git_hides_from_the_branch_exactly_the_paths_it_keeps_out_of_the_checkout() {
     git(dir, &["commit", "-q", "-m", "all"]);
     let templates = Held::new(&["**/*.md.tmpl"]).unwrap();
     let notes = Held::new(&["notes/*"]).unwrap();
-    for (rel, held) in [("mock/crates", Some(&templates)), ("mock/research", Some(&notes)), ("mock/research", None)] {
+    for (rel, held) in [
+        ("mock/crates", Some(&templates)),
+        ("mock/research", Some(&notes)),
+        ("mock/research", None),
+    ] {
         let (e, s) = (exclude_lines(rel, held), sparse_lines(rel, held));
         let hidden = excluded(dir, &e);
-        assert!(!hidden.is_empty(), "the control: {rel} {held:?} hides something, or this compares nothing");
-        assert_eq!(hidden, left_out(dir, &s), "{rel} with {held:?}: exclude {e:?}, sparse {s:?}");
+        assert!(
+            !hidden.is_empty(),
+            "the control: {rel} {held:?} hides something, or this compares nothing"
+        );
+        assert_eq!(
+            hidden,
+            left_out(dir, &s),
+            "{rel} with {held:?}: exclude {e:?}, sparse {s:?}"
+        );
     }
 }
 

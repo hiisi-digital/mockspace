@@ -10,7 +10,8 @@
 //! verb end to end over a bench crate whose binaries abort, exit midway or have
 //! no harness, which is where the counts are made from a real stream.
 
-#[path = "common/ambient.rs"] mod ambient;
+#[path = "common/ambient.rs"]
+mod ambient;
 mod common;
 
 use std::fs;
@@ -34,7 +35,10 @@ fn fixture(root: &Path, name: &str, manifest_tail: &str, tests: &[(&str, &str)])
         &root.join("mock/Cargo.toml"),
         "[workspace]\nresolver = \"2\"\nmembers = []\n",
     );
-    write(&root.join("mockspace.toml"), "[project]\nname = \"fixture\"\n");
+    write(
+        &root.join("mockspace.toml"),
+        "[project]\nname = \"fixture\"\n",
+    );
     fs::create_dir_all(root.join(".git")).unwrap();
     let dir = root.join("mock/benches").join(name);
     write(
@@ -73,18 +77,19 @@ const TWO_PASS: &str = "#[test]\nfn after_one() {}\n#[test]\nfn after_two() {}\n
 #[test]
 fn an_aborting_binary_is_named_and_the_binary_after_it_runs() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
-    fixture(
-        tmp.path(),
-        "benchabort",
-        "",
-        &[
-            ("a_aborts.rs", "#[test]\nfn aborts() { std::process::abort() }\n"),
-            ("b_after.rs", TWO_PASS),
-        ],
-    );
+    fixture(tmp.path(), "benchabort", "", &[
+        (
+            "a_aborts.rs",
+            "#[test]\nfn aborts() { std::process::abort() }\n",
+        ),
+        ("b_after.rs", TWO_PASS),
+    ]);
     let o = bench_test(tmp.path(), &[]);
     let t = text(&o);
-    assert!(!o.status.success(), "an aborted binary must fail the run:\n{t}");
+    assert!(
+        !o.status.success(),
+        "an aborted binary must fail the run:\n{t}"
+    );
     assert!(
         t.contains("1 carrying tests, 2 passed, 0 failed, 0 ignored, 1 aborted"),
         "the second binary's two tests counted, the abort counted once:\n{t}"
@@ -100,28 +105,27 @@ fn an_aborting_binary_is_named_and_the_binary_after_it_runs() {
 #[test]
 fn the_same_binaries_with_no_abort_pass_and_count_none_aborted() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
-    fixture(
-        tmp.path(),
-        "benchnoabort",
-        "",
-        &[("a_first.rs", "#[test]\nfn first() {}\n"), ("b_after.rs", TWO_PASS)],
-    );
+    fixture(tmp.path(), "benchnoabort", "", &[
+        ("a_first.rs", "#[test]\nfn first() {}\n"),
+        ("b_after.rs", TWO_PASS),
+    ]);
     let o = bench_test(tmp.path(), &[]);
     let t = text(&o);
     assert!(o.status.success(), "{t}");
-    assert!(t.contains("1 carrying tests, 3 passed, 0 failed, 0 ignored"), "{t}");
+    assert!(
+        t.contains("1 carrying tests, 3 passed, 0 failed, 0 ignored"),
+        "{t}"
+    );
     assert!(!t.contains("failed binary"), "{t}");
 }
 
 #[test]
 fn a_binary_that_exits_with_code_zero_midway_is_a_failed_binary() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
-    fixture(
-        tmp.path(),
-        "benchexitzero",
-        "",
-        &[("a_exits.rs", "#[test]\nfn exits() { std::process::exit(0) }\n")],
-    );
+    fixture(tmp.path(), "benchexitzero", "", &[(
+        "a_exits.rs",
+        "#[test]\nfn exits() { std::process::exit(0) }\n",
+    )]);
     let o = bench_test(tmp.path(), &[]);
     let t = text(&o);
     assert!(
@@ -139,10 +143,7 @@ fn a_target_with_no_harness_is_named_where_it_aborts() {
         tmp.path(),
         "benchnoharnessabort",
         "\n[[test]]\nname = \"plain\"\npath = \"tests/plain.rs\"\nharness = false\n",
-        &[
-            ("plain.rs", "fn main() { std::process::abort() }\n"),
-            ("b_after.rs", TWO_PASS),
-        ],
+        &[("plain.rs", "fn main() { std::process::abort() }\n"), ("b_after.rs", TWO_PASS)],
     );
     let o = bench_test(tmp.path(), &[]);
     let t = text(&o);
@@ -168,27 +169,31 @@ fn a_target_with_no_harness_that_passes_is_no_failed_binary() {
     let o = bench_test(tmp.path(), &[]);
     let t = text(&o);
     assert!(o.status.success(), "{t}");
-    assert!(t.contains("1 carrying tests, 2 passed, 0 failed, 0 ignored"), "{t}");
+    assert!(
+        t.contains("1 carrying tests, 2 passed, 0 failed, 0 ignored"),
+        "{t}"
+    );
     assert!(!t.contains("failed binary"), "{t}");
 }
 
 #[test]
 fn a_flag_with_a_value_given_to_bench_test_reaches_cargo_whole() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
-    fixture(
-        tmp.path(),
-        "benchtestflag",
-        "",
-        &[
-            ("a_aborts.rs", "#[test]\nfn aborts() { std::process::abort() }\n"),
-            ("b_after.rs", TWO_PASS),
-        ],
-    );
+    fixture(tmp.path(), "benchtestflag", "", &[
+        (
+            "a_aborts.rs",
+            "#[test]\nfn aborts() { std::process::abort() }\n",
+        ),
+        ("b_after.rs", TWO_PASS),
+    ]);
     let o = bench_test(tmp.path(), &["--test", "b_after"]);
     let t = text(&o);
     assert!(
         o.status.success(),
         "`--test b_after` runs that binary alone and selects no crate by its name:\n{t}"
     );
-    assert!(t.contains("1 carrying tests, 2 passed, 0 failed, 0 ignored"), "{t}");
+    assert!(
+        t.contains("1 carrying tests, 2 passed, 0 failed, 0 ignored"),
+        "{t}"
+    );
 }

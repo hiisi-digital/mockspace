@@ -28,8 +28,15 @@ fn locked(extra: &[&str]) -> tempfile::TempDir {
     let dir = mockspace_manifest::scratch::tempdir().unwrap();
     let dr = dir.path().join("design_rounds");
     std::fs::create_dir_all(&dr).unwrap();
-    let locks = [format!("{ROUND}_changelist.doc.lock.md"), format!("{ROUND}_changelist.src.lock.md")];
-    for name in locks.iter().map(String::as_str).chain(extra.iter().copied()) {
+    let locks = [
+        format!("{ROUND}_changelist.doc.lock.md"),
+        format!("{ROUND}_changelist.src.lock.md"),
+    ];
+    for name in locks
+        .iter()
+        .map(String::as_str)
+        .chain(extra.iter().copied())
+    {
         std::fs::write(dr.join(name), "# a changelist: x\n").unwrap();
     }
     dir
@@ -73,12 +80,24 @@ fn a_topic_a_close_leaves_is_named_with_the_command_that_carries_it_and_the_comm
 
     let notice = said(dir.path(), ROUND).expect("a file was left");
     let line = said_of(&notice, LEFT);
-    let (_, taken) = line.split_once(COMMAND).unwrap_or_else(|| panic!("no command beside it:\n{notice}"));
-    assert_eq!(taken.trim(), LEFT, "the command is whole, with the file in it");
+    let (_, taken) = line
+        .split_once(COMMAND)
+        .unwrap_or_else(|| panic!("no command beside it:\n{notice}"));
+    assert_eq!(
+        taken.trim(),
+        LEFT,
+        "the command is whole, with the file in it"
+    );
 
-    assert_eq!(cmd_close_taking(&cfg, &OPTS, &[taken.trim().to_string()]), ExitCode::SUCCESS);
+    assert_eq!(
+        cmd_close_taking(&cfg, &OPTS, &[taken.trim().to_string()]),
+        ExitCode::SUCCESS
+    );
     assert!(flat(&dr).is_empty(), "nothing is left flat");
-    assert!(dr.join(ROUND).join(LEFT).is_file(), "and the round holds it");
+    assert!(
+        dr.join(ROUND).join(LEFT).is_file(),
+        "and the round holds it"
+    );
 }
 
 #[test]
@@ -91,11 +110,21 @@ fn a_file_the_take_refuses_is_given_the_reason_and_no_command() {
     for (name, why) in [("notes.md", "no round id"), (later, "next round")] {
         let line = said_of(&notice, name);
         assert!(line.contains(why), "{name} is not told why:\n{notice}");
-        assert!(!line.contains(COMMAND), "{name} is given a command that refuses it:\n{notice}");
+        assert!(
+            !line.contains(COMMAND),
+            "{name} is given a command that refuses it:\n{notice}"
+        );
         // the premise: the take does refuse it
-        assert_eq!(cmd_close_taking(&cfg, &OPTS, &[name.to_string()]), ExitCode::FAILURE, "{name}");
+        assert_eq!(
+            cmd_close_taking(&cfg, &OPTS, &[name.to_string()]),
+            ExitCode::FAILURE,
+            "{name}"
+        );
     }
-    assert!(said_of(&notice, LEFT).contains(COMMAND), "the control:\n{notice}");
+    assert!(
+        said_of(&notice, LEFT).contains(COMMAND),
+        "the control:\n{notice}"
+    );
 }
 
 #[test]
@@ -105,14 +134,21 @@ fn a_topic_the_take_would_file_under_another_round_is_told_which() {
     let dir = locked(&[LEFT]);
     let dr = dir.path().join("design_rounds");
     std::fs::create_dir_all(dr.join(newer)).unwrap();
-    std::fs::write(dr.join(newer).join(".meta"), format!("round: {newer}\nclose_at: 202610250100\n")).unwrap();
+    std::fs::write(
+        dr.join(newer).join(".meta"),
+        format!("round: {newer}\nclose_at: 202610250100\n"),
+    )
+    .unwrap();
     let cfg = Config::from_dir(dir.path());
     assert_eq!(cmd_close(&cfg, &OPTS), ExitCode::SUCCESS);
     let notice = said(dir.path(), ROUND).unwrap();
     let line = said_of(&notice, LEFT);
     assert!(line.contains(newer) && !line.contains(COMMAND), "{notice}");
     // the premise
-    assert_eq!(cmd_close_taking(&cfg, &OPTS, &[LEFT.to_string()]), ExitCode::SUCCESS);
+    assert_eq!(
+        cmd_close_taking(&cfg, &OPTS, &[LEFT.to_string()]),
+        ExitCode::SUCCESS
+    );
     assert!(dr.join(newer).join(LEFT).is_file());
 }
 
@@ -120,31 +156,48 @@ fn a_topic_the_take_would_file_under_another_round_is_told_which() {
 fn a_topic_beside_an_abandoned_round_is_given_no_command_that_files_it_elsewhere() {
     let dir = locked(&[LEFT]);
     let dr = dir.path().join("design_rounds");
-    assert_eq!(cmd_archive(&Config::from_dir(dir.path()), &OPTS), ExitCode::SUCCESS);
+    assert_eq!(
+        cmd_archive(&Config::from_dir(dir.path()), &OPTS),
+        ExitCode::SUCCESS
+    );
     let archived = format!("{ROUND}-abandoned");
     assert!(dr.join(&archived).is_dir());
     let notice = said(dir.path(), &archived).unwrap();
     assert!(!notice.contains(COMMAND), "no round is closed:\n{notice}");
-    assert!(!said_of(&notice, LEFT).is_empty(), "and it is told why:\n{notice}");
+    assert!(
+        !said_of(&notice, LEFT).is_empty(),
+        "and it is told why:\n{notice}"
+    );
 }
 
 #[test]
 fn a_close_that_leaves_nothing_says_nothing() {
     let dir = locked(&[]);
-    assert_eq!(cmd_close(&Config::from_dir(dir.path()), &OPTS), ExitCode::SUCCESS);
+    assert_eq!(
+        cmd_close(&Config::from_dir(dir.path()), &OPTS),
+        ExitCode::SUCCESS
+    );
     assert_eq!(said(dir.path(), ROUND), None);
 }
 
 #[test]
 fn the_design_round_skill_says_in_one_line_how_a_topic_left_is_carried() {
     let cfg = Config::from_dir(Path::new("/nonexistent-mock-dir"));
-    let builtins =
-        crate::render_agent::generate_builtin_templates(&cfg, &mockspace_lint_rules::LintPack::default());
-    let skill = builtins.skills.iter().find(|s| s.dir_name == "design-round").expect("the skill");
+    let builtins = crate::render_agent::generate_builtin_templates(
+        &cfg,
+        &mockspace_lint_rules::LintPack::default(),
+    );
+    let skill = builtins
+        .skills
+        .iter()
+        .find(|s| s.dir_name == "design-round")
+        .expect("the skill");
     assert!(
-        skill.body.lines().any(|l| l.contains("cargo mock close")
-            && l.contains("--take <file>")
-            && l.contains("before the branch lands")),
+        skill.body.lines().any(|l| {
+            l.contains("cargo mock close")
+                && l.contains("--take <file>")
+                && l.contains("before the branch lands")
+        }),
         "no line names the command and the moment:\n{}",
         skill.body
     );

@@ -71,7 +71,9 @@ fn passing_lint_file() -> String {
 }
 
 fn failing_lint_file() -> String {
-    format!("#[test]\nfn {SECOND_TEST}() {{\n    panic!(\"the failing test of the second worktree\");\n}}\n")
+    format!(
+        "#[test]\nfn {SECOND_TEST}() {{\n    panic!(\"the failing test of the second worktree\");\n}}\n"
+    )
 }
 
 /// The member's test: with `PROBE_HOLD_DIR` set it says it started and waits for `release`.
@@ -109,14 +111,26 @@ fn pair(tag: &str) -> Pair {
     let root = tmp.path().join("first");
     let mock = root.join("mock");
     write(&mock.join("mockspace.toml"), "project_name = \"probe\"\n");
-    write(&mock.join("Cargo.toml"), "[workspace]\nmembers = [\"crates/*\"]\nresolver = \"3\"\n");
+    write(
+        &mock.join("Cargo.toml"),
+        "[workspace]\nmembers = [\"crates/*\"]\nresolver = \"3\"\n",
+    );
     write(
         &mock.join("crates").join("m1").join("Cargo.toml"),
         "[package]\nname = \"probe-m1\"\nversion = \"0.0.0\"\nedition = \"2024\"\npublish = false\n",
     );
-    write(&mock.join("crates").join("m1").join("src").join("lib.rs"), "//! A member with a held test.\n");
-    write(&mock.join("crates").join("m1").join("tests").join("hold.rs"), HOLD_TEST);
-    write(&mock.join("lints").join("probe_check.rs"), &passing_lint_file());
+    write(
+        &mock.join("crates").join("m1").join("src").join("lib.rs"),
+        "//! A member with a held test.\n",
+    );
+    write(
+        &mock.join("crates").join("m1").join("tests").join("hold.rs"),
+        HOLD_TEST,
+    );
+    write(
+        &mock.join("lints").join("probe_check.rs"),
+        &passing_lint_file(),
+    );
     git(&root, &["init", "-q"]);
     git(&root, &[
         "remote",
@@ -127,8 +141,21 @@ fn pair(tag: &str) -> Pair {
     git(&root, &["add", "."]);
     git(&root, &["commit", "-q", "-m", "one"]);
     let second_root = tmp.path().join("second");
-    git(&root, &["worktree", "add", "-q", second_root.to_str().unwrap(), "-b", "second"]);
-    write(&second_root.join("mock").join("lints").join("probe_check.rs"), &failing_lint_file());
+    git(&root, &[
+        "worktree",
+        "add",
+        "-q",
+        second_root.to_str().unwrap(),
+        "-b",
+        "second",
+    ]);
+    write(
+        &second_root
+            .join("mock")
+            .join("lints")
+            .join("probe_check.rs"),
+        &failing_lint_file(),
+    );
     let hold = tmp.path().join("hold");
     fs::create_dir_all(&hold).unwrap();
     Pair {
@@ -148,7 +175,10 @@ fn engine(mock: &Path, args: &[&str]) -> Command {
     cmd.args(&all)
         .env("CARGO_TARGET_DIR", this_target())
         .env_remove("CARGO_BUILD_TARGET_DIR")
-        .env("GIT_CEILING_DIRECTORIES", mock.parent().and_then(Path::parent).unwrap_or(mock))
+        .env(
+            "GIT_CEILING_DIRECTORIES",
+            mock.parent().and_then(Path::parent).unwrap_or(mock),
+        )
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE")
         .env_remove("GIT_INDEX_FILE")
@@ -209,9 +239,16 @@ impl Held {
         let until = Instant::now() + bound;
         while !self.hold.join("started").exists() {
             if let Ok(Some(status)) = self.child.try_wait() {
-                panic!("the held run ended ({status}) before its member test started:\n{}", self.text());
+                panic!(
+                    "the held run ended ({status}) before its member test started:\n{}",
+                    self.text()
+                );
             }
-            assert!(Instant::now() < until, "the member test never started:\n{}", self.text());
+            assert!(
+                Instant::now() < until,
+                "the member test never started:\n{}",
+                self.text()
+            );
             std::thread::sleep(Duration::from_millis(100));
         }
     }
@@ -228,7 +265,11 @@ impl Held {
             if let Some(status) = self.child.try_wait().unwrap() {
                 break status;
             }
-            assert!(Instant::now() < until, "the held run never ended:\n{}", self.text());
+            assert!(
+                Instant::now() < until,
+                "the held run never ended:\n{}",
+                self.text()
+            );
             std::thread::sleep(Duration::from_millis(100));
         };
         Ran {
@@ -297,15 +338,31 @@ fn a_peer_writing_during_a_test_run_does_not_reach_it() {
     // while the first run holds on
     write(
         &p.second.join("lints").join("probe_check.rs"),
-        &format!("{}\n// changed while the first run was held\n", failing_lint_file()),
+        &format!(
+            "{}\n// changed while the first run was held\n",
+            failing_lint_file()
+        ),
     );
     let peer = lint_verb_within(&p.second, BOUND);
     assert_eq!(peer.code, Some(0), "{}", peer.text);
     let ran = held.finish(BOUND);
 
-    assert_eq!(ran.code, Some(0), "the first worktree's run must pass:\n{}", ran.text);
-    assert!(ran.text.contains(FIRST_TEST), "its own lint test must run:\n{}", ran.text);
-    assert!(!ran.text.contains(SECOND_TEST), "the peer's lint test ran in it:\n{}", ran.text);
+    assert_eq!(
+        ran.code,
+        Some(0),
+        "the first worktree's run must pass:\n{}",
+        ran.text
+    );
+    assert!(
+        ran.text.contains(FIRST_TEST),
+        "its own lint test must run:\n{}",
+        ran.text
+    );
+    assert!(
+        !ran.text.contains(SECOND_TEST),
+        "the peer's lint test ran in it:\n{}",
+        ran.text
+    );
     assert!(
         !ran.text.contains("another worktree"),
         "it names another worktree:\n{}",
@@ -357,9 +414,18 @@ fn worktrees_testing_in_turn_under_one_target_each_run_their_own_lints() {
     assert!(!first.text.contains(SECOND_TEST), "{}", first.text);
 
     let second = run(&p.second, &["test", "--full"]);
-    assert_ne!(second.code, Some(0), "the second worktree's own lint test fails:\n{}", second.text);
+    assert_ne!(
+        second.code,
+        Some(0),
+        "the second worktree's own lint test fails:\n{}",
+        second.text
+    );
     assert!(second.text.contains(SECOND_TEST), "{}", second.text);
-    assert!(!second.text.contains(FIRST_TEST), "the first worktree's binary was run:\n{}", second.text);
+    assert!(
+        !second.text.contains(FIRST_TEST),
+        "the first worktree's binary was run:\n{}",
+        second.text
+    );
 }
 
 /// A copy is the one this run wrote. A worktree whose lint files are gone since a run that wrote
@@ -371,7 +437,11 @@ fn a_test_run_with_no_lint_files_tests_no_lints_tree() {
     assert_eq!(run(&p.first, &["--lint-only"]).code, Some(0));
     let with = run(&p.first, &["test", "--full"]);
     assert_eq!(with.code, Some(0), "{}", with.text);
-    assert!(with.text.contains("=== lints"), "the control: lint files, so a lints tree\n{}", with.text);
+    assert!(
+        with.text.contains("=== lints"),
+        "the control: lint files, so a lints tree\n{}",
+        with.text
+    );
 
     fs::remove_file(p.first.join("lints").join("probe_check.rs")).unwrap();
     let without = run(&p.first, &["test", "--full"]);
@@ -381,5 +451,9 @@ fn a_test_run_with_no_lint_files_tests_no_lints_tree() {
         "a lints tree was tested with no lint file:\n{}",
         without.text
     );
-    assert!(without.text.contains("tests are not in this run"), "{}", without.text);
+    assert!(
+        without.text.contains("tests are not in this run"),
+        "{}",
+        without.text
+    );
 }

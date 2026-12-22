@@ -209,11 +209,7 @@ pub(crate) fn generate_lint_derived_content(
     // named: the lint holds the scopes itself, so a hook per scope ran the whole
     // lint once for each of them.
     let hook_name = format!("{FORBIDDEN_IMPORTS_LINT}.sh");
-    let ask = super::helpers::ask_check_edit(
-        FORBIDDEN_IMPORTS_LINT,
-        "forbidden-imports",
-        "TREE",
-    );
+    let ask = super::helpers::ask_check_edit(FORBIDDEN_IMPORTS_LINT, "forbidden-imports", "TREE");
     let command_tree = super::command_tree::command_tree();
     let mock_rel = repo_relative(cfg, &cfg.mock_dir);
     let hook_body = format!(

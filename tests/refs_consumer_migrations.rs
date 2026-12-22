@@ -25,21 +25,40 @@ fn step(c: &Clone, args: &[&str], allowed: &Allowed, commit: &str) -> Out {
         panic!("{args:?}: the dry run changed the tree:\n{e}");
     }
     let run = c.ok(args);
-    let planned: Vec<&str> = dry.stdout.lines().filter(|l| !l.starts_with("dry run:")).collect();
-    let made: Vec<&str> = run.stdout.lines().filter(|l| !l.starts_with("done:")).collect();
-    assert_eq!(planned, made, "{args:?}: the dry run named other steps than the run made");
+    let planned: Vec<&str> = dry
+        .stdout
+        .lines()
+        .filter(|l| !l.starts_with("dry run:"))
+        .collect();
+    let made: Vec<&str> = run
+        .stdout
+        .lines()
+        .filter(|l| !l.starts_with("done:"))
+        .collect();
+    assert_eq!(
+        planned, made,
+        "{args:?}: the dry run named other steps than the run made"
+    );
     let after = whole::capture(c);
     if let Err(e) = whole::kept(c, &before, &after, allowed) {
         panic!("{args:?}: the run lost something:\n{e}\n{}", run.all());
     }
     let again = c.run(args);
-    assert!(!again.ok, "{args:?}: a migration made is refused: {}", again.all());
+    assert!(
+        !again.ok,
+        "{args:?}: a migration made is refused: {}",
+        again.all()
+    );
     if let Err(e) = whole::kept(c, &after, &whole::capture(c), &Allowed::default()) {
         panic!("{args:?}: the refusal changed the tree:\n{e}");
     }
     c.commit_all(commit);
     let again = c.run(args);
-    assert!(!again.ok, "{args:?}: a migration made and committed is refused: {}", again.all());
+    assert!(
+        !again.ok,
+        "{args:?}: a migration made and committed is refused: {}",
+        again.all()
+    );
     dry
 }
 
@@ -58,19 +77,42 @@ fn migrate(s: &Shape) -> (refs_e2e::World, std::path::PathBuf) {
         s.add_own_setup(&c);
         // the engine sets the clone up on its first run, in its own build directory, before any migration
         let _ = c.run(&["status"]);
-        let renamed = s.renames().into_iter().map(|(f, t)| (bytes(&f), bytes(&t))).collect();
-        step(&c, &["migrate", "round-filenames"], &Allowed { renamed, ..Allowed::default() }, "chore: rename the dated rounds");
+        let renamed = s
+            .renames()
+            .into_iter()
+            .map(|(f, t)| (bytes(&f), bytes(&t)))
+            .collect();
+        step(
+            &c,
+            &["migrate", "round-filenames"],
+            &Allowed {
+                renamed,
+                ..Allowed::default()
+            },
+            "chore: rename the dated rounds",
+        );
         for (ns, path, include) in s.moves() {
             let args = consumer::move_args(ns, path, include);
             let args: Vec<&str> = args.iter().map(String::as_str).collect();
-            let config = Allowed { rewritten: [bytes("mockspace.toml")].into(), ..Allowed::default() };
-            step(&c, &args, &config, &format!("chore: move `{ns}` to its ref"));
+            let config = Allowed {
+                rewritten: [bytes("mockspace.toml")].into(),
+                ..Allowed::default()
+            };
+            step(
+                &c,
+                &args,
+                &config,
+                &format!("chore: move `{ns}` to its ref"),
+            );
         }
         let want = s.rewritten();
         let dry = step(
             &c,
             &["migrate", "references-to-letkajenkka"],
-            &Allowed { rewritten: want.clone(), ..Allowed::default() },
+            &Allowed {
+                rewritten: want.clone(),
+                ..Allowed::default()
+            },
             "chore: rewrite references to the letkajenkka spelling",
         );
         let named: BTreeSet<Vec<u8>> = dry
@@ -79,10 +121,19 @@ fn migrate(s: &Shape) -> (refs_e2e::World, std::path::PathBuf) {
             .filter_map(|l| l.strip_prefix("rewrite ")?.split(": ").next())
             .map(bytes)
             .collect();
-        assert_eq!(named, want, "the files the reference migration rewrites:\n{}", dry.stdout);
+        assert_eq!(
+            named, want,
+            "the files the reference migration rewrites:\n{}",
+            dry.stdout
+        );
         if s.refs {
             let o = c.run(&["data-refs", "commit"]);
-            assert!(o.ok, "{}\n{}", o.all(), c.run(&["--lint-only", "--scope", "infra"]).all());
+            assert!(
+                o.ok,
+                "{}\n{}",
+                o.all(),
+                c.run(&["--lint-only", "--scope", "infra"]).all()
+            );
         }
         c.push();
         c.ok(&["data-refs", "verify"]);
@@ -114,7 +165,14 @@ fn a_fresh_clone_has_every_file(s: &Shape) {
     for (p, e) in a.iter().filter(|(p, _)| !ignored(p)) {
         match theirs.get(p) {
             Some(t) if t == e => {},
-            Some(t) => bad.push(format!("{}: {e:?} became {t:?}", whole::shown(p)).chars().take(300).collect()),
+            Some(t) => {
+                bad.push(
+                    format!("{}: {e:?} became {t:?}", whole::shown(p))
+                        .chars()
+                        .take(300)
+                        .collect(),
+                )
+            },
             None => bad.push(format!("{}: missing from the fresh clone", whole::shown(p))),
         }
     }
@@ -126,7 +184,12 @@ fn a_fresh_clone_has_every_file(s: &Shape) {
     let refs = w.remote_git(&["for-each-ref", "--format=%(refname)"]);
     for r in refs.lines() {
         let listing = w.remote_git(&["ls-tree", "-r", "--name-only", r]);
-        assert!(!listing.lines().any(|p| p.contains("target/") || p.ends_with(".env")), "{r}: {listing}");
+        assert!(
+            !listing
+                .lines()
+                .any(|p| p.contains("target/") || p.ends_with(".env")),
+            "{r}: {listing}"
+        );
     }
 }
 
@@ -146,7 +209,8 @@ fn a_consumer_whose_mock_directory_is_not_called_mock_migrates_and_loses_nothing
 }
 
 #[test]
-fn a_consumer_with_links_executables_binaries_crlf_odd_names_and_a_filter_migrates_and_loses_nothing() {
+fn a_consumer_with_links_executables_binaries_crlf_odd_names_and_a_filter_migrates_and_loses_nothing()
+ {
     a_fresh_clone_has_every_file(&consumer::ODD);
 }
 
@@ -158,9 +222,15 @@ fn a_rewrite_keeps_the_line_ends_a_file_was_written_with() {
     let (_w, root) = migrate(&s);
     for rel in ["crates/alpha/CRLF.md.tmpl", "registry/ruling/crlf.toml"] {
         let text = std::fs::read(root.join(s.at(rel))).unwrap();
-        let lone = text.windows(2).filter(|w| w[1] == b'\n' && w[0] != b'\r').count();
+        let lone = text
+            .windows(2)
+            .filter(|w| w[1] == b'\n' && w[0] != b'\r')
+            .count();
         assert_eq!(lone, 0, "{rel}: {:?}", String::from_utf8_lossy(&text));
-        assert!(String::from_utf8_lossy(&text).contains("seed::design::the_four_lanes"), "{rel} was rewritten");
+        assert!(
+            String::from_utf8_lossy(&text).contains("seed::design::the_four_lanes"),
+            "{rel} was rewritten"
+        );
     }
 }
 
@@ -174,13 +244,20 @@ fn a_file_under_a_filter_is_held_as_the_bytes_the_person_has() {
     let (w, root) = migrate(&s);
     let model = s.at("research/model.lfs");
     let disk = std::fs::read(root.join(&model)).unwrap();
-    assert_eq!(disk, refs_e2e::fixture::bytes(7, 200_000), "the control: the clone had the bytes, not the pointer");
+    assert_eq!(
+        disk,
+        refs_e2e::fixture::bytes(7, 200_000),
+        "the control: the clone had the bytes, not the pointer"
+    );
     let held = w.remote_git(&["show", "refs/heads/mock/research:model.lfs"]);
     let b = w.clone_of("b");
     b.ok(&["data-refs", "instantiate"]);
     assert_eq!(b.read(&model), disk, "a fresh clone has the bytes");
     // the ref holds what the instance had on disk: the bytes, not the pointer the branch held
-    assert!(!held.starts_with("version lfs-like"), "the ref holds the pointer");
+    assert!(
+        !held.starts_with("version lfs-like"),
+        "the ref holds the pointer"
+    );
 }
 
 // Mutation: read the link the branch keeps as a file, or let a move take it; the fresh clone then
@@ -192,8 +269,13 @@ fn a_link_the_branch_keeps_beside_a_moved_directory_stays_a_link() {
     let b = w.clone_of("b");
     b.ok(&["data-refs", "instantiate"]);
     let link = b.path(&s.at("crates/alpha/src/again.rs"));
-    assert_eq!(std::fs::read_link(&link).unwrap(), std::path::Path::new("lib.rs"));
-    let entry = whole::disk(&b.root).remove(s.at("crates/alpha/src/again.rs").as_bytes()).unwrap();
+    assert_eq!(
+        std::fs::read_link(&link).unwrap(),
+        std::path::Path::new("lib.rs")
+    );
+    let entry = whole::disk(&b.root)
+        .remove(s.at("crates/alpha/src/again.rs").as_bytes())
+        .unwrap();
     assert_eq!(entry, Entry::Link(b"lib.rs".to_vec()));
 }
 
@@ -211,7 +293,10 @@ fn in_a_round_whose_doc_changelist_is_locked_the_rewritten_templates_wait_on_dis
     let c = w.clone_of("a");
     let _ = c.run(&["status"]);
     c.remove(&s.at("design_rounds/2026-04-01_changelist.md"));
-    c.write(&s.at("design_rounds/202611020000_changelist.doc.lock.md"), b"- the doc changelist, locked\n");
+    c.write(
+        &s.at("design_rounds/202611020000_changelist.doc.lock.md"),
+        b"- the doc changelist, locked\n",
+    );
     c.commit_all("docs: lock the doc changelist");
     consumer::migrate_until_references(&s, &c);
     let readme = s.at("crates/alpha/README.md.tmpl");
@@ -220,11 +305,29 @@ fn in_a_round_whose_doc_changelist_is_locked_the_rewritten_templates_wait_on_dis
     c.ok(&["migrate", "references-to-letkajenkka"]);
     c.commit_all("chore: rewrite references to the letkajenkka spelling");
     let o = c.run(&["data-refs", "commit"]);
-    assert!(!o.ok && o.all().contains("lints refuse"), "the rewrite on a ref passed the phase gates now: {}", o.all());
+    assert!(
+        !o.ok && o.all().contains("lints refuse"),
+        "the rewrite on a ref passed the phase gates now: {}",
+        o.all()
+    );
     let rewritten = s.rewritten();
-    whole::kept(&c, &before, &whole::capture(&c), &Allowed { rewritten, commits: true, ..Allowed::default() }).unwrap();
-    assert!(String::from_utf8(c.read(&readme)).unwrap().contains("seed::design::the_four_lanes"), "the rewrite is on disk");
-    assert_eq!(w.remote_tip("refs/heads/mock/templates").unwrap(), tip, "the ref is as it was");
+    whole::kept(&c, &before, &whole::capture(&c), &Allowed {
+        rewritten,
+        commits: true,
+        ..Allowed::default()
+    })
+    .unwrap();
+    assert!(
+        String::from_utf8(c.read(&readme))
+            .unwrap()
+            .contains("seed::design::the_four_lanes"),
+        "the rewrite is on disk"
+    );
+    assert_eq!(
+        w.remote_tip("refs/heads/mock/templates").unwrap(),
+        tip,
+        "the ref is as it was"
+    );
     let s = c.ok(&["data-refs", "status", "templates"]);
     assert!(s.stdout.trim_end().ends_with("changed"), "{}", s.all());
 }

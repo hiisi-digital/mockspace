@@ -91,22 +91,27 @@ pub struct WorkspaceInput {
 #[derive(Clone, Copy)]
 pub struct LintContext<'a> {
     /// Directory name of the crate, `<prefix>-signal`.
-    pub crate_name:             &'a str,
+    pub crate_name: &'a str,
     /// Short name, `signal`.
-    pub short_name:             &'a str,
+    pub short_name: &'a str,
     /// Crate name prefix, `acme`.
-    pub crate_prefix:           &'a str,
+    pub crate_prefix: &'a str,
     /// Whether source lints run against proc-macro crate source.
     pub lint_proc_macro_source: bool,
-    view:                       &'a View<'a>,
-    krate:                      &'a CrateInput,
-    ws:                         &'a WorkspaceInput,
-    file:                       &'a Path,
-    narrowed:                   Option<&'a [CrateSourceFile<'a>]>,
+    view: &'a View<'a>,
+    krate: &'a CrateInput,
+    ws: &'a WorkspaceInput,
+    file: &'a Path,
+    narrowed: Option<&'a [CrateSourceFile<'a>]>,
 }
 
 impl<'a> LintContext<'a> {
-    pub(crate) fn new(view: &'a View<'a>, krate: &'a CrateInput, ws: &'a WorkspaceInput, file: &'a Path) -> Self {
+    pub(crate) fn new(
+        view: &'a View<'a>,
+        krate: &'a CrateInput,
+        ws: &'a WorkspaceInput,
+        file: &'a Path,
+    ) -> Self {
         Self {
             crate_name: &krate.name,
             short_name: &krate.short_name,

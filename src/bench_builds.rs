@@ -39,13 +39,21 @@ pub(crate) const KEEP_BUILDS: &str = "--keep-builds";
 /// The `--target-dir` a run passes every arm and the driver, or `None` where
 /// the machine already fixed one (`inherited`) and cargo must be left to use it.
 pub(crate) fn shared_target(mock_dir: &Path, inherited: Option<&OsStr>) -> Option<PathBuf> {
-    inherited.is_none().then(|| crate::build_dir::ensure_target_dir(mock_dir))
+    inherited
+        .is_none()
+        .then(|| crate::build_dir::ensure_target_dir(mock_dir))
 }
 
 /// `args` without `--keep-builds`, and whether it was there.
 pub(crate) fn take_keep_flag<'a>(args: &[&'a str]) -> (Vec<&'a str>, bool) {
-    let keep = args.iter().take_while(|a| **a != "--").any(|a| *a == KEEP_BUILDS);
-    (args.iter().copied().filter(|a| *a != KEEP_BUILDS).collect(), keep)
+    let keep = args
+        .iter()
+        .take_while(|a| **a != "--")
+        .any(|a| *a == KEEP_BUILDS);
+    (
+        args.iter().copied().filter(|a| *a != KEEP_BUILDS).collect(),
+        keep,
+    )
 }
 
 /// Device and inode of a file: which file it is, whatever its name.
@@ -76,12 +84,12 @@ struct Built {
 /// What a run built, held until the run is over. Dropping it removes the
 /// builds unless it was asked to keep them.
 pub(crate) struct Builds {
-    keep:    bool,
-    built:   Vec<Built>,
+    keep:          bool,
+    built:         Vec<Built>,
     /// The `target/mock-arms/<bench>/<arm>` directories the driver is pointed at.
-    links:   Vec<PathBuf>,
+    links:         Vec<PathBuf>,
     /// `<benches>/target`, pruned when the links leave it empty.
-    links_root: PathBuf,
+    links_root:    PathBuf,
     /// Where cargo keeps `deps/` and `.fingerprint/` where that is not beside the uplifted files.
     intermediates: Option<PathBuf>,
 }
@@ -119,7 +127,8 @@ impl Builds {
             .ok_or_else(|| format!("arm {}/arms/{} built no cdylib", arm.bench, arm.arm))?;
         let arm_dir = bench_dir.join(bench_tree::arm_target_dir(&arm.bench, &arm.arm));
         let dest_dir = arm_dir.join("release");
-        std::fs::create_dir_all(&dest_dir).map_err(|e| format!("creating {}: {e}", dest_dir.display()))?;
+        std::fs::create_dir_all(&dest_dir)
+            .map_err(|e| format!("creating {}: {e}", dest_dir.display()))?;
         let dest = dest_dir.join(bench_tree::arm_dylib_name(&arm.arm));
         let _ = std::fs::remove_file(&dest);
         if std::fs::hard_link(&dylib, &dest).is_err() {
@@ -145,7 +154,11 @@ impl Builds {
         // every file any package of this run wrote: an arm built after another
         // of the same library name owns the one path they share, and that is
         // still this run's
-        let ours: HashSet<FileId> = built.iter().flat_map(|b| b.files.iter()).filter_map(|(_, id)| *id).collect();
+        let ours: HashSet<FileId> = built
+            .iter()
+            .flat_map(|b| b.files.iter())
+            .filter_map(|(_, id)| *id)
+            .collect();
         for b in &built {
             let foreign = b.files.iter().any(|(path, recorded)| {
                 recorded.is_some() && file_id(path).is_some_and(|now| !ours.contains(&now))
@@ -188,10 +201,25 @@ impl Builds {
         for (path, _) in &b.files {
             let Some(profile) = path.parent() else { continue };
             // `<target>/<profile>`, or `<target>/<triple>/<profile>` for a build that names its target
-            let under = [profile.file_name().map(PathBuf::from), profile.parent().and_then(Path::file_name).zip(profile.file_name()).map(|(t, p)| Path::new(t).join(p))];
-            let apart: Vec<PathBuf> = self.intermediates.iter().flat_map(|dir| under.iter().flatten().map(move |p| dir.join(p))).collect();
+            let under = [
+                profile.file_name().map(PathBuf::from),
+                profile
+                    .parent()
+                    .and_then(Path::file_name)
+                    .zip(profile.file_name())
+                    .map(|(t, p)| Path::new(t).join(p)),
+            ];
+            let apart: Vec<PathBuf> = self
+                .intermediates
+                .iter()
+                .flat_map(|dir| under.iter().flatten().map(move |p| dir.join(p)))
+                .collect();
             for profile in std::iter::once(profile).chain(apart.iter().map(PathBuf::as_path)) {
-                for e in std::fs::read_dir(profile.join("deps")).into_iter().flatten().flatten() {
+                for e in std::fs::read_dir(profile.join("deps"))
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                {
                     if file_id(&e.path()).is_some_and(|id| ids.contains(&id)) {
                         remove_stem(profile, &e.file_name().to_string_lossy(), &b.crate_name);
                     }
@@ -220,7 +248,11 @@ fn remove_stem(profile: &Path, file: &str, crate_name: &str) {
                     let _ = std::fs::remove_file(e.path());
                 }
             }
-            for e in std::fs::read_dir(profile.join(".fingerprint")).into_iter().flatten().flatten() {
+            for e in std::fs::read_dir(profile.join(".fingerprint"))
+                .into_iter()
+                .flatten()
+                .flatten()
+            {
                 let n = e.file_name().to_string_lossy().into_owned();
                 if n.rsplit_once('-').is_some_and(|(_, h)| h == hash) {
                     let _ = std::fs::remove_dir_all(e.path());
@@ -254,14 +286,19 @@ fn cdylib_in(built: &[Built]) -> Option<PathBuf> {
         .iter()
         .flat_map(|b| b.files.iter())
         .map(|(f, _)| f)
-        .find(|f| f.extension().is_some_and(|e| e == std::env::consts::DLL_EXTENSION))
+        .find(|f| {
+            f.extension()
+                .is_some_and(|e| e == std::env::consts::DLL_EXTENSION)
+        })
         .cloned()
 }
 
 /// The packages `manifest` built according to cargo's `compiler-artifact`
 /// records, one per package id, with the files each named.
 fn artifacts_of(manifest: &Path, stdout: &[u8]) -> Vec<Built> {
-    let manifest = manifest.canonicalize().unwrap_or_else(|_| manifest.to_path_buf());
+    let manifest = manifest
+        .canonicalize()
+        .unwrap_or_else(|_| manifest.to_path_buf());
     let mut out: Vec<Built> = Vec::new();
     for v in String::from_utf8_lossy(stdout)
         .lines()
@@ -270,29 +307,50 @@ fn artifacts_of(manifest: &Path, stdout: &[u8]) -> Vec<Built> {
         .filter(|v| {
             v.get("manifest_path")
                 .and_then(|m| m.as_str())
-                .is_some_and(|m| Path::new(m).canonicalize().unwrap_or_else(|_| PathBuf::from(m)) == manifest)
+                .is_some_and(|m| {
+                    Path::new(m)
+                        .canonicalize()
+                        .unwrap_or_else(|_| PathBuf::from(m))
+                        == manifest
+                })
         })
     {
-        let Some(package_id) = v.get("package_id").and_then(|p| p.as_str()) else { continue };
-        let Some(crate_name) = v.get("target").and_then(|t| t.get("name")).and_then(|n| n.as_str()) else {
+        let Some(package_id) = v.get("package_id").and_then(|p| p.as_str()) else {
+            continue;
+        };
+        let Some(crate_name) = v
+            .get("target")
+            .and_then(|t| t.get("name"))
+            .and_then(|n| n.as_str())
+        else {
             continue;
         };
         let mut paths: Vec<PathBuf> = v
             .get("filenames")
             .and_then(|f| f.as_array())
-            .map(|a| a.iter().filter_map(|f| f.as_str()).map(PathBuf::from).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|f| f.as_str())
+                    .map(PathBuf::from)
+                    .collect()
+            })
             .unwrap_or_default();
         if let Some(exe) = v.get("executable").and_then(|e| e.as_str()) {
             paths.push(PathBuf::from(exe));
         }
-        let files = paths.into_iter().map(|p| (p.clone(), file_id(&p))).collect::<Vec<_>>();
+        let files = paths
+            .into_iter()
+            .map(|p| (p.clone(), file_id(&p)))
+            .collect::<Vec<_>>();
         match out.iter_mut().find(|b| b.package_id == package_id) {
             Some(b) => b.files.extend(files),
-            None => out.push(Built {
-                package_id: package_id.to_string(),
-                crate_name: crate_name.replace('-', "_"),
-                files,
-            }),
+            None => {
+                out.push(Built {
+                    package_id: package_id.to_string(),
+                    crate_name: crate_name.replace('-', "_"),
+                    files,
+                })
+            },
         }
     }
     out

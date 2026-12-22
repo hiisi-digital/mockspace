@@ -24,11 +24,7 @@ fn pure_addition_skipped() {
 #[test]
 fn modification_included() {
     let mut out = Vec::new();
-    collect_non_additions(
-        "M\tdesign_rounds/foo.doc.lock.md\n",
-        Held::Staged,
-        &mut out,
-    );
+    collect_non_additions("M\tdesign_rounds/foo.doc.lock.md\n", Held::Staged, &mut out);
     assert_eq!(out.len(), 1);
     assert_eq!(out[0].file, "design_rounds/foo.doc.lock.md");
 }
@@ -162,21 +158,10 @@ fn the_immutability_lint_refuses_each_edit_by_phase_and_status() {
     use super::{ChangelistName, ClKind, ClStatus, ParsedChangelist, Phase, check_changelist_edit};
     use crate::changelist_helpers::DeprecationNo;
 
-    let phases = [
-        Phase::Topic,
-        Phase::Doc,
-        Phase::SrcPlan,
-        Phase::Src,
-        Phase::Done,
-    ];
+    let phases = [Phase::Topic, Phase::Doc, Phase::SrcPlan, Phase::Src, Phase::Done];
     let numbered = ClStatus::Deprecated(DeprecationNo::new(3).unwrap());
     for kind in [ClKind::Doc, ClKind::Src] {
-        for status in [
-            ClStatus::Active,
-            ClStatus::Locked,
-            ClStatus::FIRST_DEPRECATED,
-            numbered,
-        ] {
+        for status in [ClStatus::Active, ClStatus::Locked, ClStatus::FIRST_DEPRECATED, numbered] {
             for phase in phases {
                 let cl = ParsedChangelist::from(
                     ChangelistName::new("202612110755", kind, status).unwrap(),
@@ -368,10 +353,7 @@ mod a_rename_back_to_active {
     /// mark refuses. The three names a frozen changelist has are each renamed.
     #[test]
     fn a_locked_changelist_renamed_to_active_is_refused() {
-        let cases = [
-            (ClKind::Doc, "doc", Phase::Doc),
-            (ClKind::Src, "src", Phase::Src),
-        ];
+        let cases = [(ClKind::Doc, "doc", Phase::Doc), (ClKind::Src, "src", Phase::Src)];
         for (kind, word, phase) in cases {
             for frozen in [".lock", ".deprecated", ".deprecated.2"] {
                 let tmp = mockspace_manifest::scratch::tempdir().unwrap();
@@ -389,10 +371,15 @@ mod a_rename_back_to_active {
                 must(&mock, &["mv", &from, &to]);
                 let cell = format!("{word}{frozen} in {}", phase.label());
 
-                let files = get_modified_in_design_rounds(&crate::Reading::new(&mock).view(), &mock);
+                let files =
+                    get_modified_in_design_rounds(&crate::Reading::new(&mock).view(), &mock);
                 assert_eq!(files.len(), 1, "{cell}: {files:?}");
                 assert_eq!(files[0].file, to, "{cell}");
-                assert_eq!(files[0].change, Change::RenamedFromFrozen(Held::Staged), "{cell}");
+                assert_eq!(
+                    files[0].change,
+                    Change::RenamedFromFrozen(Held::Staged),
+                    "{cell}"
+                );
                 let cl = crate::changelist_helpers::parse_changelist(
                     to.strip_prefix("design_rounds/").unwrap(),
                 )
@@ -470,20 +457,29 @@ mod the_removal_of_a_changelist_beside_its_lock {
             must(root, &["config", "commit.gpgsign", "false"]);
             std::fs::create_dir_all(root.join("design_rounds")).unwrap();
             std::fs::write(root.join("mockspace.toml"), "").unwrap();
-            std::fs::write(root.join(LOCK), "# doc changelist: the design\n\nwhat it says\n").unwrap();
+            std::fs::write(
+                root.join(LOCK),
+                "# doc changelist: the design\n\nwhat it says\n",
+            )
+            .unwrap();
             if how != "untracked" {
                 std::fs::write(root.join(STRAY), "# doc changelist: first\n\nold\n").unwrap();
             }
             must(root, &["add", "-A"]);
             must(root, &["commit", "-q", "-m", "seed"]);
             if how != "tracked" {
-                std::fs::write(root.join(STRAY), "# doc changelist: the corrected design\n\nnew\n")
-                    .unwrap();
+                std::fs::write(
+                    root.join(STRAY),
+                    "# doc changelist: the corrected design\n\nnew\n",
+                )
+                .unwrap();
             }
 
             let beside = the_gate_says(root);
             assert!(
-                beside.iter().any(|said| said.starts_with("changelist-seal:")),
+                beside
+                    .iter()
+                    .any(|said| said.starts_with("changelist-seal:")),
                 "{how}: the seal refuses the changelist beside its lock: {beside:?}"
             );
 
@@ -492,7 +488,11 @@ mod the_removal_of_a_changelist_beside_its_lock {
             } else {
                 must(root, &["rm", "-q", "-f", STRAY]);
             }
-            assert_eq!(the_gate_says(root), Vec::<String>::new(), "{how}: the removal");
+            assert_eq!(
+                the_gate_says(root),
+                Vec::<String>::new(),
+                "{how}: the removal"
+            );
         }
     }
 }

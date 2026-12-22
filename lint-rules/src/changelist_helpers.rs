@@ -265,7 +265,9 @@ pub struct ParsedChangelist {
 
 impl From<ChangelistName> for ParsedChangelist {
     fn from(name: ChangelistName) -> Self {
-        Self { name }
+        Self {
+            name,
+        }
     }
 }
 
@@ -535,9 +537,7 @@ pub fn current_phase(view: &View<'_>, design_rounds: &Path) -> Phase {
 pub fn frozen_changelists(view: &View<'_>, design_rounds: &Path) -> Vec<ParsedChangelist> {
     find_changelists(view, design_rounds)
         .into_iter()
-        .filter(|cl| {
-            cl.name().status() == ClStatus::Locked || cl.name().status().is_deprecated()
-        })
+        .filter(|cl| cl.name().status() == ClStatus::Locked || cl.name().status().is_deprecated())
         .collect()
 }
 

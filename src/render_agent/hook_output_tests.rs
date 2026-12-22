@@ -354,12 +354,17 @@ fn the_reminder_is_said_once_per_session_and_again_for_another() {
         .unwrap()
         .1;
     let said = |session: &str| {
-        let payload = bash_payload(&format!("cd {} && cargo mock status", root.display()))
-            .replace("\"session_id\":\"t\"", &format!("\"session_id\":\"{session}\""));
+        let payload = bash_payload(&format!("cd {} && cargo mock status", root.display())).replace(
+            "\"session_id\":\"t\"",
+            &format!("\"session_id\":\"{session}\""),
+        );
         run(&root, &script, &payload).contains("MOCKSPACE: design round")
     };
     assert!(said("one"), "the first call of a session says it");
-    assert!(!said("one"), "the second call of the same session is silent");
+    assert!(
+        !said("one"),
+        "the second call of the same session is silent"
+    );
     assert!(!said("one"), "and the third");
     // the control: without it the silence could be a hook that never speaks
     assert!(said("two"), "another session hears it once too");
@@ -375,18 +380,28 @@ fn the_reminder_returns_after_an_hour_and_without_a_usable_session_id() {
         .unwrap()
         .1;
     let said = |session: &str| {
-        let payload = bash_payload(&format!("cd {} && cargo mock status", root.display()))
-            .replace("\"session_id\":\"t\"", &format!("\"session_id\":\"{session}\""));
+        let payload = bash_payload(&format!("cd {} && cargo mock status", root.display())).replace(
+            "\"session_id\":\"t\"",
+            &format!("\"session_id\":\"{session}\""),
+        );
         run(&root, &script, &payload).contains("MOCKSPACE: design round")
     };
     assert!(said("old"));
     assert!(!said("old"), "the control: inside the hour it is silent");
     let marker = root.join("mockspace-reminder/old");
     let two_hours_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 3600);
-    std::fs::File::options().write(true).open(&marker).unwrap().set_modified(two_hours_ago).unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&marker)
+        .unwrap()
+        .set_modified(two_hours_ago)
+        .unwrap();
     assert!(said("old"), "past the hour a session hears it again");
     // an id the pattern rejects gets it on every call
-    assert!(said("a b") && said("a b"), "a rejected id is never remembered");
+    assert!(
+        said("a b") && said("a b"),
+        "a rejected id is never remembered"
+    );
     assert!(said("") && said(""), "no id is never remembered");
 }
 
@@ -445,7 +460,10 @@ fn shaped(platform: &str, payload: &str) -> String {
 }
 
 fn with_session(payload: &str, session: &str) -> String {
-    payload.replace("\"session_id\":\"t\"", &format!("\"session_id\":\"{session}\""))
+    payload.replace(
+        "\"session_id\":\"t\"",
+        &format!("\"session_id\":\"{session}\""),
+    )
 }
 
 /// Each subject wakes on what it should, says its own line in one object on
@@ -456,19 +474,31 @@ fn the_guide_speaks_once_per_subject_in_one_object() {
     let root = root_guard.path().to_path_buf();
     let cases = [
         (
-            write_payload(&root.join("mock/benches/hash/arms/fnv/src/lib.rs"), "pub fn f() {}"),
+            write_payload(
+                &root.join("mock/benches/hash/arms/fnv/src/lib.rs"),
+                "pub fn f() {}",
+            ),
             "MOCKSPACE BENCHES",
         ),
         (
-            write_payload(&root.join("mock/research/probe/timing.rs"), "let t = std::time::Instant::now();"),
+            write_payload(
+                &root.join("mock/research/probe/timing.rs"),
+                "let t = std::time::Instant::now();",
+            ),
             "MOCKSPACE BENCHES",
         ),
         (
-            bash_payload(&format!("cd {} && cargo mock bench run hash", root.display())),
+            bash_payload(&format!(
+                "cd {} && cargo mock bench run hash",
+                root.display()
+            )),
             "MOCKSPACE BENCHES",
         ),
         (
-            write_payload(&root.join("mock/research/sketches/202601010000_x/FINDINGS.md"), "x"),
+            write_payload(
+                &root.join("mock/research/sketches/202601010000_x/FINDINGS.md"),
+                "x",
+            ),
             "MOCKSPACE SKETCHES",
         ),
         (
@@ -476,7 +506,10 @@ fn the_guide_speaks_once_per_subject_in_one_object() {
             "MOCKSPACE SKETCHES",
         ),
         (
-            write_payload(&root.join("mock/crates/x/tests/one.rs"), "#[test] fn t() {}"),
+            write_payload(
+                &root.join("mock/crates/x/tests/one.rs"),
+                "#[test] fn t() {}",
+            ),
             "MOCKSPACE TESTS",
         ),
         (
@@ -497,10 +530,17 @@ fn the_guide_speaks_once_per_subject_in_one_object() {
             // A fresh session per case, so the once-per-session memory does not
             // silence a later case of the same subject.
             let session = format!("{platform}{i}");
-            let out = run(&root, &script, &with_session(&shaped(platform, payload), &session));
+            let out = run(
+                &root,
+                &script,
+                &with_session(&shaped(platform, payload), &session),
+            );
             // Copilot's `context` prints the text bare and Claude's wraps it in
             // one object; both say the subject.
-            assert!(out.contains(want), "{platform} case {i} did not say {want}:\n{out}");
+            assert!(
+                out.contains(want),
+                "{platform} case {i} did not say {want}:\n{out}"
+            );
             if platform == "claude" {
                 assert_eq!(value_count(&out), 1, "{platform} case {i} wrote:\n{out}");
             }
@@ -509,19 +549,34 @@ fn the_guide_speaks_once_per_subject_in_one_object() {
         let quiet = run(
             &root,
             &script,
-            &with_session(&shaped(platform, &bash_payload(&format!("cd {} && ls", root.display()))), "quiet"),
+            &with_session(
+                &shaped(
+                    platform,
+                    &bash_payload(&format!("cd {} && ls", root.display())),
+                ),
+                "quiet",
+            ),
         );
-        assert!(!quiet.contains("MOCKSPACE"), "{platform} spoke on ls:\n{quiet}");
+        assert!(
+            !quiet.contains("MOCKSPACE"),
+            "{platform} spoke on ls:\n{quiet}"
+        );
         // `cargo mock test` is the right command, said once; a bare word in a path is not.
         let other = run(
             &root,
             &script,
             &with_session(
-                &shaped(platform, &write_payload(&root.join("mock/crates/x/src/testing.rs"), "x")),
+                &shaped(
+                    platform,
+                    &write_payload(&root.join("mock/crates/x/src/testing.rs"), "x"),
+                ),
                 "o",
             ),
         );
-        assert!(!other.contains("MOCKSPACE"), "{platform} spoke on a plain source:\n{other}");
+        assert!(
+            !other.contains("MOCKSPACE"),
+            "{platform} spoke on a plain source:\n{other}"
+        );
         // A timer in plain runtime code is not a bench: only a test, sketch or
         // research path makes `Instant::now` one.
         let runtime = run(
@@ -530,12 +585,18 @@ fn the_guide_speaks_once_per_subject_in_one_object() {
             &with_session(
                 &shaped(
                     platform,
-                    &write_payload(&root.join("mock/crates/x/src/lib.rs"), "let t = std::time::Instant::now();"),
+                    &write_payload(
+                        &root.join("mock/crates/x/src/lib.rs"),
+                        "let t = std::time::Instant::now();",
+                    ),
                 ),
                 "rt",
             ),
         );
-        assert!(!runtime.contains("MOCKSPACE"), "{platform} called runtime code a bench:\n{runtime}");
+        assert!(
+            !runtime.contains("MOCKSPACE"),
+            "{platform} called runtime code a bench:\n{runtime}"
+        );
     }
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -551,11 +612,21 @@ fn the_guide_says_each_subject_once_per_session() {
         .1;
     let bench = write_payload(&root.join("mock/benches/b/bench.toml"), "x");
     let test = bash_payload(&format!("cd {} && cargo test", root.display()));
-    let says = |p: &str, s: &str, want: &str| run(&root, &script, &with_session(p, s)).contains(want);
+    let says =
+        |p: &str, s: &str, want: &str| run(&root, &script, &with_session(p, s)).contains(want);
     assert!(says(&bench, "s", "MOCKSPACE BENCHES"));
-    assert!(!says(&bench, "s", "MOCKSPACE BENCHES"), "the second time in a session is silent");
+    assert!(
+        !says(&bench, "s", "MOCKSPACE BENCHES"),
+        "the second time in a session is silent"
+    );
     // The control: another subject in the same session is still said.
-    assert!(says(&test, "s", "MOCKSPACE TESTS"), "a second subject is its own memory");
-    assert!(says(&bench, "other", "MOCKSPACE BENCHES"), "another session hears it");
+    assert!(
+        says(&test, "s", "MOCKSPACE TESTS"),
+        "a second subject is its own memory"
+    );
+    assert!(
+        says(&bench, "other", "MOCKSPACE BENCHES"),
+        "another session hears it"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }

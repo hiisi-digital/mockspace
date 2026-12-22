@@ -8,8 +8,14 @@ use super::*;
 #[test]
 fn the_outcome_line_is_read_in_the_shapes_the_skill_and_the_tree_use() {
     assert_eq!(outcome_of("# x\n\n**Outcome:** WORKS\n"), Outcome::Works);
-    assert_eq!(outcome_of("**Outcome:** FAILS WITH E0277\n"), Outcome::Fails);
-    assert_eq!(outcome_of("Outcome: inconclusive, the gate\n"), Outcome::Inconclusive);
+    assert_eq!(
+        outcome_of("**Outcome:** FAILS WITH E0277\n"),
+        Outcome::Fails
+    );
+    assert_eq!(
+        outcome_of("Outcome: inconclusive, the gate\n"),
+        Outcome::Inconclusive
+    );
     assert_eq!(outcome_of("- **Outcome**: `WORKS`\n"), Outcome::Works);
     assert_eq!(outcome_of("## Outcome: WORKS\n"), Outcome::Works);
     assert_eq!(outcome_of("## OUTCOME: fails with E0277\n"), Outcome::Fails);
@@ -17,9 +23,15 @@ fn the_outcome_line_is_read_in_the_shapes_the_skill_and_the_tree_use() {
     // verdict, a line naming no outcome, and no line at all.
     assert_eq!(outcome_of("## Result: WORKS\n"), Outcome::NoLine);
     assert_eq!(outcome_of("## OUTCOME\n\nWORKS\n"), Outcome::Works);
-    assert!(matches!(outcome_of("## Outcome\n\nsee below\n"), Outcome::Unclear(_)));
+    assert!(matches!(
+        outcome_of("## Outcome\n\nsee below\n"),
+        Outcome::Unclear(_)
+    ));
     assert!(matches!(outcome_of("## Outcome\n"), Outcome::Unclear(_)));
-    assert!(matches!(outcome_of("**Outcome:** maybe\n"), Outcome::Unclear(_)));
+    assert!(matches!(
+        outcome_of("**Outcome:** maybe\n"),
+        Outcome::Unclear(_)
+    ));
     assert_eq!(outcome_of("# x\n\n## WORKS\n"), Outcome::NoLine);
 }
 
@@ -43,7 +55,10 @@ fn the_survey_reads_each_sketch_and_open_keeps_only_those_wanting_attention() {
     write("202601010000_done/src/lib.rs", "pub fn f() {}\n");
     write("202601010100_bare/src/main.rs", "fn main() {}\n");
     write("202601010200_timed/FINDINGS.md", "**Outcome:** WORKS\n");
-    write("202601010200_timed/src/main.rs", "fn main() { let t = std::time::Instant::now(); }\n");
+    write(
+        "202601010200_timed/src/main.rs",
+        "fn main() { let t = std::time::Instant::now(); }\n",
+    );
     // Build output is never read: a timer there is the compiler's, not the sketch's.
     write("202601010000_done/target/x.rs", "Instant::now");
 
@@ -55,10 +70,16 @@ fn the_survey_reads_each_sketch_and_open_keeps_only_those_wanting_attention() {
     assert_eq!(all[2].timer, Some(PathBuf::from("src/main.rs")));
 
     let open = render(&all, true);
-    assert!(!open.contains("_done"), "a recorded, untimed sketch is not open:\n{open}");
+    assert!(
+        !open.contains("_done"),
+        "a recorded, untimed sketch is not open:\n{open}"
+    );
     assert!(open.contains("_bare  no FINDINGS.md"), "{open}");
     assert!(open.contains("_timed  WORKS  times something"), "{open}");
-    assert!(render(&all, false).contains("_done  WORKS"), "the full list keeps it");
+    assert!(
+        render(&all, false).contains("_done  WORKS"),
+        "the full list keeps it"
+    );
 }
 
 #[test]
@@ -72,5 +93,3 @@ fn an_unknown_flag_fails_and_a_known_one_does_not() {
     assert_eq!(cmd(&cfg, &["--open".to_string()]), ExitCode::SUCCESS);
     assert_eq!(cmd(&cfg, &[]), ExitCode::SUCCESS);
 }
-
-

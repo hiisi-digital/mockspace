@@ -11,7 +11,11 @@ fn read(source: &str) -> Vec<DeclaredType> {
 
 fn only(source: &str) -> DeclaredType {
     let mut found = read(source);
-    assert_eq!(found.len(), 1, "`{source}` should declare one type: {found:?}");
+    assert_eq!(
+        found.len(),
+        1,
+        "`{source}` should declare one type: {found:?}"
+    );
     found.remove(0)
 }
 
@@ -30,10 +34,10 @@ fn a_struct_is_split_into_its_named_fields() {
     assert_eq!(ty.kind, "struct");
     assert_eq!(ty.line, 1);
     assert!(ty.fully_pub());
-    assert_eq!(
-        members(&ty),
-        [("at".into(), "u32".into()), ("index".into(), "u64".into())]
-    );
+    assert_eq!(members(&ty), [
+        ("at".into(), "u32".into()),
+        ("index".into(), "u64".into())
+    ]);
 }
 
 #[test]
@@ -41,13 +45,19 @@ fn a_copy_under_another_name_has_the_same_parts_and_another_shape() {
     let a = only("pub struct Frame { pub index: u64, pub at: u32 }");
     let b = only("pub struct Tick { pub index: u64, pub at: u32 }");
     assert_eq!(a.parts, b.parts);
-    assert_ne!(a.shape, b.shape, "the name is in the shape single-source groups by");
+    assert_ne!(
+        a.shape, b.shape,
+        "the name is in the shape single-source groups by"
+    );
 }
 
 #[test]
 fn a_tuple_field_is_named_by_its_place() {
     let ty = only("pub struct Pair(pub u8, pub u16);");
-    assert_eq!(members(&ty), [("0".into(), "u8".into()), ("1".into(), "u16".into())]);
+    assert_eq!(members(&ty), [
+        ("0".into(), "u8".into()),
+        ("1".into(), "u16".into())
+    ]);
 }
 
 #[test]
@@ -55,10 +65,18 @@ fn a_variant_carries_its_payload_as_its_body() {
     let ty = only("pub enum Run { Pause, Step(u32), Seek { to: u64 } }");
     let got = members(&ty);
     assert_eq!(got.len(), 3);
-    let body = |name: &str| got.iter().find(|(n, _)| n == name).map(|(_, b)| b.clone()).unwrap();
+    let body = |name: &str| {
+        got.iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, b)| b.clone())
+            .unwrap()
+    };
     assert_eq!(body("Pause"), "");
     assert!(body("Step").contains("u32"), "{got:?}");
-    assert!(body("Seek").contains("to") && body("Seek").contains("u64"), "{got:?}");
+    assert!(
+        body("Seek").contains("to") && body("Seek").contains("u64"),
+        "{got:?}"
+    );
 }
 
 #[test]
@@ -79,12 +97,17 @@ fn generics_are_compared_by_place_so_a_renamed_parameter_agrees() {
     let b = only("pub struct Slot<U: Copy> { pub value: U }");
     assert_eq!(a.parts, b.parts);
     let c = only("pub struct Slot<T> { pub value: T }");
-    assert_ne!(a.parts.generics, c.parts.generics, "a dropped bound is another declaration");
+    assert_ne!(
+        a.parts.generics, c.parts.generics,
+        "a dropped bound is another declaration"
+    );
 }
 
 #[test]
 fn a_type_in_test_code_is_not_declared() {
-    let found = read("#[cfg(test)]\nmod tests { pub struct Hidden { pub a: u8 } }\npub struct Seen { pub a: u8 }");
+    let found = read(
+        "#[cfg(test)]\nmod tests { pub struct Hidden { pub a: u8 } }\npub struct Seen { pub a: u8 }",
+    );
     let names: Vec<&str> = found.iter().map(|t| t.name.as_str()).collect();
     assert_eq!(names, ["Seen"]);
 }
@@ -136,11 +159,19 @@ fn equal_parts_are_equal_shapes_and_the_reverse() {
 
 #[test]
 fn two_types_of_one_name_on_one_line_each_keep_their_own_parts() {
-    let found = read("mod a { pub struct X { pub a: u8 } } mod b { pub struct X { pub b: u16, pub c: u8 } }");
+    let found = read(
+        "mod a { pub struct X { pub a: u8 } } mod b { pub struct X { pub b: u16, pub c: u8 } }",
+    );
     assert_eq!(found.len(), 2);
     assert_ne!(found[0].shape, found[1].shape);
-    assert_ne!(found[0].parts, found[1].parts, "the second reading matched the first by name and row");
-    assert_eq!(found[0].parts.members.len() + found[1].parts.members.len(), 3);
+    assert_ne!(
+        found[0].parts, found[1].parts,
+        "the second reading matched the first by name and row"
+    );
+    assert_eq!(
+        found[0].parts.members.len() + found[1].parts.members.len(),
+        3
+    );
 }
 
 #[test]
@@ -175,7 +206,10 @@ fn a_unit_struct_and_an_empty_tuple_struct_are_two_declarations_in_the_parts() {
     // Mutation: the kind of the body left out of the frame, so both read as `struct ;`.
     let unit = only("pub struct Marker;");
     let tuple = only("pub struct Marker();");
-    assert_eq!(unit.parts.members, tuple.parts.members, "neither has a member");
+    assert_eq!(
+        unit.parts.members, tuple.parts.members,
+        "neither has a member"
+    );
     assert_ne!(unit.parts, tuple.parts);
 }
 
@@ -187,6 +221,9 @@ fn the_order_of_variants_numbered_by_place_is_in_the_frame_and_the_order_of_othe
     assert_ne!(ab.parts.frame, ba.parts.frame, "the place is the number");
     let numbered_ab = only("pub enum Mode { A = 1, B = 2 }");
     let numbered_ba = only("pub enum Mode { B = 2, A = 1 }");
-    assert_eq!(numbered_ab.parts.frame, numbered_ba.parts.frame, "a hand numbered variant keeps no place");
+    assert_eq!(
+        numbered_ab.parts.frame, numbered_ba.parts.frame,
+        "a hand numbered variant keeps no place"
+    );
     assert_eq!(numbered_ab.parts, numbered_ba.parts);
 }

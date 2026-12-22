@@ -37,7 +37,10 @@ fn write(p: &Path, s: &str) {
 /// A repository with `root_manifest` at its root and the configuration the engine needs.
 fn repo(root: &Path, root_manifest: &str) {
     write(&root.join("Cargo.toml"), root_manifest);
-    write(&root.join("mockspace.toml"), "[project]\nname = \"fixture\"\n");
+    write(
+        &root.join("mockspace.toml"),
+        "[project]\nname = \"fixture\"\n",
+    );
     fs::create_dir_all(root.join(".git")).unwrap();
     fs::create_dir_all(root.join("mock")).unwrap();
 }
@@ -68,10 +71,15 @@ fn run(root: &Path, extra: &[&str]) -> Output {
 }
 
 fn text(o: &Output) -> String {
-    format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr))
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&o.stdout),
+        String::from_utf8_lossy(&o.stderr)
+    )
 }
 
-const ROOT_LISTS_MOCK_CRATES: &str = "[workspace]\nresolver = \"2\"\nmembers = [\"mock/crates/*\"]\n";
+const ROOT_LISTS_MOCK_CRATES: &str =
+    "[workspace]\nresolver = \"2\"\nmembers = [\"mock/crates/*\"]\n";
 
 #[test]
 fn it_reaches_the_members_of_a_workspace_at_the_repository_root() {
@@ -84,8 +92,14 @@ fn it_reaches_the_members_of_a_workspace_at_the_repository_root() {
         !t.contains("no tree to test"),
         "the members under a root manifest were not found:\n{t}"
     );
-    assert!(t.contains("workspace members"), "the members tree was not named:\n{t}");
-    assert!(o.status.success(), "a green member did not give a zero exit:\n{t}");
+    assert!(
+        t.contains("workspace members"),
+        "the members tree was not named:\n{t}"
+    );
+    assert!(
+        o.status.success(),
+        "a green member did not give a zero exit:\n{t}"
+    );
 }
 
 #[test]
@@ -110,14 +124,22 @@ fn it_runs_a_named_member_of_a_workspace_at_the_repository_root() {
     // exits zero, and reads exactly like one that passed.
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     repo(tmp.path(), ROOT_LISTS_MOCK_CRATES);
-    package(tmp.path(), "mock/crates/root-failing", "root-failing", false);
+    package(
+        tmp.path(),
+        "mock/crates/root-failing",
+        "root-failing",
+        false,
+    );
     let o = run(tmp.path(), &["-p", "root-failing"]);
     let t = text(&o);
     assert!(
         !t.contains("no tree to test"),
         "a named member under a root manifest was not found:\n{t}"
     );
-    assert!(!o.status.success(), "a failing member did not fail the run:\n{t}");
+    assert!(
+        !o.status.success(),
+        "a failing member did not fail the run:\n{t}"
+    );
 }
 
 #[test]
@@ -125,12 +147,21 @@ fn a_root_workspace_with_nothing_under_mock_has_no_tree() {
     // The control: a root manifest that lists only a crate outside `mock/` is not the mock's
     // workspace, so the message for a repository with nothing to test stands.
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
-    repo(tmp.path(), "[workspace]\nresolver = \"2\"\nmembers = [\"launcher\"]\n");
+    repo(
+        tmp.path(),
+        "[workspace]\nresolver = \"2\"\nmembers = [\"launcher\"]\n",
+    );
     package(tmp.path(), "launcher", "launcher-only", false);
     let o = run(tmp.path(), &[]);
     let t = text(&o);
-    assert!(t.contains("no tree to test"), "a repository with no tree did not say so:\n{t}");
-    assert!(!o.status.success(), "a repository with no tree exited zero:\n{t}");
+    assert!(
+        t.contains("no tree to test"),
+        "a repository with no tree did not say so:\n{t}"
+    );
+    assert!(
+        !o.status.success(),
+        "a repository with no tree exited zero:\n{t}"
+    );
     assert!(
         !t.contains("launcher-only"),
         "the launcher outside `mock/` was run as the mock's members:\n{t}"
@@ -152,7 +183,12 @@ fn the_manifest_under_mock_wins_over_a_root_one() {
         &tmp.path().join("mock/Cargo.toml"),
         "[workspace]\nresolver = \"2\"\nmembers = [\"crates/mock-failing\"]\n",
     );
-    package(tmp.path(), "mock/crates/mock-failing", "mock-failing", false);
+    package(
+        tmp.path(),
+        "mock/crates/mock-failing",
+        "mock-failing",
+        false,
+    );
     let o = run(tmp.path(), &[]);
     let t = text(&o);
     assert!(
@@ -164,14 +200,20 @@ fn the_manifest_under_mock_wins_over_a_root_one() {
 #[test]
 fn a_tool_a_root_manifest_lists_is_not_reported_as_unreachable() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
-    repo(tmp.path(), "[workspace]\nresolver = \"2\"\nmembers = [\"mock/tools/listed-tool\"]\n");
+    repo(
+        tmp.path(),
+        "[workspace]\nresolver = \"2\"\nmembers = [\"mock/tools/listed-tool\"]\n",
+    );
     package(tmp.path(), "mock/tools/listed-tool", "listed-tool", true);
     let t = text(&run(tmp.path(), &[]));
     assert!(
         !t.contains("cannot be tested where they sit"),
         "a tool the root manifest lists was reported as unreachable:\n{t}"
     );
-    assert!(t.contains("=== tool :"), "the listed tool was not run as a tree:\n{t}");
+    assert!(
+        t.contains("=== tool :"),
+        "the listed tool was not run as a tree:\n{t}"
+    );
 }
 
 #[test]
@@ -179,8 +221,18 @@ fn a_tool_nothing_lists_is_reported_as_unreachable() {
     // The control: the same repository with the tool left out of `members`.
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     repo(tmp.path(), ROOT_LISTS_MOCK_CRATES);
-    package(tmp.path(), "mock/crates/beside-member", "beside-member", true);
-    package(tmp.path(), "mock/tools/unlisted-tool", "unlisted-tool", true);
+    package(
+        tmp.path(),
+        "mock/crates/beside-member",
+        "beside-member",
+        true,
+    );
+    package(
+        tmp.path(),
+        "mock/tools/unlisted-tool",
+        "unlisted-tool",
+        true,
+    );
     let t = text(&run(tmp.path(), &[]));
     assert!(
         t.contains("cannot be tested where they sit") && t.contains("unlisted-tool"),
@@ -209,12 +261,21 @@ fn a_glob_that_reaches_the_mock_directory_is_a_workspace_with_members() {
         ("*/crates/*", "mock/crates/glob-b-member", "glob-b-member"),
     ] {
         let tmp = mockspace_manifest::scratch::tempdir().unwrap();
-        repo(tmp.path(), &format!("[workspace]\nresolver = \"2\"\nmembers = [\"{glob}\"]\n"));
+        repo(
+            tmp.path(),
+            &format!("[workspace]\nresolver = \"2\"\nmembers = [\"{glob}\"]\n"),
+        );
         package(tmp.path(), dir, name, false);
         let o = run(tmp.path(), &[]);
         let t = text(&o);
-        assert!(!t.contains("no tree to test"), "members reached by `{glob}` were not found:\n{t}");
-        assert!(!o.status.success(), "the member reached by `{glob}` was not run:\n{t}");
+        assert!(
+            !t.contains("no tree to test"),
+            "members reached by `{glob}` were not found:\n{t}"
+        );
+        assert!(
+            !o.status.success(),
+            "the member reached by `{glob}` was not run:\n{t}"
+        );
     }
 }
 
@@ -222,12 +283,26 @@ fn a_glob_that_reaches_the_mock_directory_is_a_workspace_with_members() {
 fn a_glob_that_reaches_nothing_under_mock_has_no_tree() {
     // The control: the same shape of glob, the crate beside `mock/` and not under it.
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
-    repo(tmp.path(), "[workspace]\nresolver = \"2\"\nmembers = [\"*/crates/*\"]\n");
-    package(tmp.path(), "other/crates/glob-c-control", "glob-c-control", false);
+    repo(
+        tmp.path(),
+        "[workspace]\nresolver = \"2\"\nmembers = [\"*/crates/*\"]\n",
+    );
+    package(
+        tmp.path(),
+        "other/crates/glob-c-control",
+        "glob-c-control",
+        false,
+    );
     let o = run(tmp.path(), &[]);
     let t = text(&o);
-    assert!(t.contains("no tree to test"), "a crate outside `mock/` made a tree:\n{t}");
-    assert!(!t.contains("glob-c-control"), "the crate outside `mock/` was run:\n{t}");
+    assert!(
+        t.contains("no tree to test"),
+        "a crate outside `mock/` made a tree:\n{t}"
+    );
+    assert!(
+        !t.contains("glob-c-control"),
+        "the crate outside `mock/` was run:\n{t}"
+    );
 }
 
 #[test]
@@ -235,11 +310,23 @@ fn a_crate_a_members_glob_reaches_is_a_member() {
     // The control for the arm below: with no `exclude`, the one crate under `mock/crates/` is a
     // member, and its failing test fails the run.
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
-    repo(tmp.path(), "[workspace]\nresolver = \"2\"\nmembers = [\"launcher\", \"mock/crates/*\"]\n");
+    repo(
+        tmp.path(),
+        "[workspace]\nresolver = \"2\"\nmembers = [\"launcher\", \"mock/crates/*\"]\n",
+    );
     package(tmp.path(), "launcher", "launcher-excl", true);
-    package(tmp.path(), "mock/crates/skipped-crate", "skipped-crate", false);
+    package(
+        tmp.path(),
+        "mock/crates/skipped-crate",
+        "skipped-crate",
+        false,
+    );
     let o = run(tmp.path(), &[]);
-    assert!(!o.status.success(), "the member under `mock/crates/` was not run:\n{}", text(&o));
+    assert!(
+        !o.status.success(),
+        "the member under `mock/crates/` was not run:\n{}",
+        text(&o)
+    );
 }
 
 #[test]
@@ -254,24 +341,41 @@ fn an_excluded_crate_under_a_members_glob_is_no_member() {
          exclude = [\"mock/crates/skipped-crate\"]\n",
     );
     package(tmp.path(), "launcher", "launcher-excl", true);
-    package(tmp.path(), "mock/crates/skipped-crate", "skipped-crate", false);
+    package(
+        tmp.path(),
+        "mock/crates/skipped-crate",
+        "skipped-crate",
+        false,
+    );
     let o = run(tmp.path(), &[]);
     let t = text(&o);
-    assert!(t.contains("no tree to test"), "an excluded crate made a tree:\n{t}");
-    assert!(!t.contains("launcher-excl"), "the launcher beside `mock/` was run as the mock's:\n{t}");
+    assert!(
+        t.contains("no tree to test"),
+        "an excluded crate made a tree:\n{t}"
+    );
+    assert!(
+        !t.contains("launcher-excl"),
+        "the launcher beside `mock/` was run as the mock's:\n{t}"
+    );
 }
 
 #[test]
 fn a_tool_a_glob_reaches_is_a_tree() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
-    repo(tmp.path(), "[workspace]\nresolver = \"2\"\nmembers = [\"mock/tools/*\"]\n");
+    repo(
+        tmp.path(),
+        "[workspace]\nresolver = \"2\"\nmembers = [\"mock/tools/*\"]\n",
+    );
     package(tmp.path(), "mock/tools/glob-tool", "glob-tool", true);
     let t = text(&run(tmp.path(), &[]));
     assert!(
         !t.contains("cannot be tested where they sit"),
         "a tool a glob reaches was reported as unreachable:\n{t}"
     );
-    assert!(t.contains("=== tool :"), "the tool was not run as a tree:\n{t}");
+    assert!(
+        t.contains("=== tool :"),
+        "the tool was not run as a tree:\n{t}"
+    );
 }
 
 #[test]
@@ -285,15 +389,26 @@ fn a_tool_named_only_in_exclude_is_run_where_it_sits() {
          exclude = [\"mock/tools/excluded-tool\"]\n",
     );
     package(tmp.path(), "mock/crates/excl-beside", "excl-beside", true);
-    package(tmp.path(), "mock/tools/excluded-tool", "excluded-tool", true);
+    package(
+        tmp.path(),
+        "mock/tools/excluded-tool",
+        "excluded-tool",
+        true,
+    );
     let o = run(tmp.path(), &[]);
     let t = text(&o);
     assert!(
         !t.contains("cannot be tested where they sit"),
         "an excluded tool was reported as unreachable:\n{t}"
     );
-    assert!(t.contains("=== tool :"), "the excluded tool was not run as a tree:\n{t}");
-    assert!(o.status.success(), "the run with an excluded tool was not green:\n{t}");
+    assert!(
+        t.contains("=== tool :"),
+        "the excluded tool was not run as a tree:\n{t}"
+    );
+    assert!(
+        o.status.success(),
+        "the run with an excluded tool was not green:\n{t}"
+    );
 }
 
 #[test]
@@ -307,7 +422,12 @@ fn a_tool_a_comment_names_is_still_unreachable() {
          [workspace]\nresolver = \"2\"\nmembers = [\"mock/crates/*\"]\n",
     );
     package(tmp.path(), "mock/crates/comm-beside", "comm-beside", true);
-    package(tmp.path(), "mock/tools/commented-tool", "commented-tool", true);
+    package(
+        tmp.path(),
+        "mock/tools/commented-tool",
+        "commented-tool",
+        true,
+    );
     let t = text(&run(tmp.path(), &[]));
     assert!(
         t.contains("cannot be tested where they sit") && t.contains("commented-tool"),
@@ -339,7 +459,11 @@ fn a_root_that_is_a_package_runs_the_named_member() {
     root_package(tmp.path(), "");
     package(tmp.path(), "mock/crates/pkg-named", "pkg-named", false);
     let o = run(tmp.path(), &["-p", "pkg-named"]);
-    assert!(!o.status.success(), "the named member was not run:\n{}", text(&o));
+    assert!(
+        !o.status.success(),
+        "the named member was not run:\n{}",
+        text(&o)
+    );
 }
 
 #[test]
@@ -365,7 +489,10 @@ fn a_run_that_excludes_every_member_runs_no_root_package() {
     // The one member under `mock/crates/` is excluded, so the members tree is empty. A bare
     // `cargo test` from `mock/` would run the root package in its place and end green. Under the
     // runner with selection, where it is installed, and under plain `cargo test`.
-    for extra in [&["--exclude", "all-excluded"][..], &["--plain", "--exclude", "all-excluded"][..]] {
+    for extra in [
+        &["--exclude", "all-excluded"][..],
+        &["--plain", "--exclude", "all-excluded"][..],
+    ] {
         let tmp = mockspace_manifest::scratch::tempdir().unwrap();
         root_package(tmp.path(), "");
         package(tmp.path(), "mock/crates/all-excluded", "all-excluded", true);
@@ -391,7 +518,10 @@ fn a_run_that_excludes_every_member_runs_no_root_package() {
 fn a_run_that_excludes_one_of_two_members_runs_the_other() {
     // The control: the member left is the failing one, so the run fails on it and says nothing
     // of every member excluded.
-    for extra in [&["--exclude", "ctl-excluded"][..], &["--plain", "--exclude", "ctl-excluded"][..]] {
+    for extra in [
+        &["--exclude", "ctl-excluded"][..],
+        &["--plain", "--exclude", "ctl-excluded"][..],
+    ] {
         let tmp = mockspace_manifest::scratch::tempdir().unwrap();
         root_package(tmp.path(), "");
         package(tmp.path(), "mock/crates/ctl-excluded", "ctl-excluded", true);
@@ -419,7 +549,10 @@ fn a_green_plain_run_leaves_no_history_at_the_repository_root() {
     package(tmp.path(), "mock/crates/hist-plain", "hist-plain", true);
     let o = run(tmp.path(), &["--plain"]);
     let t = text(&o);
-    assert!(o.status.success(), "a green member did not give a zero exit:\n{t}");
+    assert!(
+        o.status.success(),
+        "a green member did not give a zero exit:\n{t}"
+    );
     assert!(
         !tmp.path().join("test-history").exists(),
         "a history was written at the repository's root:\n{t}"
@@ -456,7 +589,10 @@ fn the_runner_with_selection_records_its_history_under_mock() {
     assert!(init.success(), "git init");
     let o = run(tmp.path(), &[]);
     let t = text(&o);
-    assert!(o.status.success(), "a green member did not give a zero exit:\n{t}");
+    assert!(
+        o.status.success(),
+        "a green member did not give a zero exit:\n{t}"
+    );
     assert!(
         tmp.path().join("mock/test-history").is_dir(),
         "a green run recorded no history under `mock/`:\n{t}"

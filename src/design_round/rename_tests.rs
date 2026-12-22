@@ -21,7 +21,11 @@ fn closed_round(dr: &Path, dir: &str) {
     touch(&d, "202610221529_changelist.doc.lock.md", "# doc\nbody\n");
     touch(&d, "202610221529_changelist.src.lock.md", "# src\nbody\n");
     touch(&d, "202610221525_topic.earlier.md", "x");
-    touch(&d, ".meta", &format!("round: {dir}\nclosed: abc\nclose_date: 2026-10-22\nabandoned: false\n"));
+    touch(
+        &d,
+        ".meta",
+        &format!("round: {dir}\nclosed: abc\nclose_date: 2026-10-22\nabandoned: false\n"),
+    );
     touch(&d, ".history", "abc one\n");
 }
 
@@ -36,23 +40,27 @@ fn a_closed_round_is_renamed_whole() {
     assert_eq!(r.new_name, "202610221529-kx3f");
     assert!(!dr.join("202610221529").exists());
     let new = dr.join("202610221529-kx3f");
-    assert_eq!(
-        listing(&new),
-        [
-            ".history",
-            ".meta",
-            "202610221525_topic.earlier.md",
-            "202610221529-kx3f_changelist.doc.lock.md",
-            "202610221529-kx3f_changelist.src.lock.md",
-        ]
-    );
+    assert_eq!(listing(&new), [
+        ".history",
+        ".meta",
+        "202610221525_topic.earlier.md",
+        "202610221529-kx3f_changelist.doc.lock.md",
+        "202610221529-kx3f_changelist.src.lock.md",
+    ]);
     let meta = fs::read_to_string(new.join(".meta")).unwrap();
     assert!(meta.starts_with("round: 202610221529-kx3f\n"), "{meta}");
-    assert!(meta.contains("closed: abc\n") && meta.contains("abandoned: false\n"), "{meta}");
+    assert!(
+        meta.contains("closed: abc\n") && meta.contains("abandoned: false\n"),
+        "{meta}"
+    );
     assert_eq!(r.rewrote, [new.join(".meta")]);
     // every file that moved is listed, for the commit
     assert_eq!(r.moves.len(), 5);
-    assert!(r.moves.iter().all(|(from, to)| !from.exists() && to.exists()));
+    assert!(
+        r.moves
+            .iter()
+            .all(|(from, to)| !from.exists() && to.exists())
+    );
 }
 
 #[test]
@@ -62,7 +70,10 @@ fn the_renamed_round_still_reads_as_a_round() {
     let dr = tmp.path();
     closed_round(dr, "202610221529");
     rename_round_on_disk(dr, "202610221529", "202610221529-kx3f").unwrap();
-    let cls = changelist_helpers::find_changelists(&crate::design_round::reading_of(dr).view(), &dr.join("202610221529-kx3f"));
+    let cls = changelist_helpers::find_changelists(
+        &crate::design_round::reading_of(dr).view(),
+        &dr.join("202610221529-kx3f"),
+    );
     assert_eq!(cls.len(), 2);
     assert!(lint_rules::round_id::is_round_dir("202610221529-kx3f"));
 }
@@ -91,15 +102,12 @@ fn the_active_round_is_renamed_by_its_flat_files() {
     touch(dr, "README.md", "x");
     let r = rename_round_on_disk(dr, "202610221529", "202610221529-kx3f").unwrap();
     assert_eq!(r.new_name, "202610221529-kx3f");
-    assert_eq!(
-        listing(dr),
-        [
-            "202610221500_topic.other.md",
-            "202610221529-kx3f_changelist.doc.md",
-            "202610221529-kx3f_topic.a.md",
-            "README.md",
-        ]
-    );
+    assert_eq!(listing(dr), [
+        "202610221500_topic.other.md",
+        "202610221529-kx3f_changelist.doc.md",
+        "202610221529-kx3f_topic.a.md",
+        "README.md",
+    ]);
 }
 
 #[test]
@@ -162,7 +170,10 @@ fn a_target_that_exists_is_refused_and_nothing_moves() {
     closed_round(dr, "202610221529-kx3f");
     let err = rename_round_on_disk(dr, "202610221529", "202610221529-kx3f").unwrap_err();
     assert!(err.contains("already exists"), "{err}");
-    assert!(dr.join("202610221529/202610221529_changelist.doc.lock.md").exists());
+    assert!(
+        dr.join("202610221529/202610221529_changelist.doc.lock.md")
+            .exists()
+    );
 
     touch(dr, "202610221600_topic.a.md", "x");
     touch(dr, "202610221600-aaaa_topic.a.md", "x");
@@ -192,7 +203,11 @@ fn only_the_round_line_of_meta_is_rewritten() {
         "round: 202610221529-kx3f\nclosed: 202610221529\nnote: round: 202610221529\r\n"
     );
     assert_eq!(
-        rewrite_meta("round: 202610221529\r\nx\r\n", "202610221529", "202610221529-kx3f"),
+        rewrite_meta(
+            "round: 202610221529\r\nx\r\n",
+            "202610221529",
+            "202610221529-kx3f"
+        ),
         "round: 202610221529-kx3f\r\nx\r\n"
     );
 }

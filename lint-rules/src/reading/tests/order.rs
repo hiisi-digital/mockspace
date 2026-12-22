@@ -51,7 +51,14 @@ impl WorkspaceLint for Across {
         std::thread::sleep(Duration::from_millis(5));
         crates
             .iter()
-            .map(|(name, ctx)| LintError::error((*name).to_string(), ctx.all_sources().len(), "across", "seen".into()))
+            .map(|(name, ctx)| {
+                LintError::error(
+                    (*name).to_string(),
+                    ctx.all_sources().len(),
+                    "across",
+                    "seen".into(),
+                )
+            })
             .collect()
     }
 }
@@ -93,8 +100,15 @@ fn workspace() -> Workspace {
     let module = "pub struct Undocumented;\n\npub fn g() { unimplemented!() }\n";
     Workspace::new("order", &[
         ("alpha", &[("src/lib.rs", body), ("src/m.rs", module)]),
-        ("bravo", &[("src/lib.rs", body), ("src/m.rs", module), ("src/n.rs", "fn h() {}\n")]),
-        ("charlie", &[("src/lib.rs", "//! docs\n"), ("src/m.rs", module)]),
+        ("bravo", &[
+            ("src/lib.rs", body),
+            ("src/m.rs", module),
+            ("src/n.rs", "fn h() {}\n"),
+        ]),
+        ("charlie", &[
+            ("src/lib.rs", "//! docs\n"),
+            ("src/m.rs", module),
+        ]),
         ("delta", &[("src/lib.rs", body), ("src/m.rs", "")]),
     ])
 }
@@ -103,12 +117,28 @@ fn workspace() -> Workspace {
 fn findings_come_out_in_the_serial_order_at_any_thread_count() {
     let w = workspace();
     let pack = pack();
-    let serial = shown(&w.run_with(&Reading::new(&w.dir.0).with_threads(1), None, None, Some(&pack)));
-    assert!(serial.matches("lint_name: \"slow\"").count() >= 4, "every unit is in the output:\n{serial}");
-    assert!(serial.contains("lint_name: \"no-todo\""), "the built-ins ran too:\n{serial}");
+    let serial = shown(&w.run_with(
+        &Reading::new(&w.dir.0).with_threads(1),
+        None,
+        None,
+        Some(&pack),
+    ));
+    assert!(
+        serial.matches("lint_name: \"slow\"").count() >= 4,
+        "every unit is in the output:\n{serial}"
+    );
+    assert!(
+        serial.contains("lint_name: \"no-todo\""),
+        "the built-ins ran too:\n{serial}"
+    );
 
     for threads in [2, 4, 16] {
-        let many = shown(&w.run_with(&Reading::new(&w.dir.0).with_threads(threads), None, None, Some(&pack)));
+        let many = shown(&w.run_with(
+            &Reading::new(&w.dir.0).with_threads(threads),
+            None,
+            None,
+            Some(&pack),
+        ));
         assert_eq!(many, serial, "at {threads} threads");
     }
 }
@@ -122,12 +152,18 @@ fn replayed_and_judged_units_interleave_in_the_serial_order() {
 
     let cold = shown(&w.run_with(&threads(8), Some(&cache), None, Some(&pack)));
     let warm = shown(&w.run_with(&threads(8), Some(&cache), None, Some(&pack)));
-    assert_eq!(warm, cold, "a run answered from the store gives what the judging gave");
+    assert_eq!(
+        warm, cold,
+        "a run answered from the store gives what the judging gave"
+    );
 
     // One crate moves: its units are judged, the rest replayed, and the mix comes out in order.
     w.write("bravo", "src/n.rs", "fn h() { todo!() }\n");
     let mixed = shown(&w.run_with(&threads(8), Some(&cache), None, Some(&pack)));
     let full = shown(&w.run_with(&threads(1), None, None, Some(&pack)));
     assert_eq!(mixed, full);
-    assert_ne!(mixed, cold, "the control: the edit is visible in the output");
+    assert_ne!(
+        mixed, cold,
+        "the control: the edit is visible in the output"
+    );
 }

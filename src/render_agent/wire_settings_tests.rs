@@ -394,11 +394,16 @@ fn copilot(root: &Path) -> serde_json::Value {
 #[test]
 fn the_copilot_file_has_the_shape_the_hooks_reference_gives() {
     let d = mockspace_manifest::scratch::tempdir().unwrap();
-    generate_settings(d.path(), &[hook("gate.sh", &["Bash"]), hook("imports.sh", &["Write", "Edit", "MultiEdit"])]);
+    generate_settings(d.path(), &[
+        hook("gate.sh", &["Bash"]),
+        hook("imports.sh", &["Write", "Edit", "MultiEdit"]),
+    ]);
     let v = copilot(d.path());
 
     assert_eq!(v["version"], 1);
-    let entries = v["hooks"]["preToolUse"].as_array().expect("hooks.preToolUse is an array");
+    let entries = v["hooks"]["preToolUse"]
+        .as_array()
+        .expect("hooks.preToolUse is an array");
     assert_eq!(entries.len(), 2);
     assert_eq!(entries[0]["type"], "command");
     assert_eq!(entries[0]["bash"], ".github/hooks/gate.sh");
@@ -410,7 +415,9 @@ fn the_copilot_file_has_the_shape_the_hooks_reference_gives() {
     );
     assert_eq!(entries[1]["timeoutSec"], HOOK_TIMEOUT_SEC);
     assert!(
-        entries.iter().all(|e| e.get("event").is_none() && e.get("tool").is_none() && e.get("command").is_none()),
+        entries.iter().all(|e| {
+            e.get("event").is_none() && e.get("tool").is_none() && e.get("command").is_none()
+        }),
         "the keys of the flat list Copilot never read are gone"
     );
     assert!(v["hooks"].is_object(), "the event list is not a flat array");
@@ -428,9 +435,18 @@ fn a_hook_for_every_tool_carries_no_matcher() {
 
 #[test]
 fn a_matcher_with_no_runtime_row_passes_through() {
-    assert_eq!(copilot_matcher(&["Bash|Glob".to_string()]).as_deref(), Some("bash|powershell|Glob"));
-    assert_eq!(copilot_matcher(&["Edit".to_string(), "MultiEdit".to_string()]).as_deref(), Some("edit"));
-    assert_eq!(copilot_matcher(&["Write".to_string(), "*".to_string()]), None);
+    assert_eq!(
+        copilot_matcher(&["Bash|Glob".to_string()]).as_deref(),
+        Some("bash|powershell|Glob")
+    );
+    assert_eq!(
+        copilot_matcher(&["Edit".to_string(), "MultiEdit".to_string()]).as_deref(),
+        Some("edit")
+    );
+    assert_eq!(
+        copilot_matcher(&["Write".to_string(), "*".to_string()]),
+        None
+    );
 }
 
 #[test]

@@ -48,7 +48,9 @@ impl RepoLint for PerFile {
 #[test]
 fn one_item_changing_rejudges_that_item_alone() {
     let dir = Dir::new("each");
-    dir.write("a.txt", "1").write("b.txt", "1").write("c.txt", "1");
+    dir.write("a.txt", "1")
+        .write("b.txt", "1")
+        .write("c.txt", "1");
     let cache = Mem::default();
     let items = Arc::new(AtomicUsize::new(0));
     let pack = pack_of(PerFile {
@@ -60,12 +62,20 @@ fn one_item_changing_rejudges_that_item_alone() {
     assert_eq!(items.load(Ordering::SeqCst), 3);
 
     let _ = run_repo(&dir, &cache, &pack, None);
-    assert_eq!(items.load(Ordering::SeqCst), 3, "nothing moved, so the unit replays whole");
+    assert_eq!(
+        items.load(Ordering::SeqCst),
+        3,
+        "nothing moved, so the unit replays whole"
+    );
 
     dir.write("b.txt", "2");
     let after = run_repo(&dir, &cache, &pack, None);
     assert_eq!(messages(&after.found), ["a.txt=1", "b.txt=2", "c.txt=1"]);
-    assert_eq!(items.load(Ordering::SeqCst), 4, "only `b.txt` was judged again");
+    assert_eq!(
+        items.load(Ordering::SeqCst),
+        4,
+        "only `b.txt` was judged again"
+    );
 }
 
 /// A repo lint splitting itself twice over the same names, each call judging them its own way.
@@ -88,16 +98,22 @@ impl Lint for Twice {
 impl RepoLint for Twice {
     fn check_repo(&self, ctx: &RepoContext) -> Vec<LintError> {
         let names = ["a.txt", "b.txt"];
-        let finding = |how: &str, f: &str, text: &str| LintError::error("workspace".into(), 1, "twice", format!("{how} {f}={text}"));
+        let finding = |how: &str, f: &str, text: &str| {
+            LintError::error("workspace".into(), 1, "twice", format!("{how} {f}={text}"))
+        };
         let mut out: Vec<LintError> = ctx
             .view()
-            .each(&names, |v, f| vec![finding("first", f, v.text(f).unwrap_or("absent"))])
+            .each(&names, |v, f| {
+                vec![finding("first", f, v.text(f).unwrap_or("absent"))]
+            })
             .into_iter()
             .flatten()
             .collect();
         out.extend(
             ctx.view()
-                .each(&names, |v, f| vec![finding("second", f, &v.text(f).unwrap_or("absent").to_uppercase())])
+                .each(&names, |v, f| {
+                    vec![finding("second", f, &v.text(f).unwrap_or("absent").to_uppercase())]
+                })
                 .into_iter()
                 .flatten(),
         );
@@ -112,9 +128,20 @@ fn two_calls_over_the_same_names_keep_their_items_apart() {
     let cache = Mem::default();
     let pack = pack_of(Twice);
     let want = ["first a.txt=x", "first b.txt=y", "second a.txt=X", "second b.txt=Y"];
-    assert_eq!(messages(&run_repo(&dir, &cache, &pack, None).found), want, "cold");
-    dir.write("c.txt", "an unread file, so the unit is asked again and its items are looked up");
-    assert_eq!(messages(&run_repo(&dir, &cache, &pack, None).found), want, "warm");
+    assert_eq!(
+        messages(&run_repo(&dir, &cache, &pack, None).found),
+        want,
+        "cold"
+    );
+    dir.write(
+        "c.txt",
+        "an unread file, so the unit is asked again and its items are looked up",
+    );
+    assert_eq!(
+        messages(&run_repo(&dir, &cache, &pack, None).found),
+        want,
+        "warm"
+    );
 }
 
 /// A lint asking the view it splits rather than the item's own, while its items are judged.
@@ -159,7 +186,10 @@ impl RepoLint for Stray {
 #[test]
 fn a_question_to_the_outer_view_saves_no_item() {
     let dir = Dir::new("each-stray");
-    dir.write("a.txt", "1").write("b.txt", "1").write("c.txt", "1").write("side.txt", "s");
+    dir.write("a.txt", "1")
+        .write("b.txt", "1")
+        .write("c.txt", "1")
+        .write("side.txt", "s");
     let cache = Mem::default();
     let items = Arc::new(AtomicUsize::new(0));
     let pack = pack_of(Stray {
@@ -169,11 +199,23 @@ fn a_question_to_the_outer_view_saves_no_item() {
     assert_eq!(items.load(Ordering::SeqCst), 3);
     dir.write("b.txt", "2");
     let after = run_repo(&dir, &cache, &pack, None);
-    assert_eq!(messages(&after.found), ["a.txt=1+s", "b.txt=2+s", "c.txt=1+s"]);
-    assert_eq!(items.load(Ordering::SeqCst), 6, "no item was saved, so all three are judged again");
+    assert_eq!(messages(&after.found), [
+        "a.txt=1+s",
+        "b.txt=2+s",
+        "c.txt=1+s"
+    ]);
+    assert_eq!(
+        items.load(Ordering::SeqCst),
+        6,
+        "no item was saved, so all three are judged again"
+    );
     dir.write("side.txt", "t");
     let moved = run_repo(&dir, &cache, &pack, None);
-    assert_eq!(messages(&moved.found), ["a.txt=1+t", "b.txt=2+t", "c.txt=1+t"], "the outer read is still in the unit's trace");
+    assert_eq!(
+        messages(&moved.found),
+        ["a.txt=1+t", "b.txt=2+t", "c.txt=1+t"],
+        "the outer read is still in the unit's trace"
+    );
 }
 
 /// A crate lint splitting each of its crates into slow items, every unit doing so at once.
@@ -194,7 +236,9 @@ impl Lint for Nested {
 
 impl crate::CrateLint for Nested {
     fn check(&self, ctx: &crate::LintContext) -> Vec<LintError> {
-        let items: Vec<String> = (0 .. 8).map(|i| format!("{}-{i}", ctx.crate_name)).collect();
+        let items: Vec<String> = (0 .. 8)
+            .map(|i| format!("{}-{i}", ctx.crate_name))
+            .collect();
         ctx.view()
             .each(&items, |_, item| {
                 let now = self.working.fetch_add(1, Ordering::SeqCst) + 1;
@@ -214,7 +258,10 @@ impl crate::CrateLint for Nested {
 #[test]
 fn items_split_inside_running_units_share_the_runs_threads() {
     let names = ["a", "b", "c", "d", "e", "f"];
-    let crates: Vec<(&str, &[(&str, &str)])> = names.iter().map(|n| (*n, &[("src/lib.rs", "pub fn f() {}\n")][..])).collect();
+    let crates: Vec<(&str, &[(&str, &str)])> = names
+        .iter()
+        .map(|n| (*n, &[("src/lib.rs", "pub fn f() {}\n")][..]))
+        .collect();
     let w = Workspace::new("each-nested", &crates);
     let working = Arc::new(AtomicUsize::new(0));
     let most = Arc::new(AtomicUsize::new(0));
@@ -227,11 +274,21 @@ fn items_split_inside_running_units_share_the_runs_threads() {
     };
     let reading = Reading::new(&w.dir.0).with_threads(4);
     let found = w.run_with(&reading, None, None, Some(&pack));
-    let nested: Vec<String> = found.iter().filter(|e| e.lint_name == "nested").map(|e| e.message.clone()).collect();
-    let want: Vec<String> = names.iter().flat_map(|n| (0 .. 8).map(move |i| format!("{n}-{i}"))).collect();
+    let nested: Vec<String> = found
+        .iter()
+        .filter(|e| e.lint_name == "nested")
+        .map(|e| e.message.clone())
+        .collect();
+    let want: Vec<String> = names
+        .iter()
+        .flat_map(|n| (0 .. 8).map(move |i| format!("{n}-{i}")))
+        .collect();
     assert_eq!(nested, want);
     let most = most.load(Ordering::SeqCst);
-    assert!(most <= 4, "{most} items were judged at once on a run of four threads");
+    assert!(
+        most <= 4,
+        "{most} items were judged at once on a run of four threads"
+    );
     assert!(most >= 2, "the control: the run used its threads ({most})");
 }
 
@@ -239,10 +296,24 @@ fn items_split_inside_running_units_share_the_runs_threads() {
 fn first_and_second(v: &View<'_>) -> String {
     let mut out = Vec::new();
     if v.text("flag") == Some("yes") {
-        out.extend(v.each(&["a"], |iv, f| one(format!("first:{}", iv.text(format!("{f}.txt")).unwrap_or("-")))));
+        out.extend(v.each(&["a"], |iv, f| {
+            one(format!(
+                "first:{}",
+                iv.text(format!("{f}.txt")).unwrap_or("-")
+            ))
+        }));
     }
-    out.extend(v.each(&["a"], |iv, f| one(format!("second:{}", iv.text(format!("{f}.txt")).unwrap_or("-")))));
-    out.into_iter().flatten().map(|e| e.message).collect::<Vec<_>>().join(",")
+    out.extend(v.each(&["a"], |iv, f| {
+        one(format!(
+            "second:{}",
+            iv.text(format!("{f}.txt")).unwrap_or("-")
+        ))
+    }));
+    out.into_iter()
+        .flatten()
+        .map(|e| e.message)
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 fn one(message: String) -> Vec<LintError> {
@@ -259,10 +330,16 @@ fn a_skipped_call_does_not_hand_its_items_to_the_next() {
     let cache = Mem::default();
     let (probe, _) = Probe::new(first_and_second);
     let pack = pack_of(probe);
-    assert_eq!(messages(&run_repo(&dir, &cache, &pack, None).found), ["first:x,second:x"]);
+    assert_eq!(messages(&run_repo(&dir, &cache, &pack, None).found), [
+        "first:x,second:x"
+    ]);
     dir.write("flag", "no");
     let fresh = messages(&run_repo(&dir, &Mem::default(), &pack, None).found);
-    assert_eq!(fresh, ["second:x"], "the control: what a run with nothing saved finds");
+    assert_eq!(
+        fresh,
+        ["second:x"],
+        "the control: what a run with nothing saved finds"
+    );
     assert_eq!(messages(&run_repo(&dir, &cache, &pack, None).found), fresh);
 }
 
@@ -275,7 +352,10 @@ fn an_each_inside_an_item_keeps_the_outer_question_marked() {
             .each(&["a"], |iv, f| {
                 let side = outer.text("side.txt").unwrap_or("-").to_string();
                 let _ = outer.each(&["z"], |_, _| Vec::new());
-                one(format!("{f}:{}+{side}", iv.text(format!("{f}.txt")).unwrap_or("-")))
+                one(format!(
+                    "{f}:{}+{side}",
+                    iv.text(format!("{f}.txt")).unwrap_or("-")
+                ))
             })
             .into_iter()
             .flatten()
@@ -288,9 +368,13 @@ fn an_each_inside_an_item_keeps_the_outer_question_marked() {
     let cache = Mem::default();
     let (probe, _) = Probe::new(ask);
     let pack = pack_of(probe);
-    assert_eq!(messages(&run_repo(&dir, &cache, &pack, None).found), ["a:x+s"]);
+    assert_eq!(messages(&run_repo(&dir, &cache, &pack, None).found), [
+        "a:x+s"
+    ]);
     dir.write("side.txt", "t");
-    assert_eq!(messages(&run_repo(&dir, &cache, &pack, None).found), ["a:x+t"]);
+    assert_eq!(messages(&run_repo(&dir, &cache, &pack, None).found), [
+        "a:x+t"
+    ]);
 }
 
 /// Whether `T` is an [`Item`], answered without needing it to be one: the inherent method is
@@ -316,25 +400,31 @@ impl<T: Item + ?Sized> IsItem<T> {
 #[test]
 fn a_pair_is_not_an_item() {
     assert!(!IsItem::<(&str, usize)>(std::marker::PhantomData).holds());
-    assert!(IsItem::<&str>(std::marker::PhantomData).holds(), "the control");
+    assert!(
+        IsItem::<&str>(std::marker::PhantomData).holds(),
+        "the control"
+    );
 }
 
 /// Two paths that are not text and differ only where they are not: what `bad_paths` names.
 #[cfg(unix)]
 fn bad_paths() -> [PathBuf; 2] {
     use std::os::unix::ffi::OsStrExt;
-    [b"n\xfe".as_slice(), b"n\xff".as_slice()].map(|b| PathBuf::from(std::ffi::OsStr::from_bytes(b)))
+    [b"n\xfe".as_slice(), b"n\xff".as_slice()]
+        .map(|b| PathBuf::from(std::ffi::OsStr::from_bytes(b)))
 }
 
 /// Each item reads the file its path names.
 #[cfg(unix)]
 fn read_bad_paths(v: &View<'_>) -> String {
-    v.each(&bad_paths(), |iv, p| one(iv.text(p).unwrap_or("-").to_string()))
-        .into_iter()
-        .flatten()
-        .map(|e| e.message)
-        .collect::<Vec<_>>()
-        .join(",")
+    v.each(&bad_paths(), |iv, p| {
+        one(iv.text(p).unwrap_or("-").to_string())
+    })
+    .into_iter()
+    .flatten()
+    .map(|e| e.message)
+    .collect::<Vec<_>>()
+    .join(",")
 }
 
 /// Two paths that are not text are two items, though both read the same when made into text.
@@ -351,10 +441,20 @@ fn paths_that_are_not_text_keep_their_items_apart() {
     let cache = Mem::default();
     let (probe, _) = Probe::new(read_bad_paths);
     let pack = pack_of(probe);
-    assert_eq!(messages(&run_repo(&dir, &cache, &pack, None).found), ["one,two"]);
-    assert_eq!(messages(&run_repo(&dir, &cache, &pack, None).found), ["one,two"], "each item replays its own");
+    assert_eq!(messages(&run_repo(&dir, &cache, &pack, None).found), [
+        "one,two"
+    ]);
+    assert_eq!(
+        messages(&run_repo(&dir, &cache, &pack, None).found),
+        ["one,two"],
+        "each item replays its own"
+    );
     std::fs::write(dir.0.join(&a), "three").unwrap();
-    assert_eq!(messages(&run_repo(&dir, &cache, &pack, None).found), ["three,two"], "a change to one is seen");
+    assert_eq!(
+        messages(&run_repo(&dir, &cache, &pack, None).found),
+        ["three,two"],
+        "a change to one is seen"
+    );
 }
 
 /// A walk hands back the paths of files whose names are not text as they are on disk, so what is
@@ -369,12 +469,22 @@ fn a_walk_reads_a_file_whose_name_is_not_text() {
     let cache = Mem::default();
     let (probe, _) = Probe::new(|v| {
         let files = v.walk("d", |_, _| false);
-        files.iter().map(|f| v.text(f).unwrap_or("-").to_string()).collect::<Vec<_>>().join(",")
+        files
+            .iter()
+            .map(|f| v.text(f).unwrap_or("-").to_string())
+            .collect::<Vec<_>>()
+            .join(",")
     });
     let pack = pack_of(probe);
-    assert_eq!(messages(&run_repo(&dir, &cache, &pack, None).found), ["one"]);
+    assert_eq!(messages(&run_repo(&dir, &cache, &pack, None).found), [
+        "one"
+    ]);
     std::fs::write(dir.0.join("d").join(&a), "two").unwrap();
-    assert_eq!(messages(&run_repo(&dir, &cache, &pack, None).found), ["two"], "the change is seen");
+    assert_eq!(
+        messages(&run_repo(&dir, &cache, &pack, None).found),
+        ["two"],
+        "the change is seen"
+    );
 }
 
 /// A glob matches a file whose name is not text by the name as it reads.

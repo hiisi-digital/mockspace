@@ -162,7 +162,10 @@ pub(super) fn run(config: &mut BenchConfig, inputs: &Inputs<'_>, failures: &mut 
     let declaring = match measures::declarations(config) {
         Ok(d) => d,
         Err(reason) => {
-            eprintln!("  REFUSED: `{}` n={}: {reason}", config.bench_name, config.n);
+            eprintln!(
+                "  REFUSED: `{}` n={}: {reason}",
+                config.bench_name, config.n
+            );
             failures.refused = true;
             return Step::Skip;
         },
@@ -174,7 +177,10 @@ pub(super) fn run(config: &mut BenchConfig, inputs: &Inputs<'_>, failures: &mut 
     let seeds = match measures::seed_range(config, results_root, &cell, &crate::env::run_commit()) {
         Ok(s) => s,
         Err(reason) => {
-            eprintln!("  REFUSED: `{}` n={}: {reason}", config.bench_name, config.n);
+            eprintln!(
+                "  REFUSED: `{}` n={}: {reason}",
+                config.bench_name, config.n
+            );
             failures.refused = true;
             return Step::Skip;
         },
@@ -281,7 +287,11 @@ pub(super) fn run(config: &mut BenchConfig, inputs: &Inputs<'_>, failures: &mut 
             }
         }
     }
-    if !config.timed && cell_measures.as_ref().is_none_or(measures::nothing_measured) {
+    if !config.timed
+        && cell_measures
+            .as_ref()
+            .is_none_or(measures::nothing_measured)
+    {
         eprintln!(
             "  SKIPPED: no arm of `{}` n={} reported a measure; nothing to record",
             config.bench_name, config.n

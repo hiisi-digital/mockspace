@@ -8,14 +8,25 @@
 mod ambient;
 mod refs_e2e;
 
-use refs_e2e::{Held, World, fixture, held_on_remote, instance_matches};
-
 use refs_e2e::fixture::NOTES;
+use refs_e2e::{Held, World, fixture, held_on_remote, instance_matches};
 const ALL: [Held; 4] = [
-    Held { ns: "research", path: "research" },
-    Held { ns: "benches", path: "benches" },
-    Held { ns: "rounds", path: "design_rounds" },
-    Held { ns: "templates", path: "crates" },
+    Held {
+        ns:   "research",
+        path: "research",
+    },
+    Held {
+        ns:   "benches",
+        path: "benches",
+    },
+    Held {
+        ns:   "rounds",
+        path: "design_rounds",
+    },
+    Held {
+        ns:   "templates",
+        path: "crates",
+    },
 ];
 
 /// Checks out `branch` and says so when git refused or HEAD did not move there: a test of what
@@ -23,7 +34,11 @@ const ALL: [Held; 4] = [
 fn switch(c: &refs_e2e::Clone, branch: &str) {
     let o = c.git_out(&["checkout", "-q", branch]);
     assert!(o.ok, "checkout of {branch} was refused: {}", o.all());
-    assert_eq!(c.git(&["rev-parse", "--abbrev-ref", "HEAD"]).trim(), branch, "HEAD is not on {branch}");
+    assert_eq!(
+        c.git(&["rev-parse", "--abbrev-ref", "HEAD"]).trim(),
+        branch,
+        "HEAD is not on {branch}"
+    );
 }
 
 /// Leaves for `branch` where git may refuse to protect an edit: either the checkout happened and HEAD is on
@@ -32,10 +47,23 @@ fn try_switch(c: &refs_e2e::Clone, branch: &str) -> bool {
     let at = c.git(&["rev-parse", "HEAD"]);
     let o = c.git_out(&["checkout", "-q", branch]);
     if o.ok {
-        assert_eq!(c.git(&["rev-parse", "--abbrev-ref", "HEAD"]).trim(), branch, "HEAD is not on {branch}");
+        assert_eq!(
+            c.git(&["rev-parse", "--abbrev-ref", "HEAD"]).trim(),
+            branch,
+            "HEAD is not on {branch}"
+        );
     } else {
-        assert_eq!(c.git(&["rev-parse", "HEAD"]), at, "a refused checkout moved HEAD: {}", o.all());
-        assert!(o.all().contains("overwritten"), "refused for another reason: {}", o.all());
+        assert_eq!(
+            c.git(&["rev-parse", "HEAD"]),
+            at,
+            "a refused checkout moved HEAD: {}",
+            o.all()
+        );
+        assert!(
+            o.all().contains("overwritten"),
+            "refused for another reason: {}",
+            o.all()
+        );
     }
     o.ok
 }
@@ -58,11 +86,22 @@ fn a_checkout_of_a_commit_from_before_the_migration_keeps_an_uncommitted_edit() 
     let a = migrated_with_an_old_branch(&w);
     a.write(NOTES, b"edited after the migration\n");
     switch(&a, "old");
-    assert_eq!(a.read(NOTES), b"edited after the migration\n", "on the old branch");
+    assert_eq!(
+        a.read(NOTES),
+        b"edited after the migration\n",
+        "on the old branch"
+    );
     // leaving it again takes every file of the instance the old branch tracks, the edit among them,
     // and the copy the `post-checkout` hook took on the way there brings the edit back
     try_switch(&a, "dev");
-    refs_e2e::daily::edit_back_after_forced_way_back(&a, "research", "20261001_alpha/NOTES.md", NOTES, b"edited after the migration\n", "back on dev");
+    refs_e2e::daily::edit_back_after_forced_way_back(
+        &a,
+        "research",
+        "20261001_alpha/NOTES.md",
+        NOTES,
+        b"edited after the migration\n",
+        "back on dev",
+    );
 }
 
 // Mutation: as above, for a file the ref changed since the old commit was cut and nobody edited.
@@ -118,7 +157,8 @@ fn verify_names_a_worktree_that_git_could_write_over_and_instantiate_repairs_it(
     let w = World::new();
     let a = migrated_with_an_old_branch(&w);
     a.ok(&["data-refs", "verify"]);
-    let file = a.git(&["rev-parse", "--path-format=absolute", "--git-path", "info/sparse-checkout"]);
+    let file =
+        a.git(&["rev-parse", "--path-format=absolute", "--git-path", "info/sparse-checkout"]);
     std::fs::write(file.trim(), "/*\n").unwrap();
     let o = a.fails(&["data-refs", "verify"]);
     assert!(o.all().contains("instantiate"), "{}", o.all());
@@ -133,16 +173,23 @@ fn verify_names_a_worktree_that_git_could_write_over_and_instantiate_repairs_it(
 // ignored file. This pins that window, so the day git closes it this test fails and says so.
 #[test]
 fn naming_the_path_overwrites_a_dirty_instance_file_and_that_is_the_window_git_leaves_open() {
-    for overwrite in [
-        &["checkout", "-q", "old", "--", NOTES][..],
-        &["restore", "-q", "--source=old", "--", NOTES],
-    ] {
+    for overwrite in [&["checkout", "-q", "old", "--", NOTES][..], &[
+        "restore",
+        "-q",
+        "--source=old",
+        "--",
+        NOTES,
+    ]] {
         let w = World::new();
         let a = migrated_with_an_old_branch(&w);
         a.write(NOTES, b"edited, not committed\n");
         let o = a.git_out(overwrite);
         assert!(o.ok, "{overwrite:?}: {}", o.all());
-        assert_ne!(a.read(NOTES), b"edited, not committed\n", "{overwrite:?} no longer overwrites; remove this test");
+        assert_ne!(
+            a.read(NOTES),
+            b"edited, not committed\n",
+            "{overwrite:?} no longer overwrites; remove this test"
+        );
     }
 }
 
@@ -156,7 +203,11 @@ fn a_forced_checkout_and_a_hard_reset_keep_the_edit_too() {
         let o = a.git_out(overwrite);
         assert!(o.ok, "{overwrite:?} was refused: {}", o.all());
         let old = a.git(&["rev-parse", "old"]);
-        assert_eq!(a.git(&["rev-parse", "HEAD"]), old, "{overwrite:?} did not move HEAD to the old commit");
+        assert_eq!(
+            a.git(&["rev-parse", "HEAD"]),
+            old,
+            "{overwrite:?} did not move HEAD to the old commit"
+        );
         assert_eq!(a.read(NOTES), b"edited, not committed\n", "{overwrite:?}");
     }
 }

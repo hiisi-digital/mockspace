@@ -19,21 +19,21 @@ use crate::analysis::{Stats, bootstrap_ci_median, compare};
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct Entry {
     /// How many values, one a seed.
-    pub seeds:  usize,
+    pub seeds:   usize,
     /// The median.
-    pub median: f64,
+    pub median:  f64,
     /// The lower bound of the median's 95% interval.
-    pub lo:     f64,
+    pub lo:      f64,
     /// The upper bound of the median's 95% interval.
-    pub hi:     f64,
+    pub hi:      f64,
     /// The mean.
-    pub mean:   f64,
+    pub mean:    f64,
     /// The least value.
-    pub min:    f64,
+    pub min:     f64,
     /// The greatest value.
-    pub max:    f64,
+    pub max:     f64,
     /// The mean of the lowest fifth of the values.
-    pub low_20: f64,
+    pub low_20:  f64,
     /// The mean of the highest fifth of the values.
     pub high_20: f64,
 }
@@ -102,7 +102,9 @@ pub struct Analysis {
 fn by_arm(rows: &[Row]) -> BTreeMap<(String, String), BTreeMap<u64, f64>> {
     let mut out: BTreeMap<(String, String), BTreeMap<u64, f64>> = BTreeMap::new();
     for r in rows {
-        out.entry((r.arm.clone(), r.measure.clone())).or_default().insert(r.index, r.value);
+        out.entry((r.arm.clone(), r.measure.clone()))
+            .or_default()
+            .insert(r.index, r.value);
     }
     out
 }
@@ -124,7 +126,9 @@ impl Analysis {
         for ((arm, measure), values) in &series {
             let v: Vec<f64> = values.values().copied().collect();
             if let Some(e) = Entry::of(&v, seed) {
-                arms.entry(arm.clone()).or_default().insert(measure.clone(), e);
+                arms.entry(arm.clone())
+                    .or_default()
+                    .insert(measure.clone(), e);
             }
         }
         let base = baseline
@@ -152,7 +156,12 @@ impl Analysis {
                     let d: Vec<f64> = a.iter().zip(&b).map(|(x, y)| x - y).collect();
                     (crate::analysis::median(&d), None, None, false)
                 } else {
-                    (c.median_diff_ns, Some(c.ci_lo_ns), Some(c.ci_hi_ns), c.significant)
+                    (
+                        c.median_diff_ns,
+                        Some(c.ci_lo_ns),
+                        Some(c.ci_hi_ns),
+                        c.significant,
+                    )
                 };
                 let ranked = match better(measure) {
                     Better::Lower => Some(median_diff < 0.0),

@@ -23,7 +23,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use mockspace_bench_layout::{self as layout, Cell, MEASURE_SUMMARY_FILE, MEASURES_FILE, META_FILE};
+use mockspace_bench_layout::{
+    self as layout,
+    Cell,
+    MEASURE_SUMMARY_FILE,
+    MEASURES_FILE,
+    META_FILE,
+};
 
 use super::{Catalogue, Decl, Depends, Entry, Row, Seeds, parse_csv, parse_summary};
 
@@ -95,10 +101,18 @@ fn accepted(dir: &Path) -> Result<Option<Accepted>, String> {
         .and_then(|c| c.as_str())
         .ok_or_else(|| field("git_commit"))?
         .to_string();
-    let catalogue: Catalogue = serde_json::from_value(m.get("catalogue").ok_or_else(|| field("measures.catalogue"))?.clone())
-        .map_err(|e| named(&meta_path, &e))?;
-    let seeds: Seeds = serde_json::from_value(m.get("seeds").ok_or_else(|| field("measures.seeds"))?.clone())
-        .map_err(|e| named(&meta_path, &e))?;
+    let catalogue: Catalogue = serde_json::from_value(
+        m.get("catalogue")
+            .ok_or_else(|| field("measures.catalogue"))?
+            .clone(),
+    )
+    .map_err(|e| named(&meta_path, &e))?;
+    let seeds: Seeds = serde_json::from_value(
+        m.get("seeds")
+            .ok_or_else(|| field("measures.seeds"))?
+            .clone(),
+    )
+    .map_err(|e| named(&meta_path, &e))?;
 
     let values_path = dir.join(MEASURES_FILE);
     let values = std::fs::read_to_string(&values_path).map_err(|e| named(&values_path, &e))?;
@@ -144,7 +158,12 @@ pub fn measured_indices(
 /// of each pool, oldest first, then arm and measure. A run with a measure
 /// summary whose record, summary or values do not read is the error, naming
 /// the file.
-pub fn pool(results_root: &Path, bench: &str, cell: &Cell, machine: &str) -> Result<Vec<Pooled>, String> {
+pub fn pool(
+    results_root: &Path,
+    bench: &str,
+    cell: &Cell,
+    machine: &str,
+) -> Result<Vec<Pooled>, String> {
     let mut groups: BTreeMap<(String, String, String), Pooled> = BTreeMap::new();
     let mut seen: BTreeMap<(String, String, String), BTreeMap<u64, f64>> = BTreeMap::new();
     // Oldest run first across every machine class, a run id opening with its
@@ -164,15 +183,17 @@ pub fn pool(results_root: &Path, bench: &str, cell: &Cell, machine: &str) -> Res
                 continue;
             }
             let key = (a.commit.clone(), row.arm.clone(), row.measure.clone());
-            let p = groups.entry(key.clone()).or_insert_with(|| Pooled {
-                commit:    a.commit.clone(),
-                variant:   row.arm.clone(),
-                decl:      decl.clone(),
-                values:    Vec::new(),
-                runs:      0,
-                machines:  BTreeSet::new(),
-                conflicts: 0,
-                newest:    String::new(),
+            let p = groups.entry(key.clone()).or_insert_with(|| {
+                Pooled {
+                    commit:    a.commit.clone(),
+                    variant:   row.arm.clone(),
+                    decl:      decl.clone(),
+                    values:    Vec::new(),
+                    runs:      0,
+                    machines:  BTreeSet::new(),
+                    conflicts: 0,
+                    newest:    String::new(),
+                }
             });
             match decl.depends {
                 Depends::Seed => {
@@ -198,6 +219,8 @@ pub fn pool(results_root: &Path, bench: &str, cell: &Cell, machine: &str) -> Res
         }
     }
     let mut out: Vec<Pooled> = groups.into_values().collect();
-    out.sort_by(|a, b| (&a.newest, &a.variant, &a.decl.name).cmp(&(&b.newest, &b.variant, &b.decl.name)));
+    out.sort_by(|a, b| {
+        (&a.newest, &a.variant, &a.decl.name).cmp(&(&b.newest, &b.variant, &b.decl.name))
+    });
     Ok(out)
 }

@@ -27,7 +27,12 @@ enum Refusal {
     TheirMonitor,
 }
 
-const REFUSALS: [Refusal; 4] = [Refusal::TheirHook, Refusal::PatternsNotText, Refusal::NoCache, Refusal::TheirMonitor];
+const REFUSALS: [Refusal; 4] = [
+    Refusal::TheirHook,
+    Refusal::PatternsNotText,
+    Refusal::NoCache,
+    Refusal::TheirMonitor,
+];
 
 impl Refusal {
     fn meet(self, c: &Clone) {
@@ -35,12 +40,22 @@ impl Refusal {
         match self {
             // one hook of their own is chained; a second, where the chained one would go, is not
             Refusal::TheirHook => {
-                exec::write_executable(&common.join("hooks/reference-transaction"), "#!/bin/sh\n# their own\nexit 0\n");
-                exec::write_executable(&common.join("hooks/reference-transaction.chained"), "#!/bin/sh\n# their other\nexit 0\n");
+                exec::write_executable(
+                    &common.join("hooks/reference-transaction"),
+                    "#!/bin/sh\n# their own\nexit 0\n",
+                );
+                exec::write_executable(
+                    &common.join("hooks/reference-transaction.chained"),
+                    "#!/bin/sh\n# their other\nexit 0\n",
+                );
             },
             Refusal::PatternsNotText => {
                 std::fs::create_dir_all(common.join("info")).unwrap();
-                std::fs::write(common.join("info/sparse-checkout"), b"/*\n\xff\xfe not text\n").unwrap();
+                std::fs::write(
+                    common.join("info/sparse-checkout"),
+                    b"/*\n\xff\xfe not text\n",
+                )
+                .unwrap();
             },
             Refusal::NoCache => {
                 let _ = std::fs::remove_dir_all(c.w.kept_dir());
@@ -66,27 +81,37 @@ impl Refusal {
 }
 
 fn common(c: &Clone) -> PathBuf {
-    PathBuf::from(c.git(&["rev-parse", "--path-format=absolute", "--git-common-dir"]).trim())
+    PathBuf::from(
+        c.git(&["rev-parse", "--path-format=absolute", "--git-common-dir"])
+            .trim(),
+    )
 }
 
 /// The world's `PATH` with every directory holding a `git-shook` left out.
 fn path_without_shook(c: &Clone) -> String {
-    let rest: Vec<String> =
-        std::env::var("PATH").unwrap().split(':').filter(|d| !Path::new(d).join("git-shook").exists()).map(str::to_owned).collect();
+    let rest: Vec<String> = std::env::var("PATH")
+        .unwrap()
+        .split(':')
+        .filter(|d| !Path::new(d).join("git-shook").exists())
+        .map(str::to_owned)
+        .collect();
     format!("{}:{}", c.w.base().join("shims").display(), rest.join(":"))
 }
 
 fn run(c: &Clone, args: &[&str]) -> Out {
-    let o = c
-        .w
-        .command(refs_e2e::world::BIN, &c.root)
-        .env("PATH", path_without_shook(c))
-        .arg("--dir")
-        .arg(c.mock())
-        .args(args)
-        .output()
-        .unwrap();
-    Out { ok: o.status.success(), stdout: String::from_utf8_lossy(&o.stdout).into_owned(), stderr: String::from_utf8_lossy(&o.stderr).into_owned() }
+    let o =
+        c.w.command(refs_e2e::world::BIN, &c.root)
+            .env("PATH", path_without_shook(c))
+            .arg("--dir")
+            .arg(c.mock())
+            .args(args)
+            .output()
+            .unwrap();
+    Out {
+        ok:     o.status.success(),
+        stdout: String::from_utf8_lossy(&o.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&o.stderr).into_owned(),
+    }
 }
 
 /// Everything a refusal must leave as it was: the work tree, the references here and on the remote,
@@ -108,12 +133,19 @@ fn held(c: &Clone) -> Held {
     let mut files = whole::Disk::new();
     for dir in ["hooks", "info", "shook"] {
         if common.join(dir).exists() {
-            files.extend(whole::disk(&common.join(dir)).into_iter().map(|(p, e)| ([dir.as_bytes(), b"/", &p].concat(), e)));
+            files.extend(
+                whole::disk(&common.join(dir))
+                    .into_iter()
+                    .map(|(p, e)| ([dir.as_bytes(), b"/", &p].concat(), e)),
+            );
         }
     }
     for f in ["config", "mock-data-refs.json", "mock-data-refs.dirs", "mock-data-refs.tracked"] {
         if let Ok(bytes) = std::fs::read(common.join(f)) {
-            files.insert(f.as_bytes().to_vec(), whole::Entry::File { exec: false, bytes });
+            files.insert(f.as_bytes().to_vec(), whole::Entry::File {
+                exec: false,
+                bytes,
+            });
         }
     }
     Held {
@@ -121,7 +153,12 @@ fn held(c: &Clone) -> Held {
         local: w.local,
         remote: w.remote,
         head: w.git.head,
-        index: w.git.index.iter().map(|(k, v)| format!("{k:?} {v:?}")).collect(),
+        index: w
+            .git
+            .index
+            .iter()
+            .map(|(k, v)| format!("{k:?} {v:?}"))
+            .collect(),
         config: w.git.config,
         files,
     }
@@ -139,11 +176,28 @@ fn a_migration_refused_on_the_setup_changes_nothing() {
         let _ = run(&c, &["status"]);
         refusal.meet(&c);
         let before = held(&c);
-        let o = run(&c, &fixture::migrate_args("research", "research", &[]).iter().map(String::as_str).collect::<Vec<_>>());
-        assert!(!o.ok && o.all().contains(refusal.says()), "{refusal:?}: refused, naming it: {}", o.all());
-        assert!(o.all().contains("nothing was changed"), "{refusal:?}: {}", o.all());
+        let o = run(
+            &c,
+            &fixture::migrate_args("research", "research", &[])
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+        );
+        assert!(
+            !o.ok && o.all().contains(refusal.says()),
+            "{refusal:?}: refused, naming it: {}",
+            o.all()
+        );
+        assert!(
+            o.all().contains("nothing was changed"),
+            "{refusal:?}: {}",
+            o.all()
+        );
         let after = held(&c);
-        assert_eq!(after, before, "{refusal:?}: the refused migration changed nothing");
+        assert_eq!(
+            after, before,
+            "{refusal:?}: the refused migration changed nothing"
+        );
     }
 }
 
@@ -158,10 +212,21 @@ fn an_instantiate_refused_on_the_setup_changes_nothing() {
         refusal.meet(&c);
         let before = held(&c);
         let o = run(&c, &["data-refs", "instantiate"]);
-        assert!(!o.ok && o.all().contains(refusal.says()), "{refusal:?}: refused, naming it: {}", o.all());
-        assert!(o.all().contains("nothing was changed"), "{refusal:?}: {}", o.all());
+        assert!(
+            !o.ok && o.all().contains(refusal.says()),
+            "{refusal:?}: refused, naming it: {}",
+            o.all()
+        );
+        assert!(
+            o.all().contains("nothing was changed"),
+            "{refusal:?}: {}",
+            o.all()
+        );
         let after = held(&c);
-        assert_eq!(after, before, "{refusal:?}: the refused instantiate changed nothing");
+        assert_eq!(
+            after, before,
+            "{refusal:?}: the refused instantiate changed nothing"
+        );
         if let Refusal::NoCache = refusal {
             std::fs::remove_file(w.kept_dir()).unwrap();
         }

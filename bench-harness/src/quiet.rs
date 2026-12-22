@@ -183,8 +183,12 @@ impl Check {
     #[must_use]
     pub const fn bound(&self) -> Bound {
         match self {
-            Self::CpuPressureMax { .. } => Bound::CpuPressureMax,
-            Self::ProcessesMax { .. } => Bound::ProcessesMax,
+            Self::CpuPressureMax {
+                ..
+            } => Bound::CpuPressureMax,
+            Self::ProcessesMax {
+                ..
+            } => Bound::ProcessesMax,
         }
     }
 
@@ -192,8 +196,14 @@ impl Check {
     #[must_use]
     pub const fn has_value(&self) -> bool {
         match self {
-            Self::CpuPressureMax { value, .. } => value.is_some(),
-            Self::ProcessesMax { value, .. } => value.is_some(),
+            Self::CpuPressureMax {
+                value,
+                ..
+            } => value.is_some(),
+            Self::ProcessesMax {
+                value,
+                ..
+            } => value.is_some(),
         }
     }
 
@@ -288,10 +298,7 @@ impl Execution {
             });
         }
         if let Some(limit) = quiet.processes_max {
-            for (reading, r) in [
-                (Moment::Start, &observed.start),
-                (Moment::End, &observed.end),
-            ] {
+            for (reading, r) in [(Moment::Start, &observed.start), (Moment::End, &observed.end)] {
                 checks.push(Check::ProcessesMax {
                     reading,
                     limit,
@@ -299,7 +306,9 @@ impl Execution {
                 });
             }
         }
-        Self { checks }
+        Self {
+            checks,
+        }
     }
 
     /// One check for each comparison.
@@ -426,7 +435,10 @@ mod tests {
     /// reading spelled otherwise, or a count bound read with the window.
     #[test]
     fn a_check_is_written_as_the_record_has_it_and_a_count_as_a_count() {
-        let e = Execution::of(&quiet(Some(10.0), Some(0)), &observed(Some(3), None, Some(7.5)));
+        let e = Execution::of(
+            &quiet(Some(10.0), Some(0)),
+            &observed(Some(3), None, Some(7.5)),
+        );
         let json = serde_json::to_string(&e).expect("serialises");
         assert_eq!(
             json,
@@ -583,7 +595,10 @@ mod tests {
             let checks: Vec<Check> = serde_json::from_value(v["checks"].clone()).expect(text);
             assert_eq!(Verdict::of(&checks), want, "{text}");
             let stated: Verdict = serde_json::from_value(v["verdict"].clone()).expect(text);
-            assert_eq!(stated, want, "the record states what the checks give: {text}");
+            assert_eq!(
+                stated, want,
+                "the record states what the checks give: {text}"
+            );
         }
     }
 

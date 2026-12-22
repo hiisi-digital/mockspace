@@ -32,7 +32,11 @@ fn edits_on_both_sides_of_the_ref_and_the_branch_meet_through_pull_and_update() 
     assert_eq!(b.read(NOTES), b"a: notes\n");
     assert_eq!(b.read("mock/research/new-by-a.md"), b"a: a new file\n");
     // a commit of a's own on the branch, an edit of the instance left as it is, and `pull --rebase`
-    l.write(&a, "mock/crates/beta/src/lib.rs", b"pub fn beta() { let a = 2; }\n");
+    l.write(
+        &a,
+        "mock/crates/beta/src/lib.rs",
+        b"pub fn beta() { let a = 2; }\n",
+    );
     a.commit_all("feat: a's source");
     l.write(&a, NOTES, b"a: second, not committed\n");
     l.write(&b, "README.md", b"# orchard, by b\n");
@@ -40,7 +44,11 @@ fn edits_on_both_sides_of_the_ref_and_the_branch_meet_through_pull_and_update() 
     b.push();
     a.git(&["pull", "-q", "--rebase", "origin", "dev"]);
     a.push();
-    assert_eq!(a.read(NOTES), b"a: second, not committed\n", "the rebase left the instance as it was");
+    assert_eq!(
+        a.read(NOTES),
+        b"a: second, not committed\n",
+        "the rebase left the instance as it was"
+    );
     a.ok(&["data-refs", "commit", "research"]);
     b.git(&["pull", "-q", "--no-rebase", "--no-edit", "origin", "dev"]);
     b.ok(&["data-refs", "update"]);
@@ -71,11 +79,23 @@ fn one_ref_file_edited_by_two_people_keeps_both_edits_and_is_resolved_by_hand() 
     a.ok(&["data-refs", "commit", "rounds"]);
     let tip = w.remote_tip("refs/heads/mock/rounds");
     let c = b.fails(&["data-refs", "commit", "rounds"]);
-    assert!(c.all().contains("data-refs update"), "the refusal names the way on: {}", c.all());
+    assert!(
+        c.all().contains("data-refs update"),
+        "the refusal names the way on: {}",
+        c.all()
+    );
     let u = b.fails(&["data-refs", "update", "rounds"]);
-    assert!(u.all().contains(rel), "the refusal names the file: {}", u.all());
+    assert!(
+        u.all().contains(rel),
+        "the refusal names the file: {}",
+        u.all()
+    );
     assert_eq!(b.read(ROUND), b"b: the round\n");
-    assert_eq!(w.remote_tip("refs/heads/mock/rounds"), tip, "a refused commit pushed nothing");
+    assert_eq!(
+        w.remote_tip("refs/heads/mock/rounds"),
+        tip,
+        "a refused commit pushed nothing"
+    );
     nothing_lost_or_wrongly_committed(&w, &l, &base, &[&a, &b]);
     // by hand: the edit set aside, the file put back as the base has it (a removal is a change here
     // too, which `update` refuses as well), the tip taken, the text both agree on written and committed
@@ -93,4 +113,3 @@ fn one_ref_file_edited_by_two_people_keeps_both_edits_and_is_resolved_by_hand() 
     assert_eq!(a.read(ROUND), both);
     nothing_lost_or_wrongly_committed(&w, &l, &base, &[&a, &b]);
 }
-

@@ -4,9 +4,8 @@
 mod ambient;
 mod refs_e2e;
 
-use refs_e2e::{fixture, status_of, tip};
-
 use refs_e2e::fixture::NOTES;
+use refs_e2e::{fixture, status_of, tip};
 const SPACES: &str = "mock/research/notes with spaces.md";
 const EMPTY: &str = "mock/research/empty.txt";
 
@@ -26,7 +25,11 @@ fn an_update_brings_in_the_other_clones_change_and_keeps_an_edit_of_another_file
     assert_eq!(a.read(SPACES), b"b's edit\n");
     assert_eq!(a.read("mock/research/new.md"), b"new by b\n");
     assert!(!a.exists(EMPTY), "b's deletion arrives");
-    assert!(status_of(&a, "research").ends_with("changed"), "{}", status_of(&a, "research"));
+    assert!(
+        status_of(&a, "research").ends_with("changed"),
+        "{}",
+        status_of(&a, "research")
+    );
     // and the kept edit is still part of a's next commit, which lands on top of b's
     a.ok(&["data-refs", "commit", "research"]);
     let c = fixture::seat(&w, "c");
@@ -47,9 +50,16 @@ fn a_file_changed_on_both_sides_is_refused_and_nothing_is_written() {
     b.ok(&["data-refs", "commit", "research"]);
     let before = tip(&w, "research");
     let o = a.fails(&["data-refs", "update", "research"]);
-    assert!(o.all().contains("NOTES.md"), "the refusal names the file: {}", o.all());
+    assert!(
+        o.all().contains("NOTES.md"),
+        "the refusal names the file: {}",
+        o.all()
+    );
     assert_eq!(a.read(NOTES), b"a's edit\n");
-    assert!(!a.exists("mock/research/from-b.md"), "nothing is written on a refusal");
+    assert!(
+        !a.exists("mock/research/from-b.md"),
+        "nothing is written on a refusal"
+    );
     assert_eq!(a.read("mock/research/other.md"), b"a's other file\n");
     assert_eq!(tip(&w, "research"), before);
 }
@@ -63,7 +73,11 @@ fn a_file_deleted_here_and_edited_there_is_refused() {
     b.write(NOTES, b"b's edit\n");
     b.ok(&["data-refs", "commit", "research"]);
     let o = a.run(&["data-refs", "update", "research"]);
-    assert!(!o.ok, "a deletion against an edit is a change on both sides: {}", o.all());
+    assert!(
+        !o.ok,
+        "a deletion against an edit is a change on both sides: {}",
+        o.all()
+    );
     assert!(!a.exists(NOTES), "the deletion is not undone silently");
 }
 
@@ -76,7 +90,12 @@ fn a_file_edited_here_and_deleted_there_keeps_the_edit() {
     b.remove(NOTES);
     b.ok(&["data-refs", "commit", "research"]);
     let o = a.run(&["data-refs", "update", "research"]);
-    assert!(a.exists(NOTES) && a.read(NOTES) == b"a's edit\n", "the edit survives, ok={}: {}", o.ok, o.all());
+    assert!(
+        a.exists(NOTES) && a.read(NOTES) == b"a's edit\n",
+        "the edit survives, ok={}: {}",
+        o.ok,
+        o.all()
+    );
 }
 
 #[test]
@@ -99,7 +118,10 @@ fn a_local_deletion_survives_an_update_and_goes_with_the_next_commit() {
     b.write(SPACES, b"b's edit\n");
     b.ok(&["data-refs", "commit", "research"]);
     a.ok(&["data-refs", "update", "research"]);
-    assert!(!a.exists(EMPTY), "the deletion is kept, not restored by the update");
+    assert!(
+        !a.exists(EMPTY),
+        "the deletion is kept, not restored by the update"
+    );
     a.ok(&["data-refs", "commit", "research"]);
     let c = fixture::seat(&w, "c");
     assert!(!c.exists(EMPTY));
@@ -135,8 +157,16 @@ fn a_mode_change_alone_is_seen_committed_and_round_trips_to_a_second_clone() {
     assert_ne!(mode_of(&b, script), 0, "an executable arrives executable");
     set_exec(&a, plain, true);
     set_exec(&a, script, false);
-    assert!(status_of(&a, "research").ends_with("changed"), "{}", status_of(&a, "research"));
-    assert!(status_of(&a, "benches").ends_with("changed"), "{}", status_of(&a, "benches"));
+    assert!(
+        status_of(&a, "research").ends_with("changed"),
+        "{}",
+        status_of(&a, "research")
+    );
+    assert!(
+        status_of(&a, "benches").ends_with("changed"),
+        "{}",
+        status_of(&a, "benches")
+    );
     a.ok(&["data-refs", "commit"]);
     let tree = w.remote_git(&["ls-tree", "refs/heads/mock/research", "crlf.txt"]);
     assert!(tree.starts_with("100755"), "{tree}");
@@ -145,7 +175,11 @@ fn a_mode_change_alone_is_seen_committed_and_round_trips_to_a_second_clone() {
     b.ok(&["data-refs", "update"]);
     assert_ne!(mode_of(&b, plain), 0, "the mode alone arrived");
     assert_eq!(mode_of(&b, script), 0, "and the mode taken away arrived");
-    assert!(status_of(&b, "research").ends_with("clean"), "{}", status_of(&b, "research"));
+    assert!(
+        status_of(&b, "research").ends_with("clean"),
+        "{}",
+        status_of(&b, "research")
+    );
     let c = fixture::seat(&w, "c");
     assert_ne!(mode_of(&c, plain), 0);
 }
@@ -168,7 +202,11 @@ fn build_output_written_into_an_instance_is_neither_changed_nor_committed() {
     let w = fixture::migrated_remote();
     let a = fixture::seat(&w, "a");
     fixture::add_ignored_output(&a);
-    assert!(status_of(&a, "research").ends_with("clean"), "{}", status_of(&a, "research"));
+    assert!(
+        status_of(&a, "research").ends_with("clean"),
+        "{}",
+        status_of(&a, "research")
+    );
     a.write(NOTES, b"an edit\n");
     a.ok(&["data-refs", "commit", "research"]);
     let listing = w.remote_git(&["ls-tree", "-r", "--name-only", "refs/heads/mock/research"]);

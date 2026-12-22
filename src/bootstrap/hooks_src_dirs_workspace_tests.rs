@@ -10,7 +10,14 @@
 
 use super::hooks::{HookLayout, gen_pre_commit};
 use super::hooks_src_dirs_tests::{
-    KASKI, commit_run_on, fixture, git, push_run_on, run_full, scope_call, stage,
+    KASKI,
+    commit_run_on,
+    fixture,
+    git,
+    push_run_on,
+    run_full,
+    scope_call,
+    stage,
 };
 
 /// A consumer's shape on disk: the mock workspace and the console workspace, each
@@ -130,7 +137,10 @@ fn a_crates_own_manifest_is_that_crates_source_not_doc_only() {
         "[package]\nname = \"console-core\"\n[features]\nx = []\n",
     )];
     let (out, args) = commit_run_on(KASKI, KASKI_TREE, &staged);
-    assert_eq!(args, "mock --lint-only --commit --scope console-core", "{out}");
+    assert_eq!(
+        args, "mock --lint-only --commit --scope console-core",
+        "{out}"
+    );
 }
 
 /// The control: a documentation file of the same crate is still doc-only, so the
@@ -139,7 +149,10 @@ fn a_crates_own_manifest_is_that_crates_source_not_doc_only() {
 fn a_crates_documentation_alone_is_still_doc_only() {
     let docs = [("mock/crates/game-sim/DESIGN.md.tmpl", "x\n")];
     let (out, args) = commit_run_on(KASKI, KASKI_TREE, &docs);
-    assert_eq!(args, "mock --lint-only --commit --scope game-sim --doc-only", "{out}");
+    assert_eq!(
+        args, "mock --lint-only --commit --scope game-sim --doc-only",
+        "{out}"
+    );
 }
 
 /// A shared input staged beside a workspace lockfile keeps `--doc-only` off: the
@@ -148,10 +161,7 @@ fn a_crates_documentation_alone_is_still_doc_only() {
 /// the flag back.
 #[test]
 fn a_shared_input_beside_a_workspace_lockfile_is_not_doc_only() {
-    let staged = [
-        ("mock/mockspace.toml", "x = 1\n"),
-        ("mock/Cargo.lock", "# lock 2\n"),
-    ];
+    let staged = [("mock/mockspace.toml", "x = 1\n"), ("mock/Cargo.lock", "# lock 2\n")];
     let (out, args) = commit_run_on(KASKI, KASKI_TREE, &staged);
     assert_eq!(args, "mock --lint-only --commit", "{out}");
     // and the shared input alone, over the same tree, is doc-only
@@ -170,7 +180,11 @@ fn lockfile_scope_over(setup: &dyn Fn(&std::path::Path)) -> String {
     git(root, &["commit", "-q", "-m", "base"]);
     stage(root, &[("mock/Cargo.lock", "# lock 2\n")]);
     let (out, calls) = run_full(
-        &gen_pre_commit("mock", &HookLayout::of(&["crates"]), &root.join("no-user-hook")),
+        &gen_pre_commit(
+            "mock",
+            &HookLayout::of(&["crates"]),
+            &root.join("no-user-hook"),
+        ),
         root,
         "",
     );
@@ -193,7 +207,11 @@ fn put(root: &std::path::Path, rel: &str, body: &str) {
 #[test]
 fn a_lockfile_scopes_to_a_crate_in_a_dot_directory() {
     let scope = lockfile_scope_over(&|root| {
-        put(root, "mock/Cargo.toml", "[workspace]\nmembers = [\"crates/*\"]\n");
+        put(
+            root,
+            "mock/Cargo.toml",
+            "[workspace]\nmembers = [\"crates/*\"]\n",
+        );
         put(root, "mock/Cargo.lock", "# lock 1\n");
         put(root, "mock/crates/real/src/lib.rs", "fn r() {}\n");
         put(root, "mock/crates/.hidden/src/lib.rs", "fn h() {}\n");
@@ -206,7 +224,11 @@ fn a_lockfile_scopes_to_a_crate_in_a_dot_directory() {
 #[test]
 fn a_lockfile_does_not_scope_to_a_symlinked_directory() {
     let scope = lockfile_scope_over(&|root| {
-        put(root, "mock/Cargo.toml", "[workspace]\nmembers = [\"crates/*\"]\n");
+        put(
+            root,
+            "mock/Cargo.toml",
+            "[workspace]\nmembers = [\"crates/*\"]\n",
+        );
         put(root, "mock/Cargo.lock", "# lock 1\n");
         put(root, "mock/crates/real/src/lib.rs", "fn r() {}\n");
         put(root, "mock/elsewhere/src/lib.rs", "fn e() {}\n");

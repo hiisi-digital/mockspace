@@ -50,7 +50,10 @@ pub(crate) fn retire_stale_clone_entries(repo_root: &Path, actions: &mut Vec<Str
     if current == generated_driver_command() || !current.contains("mockspace/merge-generated") {
         return;
     }
-    if target.git_config(&["--unset", &key]).is_some_and(|o| o.status.success()) {
+    if target
+        .git_config(&["--unset", &key])
+        .is_some_and(|o| o.status.success())
+    {
         actions.push(format!(
             "retired the {DRIVER} entry of this clone, which named a path: {current}"
         ));

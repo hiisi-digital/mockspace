@@ -51,7 +51,9 @@ impl Stamp {
 
 /// The seconds since the epoch.
 pub(super) fn now() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
 }
 
 struct Entry {
@@ -76,14 +78,11 @@ impl Stats {
     }
 
     pub(super) fn put(&mut self, path: &str, stamp: Stamp, id: Oid, at: i64) {
-        self.entries.insert(
-            path.to_owned(),
-            Entry {
-                stamp,
-                id,
-                at,
-            },
-        );
+        self.entries.insert(path.to_owned(), Entry {
+            stamp,
+            id,
+            at,
+        });
         self.changed = true;
     }
 
@@ -125,24 +124,28 @@ fn parse(text: &str) -> Stats {
         let f: Vec<&str> = line.splitn(9, '\t').collect();
         let [id, size, ms, mn, cs, cn, ino, at, path] = f[..] else { continue };
         let num = |s: &str| s.parse::<i64>().ok();
-        let (Ok(id), Some(size), Some(ms), Some(mn), Some(cs), Some(cn), Some(ino), Some(at)) =
-            (Oid::parse(id), num(size), num(ms), num(mn), num(cs), num(cn), num(ino), num(at))
-        else {
+        let (Ok(id), Some(size), Some(ms), Some(mn), Some(cs), Some(cn), Some(ino), Some(at)) = (
+            Oid::parse(id),
+            num(size),
+            num(ms),
+            num(mn),
+            num(cs),
+            num(cn),
+            num(ino),
+            num(at),
+        ) else {
             continue;
         };
-        stats.entries.insert(
-            unescape(path),
-            Entry {
-                stamp: Stamp {
-                    size:  size as u64,
-                    mtime: (ms, mn),
-                    ctime: (cs, cn),
-                    ino:   ino as u64,
-                },
-                id,
-                at,
+        stats.entries.insert(unescape(path), Entry {
+            stamp: Stamp {
+                size:  size as u64,
+                mtime: (ms, mn),
+                ctime: (cs, cn),
+                ino:   ino as u64,
             },
-        );
+            id,
+            at,
+        });
     }
     stats
 }
@@ -154,7 +157,11 @@ impl Instance<'_> {
 
     /// The cache as it was left, or an empty one where there is none or it cannot be read.
     pub(super) fn load_stats(&self) -> Stats {
-        self.stats_file().ok().and_then(|f| std::fs::read_to_string(f).ok()).map(|t| parse(&t)).unwrap_or_default()
+        self.stats_file()
+            .ok()
+            .and_then(|f| std::fs::read_to_string(f).ok())
+            .map(|t| parse(&t))
+            .unwrap_or_default()
     }
 
     /// Writes the cache where it changed. A failure is the next run's work, not an error.
@@ -178,11 +185,18 @@ impl Instance<'_> {
                 escape(path)
             ));
         }
-        let staged = file.with_extension(format!("{}.{}.tmp", std::process::id(), STAGED.fetch_add(1, Ordering::Relaxed)));
+        let staged = file.with_extension(format!(
+            "{}.{}.tmp",
+            std::process::id(),
+            STAGED.fetch_add(1, Ordering::Relaxed)
+        ));
         if let Some(parent) = file.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        if std::fs::write(&staged, text).and_then(|()| std::fs::rename(&staged, &file)).is_err() {
+        if std::fs::write(&staged, text)
+            .and_then(|()| std::fs::rename(&staged, &file))
+            .is_err()
+        {
             let _ = std::fs::remove_file(&staged);
         }
     }

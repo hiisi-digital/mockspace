@@ -14,7 +14,11 @@ use crate::data_refs::DataRefDecl;
 const SEEDED: &str = "mock-seeded";
 
 fn seeded_file(cfg: &Config) -> Result<PathBuf, String> {
-    let common = git(&cfg.repo_root, &["rev-parse", "--path-format=absolute", "--git-common-dir"])?;
+    let common = git(&cfg.repo_root, &[
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-common-dir",
+    ])?;
     Ok(Path::new(common.trim_end_matches('\n')).join(SEEDED))
 }
 
@@ -55,7 +59,12 @@ pub(super) fn seeded_here(cfg: &Config, decl: &DataRefDecl) -> Result<bool, Vec<
         return Ok(false);
     }
     decl.open(&cfg.repo_root)
-        .and_then(|store| decl.instance(&store, &cfg.mock_dir).and_then(|inst| inst.base().map_err(|e| e.to_string())))
+        .and_then(|store| {
+            decl.instance(&store, &cfg.mock_dir)
+                .and_then(|inst| inst.base().map_err(|e| e.to_string()))
+        })
         .map(|base| base.is_some())
-        .map_err(|e| vec![format!("migrate: the record of the instance of `{ns}` could not be read: {e}")])
+        .map_err(|e| {
+            vec![format!("migrate: the record of the instance of `{ns}` could not be read: {e}")]
+        })
 }

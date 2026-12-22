@@ -369,13 +369,19 @@ fn a_maker_writing_where_its_argument_says_is_held_to_the_resolved_root() {
     let out = engine(&mock, &["bake", "gen/icons"]);
     let err = text(&out.stderr);
     assert_eq!(out.status.code(), Some(0), "{err}");
-    assert!(err.contains("gen/icons.rs") && err.contains("gen/icons/a.md"), "{err}");
+    assert!(
+        err.contains("gen/icons.rs") && err.contains("gen/icons/a.md"),
+        "{err}"
+    );
 
     // A sibling under the same root was not asked for on this command line.
     let out = engine(&mock, &["bake", "gen/ui", "stray"]);
     let err = text(&out.stderr);
     assert_eq!(out.status.code(), Some(2), "{err}");
-    assert!(err.contains("wrote `gen/other.rs`, which is outside"), "{err}");
+    assert!(
+        err.contains("wrote `gen/other.rs`, which is outside"),
+        "{err}"
+    );
 
     // Outside the root: refused before the run, so nothing is written.
     let out = engine(&mock, &["bake", "src/icons"]);
@@ -383,7 +389,10 @@ fn a_maker_writing_where_its_argument_says_is_held_to_the_resolved_root() {
     assert_eq!(out.status.code(), Some(2), "{err}");
     assert!(err.contains("is not under `gen/*`"), "{err}");
     assert!(err.contains("was not run"), "{err}");
-    assert!(!tmp.path().join("src/icons.rs").exists(), "the maker must not have run");
+    assert!(
+        !tmp.path().join("src/icons.rs").exists(),
+        "the maker must not have run"
+    );
 
     // A value passing every string check, through a symlink out of the tree:
     // refused before the run, so nothing lands where nobody observes it.
@@ -394,7 +403,10 @@ fn a_maker_writing_where_its_argument_says_is_held_to_the_resolved_root() {
     let err = text(&out.stderr);
     assert_eq!(out.status.code(), Some(2), "{err}");
     assert!(err.contains("`gen/linked`, which is a symlink"), "{err}");
-    assert!(!outside.join("a.md").exists(), "the maker must not have run:\n{err}");
+    assert!(
+        !outside.join("a.md").exists(),
+        "the maker must not have run:\n{err}"
+    );
 }
 
 /// Takes the machine's git environment out of this process before `main`.

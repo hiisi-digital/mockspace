@@ -30,7 +30,10 @@ fn logger(c: &Clone, name: &str, input: bool, status: u8) -> PathBuf {
     let read = if input { "cat >> \"$log\"\n" } else { "" };
     exec::write_executable(
         &c.w.base().join("shims").join(name),
-        format!("#!/bin/sh\nlog='{}'\necho \"args: $*\" >> \"$log\"\n{read}exit {status}\n", log.display()),
+        format!(
+            "#!/bin/sh\nlog='{}'\necho \"args: $*\" >> \"$log\"\n{read}exit {status}\n",
+            log.display()
+        ),
     );
     log
 }
@@ -42,7 +45,11 @@ fn read(p: &Path) -> String {
 /// A checkout that moves HEAD from one commit to another, as a branch switch does.
 fn move_head(c: &Clone) -> refs_e2e::Out {
     let o = c.git_out(&["checkout", "-q", "--detach", "HEAD~1"]);
-    assert!(read(&hooks(c).join("post-checkout")).contains("# chains: post-checkout.chained"), "{}", o.all());
+    assert!(
+        read(&hooks(c).join("post-checkout")).contains("# chains: post-checkout.chained"),
+        "{}",
+        o.all()
+    );
     o
 }
 
@@ -57,17 +64,29 @@ fn git_lfs_s_post_checkout_is_chained_and_still_runs_with_its_arguments_and_stat
     exec::write_executable(&hooks(&c).join("post-checkout"), LFS_POST_CHECKOUT);
     let o = c.run(&["data-refs", "instantiate"]);
     assert!(o.ok, "instantiate goes on over git-lfs's hook: {}", o.all());
-    assert_eq!(read(&hooks(&c).join("post-checkout.chained")), LFS_POST_CHECKOUT, "git-lfs's hook is kept whole, beside");
+    assert_eq!(
+        read(&hooks(&c).join("post-checkout.chained")),
+        LFS_POST_CHECKOUT,
+        "git-lfs's hook is kept whole, beside"
+    );
     c.ok(&["data-refs", "verify"]);
     let from = c.git(&["rev-parse", "HEAD"]).trim().to_string();
     let o = move_head(&c);
     assert!(o.ok, "{}", o.all());
     let to = c.git(&["rev-parse", "HEAD"]).trim().to_string();
-    assert_eq!(read(&lfs), format!("args: post-checkout {from} {to} 1\n"), "git-lfs ran once, with git's arguments");
+    assert_eq!(
+        read(&lfs),
+        format!("args: post-checkout {from} {to} 1\n"),
+        "git-lfs ran once, with git's arguments"
+    );
     // a failing chained hook fails the checkout as it did before it was chained
     logger(&c, "git-lfs", false, 3);
     let o = c.git_out(&["checkout", "-q", "--detach", &from]);
-    assert!(!o.ok, "the status of git-lfs's hook is the hook's: {}", o.all());
+    assert!(
+        !o.ok,
+        "the status of git-lfs's hook is the hook's: {}",
+        o.all()
+    );
 }
 
 // Mutation: as above, for the shim a workspace writes in every clone to regenerate after a pull.
@@ -84,7 +103,11 @@ fn a_workspace_s_regen_shim_is_chained_and_still_starts_the_regeneration() {
     c.ok(&["data-refs", "instantiate"]);
     assert_eq!(read(&hooks(&c).join("post-checkout.chained")), shim);
     assert!(move_head(&c).ok);
-    assert!(read(&regen).starts_with("args: post-checkout "), "the shim ran: {}", read(&regen));
+    assert!(
+        read(&regen).starts_with("args: post-checkout "),
+        "the shim ran: {}",
+        read(&regen)
+    );
 }
 
 // Mutation: chain the engine's own hook to itself, or move the chained one again, on a second run.
@@ -97,10 +120,32 @@ fn an_already_chained_hook_stays_put() {
     exec::write_executable(&hooks(&c).join("post-checkout"), LFS_POST_CHECKOUT);
     c.ok(&["data-refs", "instantiate"]);
     let names = ["post-checkout", "post-checkout.chained", "reference-transaction"];
-    let first: Vec<_> = names.iter().map(|n| (read(&hooks(&c).join(n)), std::fs::metadata(hooks(&c).join(n)).unwrap().modified().unwrap())).collect();
+    let first: Vec<_> = names
+        .iter()
+        .map(|n| {
+            (
+                read(&hooks(&c).join(n)),
+                std::fs::metadata(hooks(&c).join(n))
+                    .unwrap()
+                    .modified()
+                    .unwrap(),
+            )
+        })
+        .collect();
     let _ = c.run(&["data-refs", "instantiate"]);
     c.ok(&["data-refs", "verify"]);
-    let again: Vec<_> = names.iter().map(|n| (read(&hooks(&c).join(n)), std::fs::metadata(hooks(&c).join(n)).unwrap().modified().unwrap())).collect();
+    let again: Vec<_> = names
+        .iter()
+        .map(|n| {
+            (
+                read(&hooks(&c).join(n)),
+                std::fs::metadata(hooks(&c).join(n))
+                    .unwrap()
+                    .modified()
+                    .unwrap(),
+            )
+        })
+        .collect();
     assert_eq!(again, first, "nothing was written again");
     assert!(!hooks(&c).join("post-checkout.chained.chained").exists());
 }
@@ -109,7 +154,8 @@ fn an_already_chained_hook_stays_put() {
 // hook over the engine's, the same text as the one chained, and every `instantiate` then refuses
 // until the person deletes a file by hand.
 #[test]
-fn the_chained_hook_written_back_over_the_engine_s_is_taken_as_chained_and_the_engine_s_written_again() {
+fn the_chained_hook_written_back_over_the_engine_s_is_taken_as_chained_and_the_engine_s_written_again()
+ {
     let w = fixture::migrated_remote();
     let c = w.clone_of("a");
     logger(&c, "git-lfs", false, 0);
@@ -119,9 +165,16 @@ fn the_chained_hook_written_back_over_the_engine_s_is_taken_as_chained_and_the_e
     let v = c.fails(&["data-refs", "verify"]);
     assert!(v.all().contains("writes the engine's again"), "{}", v.all());
     let o = c.run(&["data-refs", "instantiate"]);
-    assert!(!o.all().contains("a hook of your own"), "not refused: {}", o.all());
+    assert!(
+        !o.all().contains("a hook of your own"),
+        "not refused: {}",
+        o.all()
+    );
     assert!(read(&hooks(&c).join("post-checkout")).contains("# chains: post-checkout.chained"));
-    assert_eq!(read(&hooks(&c).join("post-checkout.chained")), LFS_POST_CHECKOUT);
+    assert_eq!(
+        read(&hooks(&c).join("post-checkout.chained")),
+        LFS_POST_CHECKOUT
+    );
     c.ok(&["data-refs", "verify"]);
 }
 
@@ -132,9 +185,19 @@ fn a_chained_reference_transaction_hook_reads_the_same_input() {
     let w = fixture::migrated_remote();
     let c = w.clone_of("a");
     let log = logger(&c, "their-ref-hook", true, 0);
-    exec::write_executable(&hooks(&c).join("reference-transaction"), format!("#!/bin/sh\nexec '{}' \"$@\"\n", c.w.base().join("shims/their-ref-hook").display()));
+    exec::write_executable(
+        &hooks(&c).join("reference-transaction"),
+        format!(
+            "#!/bin/sh\nexec '{}' \"$@\"\n",
+            c.w.base().join("shims/their-ref-hook").display()
+        ),
+    );
     c.ok(&["data-refs", "instantiate"]);
     c.git(&["branch", "chained-sees-this"]);
-    assert!(read(&log).contains("refs/heads/chained-sees-this"), "the chained hook read the input: {}", read(&log));
+    assert!(
+        read(&log).contains("refs/heads/chained-sees-this"),
+        "the chained hook read the input: {}",
+        read(&log)
+    );
     c.ok(&["data-refs", "verify"]);
 }

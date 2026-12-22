@@ -69,7 +69,10 @@ impl Copy {
     }
 
     fn blobs(&self) -> BTreeSet<&Oid> {
-        self.sets().into_iter().flat_map(|(_, s)| s.values().map(|id| &id.blob)).collect()
+        self.sets()
+            .into_iter()
+            .flat_map(|(_, s)| s.values().map(|id| &id.blob))
+            .collect()
     }
 
     fn is_empty(&self) -> bool {
@@ -100,7 +103,9 @@ impl Instance<'_> {
     /// The ref the copies of this instance's files are kept in.
     pub fn backup_ref(&self) -> String {
         let local = self.store.pair().local();
-        let name = local.strip_prefix("refs/mock/").unwrap_or_else(|| local.trim_start_matches("refs/"));
+        let name = local
+            .strip_prefix("refs/mock/")
+            .unwrap_or_else(|| local.trim_start_matches("refs/"));
         format!("refs/mock-backup/{name}")
     }
 
@@ -137,7 +142,11 @@ impl Instance<'_> {
             ),
             source:  std::io::Error::other(e.to_string()),
         })?;
-        let unknown: Vec<String> = paths.iter().filter(|p| !copy.lost.contains_key(*p)).cloned().collect();
+        let unknown: Vec<String> = paths
+            .iter()
+            .filter(|p| !copy.lost.contains_key(*p))
+            .cloned()
+            .collect();
         if !unknown.is_empty() {
             return Err(self.fail("names files git did not write over", unknown));
         }
@@ -150,7 +159,8 @@ impl Instance<'_> {
         let wanted: Vec<&Oid> = paths.iter().map(|p| &copy.lost[p].blob).collect();
         for (path, bytes) in paths.iter().zip(self.store.blobs(&wanted)?) {
             if self.dir.join(path).is_dir() {
-                crate::kept::keep(&self.dir.join(path)).map_err(|e| self.io("keeping a copy before removing a directory of", e))?;
+                crate::kept::keep(&self.dir.join(path))
+                    .map_err(|e| self.io("keeping a copy before removing a directory of", e))?;
                 std::fs::remove_dir_all(self.dir.join(path)).map_err(|e| self.io("removing", e))?;
             }
             self.write(path, &bytes, copy.lost[path].mode.is_exec())?;
@@ -200,27 +210,60 @@ impl Instance<'_> {
             let mut new = self.next_copy(&old, &delta, keep, &mut known)?;
             let written_over = new.lost.keys().cloned().collect();
             if new == old && pending.is_none() {
-                return Ok((Look { written_over, copied: Ok(()) }, new));
+                return Ok((
+                    Look {
+                        written_over,
+                        copied: Ok(()),
+                    },
+                    new,
+                ));
             }
-            let commit = match self.build_copy(last.as_ref(), pending.as_ref(), &old, &mut new, &delta) {
-                Ok(commit) => commit,
-                Err(e) => return Ok((Look { written_over, copied: Err(e) }, new)),
-            };
+            let commit =
+                match self.build_copy(last.as_ref(), pending.as_ref(), &old, &mut new, &delta) {
+                    Ok(commit) => commit,
+                    Err(e) => {
+                        return Ok((
+                            Look {
+                                written_over,
+                                copied: Err(e),
+                            },
+                            new,
+                        ));
+                    },
+                };
             if held_by_git {
                 let copied = self.keep_pending(&commit);
-                return Ok((Look { written_over, copied }, new));
+                return Ok((
+                    Look {
+                        written_over,
+                        copied,
+                    },
+                    new,
+                ));
             }
             match self.move_backup_ref(last.as_ref(), &commit) {
                 Ok(()) => {
                     if let Some(pending) = &pending {
                         self.drop_pending(pending);
                     }
-                    return Ok((Look { written_over, copied: Ok(()) }, new));
+                    return Ok((
+                        Look {
+                            written_over,
+                            copied: Ok(()),
+                        },
+                        new,
+                    ));
                 },
                 // a guard is never given up: what the ref would not take is kept beside the record
                 Err(_) if keep == Keep::Guard && attempt + 1 == ATTEMPTS => {
                     let copied = self.keep_pending(&commit);
-                    return Ok((Look { written_over, copied }, new));
+                    return Ok((
+                        Look {
+                            written_over,
+                            copied,
+                        },
+                        new,
+                    ));
                 },
                 Err(e) => {
                     failure = Some((written_over, new, e));
@@ -229,14 +272,29 @@ impl Instance<'_> {
             }
         }
         let (written_over, new, e) = failure.expect("ATTEMPTS is above zero");
-        Ok((Look { written_over, copied: Err(e) }, new))
+        Ok((
+            Look {
+                written_over,
+                copied: Err(e),
+            },
+            new,
+        ))
     }
 
     /// The copy `old` becomes on this look.
-    fn next_copy(&self, old: &Copy, delta: &Delta, keep: Keep, known: &mut Option<Known>) -> Result<Copy, StoreError> {
+    fn next_copy(
+        &self,
+        old: &Copy,
+        delta: &Delta,
+        keep: Keep,
+        known: &mut Option<Known>,
+    ) -> Result<Copy, StoreError> {
         let mut lost = old.lost.clone();
-        let changed: Vec<(&String, &FileId)> =
-            old.guard.iter().filter(|(path, id)| delta.here.get(*path) != Some(*id) && !lost.contains_key(*path)).collect();
+        let changed: Vec<(&String, &FileId)> = old
+            .guard
+            .iter()
+            .filter(|(path, id)| delta.here.get(*path) != Some(*id) && !lost.contains_key(*path))
+            .collect();
         if !changed.is_empty() && known.is_none() {
             *known = Some(self.known(delta, &changed)?);
         }
@@ -248,7 +306,11 @@ impl Instance<'_> {
         for (path, id) in changed {
             // a file git wrote is gone, holds bytes a commit brought, or is one git wrote through a
             // filter or over a guarded edit; one the person edited since holds new bytes
-            let by_git = delta.here.get(path).is_none_or(|now| known.blobs.contains(&now.blob)) || known.git_wrote.contains(path);
+            let by_git = delta
+                .here
+                .get(path)
+                .is_none_or(|now| known.blobs.contains(&now.blob))
+                || known.git_wrote.contains(path);
             if by_git {
                 lost.insert(path.clone(), id.clone());
             }
@@ -257,7 +319,11 @@ impl Instance<'_> {
         if keep == Keep::Accept {
             lost.clear();
         }
-        let edit = delta.sent.iter().filter_map(|(path, id)| id.clone().map(|id| (path.clone(), id))).collect();
+        let edit = delta
+            .sent
+            .iter()
+            .filter_map(|(path, id)| id.clone().map(|id| (path.clone(), id)))
+            .collect();
         let guard = if keep == Keep::Guard { delta.here.clone() } else { BTreeMap::new() };
         Ok(Copy {
             edit,
@@ -269,7 +335,11 @@ impl Instance<'_> {
     /// The commit the backup ref is at, or `None` where there is none.
     fn backup_tip(&self) -> Result<Option<Oid>, StoreError> {
         let reference = self.backup_ref();
-        let out = self.store.git.run(&["rev-parse", "--verify", "-q", &format!("{reference}^{{commit}}")], &[], None)?;
+        let out = self.store.git.run(
+            &["rev-parse", "--verify", "-q", &format!("{reference}^{{commit}}")],
+            &[],
+            None,
+        )?;
         match out.code {
             Some(0) => Oid::parse(&out.text()).map(Some),
             Some(1) => Ok(None),
@@ -304,9 +374,21 @@ impl Instance<'_> {
     /// not hold (an edit or a guard's file that neither the base nor the last copy has) are written
     /// to it first, and their ids in `new` are the ids of what was written. Nothing here needs a
     /// lock on a ref.
-    fn build_copy(&self, last: Option<&Oid>, pending: Option<&Oid>, old: &Copy, new: &mut Copy, delta: &Delta) -> Result<Oid, StoreError> {
+    fn build_copy(
+        &self,
+        last: Option<&Oid>,
+        pending: Option<&Oid>,
+        old: &Copy,
+        new: &mut Copy,
+        delta: &Delta,
+    ) -> Result<Oid, StoreError> {
         let git = &self.store.git;
-        let held: BTreeSet<&Oid> = delta.base_ids.values().map(|id| &id.blob).chain(old.blobs()).collect();
+        let held: BTreeSet<&Oid> = delta
+            .base_ids
+            .values()
+            .map(|id| &id.blob)
+            .chain(old.blobs())
+            .collect();
         let unwritten: Vec<String> = new
             .edit
             .iter()
@@ -317,8 +399,15 @@ impl Instance<'_> {
             .into_iter()
             .collect();
         if !unwritten.is_empty() {
-            let input: String = unwritten.iter().map(|p| format!("{}\n", self.dir.join(p).display())).collect();
-            let out = git.must(&["hash-object", "-w", "--no-filters", "--stdin-paths"], &[], Some(input.as_bytes()))?;
+            let input: String = unwritten
+                .iter()
+                .map(|p| format!("{}\n", self.dir.join(p).display()))
+                .collect();
+            let out = git.must(
+                &["hash-object", "-w", "--no-filters", "--stdin-paths"],
+                &[],
+                Some(input.as_bytes()),
+            )?;
             let text = out.text();
             let blobs: Vec<&str> = text.lines().collect();
             if blobs.len() != unwritten.len() {
@@ -356,7 +445,9 @@ impl Instance<'_> {
         if let Some(mine) = &mine {
             entries.push_str(&format!("040000 tree {mine}\t{key}\0"));
         }
-        let tree = git.must(&["mktree", "-z"], &[], Some(entries.as_bytes()))?.text();
+        let tree = git
+            .must(&["mktree", "-z"], &[], Some(entries.as_bytes()))?
+            .text();
         let who = &self.store.identity;
         let ident = [
             ("GIT_AUTHOR_NAME", who.name.as_str()),
@@ -364,7 +455,10 @@ impl Instance<'_> {
             ("GIT_COMMITTER_NAME", who.name.as_str()),
             ("GIT_COMMITTER_EMAIL", who.email.as_str()),
         ];
-        let message = format!("backup of the files of an instance at {}", self.dir.display());
+        let message = format!(
+            "backup of the files of an instance at {}",
+            self.dir.display()
+        );
         let mut args = vec!["commit-tree", tree.as_str()];
         for parent in last.into_iter().chain(pending.filter(|p| Some(*p) != last)) {
             args.extend(["-p", parent.as_str()]);
@@ -379,7 +473,11 @@ impl Instance<'_> {
         let reference = self.backup_ref();
         // an empty old value is the ref not existing, whatever the length of an id
         let old_value = last.map_or("", Oid::as_str);
-        let out = self.store.git.run(&["update-ref", &reference, commit.as_str(), old_value], &[], None)?;
+        let out = self.store.git.run(
+            &["update-ref", &reference, commit.as_str(), old_value],
+            &[],
+            None,
+        )?;
         if out.ok() {
             Ok(())
         } else {
@@ -445,10 +543,18 @@ impl Instance<'_> {
         let env = [("GIT_INDEX_FILE", index_s.as_str())];
         let git = &self.store.git;
         for (set, tree) in &seeds {
-            git.must(&["read-tree", &format!("--prefix={set}/"), tree], &env, None)?;
+            git.must(
+                &["read-tree", &format!("--prefix={set}/"), tree],
+                &env,
+                None,
+            )?;
         }
         if !lines.is_empty() {
-            git.must(&["update-index", "-z", "--add", "--replace", "--index-info"], &env, Some(lines.as_bytes()))?;
+            git.must(
+                &["update-index", "-z", "--add", "--replace", "--index-info"],
+                &env,
+                Some(lines.as_bytes()),
+            )?;
         }
         Ok(git.must(&["write-tree"], &env, None)?.text())
     }
@@ -456,14 +562,21 @@ impl Instance<'_> {
     /// The name of this instance's directory in the backup ref: the name of its record.
     fn record_key(&self) -> Result<String, StoreError> {
         let file = self.record_file()?;
-        Ok(file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
+        Ok(file
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default())
     }
 }
 
 /// Waits a little longer on each attempt, by an amount that differs between processes, so that two
 /// writers that lost to each other do not meet again.
 fn pause(attempt: u64) {
-    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_nanos());
     let jitter = u64::from(nanos ^ std::process::id()) % 20;
-    std::thread::sleep(std::time::Duration::from_millis((attempt + 1) * (5 + jitter)));
+    std::thread::sleep(std::time::Duration::from_millis(
+        (attempt + 1) * (5 + jitter),
+    ));
 }

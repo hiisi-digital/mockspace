@@ -46,7 +46,8 @@ pub fn is_tag(s: &str) -> bool {
     let b = s.as_bytes();
     b.len() == TAG_LEN
         && b[0].is_ascii_lowercase()
-        && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        && b.iter()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
 }
 
 /// Digits of a stamp.
@@ -61,10 +62,7 @@ fn is_stamp(s: &str) -> bool {
 /// Written from [`STAMP_LEN`] and [`TAG_LEN`], so the patterns of other readers cannot differ from
 /// the parser's.
 pub fn id_ere() -> String {
-    format!(
-        "[0-9]{{{STAMP_LEN}}}(-[a-z][a-z0-9]{{{}}})?",
-        TAG_LEN - 1
-    )
+    format!("[0-9]{{{STAMP_LEN}}}(-[a-z][a-z0-9]{{{}}})?", TAG_LEN - 1)
 }
 
 /// The id at the start of `name` and what follows it.
@@ -140,10 +138,10 @@ pub fn rename_prefix(name: &str, old: &str, new: &str) -> Option<String> {
 /// forced to a letter.
 pub fn tag_for(seed: &str, attempt: u32) -> String {
     const ALPHABET: &[u8; 36] = b"abcdefghijklmnopqrstuvwxyz0123456789";
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut h: u64 = 0xCBF2_9CE4_8422_2325;
     for b in seed.bytes().chain(attempt.to_le_bytes()) {
         h ^= u64::from(b);
-        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        h = h.wrapping_mul(0x0000_0100_0000_01B3);
     }
     let mut tag = [0u8; TAG_LEN];
     tag[0] = ALPHABET[(h % 26) as usize];

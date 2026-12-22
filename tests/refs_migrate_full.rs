@@ -4,7 +4,7 @@
 mod ambient;
 mod refs_e2e;
 
-use refs_e2e::{check, content_only, fixture, held_on_remote, instance_matches, no_loss, World};
+use refs_e2e::{World, check, content_only, fixture, held_on_remote, instance_matches, no_loss};
 
 const CONFIG: &[&str] = &["mock/mockspace.toml"];
 
@@ -18,8 +18,18 @@ fn a_full_migration_loses_no_content_and_no_path() {
     let before = check::at(&a, "HEAD");
     fixture::migrate_all(&a);
     let held = held_on_remote(&w, &fixture::decls());
-    assert!(held.len() >= 20, "the refs hold the held set: {}", held.len());
-    no_loss(&content_only(&before), &content_only(&check::branch(&a)), &content_only(&held), CONFIG).unwrap();
+    assert!(
+        held.len() >= 20,
+        "the refs hold the held set: {}",
+        held.len()
+    );
+    no_loss(
+        &content_only(&before),
+        &content_only(&check::branch(&a)),
+        &content_only(&held),
+        CONFIG,
+    )
+    .unwrap();
     instance_matches(&a, &held, false).unwrap();
 }
 
@@ -57,7 +67,13 @@ fn a_fresh_clone_instantiates_and_sees_the_same_bytes() {
     for p in held.keys() {
         assert_eq!(a.read(p), b.read(p), "{p}");
     }
-    assert!(b.untracked().iter().all(|p| !p.starts_with("mock/research/")), "{:?}", b.untracked());
+    assert!(
+        b.untracked()
+            .iter()
+            .all(|p| !p.starts_with("mock/research/")),
+        "{:?}",
+        b.untracked()
+    );
     b.ok(&["data-refs", "verify"]);
 }
 

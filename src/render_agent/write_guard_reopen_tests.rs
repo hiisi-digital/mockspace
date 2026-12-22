@@ -253,7 +253,8 @@ fn the_guard_sorts_a_new_active_name_by_kind_as_the_parser_does() {
         "x202612020000_changelist.src.md",
     ];
     for file in names {
-        let expected = match parse_changelist(file).map(|cl| (cl.name().kind(), cl.name().status())) {
+        let expected = match parse_changelist(file).map(|cl| (cl.name().kind(), cl.name().status()))
+        {
             Some((ClKind::Doc, ClStatus::Active)) => "cannot create doc changelist",
             Some((ClKind::Src, ClStatus::Active)) => "cannot create source changelist",
             Some(_) => unreachable!("{file}"),
@@ -273,7 +274,7 @@ fn the_guard_sorts_a_new_active_name_by_kind_as_the_parser_does() {
 /// either side of a digit boundary or of the bound is taken or refused by all three together.
 #[test]
 fn the_largest_number_a_deprecated_name_takes_is_the_bound_for_the_parser_the_pattern_and_the_guard()
-{
+ {
     let bound = u64::from(u32::MAX);
     // (number, whether a name spells it)
     let numbers: Vec<(u64, bool)> = [
@@ -297,7 +298,10 @@ fn the_largest_number_a_deprecated_name_takes_is_the_bound_for_the_parser_the_pa
         (42_949_672_950, false),
     ]
     .into();
-    assert_eq!(bound, 4_294_967_295, "the bound these numbers are placed around");
+    assert_eq!(
+        bound, 4_294_967_295,
+        "the bound these numbers are placed around"
+    );
 
     let pattern = regex::Regex::new(&format!(
         "^{}$",

@@ -305,8 +305,8 @@ fn members_that_spawn_git_unscrubbed(members: &[PathBuf]) -> Vec<String> {
                 .unwrap()
                 .contains("Command::new(\"git\")")
         });
-        let scrubbed = fs::read_to_string(m.join("src/lib.rs"))
-            .is_ok_and(|t| lib_declares_the_scrub(&t));
+        let scrubbed =
+            fs::read_to_string(m.join("src/lib.rs")).is_ok_and(|t| lib_declares_the_scrub(&t));
         if spawns && !scrubbed {
             out.push(m.file_name().unwrap().to_string_lossy().into_owned());
         }
@@ -333,12 +333,19 @@ fn every_member_that_spawns_git_scrubs_its_tests() {
 /// engine's store from their tests, and their tests write the cache the store keeps its copies in.
 fn mock_member_targets() -> Vec<(String, PathBuf)> {
     let mut out = Vec::new();
-    for m in other_members().into_iter().filter(|m| m.starts_with(root().join("mock"))) {
+    for m in other_members()
+        .into_iter()
+        .filter(|m| m.starts_with(root().join("mock")))
+    {
         let Ok(entries) = fs::read_dir(m.join("tests")) else { continue };
         for e in entries.flatten() {
             let p = e.path();
             if p.extension().is_some_and(|x| x == "rs") {
-                let name = format!("{}/{}", m.file_name().unwrap().to_string_lossy(), p.file_stem().unwrap().to_string_lossy());
+                let name = format!(
+                    "{}/{}",
+                    m.file_name().unwrap().to_string_lossy(),
+                    p.file_stem().unwrap().to_string_lossy()
+                );
                 out.push((name, p));
             }
         }
@@ -353,7 +360,11 @@ fn mock_member_targets() -> Vec<(String, PathBuf)> {
 fn every_test_target_of_a_crate_under_mock_declares_the_scrub() {
     let targets = mock_member_targets();
     assert!(
-        targets.iter().filter(|(n, _)| n.starts_with("mockspace-store/")).count() > 10,
+        targets
+            .iter()
+            .filter(|(n, _)| n.starts_with("mockspace-store/"))
+            .count()
+            > 10,
         "the scan found {} targets; it is looking in the wrong place",
         targets.len()
     );
@@ -368,16 +379,27 @@ fn every_test_target_of_a_crate_under_mock_declares_the_scrub() {
 fn a_target_of_a_crate_under_mock_without_the_scrub_is_named() {
     let dir = mockspace_manifest::scratch::tempdir().unwrap();
     for (name, text) in [
-        ("bare", "#[test]\nfn t() { std::process::Command::new(\"git\"); }\n"),
-        ("kept", "#[path = \"../../../../tests/common/ambient.rs\"]\nmod ambient;\n"),
+        (
+            "bare",
+            "#[test]\nfn t() { std::process::Command::new(\"git\"); }\n",
+        ),
+        (
+            "kept",
+            "#[path = \"../../../../tests/common/ambient.rs\"]\nmod ambient;\n",
+        ),
         ("expanded", "mockspace_manifest::scrub_before_main!();\n"),
         ("named", "// common/ambient.rs is not included here\n"),
     ] {
         fs::write(dir.path().join(format!("{name}.rs")), text).unwrap();
     }
-    let targets: Vec<(String, PathBuf)> =
-        ["bare", "kept", "expanded", "named"].iter().map(|n| (n.to_string(), dir.path().join(format!("{n}.rs")))).collect();
-    assert_eq!(unscrubbed(&targets), vec!["bare".to_string(), "named".to_string()]);
+    let targets: Vec<(String, PathBuf)> = ["bare", "kept", "expanded", "named"]
+        .iter()
+        .map(|n| (n.to_string(), dir.path().join(format!("{n}.rs"))))
+        .collect();
+    assert_eq!(unscrubbed(&targets), vec![
+        "bare".to_string(),
+        "named".to_string()
+    ]);
 }
 
 #[test]

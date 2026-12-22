@@ -24,11 +24,11 @@
 
 mod apply;
 mod backup;
-mod overwritten;
-mod pending;
 mod files;
 mod held;
 mod lines;
+mod overwritten;
+mod pending;
 mod records;
 mod stats;
 mod tracking;
@@ -57,9 +57,9 @@ struct Wrote {
 
 /// A directory kept in step with the local ref of a [`RefStore`].
 pub struct Instance<'a> {
-    store: &'a RefStore,
-    dir:   PathBuf,
-    held:  Option<Held>,
+    store:     &'a RefStore,
+    dir:       PathBuf,
+    held:      Option<Held>,
     // asked of git once, since each is a process or two and several steps want it
     record_at: std::sync::OnceLock<PathBuf>,
     file_mode: std::sync::OnceLock<bool>,
@@ -126,7 +126,11 @@ impl<'a> Instance<'a> {
         if here.is_empty() {
             return Ok(());
         }
-        let why = if self.held.is_some() { "already holds files its patterns match" } else { "already holds files" };
+        let why = if self.held.is_some() {
+            "already holds files its patterns match"
+        } else {
+            "already holds files"
+        };
         Err(self.fail(why, here))
     }
 
@@ -160,7 +164,10 @@ impl<'a> Instance<'a> {
     /// (it is instantiated with [`Instance::materialize`]) and where a record exists.
     pub fn begin(&self) -> Result<(), StoreError> {
         if self.store.local_tip()?.is_some() {
-            return Err(self.fail("is of a ref that has a tip, so it is instantiated from it", Vec::new()));
+            return Err(self.fail(
+                "is of a ref that has a tip, so it is instantiated from it",
+                Vec::new(),
+            ));
         }
         if self.base()?.is_some() {
             return Err(self.fail("has a record already", Vec::new()));
@@ -240,10 +247,19 @@ impl<'a> Instance<'a> {
     fn check_room(&self, ids: &BTreeMap<String, FileId>) -> Result<(), StoreError> {
         let writes: Vec<&String> = ids.keys().collect();
         let mut blocked = self.in_the_way(&[], &writes)?;
-        blocked.extend(writes.iter().filter(|p| std::fs::symlink_metadata(self.dir.join(p.as_str())).is_ok()).map(|p| (*p).clone()));
+        blocked.extend(
+            writes
+                .iter()
+                .filter(|p| std::fs::symlink_metadata(self.dir.join(p.as_str())).is_ok())
+                .map(|p| (*p).clone()),
+        );
         blocked.sort();
         blocked.dedup();
-        if blocked.is_empty() { Ok(()) } else { Err(self.fail("holds files in the way of the tip", blocked)) }
+        if blocked.is_empty() {
+            Ok(())
+        } else {
+            Err(self.fail("holds files in the way of the tip", blocked))
+        }
     }
 
     /// Writes the files of `ids` into the directory, noting in `wrote` each file it wrote and
@@ -255,8 +271,12 @@ impl<'a> Instance<'a> {
             let wanted: Vec<&Oid> = chunk.iter().map(|p| &ids[*p].blob).collect();
             for (path, bytes) in chunk.iter().zip(self.store.blobs(&wanted)?) {
                 let at = self.dir.join(path.as_str());
-                let mut missing: Vec<PathBuf> =
-                    at.ancestors().skip(1).take_while(|d| *d != self.dir && !d.exists()).map(Path::to_path_buf).collect();
+                let mut missing: Vec<PathBuf> = at
+                    .ancestors()
+                    .skip(1)
+                    .take_while(|d| *d != self.dir && !d.exists())
+                    .map(Path::to_path_buf)
+                    .collect();
                 missing.reverse();
                 // noted before the write, so a write that fails half way is taken back too: nothing
                 // stood at these paths, `check_room` saw to that
@@ -322,8 +342,13 @@ impl<'a> Instance<'a> {
             edit = match id {
                 None => edit.remove(path.clone()),
                 Some(id) => {
-                    let bytes = std::fs::read(self.dir.join(path)).map_err(|e| self.io("reading", e))?;
-                    if id.mode.is_exec() { edit.put_exec(path.clone(), bytes) } else { edit.put(path.clone(), bytes) }
+                    let bytes =
+                        std::fs::read(self.dir.join(path)).map_err(|e| self.io("reading", e))?;
+                    if id.mode.is_exec() {
+                        edit.put_exec(path.clone(), bytes)
+                    } else {
+                        edit.put(path.clone(), bytes)
+                    }
                 },
             };
         }
@@ -337,7 +362,6 @@ impl<'a> Instance<'a> {
         self.base()?
             .ok_or_else(|| self.fail("was not made by `materialize`", Vec::new()))
     }
-
 
     fn dir_text(&self) -> String {
         self.dir.display().to_string()

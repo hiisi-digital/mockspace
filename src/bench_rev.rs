@@ -123,8 +123,17 @@ pub(crate) fn run_rev(
         eprintln!("{note}");
     }
     Ok(match pinned {
-        Pinned::Current { rev } | Pinned::Stale { rev, .. } => Some(rev),
-        Pinned::Untouched | Pinned::Unresolved { .. } => None,
+        Pinned::Current {
+            rev,
+        }
+        | Pinned::Stale {
+            rev,
+            ..
+        } => Some(rev),
+        Pinned::Untouched
+        | Pinned::Unresolved {
+            ..
+        } => None,
     })
 }
 
@@ -150,7 +159,12 @@ pub(crate) fn cargo_update(manifest: &Path, rev: &str) -> Result<(), String> {
     if !lock.is_file() {
         cargo(&["generate-lockfile", "--manifest-path"], manifest, &[])?;
     }
-    cargo(&["update", "--manifest-path"], manifest, &["-p", BENCH_CORE, "--precise", rev])
+    cargo(&["update", "--manifest-path"], manifest, &[
+        "-p",
+        BENCH_CORE,
+        "--precise",
+        rev,
+    ])
 }
 
 fn cargo(head: &[&str], manifest: &Path, tail: &[&str]) -> Result<(), String> {

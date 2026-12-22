@@ -68,7 +68,8 @@ fn a_renaming_verb_refuses_a_staged_source_file_the_phase_it_leads_to_refuses() 
             run.said
         );
         assert!(
-            run.said.contains("source of a plan that goes on is committed")
+            run.said
+                .contains("source of a plan that goes on is committed")
                 && !run.said.contains("template"),
             "{verb:?}: a source file is given the advice for source and none for templates: {}",
             run.said
@@ -132,13 +133,10 @@ fn the_advice_for_an_uncommitted_template_is_chosen_by_the_verb_and_the_case() {
             WITHDRAWN,
             [WINDOW_ENDS, SET_ASIDE],
         ),
-        (
-            "unlock in IMPL",
-            in_impl(),
-            Verb::Unlock,
-            WITHDRAWN,
-            [WINDOW_ENDS, SET_ASIDE],
-        ),
+        ("unlock in IMPL", in_impl(), Verb::Unlock, WITHDRAWN, [
+            WINDOW_ENDS,
+            SET_ASIDE,
+        ]),
         (
             "deprecate in IMPL",
             in_impl(),
@@ -146,13 +144,10 @@ fn the_advice_for_an_uncommitted_template_is_chosen_by_the_verb_and_the_case() {
             SET_ASIDE,
             [WINDOW_ENDS, WITHDRAWN],
         ),
-        (
-            "lock in IMPL",
-            in_impl(),
-            Verb::Lock,
-            SET_ASIDE,
-            [WINDOW_ENDS, WITHDRAWN],
-        ),
+        ("lock in IMPL", in_impl(), Verb::Lock, SET_ASIDE, [
+            WINDOW_ENDS,
+            WITHDRAWN,
+        ]),
         (
             "retiring a stub in DRAFT",
             Scratch::new(&[(DOC_LOCK, "D\n"), (stub, "# doc changelist\n\n")]),
@@ -186,7 +181,11 @@ fn the_advice_for_an_uncommitted_template_is_chosen_by_the_verb_and_the_case() {
         assert!(!run.ok, "{case}: {}", run.said);
         assert_eq!(scratch.files(), before, "{case}: nothing moved");
         assert!(run.said.contains(TEMPLATE), "{case}: {}", run.said);
-        assert!(run.said.contains(says), "{case}: wanted `{says}`: {}", run.said);
+        assert!(
+            run.said.contains(says),
+            "{case}: wanted `{says}`: {}",
+            run.said
+        );
         for words in never {
             assert!(
                 !run.said.contains(words),
@@ -248,7 +247,7 @@ fn a_lock_refuses_a_changelist_edit_not_committed() {
 /// with an edit in it.
 #[test]
 fn a_changelist_beside_its_lock_that_is_not_committed_is_told_how_to_leave_and_the_round_then_moves()
-{
+ {
     use crate::design_round::reading_of;
 
     let stray = "202612120901_changelist.doc.md";
@@ -259,7 +258,8 @@ fn a_changelist_beside_its_lock_that_is_not_committed_is_told_how_to_leave_and_t
             scratch.put(&format!("design_rounds/{stray}"), text);
             scratch
         } else {
-            let scratch = Scratch::new(&[(DOC_LOCK, "D\n"), (stray, "# doc changelist: first\n\nold\n")]);
+            let scratch =
+                Scratch::new(&[(DOC_LOCK, "D\n"), (stray, "# doc changelist: first\n\nold\n")]);
             scratch.put(&format!("design_rounds/{stray}"), text);
             scratch
         };
@@ -272,7 +272,11 @@ fn a_changelist_beside_its_lock_that_is_not_committed_is_told_how_to_leave_and_t
             "changelist-seal refuses every commit",
             "copy its text aside, remove the file",
         ] {
-            assert!(refused.said.contains(words), "{how}: {words}: {}", refused.said);
+            assert!(
+                refused.said.contains(words),
+                "{how}: {words}: {}",
+                refused.said
+            );
         }
         assert!(
             !refused.said.contains("commit the changelist first"),
@@ -285,7 +289,12 @@ fn a_changelist_beside_its_lock_that_is_not_committed_is_told_how_to_leave_and_t
         if how == "untracked" {
             std::fs::remove_file(scratch.rounds().join(stray)).unwrap();
         } else {
-            git(scratch.root(), &["rm", "-q", "-f", &format!("mock/design_rounds/{stray}")]);
+            git(scratch.root(), &[
+                "rm",
+                "-q",
+                "-f",
+                &format!("mock/design_rounds/{stray}"),
+            ]);
             scratch.commit("chore: remove the changelist beside the lock");
         }
         let moved = scratch.drive(Verb::Unlock);

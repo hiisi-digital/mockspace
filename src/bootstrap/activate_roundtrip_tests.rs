@@ -17,7 +17,11 @@ fn clone() -> (tempfile::TempDir, PathBuf, PathBuf) {
     let guard = mockspace_manifest::scratch::tempdir().unwrap();
     let root = guard.path().to_path_buf();
     let git = |args: &[&str]| {
-        let out = Command::new("git").args(args).current_dir(&root).output().unwrap();
+        let out = Command::new("git")
+            .args(args)
+            .current_dir(&root)
+            .output()
+            .unwrap();
         assert!(out.status.success(), "git {args:?}: {out:?}");
     };
     git(&["init", "-q"]);
@@ -27,12 +31,22 @@ fn clone() -> (tempfile::TempDir, PathBuf, PathBuf) {
 }
 
 fn key(root: &Path) -> Option<String> {
-    let out = Command::new("git").args(["config", "--local", "--get", "core.hooksPath"]).current_dir(root).output().unwrap();
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+    let out = Command::new("git")
+        .args(["config", "--local", "--get", "core.hooksPath"])
+        .current_dir(root)
+        .output()
+        .unwrap();
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
 fn set(root: &Path, value: &str) {
-    let out = Command::new("git").args(["config", "--local", "core.hooksPath", value]).current_dir(root).output().unwrap();
+    let out = Command::new("git")
+        .args(["config", "--local", "core.hooksPath", value])
+        .current_dir(root)
+        .output()
+        .unwrap();
     assert!(out.status.success(), "{out:?}");
 }
 
@@ -58,7 +72,11 @@ fn a_deactivate_after_the_gate_took_a_foreign_path_puts_it_back() {
 
     deactivate(&root).unwrap();
 
-    assert_eq!(key(&root).as_deref(), Some(".husky"), "the path it found is the path it leaves");
+    assert_eq!(
+        key(&root).as_deref(),
+        Some(".husky"),
+        "the path it found is the path it leaves"
+    );
 }
 
 // Mutation: have `activate` save the path of the gate too.

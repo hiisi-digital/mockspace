@@ -470,6 +470,6 @@ mod purpose_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
-mod writes_tests;
-#[cfg(test)]
 mod writes_fs_tests;
+#[cfg(test)]
+mod writes_tests;

@@ -31,12 +31,20 @@ fn joined<S: AsRef<str>>(items: &[S]) -> Vec<u8> {
 impl Values for RunValues<'_> {
     fn material(&self, key: &str) -> Option<Vec<u8>> {
         if let Some(name) = key.strip_prefix("deps:") {
-            return self.crates.iter().find(|c| c.name == name).map(|c| joined(&c.deps));
+            return self
+                .crates
+                .iter()
+                .find(|c| c.name == name)
+                .map(|c| joined(&c.deps));
         }
         let ws = self.ws;
         Some(match key {
             "all_crates" => joined(&ws.all_crates.iter().collect::<Vec<_>>()),
-            "workspace_root" => text_of(ws.workspace_root.as_os_str()).into_owned().into_bytes(),
+            "workspace_root" => {
+                text_of(ws.workspace_root.as_os_str())
+                    .into_owned()
+                    .into_bytes()
+            },
             "root" => text_of(self.root.as_os_str()).into_owned().into_bytes(),
             "proc_macro_crates" => joined(&ws.proc_macro_crates),
             "primitive_introductions" => format!("{:?}", ws.primitive_introductions).into_bytes(),

@@ -33,7 +33,11 @@ impl Instance<'_> {
             (Some(base), Some(local), Some(dir))
                 if local == self.store.pair().local() && dir == self.dir_text() =>
             {
-                Base::from_record(base).map(Some).ok_or_else(|| self.fail("has a record whose base is no commit", vec![base.to_owned()]))
+                Base::from_record(base).map(Some).ok_or_else(|| {
+                    self.fail("has a record whose base is no commit", vec![
+                        base.to_owned(),
+                    ])
+                })
             },
             _ => Err(self.fail("has a record that is not its own", Vec::new())),
         }
@@ -96,10 +100,8 @@ impl Instance<'_> {
         // a failed call is an error, never read as lying in no work tree: the line would be left
         // out, and the files of the instance would read as new on the branch
         let Some(top) = self.store.git.work_tree_top()? else { return Ok(()) };
-        let (Ok(top), Ok(dir)) = (
-            std::fs::canonicalize(top),
-            std::fs::canonicalize(&self.dir),
-        ) else {
+        let (Ok(top), Ok(dir)) = (std::fs::canonicalize(top), std::fs::canonicalize(&self.dir))
+        else {
             return Ok(());
         };
         let Ok(rel) = dir.strip_prefix(&top) else { return Ok(()) };
@@ -117,16 +119,28 @@ impl Instance<'_> {
         )?;
         let file = PathBuf::from(out.text());
         let held = std::fs::read_to_string(&file).unwrap_or_default();
-        let missing: Vec<&String> = lines.iter().filter(|line| !held.lines().any(|l| l == line.as_str())).collect();
+        let missing: Vec<&String> = lines
+            .iter()
+            .filter(|line| !held.lines().any(|l| l == line.as_str()))
+            .collect();
         if missing.is_empty() {
             return Ok(());
         }
-        let line = missing.iter().map(|l| l.as_str()).collect::<Vec<_>>().join("\n");
+        let line = missing
+            .iter()
+            .map(|l| l.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
         if let Some(parent) = file.parent() {
             std::fs::create_dir_all(parent).map_err(|e| self.io("creating the directory of", e))?;
         }
         let lead = if held.is_empty() || held.ends_with('\n') { "" } else { "\n" };
-        crate::kept::keep(&file).map_err(|e| self.io("keeping a copy of the exclude file before changing it for", e))?;
+        crate::kept::keep(&file).map_err(|e| {
+            self.io(
+                "keeping a copy of the exclude file before changing it for",
+                e,
+            )
+        })?;
         let mut handle = std::fs::OpenOptions::new()
             .create(true)
             .append(true)

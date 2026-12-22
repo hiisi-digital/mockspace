@@ -241,7 +241,10 @@ fn toolchain_file<'r>(view: &View<'r>, dir: &Path) -> Option<(std::path::PathBuf
         let path = dir.join(name);
         if let Some(text) = view.text(&path) {
             let parsed = view.toml(&path).and_then(Result::ok);
-            return Some((path, Toolchain { text, parsed }));
+            return Some((path, Toolchain {
+                text,
+                parsed,
+            }));
         }
     }
     None
@@ -288,16 +291,28 @@ mod tests {
 
     fn table_of(text: &str) -> Option<Vec<(String, Value)>> {
         let parsed = text.parse::<toml::Table>().ok();
-        toolchain_table(&Toolchain { text, parsed: parsed.as_ref() })
+        toolchain_table(&Toolchain {
+            text,
+            parsed: parsed.as_ref(),
+        })
     }
 
     /// What the lint finds between two files given as text, each parsed the way the reading parses
     /// one.
     fn disagreements(root: &str, copy: &str) -> Vec<String> {
-        let (r, c) = (root.parse::<toml::Table>().ok(), copy.parse::<toml::Table>().ok());
+        let (r, c) = (
+            root.parse::<toml::Table>().ok(),
+            copy.parse::<toml::Table>().ok(),
+        );
         super::disagreements(
-            &Toolchain { text: root, parsed: r.as_ref() },
-            &Toolchain { text: copy, parsed: c.as_ref() },
+            &Toolchain {
+                text:   root,
+                parsed: r.as_ref(),
+            },
+            &Toolchain {
+                text:   copy,
+                parsed: c.as_ref(),
+            },
         )
     }
 
@@ -454,7 +469,7 @@ mod tests {
             invocation:  None,
             canon_paths: &[],
             open_panels: &[],
-            ref_files: &crate::src_layout::NO_REF_FILES,
+            ref_files:   &crate::src_layout::NO_REF_FILES,
             registry:    &registry,
         };
         crate::testkit::check_repo(&TheMockToolchainMatchesTheRoot, ctx)

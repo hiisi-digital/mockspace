@@ -19,8 +19,9 @@
 //! a file a translatable old layout, the finding names `mock bench migrate`;
 //! where nothing translates it one to one, the finding says to move it by hand.
 
-use crate::{Entry, Lint, LintError, RepoContext, RepoLint, Severity};
 use mockspace_bench_layout::{Placement, RESULTS_DIR, place};
+
+use crate::{Entry, Lint, LintError, RepoContext, RepoLint, Severity};
 
 const NAME: &str = "bench-results-live-in-the-harness-layout";
 
@@ -136,7 +137,10 @@ mod tests {
     }
 
     fn findings(files: &[&str]) -> Vec<String> {
-        errors(files).into_iter().map(|e| e.path.unwrap_or_default()).collect()
+        errors(files)
+            .into_iter()
+            .map(|e| e.path.unwrap_or_default())
+            .collect()
     }
 
     const RUN: &str = "results/hash/hash_n64/linux-x86_64-c4-bare-amd/20261115T093000Z-a";
@@ -195,10 +199,18 @@ mod tests {
 
     #[test]
     fn a_translatable_file_names_the_migration_and_a_stray_says_to_move_it() {
-        let tmp_msgs = |f: &str| errors(&[f]).into_iter().map(|e| e.message).collect::<Vec<_>>();
+        let tmp_msgs = |f: &str| {
+            errors(&[f])
+                .into_iter()
+                .map(|e| e.message)
+                .collect::<Vec<_>>()
+        };
         let m = tmp_msgs("results/hash/hash_n64_findings.md");
         assert!(m[0].contains("mock bench migrate"), "{m:?}");
-        assert!(m[0].contains("results/hash/hash_n64/<machine class>/<run>/report.md"), "{m:?}");
+        assert!(
+            m[0].contains("results/hash/hash_n64/<machine class>/<run>/report.md"),
+            "{m:?}"
+        );
         let m = tmp_msgs("runs/run1/rsb_n256.csv");
         assert!(m[0].contains("by hand"), "{m:?}");
         assert!(!m[0].contains("mock bench migrate"), "{m:?}");

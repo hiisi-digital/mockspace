@@ -16,7 +16,7 @@ use super::*;
 /// A row follows the text until the version lands on the trunk, and not after: every clone pins the
 /// trunk, so a version on it has shipped. From then on its row is never edited. A change of the
 /// text of the hooks is a new version with a new row.
-const RECORDED: &[(u32, u64)] = &[(3, 0x1e0e_f16f_2e7e_8d51), (4, 0xa5b4_c78a_6dd6_01c7)];
+const RECORDED: &[(u32, u64)] = &[(3, 0x1E0E_F16F_2E7E_8D51), (4, 0xA5B4_C78A_6DD6_01C7)];
 
 /// The digest of every durable hook's text, written with a placeholder for the version, so that
 /// the version alone does not move it.
@@ -42,7 +42,10 @@ fn a_change_of_the_durable_hook_text_comes_with_a_new_hook_version() {
         );
     }
     let now = text_digest();
-    let Some((_, recorded)) = RECORDED.iter().find(|(version, _)| *version == HOOK_VERSION) else {
+    let Some((_, recorded)) = RECORDED
+        .iter()
+        .find(|(version, _)| *version == HOOK_VERSION)
+    else {
         panic!(
             "HOOK_VERSION is {HOOK_VERSION} and no digest is recorded for it: add the row \
              ({HOOK_VERSION}, {now:#018x})"

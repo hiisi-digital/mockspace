@@ -34,7 +34,9 @@ pub fn enabled() -> bool {
 /// without the environment; callers in the runners go through [`time`], which checks [`enabled`].
 pub fn record(label: &str, spent: Duration) {
     let mut table = TABLE.lock().unwrap_or_else(|e| e.into_inner());
-    let slot = table.entry(label.to_string()).or_insert((Duration::ZERO, 0));
+    let slot = table
+        .entry(label.to_string())
+        .or_insert((Duration::ZERO, 0));
     slot.0 += spent;
     slot.1 += 1;
 }
@@ -66,7 +68,11 @@ pub fn report() -> String {
     rows.sort_by(|a, b| b.1.0.cmp(&a.1.0).then_with(|| a.0.cmp(b.0)));
     let mut out = String::from("--- timings (ms, calls, label) ---\n");
     for (label, (spent, calls)) in rows {
-        out.push_str(&format!("{:>10.1} {:>6} {label}\n", spent.as_secs_f64() * 1000.0, calls));
+        out.push_str(&format!(
+            "{:>10.1} {:>6} {label}\n",
+            spent.as_secs_f64() * 1000.0,
+            calls
+        ));
     }
     out
 }
@@ -92,7 +98,10 @@ mod tests {
         let slow = text.find("slow").expect("slow is listed");
         let fast = text.find("fast").expect("fast is listed");
         assert!(slow < fast, "slowest first: {text}");
-        assert!(text.contains("100.0      2 slow"), "two calls summed to 100 ms: {text}");
+        assert!(
+            text.contains("100.0      2 slow"),
+            "two calls summed to 100 ms: {text}"
+        );
     }
 
     #[test]

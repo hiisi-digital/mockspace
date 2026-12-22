@@ -111,8 +111,14 @@ fn from_two_to_five_workers_the_bounds_are_the_least_and_greatest_worker_median(
         );
         let shifted_lo = centre - (of_medians - least);
         let shifted_hi = centre + (greatest - of_medians);
-        assert_ne!(shifted_lo, least, "{n}: the case tells the lower bounds apart");
-        assert_ne!(shifted_hi, greatest, "{n}: the case tells the upper bounds apart");
+        assert_ne!(
+            shifted_lo, least,
+            "{n}: the case tells the lower bounds apart"
+        );
+        assert_ne!(
+            shifted_hi, greatest,
+            "{n}: the case tells the upper bounds apart"
+        );
         let e = entry_of(&ws, 4, 7).expect("an entry");
         assert_eq!(e.median_ns, centre, "{n}: the median of every batch");
         assert_eq!(e.ci_lo_ns, least, "{n}: the least worker median");
@@ -287,8 +293,7 @@ fn the_median_lies_within_its_interval() {
                 .map(|i| {
                     let per = 1 + d.below(7);
                     let level = d.value();
-                    let batches: Vec<f64> =
-                        (0 .. per).map(|_| level + d.value() / 4.0).collect();
+                    let batches: Vec<f64> = (0 .. per).map(|_| level + d.value() / 4.0).collect();
                     worker(1 + i / 4, 1 + i % 4, 0, &batches)
                 })
                 .collect();

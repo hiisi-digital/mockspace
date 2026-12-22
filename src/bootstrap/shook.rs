@@ -40,11 +40,17 @@ fn shook_dir(repo_root: &Path) -> PathBuf {
 }
 
 fn manifest_path(repo_root: &Path) -> PathBuf {
-    shook_dir(repo_root).join("manifests").join(format!("{NAME}.toml"))
+    shook_dir(repo_root)
+        .join("manifests")
+        .join(format!("{NAME}.toml"))
 }
 
 fn events() -> impl Iterator<Item = &'static str> {
-    HOOK_NAMES.iter().chain(FOLLOW_UP_HOOKS).chain(CHAIN_HOOKS).copied()
+    HOOK_NAMES
+        .iter()
+        .chain(FOLLOW_UP_HOOKS)
+        .chain(CHAIN_HOOKS)
+        .copied()
 }
 
 fn quote(s: &str) -> String {
@@ -71,7 +77,13 @@ pub(crate) fn is_registered(repo_root: &Path, hooks_dir: &Path) -> bool {
         .map(|t| t == manifest_text(hooks_dir))
         .unwrap_or(false);
     manifest_current
-        && events().all(|e| shook_dir(repo_root).join("entries").join(e).join(NAME).is_file())
+        && events().all(|e| {
+            shook_dir(repo_root)
+                .join("entries")
+                .join(e)
+                .join(NAME)
+                .is_file()
+        })
 }
 
 /// Whether the gate has a manifest in this clone, whichever hooks it names.
@@ -85,7 +97,13 @@ pub(crate) fn has_manifest(repo_root: &Path) -> bool {
 pub(crate) fn is_live(repo_root: &Path, hooks_path: Option<&str>) -> bool {
     has_manifest(repo_root)
         && hooks_path.is_some_and(|p| is_shook_path(repo_root, p))
-        && events().all(|e| shook_dir(repo_root).join("entries").join(e).join(NAME).is_file())
+        && events().all(|e| {
+            shook_dir(repo_root)
+                .join("entries")
+                .join(e)
+                .join(NAME)
+                .is_file()
+        })
 }
 
 /// The durable hook git-shook kept as `00-existing` when it first took the key,
@@ -144,8 +162,13 @@ pub(crate) fn shook_dir_in(
     path: Option<std::ffi::OsString>,
 ) -> Option<PathBuf> {
     let named = named.map(PathBuf::from);
-    let on_path = path.map(|p| std::env::split_paths(&p).collect::<Vec<_>>()).unwrap_or_default();
-    named.into_iter().chain(on_path).find(|d| d.join("git-shook").is_file())
+    let on_path = path
+        .map(|p| std::env::split_paths(&p).collect::<Vec<_>>())
+        .unwrap_or_default();
+    named
+        .into_iter()
+        .chain(on_path)
+        .find(|d| d.join("git-shook").is_file())
 }
 
 /// Write the manifest and have git-shook register it. A registration that
@@ -184,7 +207,8 @@ fn register_inner(
     on_path: Option<&Path>,
 ) -> Result<(), String> {
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("could not create {}: {e}", parent.display()))?;
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("could not create {}: {e}", parent.display()))?;
     }
     fs::write(path, manifest_text(hooks_dir))
         .map_err(|e| format!("could not write {}: {e}", path.display()))?;
@@ -207,7 +231,10 @@ fn register_inner(
     }
     drop_own_kept_hooks(repo_root);
     if !is_registered(repo_root, hooks_dir) {
-        return Err("git shook install ran and the gate is still not registered; see `git shook doctor`".to_string());
+        return Err(
+            "git shook install ran and the gate is still not registered; see `git shook doctor`"
+                .to_string(),
+        );
     }
     Ok(())
 }
@@ -223,7 +250,8 @@ pub(crate) fn unregister(repo_root: &Path) -> Result<(), String> {
     for event in events() {
         let entry = entries.join(event).join(NAME);
         if entry.exists() {
-            fs::remove_file(&entry).map_err(|e| format!("could not remove {}: {e}", entry.display()))?;
+            fs::remove_file(&entry)
+                .map_err(|e| format!("could not remove {}: {e}", entry.display()))?;
         }
     }
     Ok(())

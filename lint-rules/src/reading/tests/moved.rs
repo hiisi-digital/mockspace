@@ -44,5 +44,9 @@ fn a_kept_source_reaches_its_tree_after_the_reading_moved() {
         .and_then(|item| item.child_by_field_name("name"))
         .and_then(|n| n.utf8_text(file.text.as_bytes()).ok());
     assert_eq!(name, Some("after_the_move"), "{}", root.to_sexp());
-    assert_eq!(moved.counts().parses, 1, "parsed once, into the reading that moved");
+    assert_eq!(
+        moved.counts().parses,
+        1,
+        "parsed once, into the reading that moved"
+    );
 }

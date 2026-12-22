@@ -32,7 +32,8 @@ pub(crate) fn write_builtin_hook(
             .replace("{{REPO_ROOT}}", repo_root),
     );
     let copilot_path = copilot_hooks_dir.join(name);
-    write_executable(&copilot_path, &copilot_content).expect("failed to write builtin copilot hook");
+    write_executable(&copilot_path, &copilot_content)
+        .expect("failed to write builtin copilot hook");
     eprintln!("  {} (builtin)", copilot_path.display());
     *count += 1;
 
@@ -343,15 +344,22 @@ fn unexpected_copilot_shape(
     match doc.get("hooks") {
         None => None,
         Some(v) if v.is_null() => Some("a null `hooks`"),
-        Some(serde_json::Value::Object(events)) => match events.get("preToolUse") {
-            Some(v) if !v.is_array() => Some("a `preToolUse` that is not an array"),
-            _ => None,
+        Some(serde_json::Value::Object(events)) => {
+            match events.get("preToolUse") {
+                Some(v) if !v.is_array() => Some("a `preToolUse` that is not an array"),
+                _ => None,
+            }
         },
         Some(serde_json::Value::Array(entries)) => {
-            if entries.iter().all(|e| is_generated_copilot_entry(e, repo_root)) {
+            if entries
+                .iter()
+                .all(|e| is_generated_copilot_entry(e, repo_root))
+            {
                 None
             } else {
-                Some("a flat `hooks` list with entries that are not this crate's, a shape Copilot does not read")
+                Some(
+                    "a flat `hooks` list with entries that are not this crate's, a shape Copilot does not read",
+                )
             }
         },
         Some(_) => Some("a `hooks` that is neither an object nor a list"),

@@ -97,7 +97,12 @@ impl Budget {
             if got == 0 {
                 return 0;
             }
-            match self.spare.compare_exchange_weak(now, now - got, Ordering::AcqRel, Ordering::Acquire) {
+            match self.spare.compare_exchange_weak(
+                now,
+                now - got,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
                 Ok(_) => return got,
                 Err(seen) => now = seen,
             }
@@ -117,7 +122,12 @@ impl Budget {
     fn claim(open: &mut Batches, own: u64, floor: usize) -> Option<Claim> {
         let batch = match open.open.iter().rposition(|b| b.id == own && b.next < b.n) {
             Some(at) => &mut open.open[at],
-            None => open.open.iter_mut().rev().find(|b| b.depth >= floor && b.next < b.n)?,
+            None => {
+                open.open
+                    .iter_mut()
+                    .rev()
+                    .find(|b| b.depth >= floor && b.next < b.n)?
+            },
         };
         let at = batch.next;
         batch.next += 1;
@@ -173,7 +183,11 @@ impl Drop for Close<'_> {
                 self.budget.wake.notify_all();
                 return;
             }
-            open = self.budget.wake.wait(open).unwrap_or_else(PoisonError::into_inner);
+            open = self
+                .budget
+                .wake
+                .wait(open)
+                .unwrap_or_else(PoisonError::into_inner);
         }
     }
 }
@@ -191,7 +205,12 @@ impl Drop for Close<'_> {
 /// # Panics
 ///
 /// With the first panic of any item, on the asking thread, once every item has returned.
-pub(crate) fn in_order<T: Send>(budget: &Budget, n: usize, order: &[usize], work: impl Fn(usize) -> T + Sync) -> Vec<T> {
+pub(crate) fn in_order<T: Send>(
+    budget: &Budget,
+    n: usize,
+    order: &[usize],
+    work: impl Fn(usize) -> T + Sync,
+) -> Vec<T> {
     debug_assert_eq!(order.len(), n, "the order names every item once");
     if n == 0 {
         return Vec::new();
@@ -200,7 +219,9 @@ pub(crate) fn in_order<T: Send>(budget: &Budget, n: usize, order: &[usize], work
     let run = |at: usize| {
         let i = order[at];
         let out = work(i);
-        done.lock().unwrap_or_else(PoisonError::into_inner).push((i, out));
+        done.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((i, out));
     };
     let job: &(dyn Fn(usize) + Sync) = &run;
     // SAFETY: only the lifetime is changed, and `Job` says why the closure outlives every call.
@@ -226,7 +247,10 @@ pub(crate) fn in_order<T: Send>(budget: &Budget, n: usize, order: &[usize], work
     let live = AtomicUsize::new(0);
 
     let panic = std::thread::scope(|scope| {
-        let _close = Close { budget, id };
+        let _close = Close {
+            budget,
+            id,
+        };
         for _ in 0 .. budget.take(n - 1) {
             live.fetch_add(1, Ordering::AcqRel);
             let worker = std::thread::Builder::new().spawn_scoped(scope, || {
@@ -260,7 +284,11 @@ pub(crate) fn in_order<T: Send>(budget: &Budget, n: usize, order: &[usize], work
                 continue;
             }
             if !finished {
-                let at = open.open.iter().position(|b| b.id == id).expect("this batch is open");
+                let at = open
+                    .open
+                    .iter()
+                    .position(|b| b.id == id)
+                    .expect("this batch is open");
                 if open.open[at].done == n {
                     panic = open.open.remove(at).panic;
                     finished = true;
@@ -269,7 +297,10 @@ pub(crate) fn in_order<T: Send>(budget: &Budget, n: usize, order: &[usize], work
             if finished && live.load(Ordering::Acquire) == 0 {
                 break panic;
             }
-            open = budget.wake.wait(open).unwrap_or_else(PoisonError::into_inner);
+            open = budget
+                .wake
+                .wait(open)
+                .unwrap_or_else(PoisonError::into_inner);
         }
     });
     if let Some(payload) = panic {
@@ -286,7 +317,11 @@ pub(crate) fn in_order<T: Send>(budget: &Budget, n: usize, order: &[usize], work
 }
 
 /// [`in_order`] over `0 .. n` in its own order.
-pub(crate) fn each_index<T: Send>(budget: &Budget, n: usize, work: impl Fn(usize) -> T + Sync) -> Vec<T> {
+pub(crate) fn each_index<T: Send>(
+    budget: &Budget,
+    n: usize,
+    work: impl Fn(usize) -> T + Sync,
+) -> Vec<T> {
     let order: Vec<usize> = (0 .. n).collect();
     in_order(budget, n, &order, work)
 }
@@ -305,9 +340,18 @@ mod tests {
             i * 10
         });
         assert_eq!(out, [0, 10, 20, 30]);
-        assert_eq!(*seen.lock().unwrap(), [2, 0, 3, 1], "one thread runs in the order named");
+        assert_eq!(
+            *seen.lock().unwrap(),
+            [2, 0, 3, 1],
+            "one thread runs in the order named"
+        );
 
-        let out = in_order(&Budget::new(4), 50, &(0 .. 50).rev().collect::<Vec<_>>(), |i| i + 1);
+        let out = in_order(
+            &Budget::new(4),
+            50,
+            &(0 .. 50).rev().collect::<Vec<_>>(),
+            |i| i + 1,
+        );
         assert_eq!(out, (1 ..= 50).collect::<Vec<_>>());
     }
 
@@ -338,8 +382,15 @@ mod tests {
         });
         assert_eq!(out, (0 .. 8).collect::<Vec<_>>());
         let most = most.load(Ordering::SeqCst);
-        assert_eq!(most, 4, "every thread of the budget and no more worked at once");
-        assert_eq!(budget.spare.load(Ordering::SeqCst), 3, "every thread was given back");
+        assert_eq!(
+            most, 4,
+            "every thread of the budget and no more worked at once"
+        );
+        assert_eq!(
+            budget.spare.load(Ordering::SeqCst),
+            3,
+            "every thread was given back"
+        );
     }
 
     /// A unit whose own items are all handed out, waiting on the last of them, takes the items of
@@ -351,39 +402,51 @@ mod tests {
         let second = Mutex::new(None);
         let open_of = |n: usize| budget.lock().open.iter().any(|b| b.n == n);
         let handed_out = |n: usize| budget.lock().open.iter().any(|b| b.n == n && b.next == n);
-        each_index(&budget, 3, |unit| match unit {
-            // A unit splitting into many items, each held until the second unit's thread has
-            // taken one of them, so the threads already on them cannot finish the split alone.
-            0 => {
-                each_index(&budget, 40, |_| {
-                    if *second.lock().unwrap() == Some(std::thread::current().id()) {
-                        helped.fetch_add(1, Ordering::SeqCst);
-                    }
-                    until(|| helped.load(Ordering::SeqCst) > 0);
-                });
-            },
-            // A unit splitting, once the first has split and taken the last spare thread, into two
-            // items. Its own thread returns from whichever it takes once both are handed out; the
-            // free thread taking the other holds it until the first unit was helped, so the second
-            // unit waits on it with nothing of its own left.
-            1 => {
-                assert!(until(|| open_of(40) && budget.spare.load(Ordering::SeqCst) == 0), "the first unit split");
-                let me = std::thread::current().id();
-                *second.lock().unwrap() = Some(me);
-                each_index(&budget, 2, |_| {
-                    if std::thread::current().id() == me {
-                        assert!(until(|| handed_out(2)), "the other item was taken");
-                    } else {
+        each_index(&budget, 3, |unit| {
+            match unit {
+                // A unit splitting into many items, each held until the second unit's thread has
+                // taken one of them, so the threads already on them cannot finish the split alone.
+                0 => {
+                    each_index(&budget, 40, |_| {
+                        if *second.lock().unwrap() == Some(std::thread::current().id()) {
+                            helped.fetch_add(1, Ordering::SeqCst);
+                        }
                         until(|| helped.load(Ordering::SeqCst) > 0);
-                    }
-                });
-            },
-            // A unit done once the second has split, whose thread is then free to take its item.
-            _ => assert!(until(|| open_of(2)), "the second unit split"),
+                    });
+                },
+                // A unit splitting, once the first has split and taken the last spare thread, into two
+                // items. Its own thread returns from whichever it takes once both are handed out; the
+                // free thread taking the other holds it until the first unit was helped, so the second
+                // unit waits on it with nothing of its own left.
+                1 => {
+                    assert!(
+                        until(|| open_of(40) && budget.spare.load(Ordering::SeqCst) == 0),
+                        "the first unit split"
+                    );
+                    let me = std::thread::current().id();
+                    *second.lock().unwrap() = Some(me);
+                    each_index(&budget, 2, |_| {
+                        if std::thread::current().id() == me {
+                            assert!(until(|| handed_out(2)), "the other item was taken");
+                        } else {
+                            until(|| helped.load(Ordering::SeqCst) > 0);
+                        }
+                    });
+                },
+                // A unit done once the second has split, whose thread is then free to take its item.
+                _ => assert!(until(|| open_of(2)), "the second unit split"),
+            }
         });
         let helped = helped.load(Ordering::SeqCst);
-        assert!(helped > 0, "the waiting unit took none of the other unit's items");
-        assert_eq!(budget.spare.load(Ordering::SeqCst), 3, "every thread was given back");
+        assert!(
+            helped > 0,
+            "the waiting unit took none of the other unit's items"
+        );
+        assert_eq!(
+            budget.spare.load(Ordering::SeqCst),
+            3,
+            "every thread was given back"
+        );
     }
 
     /// An item that panics is raised on the asking thread once every other item has returned, and
@@ -399,10 +462,25 @@ mod tests {
             })
         }));
         assert!(caught.is_err(), "the panic reached the asking thread");
-        assert_eq!(finished.load(Ordering::SeqCst), 15, "every other item ran to its end first");
-        assert_eq!(budget.spare.load(Ordering::SeqCst), 3, "every thread was given back");
-        assert!(budget.lock().open.is_empty(), "the batch was taken off the list");
-        assert_eq!(each_index(&budget, 3, |i| i), [0, 1, 2], "the budget still works");
+        assert_eq!(
+            finished.load(Ordering::SeqCst),
+            15,
+            "every other item ran to its end first"
+        );
+        assert_eq!(
+            budget.spare.load(Ordering::SeqCst),
+            3,
+            "every thread was given back"
+        );
+        assert!(
+            budget.lock().open.is_empty(),
+            "the batch was taken off the list"
+        );
+        assert_eq!(
+            each_index(&budget, 3, |i| i),
+            [0, 1, 2],
+            "the budget still works"
+        );
     }
 
     std::thread_local! {
@@ -428,10 +506,25 @@ mod tests {
             })
         }));
         assert!(caught.is_err(), "the unwind reached the caller");
-        assert!(budget.lock().open.is_empty(), "no batch is left whose work has gone");
-        assert_eq!(started.load(Ordering::SeqCst), 1, "no item was handed out after the unwind");
-        assert_eq!(budget.spare.load(Ordering::SeqCst), 0, "the budget is as it was");
-        assert_eq!(each_index(&budget, 3, |i| i), [0, 1, 2], "the budget still works");
+        assert!(
+            budget.lock().open.is_empty(),
+            "no batch is left whose work has gone"
+        );
+        assert_eq!(
+            started.load(Ordering::SeqCst),
+            1,
+            "no item was handed out after the unwind"
+        );
+        assert_eq!(
+            budget.spare.load(Ordering::SeqCst),
+            0,
+            "the budget is as it was"
+        );
+        assert_eq!(
+            each_index(&budget, 3, |i| i),
+            [0, 1, 2],
+            "the budget still works"
+        );
     }
 
     /// Whether `ready` comes true within five seconds, asked over and over in the meantime.
@@ -459,29 +552,46 @@ mod tests {
         let split_done = AtomicUsize::new(0);
         let only_open = |n: usize| until(|| budget.lock().open.len() == n);
         std::thread::scope(|scope| {
-            let asking = scope.spawn(|| {
-                let me = std::thread::current().id();
-                each_index(&budget, 2, |_| {
-                    if std::thread::current().id() == me {
-                        a_in.store(1, Ordering::SeqCst);
-                        assert!(
-                            until(|| budget.lock().open.iter().any(|b| b.depth == 0 && b.n == 2 && b.next == 2 && b.id != 0)),
-                            "the other call's items were all handed out"
-                        );
-                    } else {
-                        // Waiting for the other call to open keeps this thread from finding nothing
-                        // to take and ending before there is anything of `b` to take.
-                        assert!(until(|| budget.lock().open.iter().any(|b| b.id != 0)), "the other call opened");
-                    }
-                })
-            });
-            assert!(until(|| a_in.load(Ordering::SeqCst) == 1), "the call opened");
+            let asking =
+                scope.spawn(|| {
+                    let me = std::thread::current().id();
+                    each_index(&budget, 2, |_| {
+                        if std::thread::current().id() == me {
+                            a_in.store(1, Ordering::SeqCst);
+                            assert!(
+                                until(|| {
+                                    budget.lock().open.iter().any(|b| {
+                                        b.depth == 0 && b.n == 2 && b.next == 2 && b.id != 0
+                                    })
+                                }),
+                                "the other call's items were all handed out"
+                            );
+                        } else {
+                            // Waiting for the other call to open keeps this thread from finding nothing
+                            // to take and ending before there is anything of `b` to take.
+                            assert!(
+                                until(|| budget.lock().open.iter().any(|b| b.id != 0)),
+                                "the other call opened"
+                            );
+                        }
+                    })
+                });
+            assert!(
+                until(|| a_in.load(Ordering::SeqCst) == 1),
+                "the call opened"
+            );
             each_index(&budget, 2, |i| {
                 if i == 0 {
-                    assert!(until(|| split_done.load(Ordering::SeqCst) == 1), "the split ended");
+                    assert!(
+                        until(|| split_done.load(Ordering::SeqCst) == 1),
+                        "the split ended"
+                    );
                     return;
                 }
-                assert!(only_open(1), "the first call's batch was taken off the list");
+                assert!(
+                    only_open(1),
+                    "the first call's batch was taken off the list"
+                );
                 each_index(&budget, 2, |_| {
                     in_flight.fetch_add(1, Ordering::SeqCst);
                     if until(|| in_flight.load(Ordering::SeqCst) >= 2) {
@@ -492,8 +602,19 @@ mod tests {
             });
             asking.join().expect("the first call returned");
         });
-        assert_eq!(reached.load(Ordering::SeqCst), 1, "both items of the split were in flight at once");
-        assert!(budget.lock().open.is_empty(), "every batch was taken off the list");
-        assert_eq!(budget.spare.load(Ordering::SeqCst), 1, "every thread was given back");
+        assert_eq!(
+            reached.load(Ordering::SeqCst),
+            1,
+            "both items of the split were in flight at once"
+        );
+        assert!(
+            budget.lock().open.is_empty(),
+            "every batch was taken off the list"
+        );
+        assert_eq!(
+            budget.spare.load(Ordering::SeqCst),
+            1,
+            "every thread was given back"
+        );
     }
 }

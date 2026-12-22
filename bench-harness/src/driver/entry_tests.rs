@@ -218,8 +218,8 @@ fn a_worker_runs_its_runs_per_pass_over_its_batch_size_batches() {
         batches_per_worker(c.runs_per_pass, c.batch_size),
         1,
     )
-        .entry("fast", "warm")
-        .cloned()
-        .expect("the entry");
+    .entry("fast", "warm")
+    .cloned()
+    .expect("the entry");
     assert_eq!((e.workers(), e.workers_short()), (3, 1));
 }

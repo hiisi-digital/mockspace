@@ -6,8 +6,8 @@
 //! What a lint is handed of the reading: one unit of work's own way in, which writes down what it
 //! asks.
 
-use std::path::{Path, PathBuf};
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 
@@ -59,7 +59,11 @@ impl<'r> View<'r> {
         if self.busy.load(Ordering::Acquire) > 0 {
             self.stray.fetch_add(1, Ordering::AcqRel);
         }
-        self.trace.lock().unwrap_or_else(PoisonError::into_inner).questions.insert(q);
+        self.trace
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .questions
+            .insert(q);
     }
 
     pub(crate) fn record_value(&self, key: &str) {
@@ -67,17 +71,25 @@ impl<'r> View<'r> {
     }
 
     pub(crate) fn absorb(&self, other: &Trace) {
-        self.trace.lock().unwrap_or_else(PoisonError::into_inner).absorb(other);
+        self.trace
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .absorb(other);
     }
 
     /// What this view has written down so far.
     #[must_use]
     pub fn trace(&self) -> Trace {
-        self.trace.lock().unwrap_or_else(PoisonError::into_inner).clone()
+        self.trace
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     pub(crate) fn into_trace(self) -> Trace {
-        self.trace.into_inner().unwrap_or_else(PoisonError::into_inner)
+        self.trace
+            .into_inner()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Say that this unit depends on something a trace cannot hold, an environment variable or the
@@ -97,7 +109,11 @@ impl<'r> View<'r> {
 
     /// Why this view was marked [`Self::untraced`], if it was.
     pub(crate) fn untraced_reason(&self) -> Option<String> {
-        self.trace.lock().unwrap_or_else(PoisonError::into_inner).untraced.clone()
+        self.trace
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .untraced
+            .clone()
     }
 
     /// The repository root every relative path is taken against.
@@ -132,7 +148,11 @@ impl<'r> View<'r> {
     /// Every file under `dir`, depth first in name order, absolute. `skip` is shown each entry's
     /// absolute path and the entry: an entry it answers `true` for is left out, and a directory so
     /// answered is not entered. Every directory entered is a listing in the trace.
-    pub fn walk(&self, dir: impl AsRef<Path>, skip: impl Fn(&Path, &Entry) -> bool) -> Vec<PathBuf> {
+    pub fn walk(
+        &self,
+        dir: impl AsRef<Path>,
+        skip: impl Fn(&Path, &Entry) -> bool,
+    ) -> Vec<PathBuf> {
         self.record_value("root");
         let abs = self.abs(dir.as_ref());
         let mut files = Vec::new();
@@ -171,7 +191,11 @@ impl<'r> View<'r> {
             for f in self.walk(&base, |_, _| false) {
                 // Matched by the name a reader sees, so a name that is not text matches as it reads
                 // and not as the escaped name a key gives it.
-                let shown = f.strip_prefix(self.reading.root()).unwrap_or(&f).to_string_lossy().replace('\\', "/");
+                let shown = f
+                    .strip_prefix(self.reading.root())
+                    .unwrap_or(&f)
+                    .to_string_lossy()
+                    .replace('\\', "/");
                 if crate::glob_match_anchored(pattern, &shown) {
                     out.push(f);
                 }
@@ -244,7 +268,9 @@ impl<'r> View<'r> {
     /// where it is not TOML.
     pub fn toml(&self, path: impl AsRef<Path>) -> Option<Result<&'r toml::Table, &'r str>> {
         let abs = self.file(path.as_ref());
-        self.reading.toml(&abs).map(|r| r.as_ref().map_err(String::as_str))
+        self.reading
+            .toml(&abs)
+            .map(|r| r.as_ref().map_err(String::as_str))
     }
 
     /// A syntax tree of `text`, which is no file: a snippet out of a document, a string a lint
@@ -288,7 +314,13 @@ impl<'r> View<'r> {
     /// unit from being saved. Where a failed exit is the machine's and not the repository's, a
     /// network away or a tool too old, the lint says so with [`Self::untraced`] once it has seen
     /// it, and the unit is judged again on the next run.
-    pub fn run(&self, program: &str, args: &[&str], cwd: impl AsRef<Path>, inputs: &[&Path]) -> &'r Answer {
+    pub fn run(
+        &self,
+        program: &str,
+        args: &[&str],
+        cwd: impl AsRef<Path>,
+        inputs: &[&Path],
+    ) -> &'r Answer {
         self.run_inner(program, args, cwd.as_ref(), None, inputs)
     }
 
@@ -329,12 +361,13 @@ impl<'r> View<'r> {
         let inputs: Vec<String> = inputs.iter().map(|p| self.reading.key(p)).collect();
         self.record(Question::Run {
             program: program.to_string(),
-            args:    args.clone(),
-            cwd:     cwd.clone(),
-            stdin:   stdin_key.clone(),
+            args: args.clone(),
+            cwd: cwd.clone(),
+            stdin: stdin_key.clone(),
             inputs,
         });
-        self.reading.run_answer(program, &args, &cwd, stdin_key.as_deref().zip(stdin))
+        self.reading
+            .run_answer(program, &args, &cwd, stdin_key.as_deref().zip(stdin))
     }
 }
 

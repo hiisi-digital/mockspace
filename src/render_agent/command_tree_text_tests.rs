@@ -28,9 +28,13 @@ fn scripts_run_in(at: &str) -> Vec<String> {
 #[test]
 fn a_script_is_judged_by_the_tree_its_command_runs_in() {
     let (repo, tree) = clone_and_tree(TOPIC, IMPL);
-    let bad = wrong(&repo, scripts_run_in(&tree.display().to_string()), |o| !refused(o));
+    let bad = wrong(&repo, scripts_run_in(&tree.display().to_string()), |o| {
+        !refused(o)
+    });
     assert!(bad.is_empty(), "the worktree is in IMPL: {bad:#?}");
-    let bad = wrong(&repo, scripts_run_in("."), |o| refused(o) && o.contains("Phase: TOPIC"));
+    let bad = wrong(&repo, scripts_run_in("."), |o| {
+        refused(o) && o.contains("Phase: TOPIC")
+    });
     assert!(bad.is_empty(), "the control, in the clone: {bad:#?}");
 
     let (repo, tree) = clone_and_tree(IMPL, TOPIC);
@@ -44,7 +48,9 @@ fn a_script_is_judged_by_the_tree_its_command_runs_in() {
 fn a_commits_message_is_not_judged_wherever_it_is_written() {
     let (repo, _) = clone_and_tree(TOPIC, TOPIC);
     let messages = vec![
-        format!("git commit -m \"$(cat <<'EOF'\nfix: touch {L}\n\nAnd rm it.\nEOF\n)\" && rm -f /tmp/x"),
+        format!(
+            "git commit -m \"$(cat <<'EOF'\nfix: touch {L}\n\nAnd rm it.\nEOF\n)\" && rm -f /tmp/x"
+        ),
         format!("git -C . commit -F - <<'EOF'\nfix: touch {L}\nEOF\nrm -f /tmp/x"),
         format!("git commit -m 'fix: touch {L}' && rm -f /tmp/x"),
     ];
@@ -86,7 +92,10 @@ fn a_copy_is_judged_by_its_destination_whichever_way_it_is_given() {
         format!("cp /tmp/a.rs {L} --suffix .bak"),
     ];
     let bad = wrong(&repo, all, refused);
-    assert!(bad.is_empty(), "the destination was taken for the source: {bad:#?}");
+    assert!(
+        bad.is_empty(),
+        "the destination was taken for the source: {bad:#?}"
+    );
     let out_of = vec![
         format!("cp -rt /tmp/out {L}"),
         format!("install {L} /tmp/a.rs -m 644"),

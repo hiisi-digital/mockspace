@@ -32,9 +32,19 @@ fn two_views_read_parse_list_and_spawn_once() {
     ask_everything(&reading.view());
     let once = reading.counts();
     ask_everything(&reading.view());
-    assert_eq!(reading.counts(), once, "the second view asked nothing of the disk");
     assert_eq!(
-        (once.reads, once.parses, once.tomls, once.listings, once.spawns),
+        reading.counts(),
+        once,
+        "the second view asked nothing of the disk"
+    );
+    assert_eq!(
+        (
+            once.reads,
+            once.parses,
+            once.tomls,
+            once.listings,
+            once.spawns
+        ),
         (2, 1, 1, 1, 2),
         "each thing is produced once: {once:?}"
     );
@@ -50,7 +60,11 @@ fn views_on_many_threads_still_produce_each_thing_once() {
         }
     });
     let c = reading.counts();
-    assert_eq!((c.reads, c.parses, c.tomls, c.listings, c.spawns), (2, 1, 1, 1, 2), "{c:?}");
+    assert_eq!(
+        (c.reads, c.parses, c.tomls, c.listings, c.spawns),
+        (2, 1, 1, 1, 2),
+        "{c:?}"
+    );
 }
 
 #[test]

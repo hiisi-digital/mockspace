@@ -40,14 +40,14 @@ mod tests {
 
     #[test]
     fn a_hex_seed_parses_in_either_case_of_prefix() {
-        assert_eq!(parse_seed("0x18d68e5e17921413"), Ok(0x18d6_8e5e_1792_1413));
+        assert_eq!(parse_seed("0x18d68e5e17921413"), Ok(0x18D6_8E5E_1792_1413));
         assert_eq!(parse_seed("0X2a"), Ok(42));
     }
 
     #[test]
     fn an_underscore_is_a_separator() {
         assert_eq!(parse_seed("1_000"), Ok(1000));
-        assert_eq!(parse_seed("0xdead_beef"), Ok(0xdead_beef));
+        assert_eq!(parse_seed("0xdead_beef"), Ok(0xDEAD_BEEF));
     }
 
     #[test]
@@ -83,7 +83,10 @@ mod tests {
     fn a_hex_seed_in_a_list_is_read_rather_than_dropped() {
         // The case that validated nothing: one hex seed, which the old parser
         // could not read and silently left out.
-        assert_eq!(parse_seeds("0x18d68e5e17921413"), Ok(vec![0x18d6_8e5e_1792_1413]));
+        assert_eq!(
+            parse_seeds("0x18d68e5e17921413"),
+            Ok(vec![0x18D6_8E5E_1792_1413])
+        );
     }
 
     #[test]
@@ -112,7 +115,10 @@ mod tests {
 
     #[test]
     fn a_good_seed_flag_is_the_override() {
-        assert_eq!(cli(&["driver", "--seed", "0x2a"]).map(|c| c.seed_override), Ok(Some(42)));
+        assert_eq!(
+            cli(&["driver", "--seed", "0x2a"]).map(|c| c.seed_override),
+            Ok(Some(42))
+        );
         assert_eq!(cli(&["driver"]).map(|c| c.seed_override), Ok(None));
     }
 

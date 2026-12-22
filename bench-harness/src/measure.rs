@@ -116,7 +116,12 @@ impl TryFrom<RawSeeds> for Seeds {
     fn try_from(r: RawSeeds) -> Result<Self, Self::Error> {
         std::num::NonZeroU64::new(r.count)
             .and_then(|count| Seeds::range(r.master, r.start, count))
-            .ok_or_else(|| format!("seeds from {} for {} is no range of indices", r.start, r.count))
+            .ok_or_else(|| {
+                format!(
+                    "seeds from {} for {} is no range of indices",
+                    r.start, r.count
+                )
+            })
     }
 }
 
@@ -129,7 +134,11 @@ impl Seeds {
         if start.checked_add(count).is_none() {
             return None;
         }
-        Some(Seeds { master, start, count })
+        Some(Seeds {
+            master,
+            start,
+            count,
+        })
     }
 
     /// The range a run takes: `count` indices from block `block`, where a block

@@ -17,9 +17,8 @@ use std::collections::BTreeMap;
 
 use refs_e2e::consumer::{self, Shape};
 use refs_e2e::replay::Moment;
-use refs_e2e::spy;
 use refs_e2e::whole::{self, Allowed};
-use refs_e2e::{Clone, Out, World};
+use refs_e2e::{Clone, Out, World, spy};
 
 fn strs(a: &[String]) -> Vec<&str> {
     a.iter().map(String::as_str).collect()
@@ -57,24 +56,47 @@ fn seat<'w>(s: &Shape, w: &'w World) -> Clone<'w> {
 fn left(c: &Clone) -> Vec<(String, String)> {
     let base = c.w.base().display().to_string();
     let mut out = Vec::new();
-    for (p, e) in whole::disk(&c.root).into_iter().filter(|(p, _)| !whole::engine_output(p)) {
-        out.push((format!("file {}", whole::shown(&p)), format!("{e:?}").chars().take(200).collect()));
+    for (p, e) in whole::disk(&c.root)
+        .into_iter()
+        .filter(|(p, _)| !whole::engine_output(p))
+    {
+        out.push((
+            format!("file {}", whole::shown(&p)),
+            format!("{e:?}").chars().take(200).collect(),
+        ));
     }
     out.push(("index".into(), c.git(&["ls-files", "-s", "-t"])));
     let git_dir = c.root.join(".git");
     for f in ["info/exclude", "info/sparse-checkout"] {
-        out.push((f.into(), String::from_utf8_lossy(&std::fs::read(git_dir.join(f)).unwrap_or_default()).into_owned()));
+        out.push((
+            f.into(),
+            String::from_utf8_lossy(&std::fs::read(git_dir.join(f)).unwrap_or_default())
+                .into_owned(),
+        ));
     }
     for e in std::fs::read_dir(git_dir.join("hooks")).unwrap().flatten() {
-        let body = String::from_utf8_lossy(&std::fs::read(e.path()).unwrap()).replace(&base, "<base>");
+        let body =
+            String::from_utf8_lossy(&std::fs::read(e.path()).unwrap()).replace(&base, "<base>");
         out.push((format!("hook {}", e.file_name().to_string_lossy()), body));
     }
-    let config = c.git_out(&["config", "--get-regexp", r"^core\.(sparse|hookspath)|^extensions\.|^index\.sparse"]);
+    let config = c.git_out(&[
+        "config",
+        "--get-regexp",
+        r"^core\.(sparse|hookspath)|^extensions\.|^index\.sparse",
+    ]);
     out.push(("config".into(), config.stdout.replace(&base, "<base>")));
     for (side, dir) in [("here", c.root.as_path()), ("remote", c.w.remote.as_path())] {
-        let names = c.w.sh(dir, "git", &["for-each-ref", "--format=%(refname)", "refs/heads/mock/"]).stdout;
+        let names =
+            c.w.sh(dir, "git", &[
+                "for-each-ref",
+                "--format=%(refname)",
+                "refs/heads/mock/",
+            ])
+            .stdout;
         for r in names.lines() {
-            let tree = c.w.sh(dir, "git", &["rev-parse", &format!("{r}^{{tree}}")]).stdout;
+            let tree =
+                c.w.sh(dir, "git", &["rev-parse", &format!("{r}^{{tree}}")])
+                    .stdout;
             out.push((format!("{side} {r}"), tree.trim().to_string()));
         }
     }
@@ -94,14 +116,25 @@ fn differ(want: &[(String, String)], got: &[(String, String)]) -> Vec<String> {
             _ => {},
         }
     }
-    out.extend(g.keys().filter(|k| !w.contains_key(*k)).map(|k| format!("{k}: only here")));
+    out.extend(
+        g.keys()
+            .filter(|k| !w.contains_key(*k))
+            .map(|k| format!("{k}: only here")),
+    );
     out
 }
 
 /// Runs `one` for each of `0 .. n` and fails naming every case that failed.
 fn each(n: usize, what: &str, mut one: impl FnMut(usize) -> Result<(), String>) {
-    let bad: Vec<String> = (0 .. n).filter_map(|i| Some(format!("{what} {i}: {}", one(i).err()?))).collect();
-    assert!(bad.is_empty(), "{} of {n} failed:\n\n{}", bad.len(), bad.join("\n\n"));
+    let bad: Vec<String> = (0 .. n)
+        .filter_map(|i| Some(format!("{what} {i}: {}", one(i).err()?)))
+        .collect();
+    assert!(
+        bad.is_empty(),
+        "{} of {n} failed:\n\n{}",
+        bad.len(),
+        bad.join("\n\n")
+    );
 }
 
 /// How a run is stopped at a git call.
@@ -152,7 +185,12 @@ fn stopped_at_each_git_call(s: &Shape, k: usize, stop: Stop) {
         let first = c.run(&args);
         spy.stop_failing();
         let mark = if stop == Stop::Fail { "INJECTED " } else { "KILLED " };
-        let failed = spy.text().lines().find(|l| l.starts_with(mark)).unwrap_or("none").to_string();
+        let failed = spy
+            .text()
+            .lines()
+            .find(|l| l.starts_with(mark))
+            .unwrap_or("none")
+            .to_string();
         let left_behind = locks_in(&c.root.join(".git"));
         stopped += usize::from(failed != "none");
         locked += usize::from(!left_behind.is_empty());
@@ -163,21 +201,37 @@ fn stopped_at_each_git_call(s: &Shape, k: usize, stop: Stop) {
             }
             finished.insert(state, n);
             finished_by_the_same_call(&c, &args, &first, &failed, &left_behind, &want)?;
-            whole::kept(&c, &before, &whole::capture(&c), &s.allowed(k)).map_err(|e| format!("lost: {e}\n{failed}\nfirst: {}", first.all()))
+            whole::kept(&c, &before, &whole::capture(&c), &s.allowed(k))
+                .map_err(|e| format!("lost: {e}\n{failed}\nfirst: {}", first.all()))
         });
         if let Err(e) = r {
             bad.push(format!("stopped at git call {n}: {e}"));
         }
     }
-    assert!(bad.is_empty(), "{} of {made} failed:\n\n{}", bad.len(), bad.join("\n\n"));
-    assert!(stopped > 0, "the control: no run of {made} was stopped at its call");
+    assert!(
+        bad.is_empty(),
+        "{} of {made} failed:\n\n{}",
+        bad.len(),
+        bad.join("\n\n")
+    );
+    assert!(
+        stopped > 0,
+        "the control: no run of {made} was stopped at its call"
+    );
     // the moves hand git their files on its input while it holds the index or a ref, so a kill there
     // leaves the lock; the renames and the reference rewrite write the files themselves, and their
     // only git writes are the gate's `config` sets, which take no input to hold them at the lock
     let (whole, by_pattern, _) = moves_of(s);
     if stop == Stop::Group && (k == whole || k == by_pattern) {
-        assert!(locked > 0, "the control: no run of {made} killed with its group left a lock behind");
-        assert!(finished.len() > 2, "the control: {made} stops left only {} things to finish", finished.len());
+        assert!(
+            locked > 0,
+            "the control: no run of {made} killed with its group left a lock behind"
+        );
+        assert!(
+            finished.len() > 2,
+            "the control: {made} stops left only {} things to finish",
+            finished.len()
+        );
     }
 }
 
@@ -185,13 +239,22 @@ fn stopped_at_each_git_call(s: &Shape, k: usize, stop: Stop) {
 fn ends_as_a_stop_does(stop: Stop, n: usize, failed: &str, first: &Out) -> Result<(), String> {
     // a failed git call is a refusal the command reports, naming the call, and never a panic
     if stop == Stop::Fail && first.all().contains("panicked") {
-        return Err(format!("a failed git call ended the run in a panic; {failed}\nfirst: {}", first.all()));
+        return Err(format!(
+            "a failed git call ended the run in a panic; {failed}\nfirst: {}",
+            first.all()
+        ));
     }
     if failed == "none" && !first.ok {
-        return Err(format!("no call {n} was reached, and the run failed\nfirst: {}", first.all()));
+        return Err(format!(
+            "no call {n} was reached, and the run failed\nfirst: {}",
+            first.all()
+        ));
     }
     if stop != Stop::Fail && failed != "none" && first.ok {
-        return Err(format!("the control: a killed run reads as done; {failed}\nfirst: {}", first.all()));
+        return Err(format!(
+            "the control: a killed run reads as done; {failed}\nfirst: {}",
+            first.all()
+        ));
     }
     Ok(())
 }
@@ -210,8 +273,10 @@ fn finished_by_the_same_call(
     // same call again, as often as a new lock is named
     let mut cleared: Vec<String> = Vec::new();
     while !finish.ok {
-        let fresh: Vec<String> =
-            locks_named(&finish.all()).into_iter().filter(|p| !cleared.contains(p) && std::path::Path::new(p).exists()).collect();
+        let fresh: Vec<String> = locks_named(&finish.all())
+            .into_iter()
+            .filter(|p| !cleared.contains(p) && std::path::Path::new(p).exists())
+            .collect();
         if fresh.is_empty() {
             break;
         }
@@ -221,13 +286,19 @@ fn finished_by_the_same_call(
         cleared.extend(fresh);
         finish = c.run(args);
     }
-    let ctx = format!("{failed}\nleft: {left_behind:?}\ncleared: {cleared:?}\nfirst: {}\nfinish: {}", first.all(), finish.all());
+    let ctx = format!(
+        "{failed}\nleft: {left_behind:?}\ncleared: {cleared:?}\nfirst: {}\nfinish: {}",
+        first.all(),
+        finish.all()
+    );
     if first.ok {
         // the stopped call did not stop the run; it must have left what the clean run did
         if finish.ok {
             return Err(format!("made twice; {ctx}"));
         }
-    } else if !finish.ok && !(finish.all().contains("made here before") && differ(want, &left(c)).is_empty()) {
+    } else if !finish.ok
+        && !(finish.all().contains("made here before") && differ(want, &left(c)).is_empty())
+    {
         // a step stopped at a call whose work an earlier move had done already leaves the move
         // finished, and the same call then says so
         return Err(format!("not finished by the same call; {ctx}"));
@@ -236,7 +307,14 @@ fn finished_by_the_same_call(
         return Err(format!("made again after it was finished; {ctx}"));
     }
     let d = differ(want, &left(c));
-    if d.is_empty() { Ok(()) } else { Err(format!("left other than a run nobody stopped:\n{}\n{ctx}", d.join("\n"))) }
+    if d.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "left other than a run nobody stopped:\n{}\n{ctx}",
+            d.join("\n")
+        ))
+    }
 }
 
 /// The lock files under `git_dir`, the objects left out.
@@ -259,14 +337,20 @@ fn locks_in(git_dir: &std::path::Path) -> Vec<String> {
 
 /// The paths of the lock files a message quotes, as git quotes one it could not take.
 fn locks_named(text: &str) -> Vec<String> {
-    text.split('\'').filter(|p| p.starts_with('/') && p.ends_with(".lock")).map(str::to_owned).collect()
+    text.split('\'')
+        .filter(|p| p.starts_with('/') && p.ends_with(".lock"))
+        .map(str::to_owned)
+        .collect()
 }
 
 /// The calls of `s`: the renames, each move and the reference rewrite, by their place in the list.
 fn moves_of(s: &Shape) -> (usize, usize, usize) {
     let calls = s.calls();
     let by_pattern = calls.len() - 2;
-    assert_eq!(calls[by_pattern][3], "templates", "the control: the last move is the one by pattern");
+    assert_eq!(
+        calls[by_pattern][3], "templates",
+        "the control: the last move is the one by pattern"
+    );
     (1, by_pattern, calls.len() - 1)
 }
 
@@ -292,8 +376,14 @@ fn round_filenames_stopped_after_each_rename(s: &Shape) {
         if c.run(&["migrate", "round-filenames"]).ok {
             return Err("made again after it was finished".into());
         }
-        let rest = renames[done ..].iter().map(|(f, t)| (f.clone().into_bytes(), t.clone().into_bytes())).collect();
-        whole::kept(&c, &before, &whole::capture(&c), &Allowed { renamed: rest, ..Allowed::default() })?;
+        let rest = renames[done ..]
+            .iter()
+            .map(|(f, t)| (f.clone().into_bytes(), t.clone().into_bytes()))
+            .collect();
+        whole::kept(&c, &before, &whole::capture(&c), &Allowed {
+            renamed: rest,
+            ..Allowed::default()
+        })?;
         let d = differ(&want, &left(&c));
         if d.is_empty() { Ok(()) } else { Err(d.join("\n")) }
     });
@@ -310,12 +400,21 @@ fn the_reference_rewrite_stopped_after_each_file(s: &Shape) {
     let want = left(&c);
     // a file is named once for each reference it rewrites, and written once
     let mut order: Vec<String> = Vec::new();
-    for p in run.stdout.lines().filter_map(|l| Some(l.strip_prefix("rewrite ")?.split(": ").next()?.to_string())) {
+    for p in run
+        .stdout
+        .lines()
+        .filter_map(|l| Some(l.strip_prefix("rewrite ")?.split(": ").next()?.to_string()))
+    {
         if !order.contains(&p) {
             order.push(p);
         }
     }
-    assert_eq!(order.len(), s.rewritten().len(), "the control: the run names each file it writes\n{}", run.stdout);
+    assert_eq!(
+        order.len(),
+        s.rewritten().len(),
+        "the control: the run names each file it writes\n{}",
+        run.stdout
+    );
     let written: Vec<Vec<u8>> = order.iter().map(|p| c.read(p)).collect();
     each(order.len(), "stopped after file", |done| {
         moment.back();
@@ -330,7 +429,13 @@ fn the_reference_rewrite_stopped_after_each_file(s: &Shape) {
         if c.run(&["migrate", "references-to-letkajenkka"]).ok {
             return Err("made again after it was finished".into());
         }
-        let rest = Allowed { rewritten: order[done ..].iter().map(|p| p.clone().into_bytes()).collect(), ..Allowed::default() };
+        let rest = Allowed {
+            rewritten: order[done ..]
+                .iter()
+                .map(|p| p.clone().into_bytes())
+                .collect(),
+            ..Allowed::default()
+        };
         whole::kept(&c, &before, &whole::capture(&c), &rest)?;
         let d = differ(&want, &left(&c));
         if d.is_empty() { Ok(()) } else { Err(d.join("\n")) }

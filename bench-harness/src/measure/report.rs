@@ -63,7 +63,11 @@ pub fn render_markdown(analysis: &Analysis, catalogue: &Catalogue, seeds: Seeds)
                 fmt_value(e.max)
             ));
         }
-        let deltas: Vec<_> = analysis.deltas.iter().filter(|x| &x.measure == name).collect();
+        let deltas: Vec<_> = analysis
+            .deltas
+            .iter()
+            .filter(|x| &x.measure == name)
+            .collect();
         if !deltas.is_empty() {
             md.push_str(
                 "\n| arm | paired seeds | median of arm - baseline | 95% interval | verdict |\n|---|---|---|---|---|\n",

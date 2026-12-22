@@ -43,7 +43,11 @@ pub(crate) fn round_driver_command(launcher: &str) -> String {
 }
 
 /// Register the driver in the clone's config. Idempotent.
-pub(crate) fn register_round_driver(target: &ConfigTarget, launcher: &str, actions: &mut Vec<String>) {
+pub(crate) fn register_round_driver(
+    target: &ConfigTarget,
+    launcher: &str,
+    actions: &mut Vec<String>,
+) {
     register_engine_driver(
         target,
         ROUND_DRIVER,
@@ -64,15 +68,30 @@ mod tests {
             round_attributes_line(root, &root.join("mock/design_rounds")).unwrap(),
             format!("/mock/design_rounds/*/.meta merge={ROUND_DRIVER}")
         );
-        assert_eq!(round_attributes_line(root, Path::new("/elsewhere/design_rounds")), None);
+        assert_eq!(
+            round_attributes_line(root, Path::new("/elsewhere/design_rounds")),
+            None
+        );
     }
 
     #[test]
     fn the_command_is_valid_shell_and_a_refusal_is_final() {
         let cmd = round_driver_command("cargo mock");
-        let out = Command::new("sh").arg("-n").arg("-c").arg(&cmd).output().unwrap();
-        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let out = Command::new("sh")
+            .arg("-n")
+            .arg("-c")
+            .arg(&cmd)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
         assert!(cmd.contains("cargo mock merge-round-meta %O %A %B %P"));
-        assert!(cmd.contains("-gt 1"), "exit 1 is a refusal and is final: {cmd}");
+        assert!(
+            cmd.contains("-gt 1"),
+            "exit 1 is a refusal and is final: {cmd}"
+        );
     }
 }

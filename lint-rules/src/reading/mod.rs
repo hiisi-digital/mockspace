@@ -137,15 +137,15 @@ impl Reading {
             overlay: BTreeMap::new(),
             threads,
             pool: pool::Budget::new(threads),
-            counters:      Box::default(),
-            listings:      Memo::new(),
-            stats:         Memo::new(),
-            files:         Memo::new(),
-            trees:         Memo::new(),
-            tomls:         Memo::new(),
-            git:           Memo::new(),
-            runs:          Memo::new(),
-            crate_files:   Memo::new(),
+            counters: Box::default(),
+            listings: Memo::new(),
+            stats: Memo::new(),
+            files: Memo::new(),
+            trees: Memo::new(),
+            tomls: Memo::new(),
+            git: Memo::new(),
+            runs: Memo::new(),
+            crate_files: Memo::new(),
             crate_sources: Memo::new(),
         }
     }
@@ -226,7 +226,11 @@ impl Reading {
     /// `path` made absolute against the root, with `.` and `..` folded away by name.
     #[must_use]
     pub fn absolute(&self, path: &Path) -> PathBuf {
-        if path.is_absolute() { normalise(path) } else { normalise(&self.root.join(path)) }
+        if path.is_absolute() {
+            normalise(path)
+        } else {
+            normalise(&self.root.join(path))
+        }
     }
 
     /// The name a trace writes `path` under: relative to the root with `/` between components when
@@ -235,9 +239,11 @@ impl Reading {
     pub(crate) fn key(&self, path: &Path) -> String {
         let abs = self.absolute(path);
         match abs.strip_prefix(&self.root) {
-            Ok(rel) => match names::text_of(rel.as_os_str()) {
-                std::borrow::Cow::Borrowed(text) => text.replace('\\', "/"),
-                std::borrow::Cow::Owned(escaped) => escaped,
+            Ok(rel) => {
+                match names::text_of(rel.as_os_str()) {
+                    std::borrow::Cow::Borrowed(text) => text.replace('\\', "/"),
+                    std::borrow::Cow::Owned(escaped) => escaped,
+                }
             },
             Err(_) => names::text_of(abs.as_os_str()).into_owned(),
         }

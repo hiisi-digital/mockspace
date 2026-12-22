@@ -42,12 +42,16 @@ fn no_engine_lockfile_pulls_a_package_over_ssh() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut offenders = Vec::new();
     for lock in ["Cargo.lock", "mock/Cargo.lock"] {
-        let text = std::fs::read_to_string(root.join(lock)).unwrap_or_else(|e| panic!("{lock}: {e}"));
+        let text =
+            std::fs::read_to_string(root.join(lock)).unwrap_or_else(|e| panic!("{lock}: {e}"));
         for (name, source) in ssh_sources(&text) {
             offenders.push(format!("{lock}: {name} from {source}"));
         }
     }
-    assert!(offenders.is_empty(), "the launcher installs anonymously: {offenders:#?}");
+    assert!(
+        offenders.is_empty(),
+        "the launcher installs anonymously: {offenders:#?}"
+    );
 }
 
 /// Takes the machine's git environment out of this process before `main`.

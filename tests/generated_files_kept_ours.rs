@@ -49,7 +49,8 @@ fn cargo_clean(r: &Repo) {
 }
 
 #[test]
-fn a_commit_concluding_a_merge_is_blocked_when_target_was_cleaned_and_cargo_mock_does_not_resolve() {
+fn a_commit_concluding_a_merge_is_blocked_when_target_was_cleaned_and_cargo_mock_does_not_resolve()
+{
     let r = Repo::new();
     stopped_merge(&r);
     cargo_clean(&r);
@@ -88,11 +89,15 @@ fn a_commit_concluding_a_merge_builds_the_hook_when_target_was_cleaned_and_cargo
     assert!(done.status.success(), "{}", Repo::failure(&done));
     let in_head = r.git(&["show", "HEAD:docs/ALPHA.md"]);
     assert!(in_head.contains("three, resolved"), "{in_head}");
-    assert!(!r.kept_ours().exists(), "the engine checked, so the record is gone");
+    assert!(
+        !r.kept_ours().exists(),
+        "the engine checked, so the record is gone"
+    );
 }
 
 #[test]
-fn a_rebase_continued_after_target_was_cleaned_and_cargo_mock_does_not_resolve_does_not_finish_stale() {
+fn a_rebase_continued_after_target_was_cleaned_and_cargo_mock_does_not_resolve_does_not_finish_stale()
+ {
     let r = Repo::new();
     r.git(&["switch", "-q", "-c", "a"]);
     r.side("a", "three", "three, on a");
@@ -243,9 +248,17 @@ fn a_rebase_continued_after_target_was_cleaned_and_cargo_mock_resolves_finishes_
 
     cargo_clean(&r);
     resolve_template(&r);
-    let done = r.cmd("git").env("GIT_EDITOR", "true").args(["rebase", "--continue"]).output().unwrap();
+    let done = r
+        .cmd("git")
+        .env("GIT_EDITOR", "true")
+        .args(["rebase", "--continue"])
+        .output()
+        .unwrap();
     assert!(done.status.success(), "{}", Repo::failure(&done));
-    assert!(!r.kept_ours().exists(), "regenerated and checked, so the record is gone");
+    assert!(
+        !r.kept_ours().exists(),
+        "regenerated and checked, so the record is gone"
+    );
     let in_head = r.git(&["show", "HEAD:docs/ALPHA.md"]);
     assert!(in_head.contains("three, resolved"), "{in_head}");
 }
@@ -261,6 +274,7 @@ fn a_push_is_refused_while_a_kept_side_is_owed_even_where_cargo_mock_could_build
     let pushed = r.git_out(&["push", "origin", "dev"]);
     assert!(!pushed.status.success(), "{}", Repo::failure(&pushed));
     assert!(r.kept_ours().exists(), "and the record still stands");
-    let on_remote = r.git_out(&["--git-dir", remote.to_str().unwrap(), "rev-parse", "--verify", "-q", "dev"]);
+    let on_remote =
+        r.git_out(&["--git-dir", remote.to_str().unwrap(), "rev-parse", "--verify", "-q", "dev"]);
     assert!(!on_remote.status.success(), "nothing reached the remote");
 }

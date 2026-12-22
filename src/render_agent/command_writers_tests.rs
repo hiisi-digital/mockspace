@@ -159,7 +159,13 @@ fn with_an_archived_round(phase: &[&str]) -> PathBuf {
         std::fs::write(dir.join(name), "# a round file\n").unwrap();
     }
     git(&repo, &["add", "-A"]);
-    git(&repo, &["commit", "-q", "--no-verify", "-m", "chore: an archived round"]);
+    git(&repo, &[
+        "commit",
+        "-q",
+        "--no-verify",
+        "-m",
+        "chore: an archived round",
+    ]);
     repo
 }
 
@@ -172,7 +178,9 @@ fn a_topic_of_an_archived_round_is_copied_out_to_be_filed_again() {
         format!("cp \"{old}\" \"{new}\""),
         format!("cat {old} > {new}"),
         format!("D=mock/design_rounds; cp {old} $D/202609070101_topic.x.md"),
-        format!("cd mock/design_rounds && cp 202608010101-abandoned/202608010101_topic.x.md 202609070101_topic.x.md"),
+        format!(
+            "cd mock/design_rounds && cp 202608010101-abandoned/202608010101_topic.x.md 202609070101_topic.x.md"
+        ),
         format!("cp {old} mock/design_rounds/"),
         format!("cp {old} mock/design_rounds"),
         format!("cp {old} /tmp/a_topic.y.md mock/design_rounds/"),
@@ -180,7 +188,10 @@ fn a_topic_of_an_archived_round_is_copied_out_to_be_filed_again() {
     ];
     let repo = with_an_archived_round(TOPIC);
     let bad = wrong(&repo, copies.clone(), |o| !refused(o));
-    assert!(bad.is_empty(), "the source was judged, or the directory: {bad:#?}");
+    assert!(
+        bad.is_empty(),
+        "the source was judged, or the directory: {bad:#?}"
+    );
     // the controls: a topic is filed in TOPIC alone, and nothing goes into the archive or out of it
     let kept = vec![
         format!("cp /tmp/x.md {old}"),

@@ -34,7 +34,11 @@ pub fn exclude_lines(rel: &str, held: Option<&Held>) -> Vec<String> {
     let lead = lead(rel);
     match held {
         None => vec![format!("{lead}/")],
-        Some(held) => held.patterns().flat_map(|p| [format!("{lead}/{p}"), format!("!{lead}/{p}/")]).collect(),
+        Some(held) => {
+            held.patterns()
+                .flat_map(|p| [format!("{lead}/{p}"), format!("!{lead}/{p}/")])
+                .collect()
+        },
     }
 }
 
@@ -43,9 +47,11 @@ pub fn exclude_lines(rel: &str, held: Option<&Held>) -> Vec<String> {
 pub fn sparse_lines(rel: &str, held: Option<&Held>) -> Vec<String> {
     exclude_lines(rel, held)
         .into_iter()
-        .map(|l| match l.strip_prefix('!') {
-            Some(rest) => rest.to_owned(),
-            None => format!("!{l}"),
+        .map(|l| {
+            match l.strip_prefix('!') {
+                Some(rest) => rest.to_owned(),
+                None => format!("!{l}"),
+            }
         })
         .collect()
 }

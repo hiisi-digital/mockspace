@@ -116,10 +116,7 @@ pub(crate) fn taken_ids(cfg: &Config) -> BTreeSet<String> {
         note_names(&mut taken, names.iter().map(String::as_str));
     }
     if let Some(tags) = git_line(cfg, &["tag", "-l", "round/*"]) {
-        note_names(
-            &mut taken,
-            tags.lines().filter_map(|t| t.split('/').nth(1)),
-        );
+        note_names(&mut taken, tags.lines().filter_map(|t| t.split('/').nth(1)));
     }
     let rel = pathdiff(&cfg.repo_root, &dr);
     for trunk in ["origin/HEAD", "origin/dev", "origin/main"] {
@@ -151,7 +148,10 @@ pub fn cmd_round_id(cfg: &Config) -> ExitCode {
         return ExitCode::FAILURE;
     };
     let taken = taken_ids(cfg);
-    println!("{}", round_id::fresh(&stamp, &seed(cfg), |c| taken.contains(c)));
+    println!(
+        "{}",
+        round_id::fresh(&stamp, &seed(cfg), |c| taken.contains(c))
+    );
     ExitCode::SUCCESS
 }
 
@@ -250,7 +250,12 @@ pub(crate) fn rename_round_on_disk(dr: &Path, old: &str, new_id: &str) -> Result
                 rewrote.push(meta);
             }
         }
-        return Ok(Renamed { old_name: old.to_string(), new_name, moves, rewrote });
+        return Ok(Renamed {
+            old_name: old.to_string(),
+            new_name,
+            moves,
+            rewrote,
+        });
     }
 
     let renames: Vec<(String, String)> = names_in(dr)
@@ -269,7 +274,12 @@ pub(crate) fn rename_round_on_disk(dr: &Path, old: &str, new_id: &str) -> Result
         fs::rename(dr.join(&from), dr.join(&to)).map_err(|e| format!("rename {from}: {e}"))?;
         moves.push((dr.join(from), dr.join(to)));
     }
-    Ok(Renamed { old_name: old.to_string(), new_name: new_id.to_string(), moves, rewrote })
+    Ok(Renamed {
+        old_name: old.to_string(),
+        new_name: new_id.to_string(),
+        moves,
+        rewrote,
+    })
 }
 
 /// Move the local `round/<old>/*` tags to `round/<new>/*`, keeping each tag's
@@ -302,7 +312,11 @@ fn move_tags(cfg: &Config, old: &str, new: &str) -> Vec<(String, String)> {
 /// `new` is left out: the directory, every file inside that starts with the old
 /// id, the `round:` line of `.meta`, and the local `round/<old>/*` tags.
 pub fn cmd_rename_round(cfg: &Config, opts: &SubcmdOpts, args: &[&str]) -> ExitCode {
-    let positional: Vec<&str> = args.iter().copied().filter(|a| !a.starts_with('-')).collect();
+    let positional: Vec<&str> = args
+        .iter()
+        .copied()
+        .filter(|a| !a.starts_with('-'))
+        .collect();
     let (old, wanted) = match positional[..] {
         [old] => (old, None),
         [old, new] => (old, Some(new)),

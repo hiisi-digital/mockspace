@@ -44,11 +44,22 @@ fn a_branch_file_whose_name_is_not_utf8_does_not_stop_a_ref_held_by_pattern() {
     let before = whole::capture(&c);
     let args = consumer::move_args("templates", "crates", &["**/*.md.tmpl"]);
     let o = c.run(&call(&args));
-    assert!(o.ok, "the ref holds templates only, and the odd name is a source's: {}", o.all());
+    assert!(
+        o.ok,
+        "the ref holds templates only, and the odd name is a source's: {}",
+        o.all()
+    );
     let after = whole::capture(&c);
-    whole::kept(&c, &before, &after, &Allowed { rewritten: [b"mockspace.toml".to_vec()].into(), ..Allowed::default() }).unwrap();
+    whole::kept(&c, &before, &after, &Allowed {
+        rewritten: [b"mockspace.toml".to_vec()].into(),
+        ..Allowed::default()
+    })
+    .unwrap();
     let tracked = c.git(&["ls-files", "-z", "--", "mock/crates/alpha/src"]);
-    assert!(tracked.contains("caf"), "the branch still tracks the source: {tracked:?}");
+    assert!(
+        tracked.contains("caf"),
+        "the branch still tracks the source: {tracked:?}"
+    );
     c.commit_all("chore: move `templates` to its ref");
     let s = c.ok(&["data-refs", "status", "templates"]);
     assert!(s.stdout.trim_end().ends_with("clean"), "{}", s.all());
@@ -63,14 +74,33 @@ fn ignored_build_output_whose_name_is_not_utf8_does_not_stop_the_instance() {
     let args = consumer::move_args("research", "research", &[]);
     c.ok(&call(&args));
     c.commit_all("chore: move `research` to its ref");
-    c.write("mock/research/sketch/target/CACHEDIR.TAG", refs_e2e::fixture::CACHE_TAG);
+    c.write(
+        "mock/research/sketch/target/CACHEDIR.TAG",
+        refs_e2e::fixture::CACHE_TAG,
+    );
     put_odd(&c, "mock/research/sketch/target/debug");
     put_odd(&c, "mock/research/secrets");
-    std::fs::write(c.path("mock/research").join(OsStr::from_bytes(b"out\xe9.o")), b"an object\n").unwrap();
-    c.write(".gitignore", format!("{}secrets/\n*.o\n", String::from_utf8(c.read(".gitignore")).unwrap()).as_bytes());
+    std::fs::write(
+        c.path("mock/research")
+            .join(OsStr::from_bytes(b"out\xe9.o")),
+        b"an object\n",
+    )
+    .unwrap();
+    c.write(
+        ".gitignore",
+        format!(
+            "{}secrets/\n*.o\n",
+            String::from_utf8(c.read(".gitignore")).unwrap()
+        )
+        .as_bytes(),
+    );
     let s = c.ok(&["data-refs", "status", "research"]);
     assert!(s.stdout.trim_end().ends_with("clean"), "{}", s.all());
-    assert!(s.stdout.contains("ignored, not held: secrets/"), "{}", s.all());
+    assert!(
+        s.stdout.contains("ignored, not held: secrets/"),
+        "{}",
+        s.all()
+    );
 }
 
 // Mutation: refuse without the path, as it did; in a directory of thousands of files the person
@@ -85,13 +115,25 @@ fn a_file_the_ref_would_hold_whose_name_is_not_utf8_is_refused_by_name_and_nothi
     let args = consumer::move_args("research", "research", &[]);
     let o = c.run(&call(&args));
     assert!(!o.ok, "{}", o.all());
-    assert!(o.all().contains("not text") && o.all().contains("notes/caf"), "the refusal names the file: {}", o.all());
+    assert!(
+        o.all().contains("not text") && o.all().contains("notes/caf"),
+        "the refusal names the file: {}",
+        o.all()
+    );
     whole::kept(&c, &before, &whole::capture(&c), &Allowed::default()).unwrap();
-    assert!(w.remote_tip("refs/heads/mock/research").is_none(), "no ref was made");
+    assert!(
+        w.remote_tip("refs/heads/mock/research").is_none(),
+        "no ref was made"
+    );
     // the way out: give it a name in UTF-8 on the branch, and the same call goes through
-    let from = c.path("mock/research/notes").join(OsStr::from_bytes(NOT_UTF8));
+    let from = c
+        .path("mock/research/notes")
+        .join(OsStr::from_bytes(NOT_UTF8));
     std::fs::rename(&from, c.path("mock/research/notes/cafe.md")).unwrap();
     c.commit_all("docs: rename the latin-1 note");
     c.ok(&call(&args));
-    assert_eq!(c.read("mock/research/notes/cafe.md"), b"a name in latin-1\n");
+    assert_eq!(
+        c.read("mock/research/notes/cafe.md"),
+        b"a name in latin-1\n"
+    );
 }

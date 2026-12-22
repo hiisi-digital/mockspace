@@ -73,7 +73,11 @@ fn a_stale_edit_of_a_file_the_winner_changed_goes_through_the_hook() {
         MINE,
         "what was written here is kept"
     );
-    assert_eq!(i.base().unwrap().map(|b| b.to_string()), Some(base), "the base did not move");
+    assert_eq!(
+        i.base().unwrap().map(|b| b.to_string()),
+        Some(base),
+        "the base did not move"
+    );
 }
 
 #[test]

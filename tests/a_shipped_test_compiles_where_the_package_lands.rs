@@ -158,7 +158,13 @@ fn shipped_sources(manifest: &Path) -> Vec<PathBuf> {
         }
     }
     let mut out = Vec::new();
-    walk(&manifest.parent().expect("a manifest has a directory").join("src"), &mut out);
+    walk(
+        &manifest
+            .parent()
+            .expect("a manifest has a directory")
+            .join("src"),
+        &mut out,
+    );
     out.sort();
     out
 }
@@ -167,7 +173,10 @@ fn shipped_sources(manifest: &Path) -> Vec<PathBuf> {
 /// below the package root. Each leading `../` climbs one level, so more of them
 /// than the file sits deep means the path leaves it.
 fn escaping_paths(depth: usize, body: &str) -> Vec<String> {
-    included_paths(body).into_iter().filter(|p| p.matches("../").count() > depth).collect()
+    included_paths(body)
+        .into_iter()
+        .filter(|p| p.matches("../").count() > depth)
+        .collect()
 }
 
 /// Dev-dependency names cargo strips on publish: declared by path, with no
@@ -287,12 +296,20 @@ fn a_path_attribute_in_a_published_source_is_caught() {
     // The control: how `mockspace-manifest/src/lib.rs` included the scrub before
     // it moved into the package, from `src/`, one directory below the root.
     let old = "#[cfg(test)]\n#[path = \"../../tests/common/ambient.rs\"]\nmod test_ambient;\n";
-    assert_eq!(escaping_paths(1, old), vec!["../../tests/common/ambient.rs".to_string()]);
+    assert_eq!(escaping_paths(1, old), vec![
+        "../../tests/common/ambient.rs".to_string()
+    ]);
     // a helper inside the package is fine, and so is a climb that stops at the root
     assert!(escaping_paths(1, "#[path = \"tests/x.rs\"]\nmod x;\n").is_empty());
-    assert!(escaping_paths(2, old).is_empty(), "two levels down, two climbs reach the root and stop");
+    assert!(
+        escaping_paths(2, old).is_empty(),
+        "two levels down, two climbs reach the root and stop"
+    );
     // an `include*!` is read the same way
-    assert_eq!(escaping_paths(1, r#"include_str!("../../README.md")"#).len(), 1);
+    assert_eq!(
+        escaping_paths(1, r#"include_str!("../../README.md")"#).len(),
+        1
+    );
 }
 
 /// Takes the machine's git environment out of this process before `main`.

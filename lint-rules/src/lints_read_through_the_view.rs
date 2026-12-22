@@ -105,7 +105,13 @@ pub struct Bypass {
 
 impl fmt::Display for Bypass {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}:{}: reaches `{}`", self.path.display(), self.line, self.what)
+        write!(
+            f,
+            "{}:{}: reaches `{}`",
+            self.path.display(),
+            self.line,
+            self.what
+        )
     }
 }
 
@@ -171,7 +177,11 @@ pub fn assert_lints_read_through_the_view(dir: impl AsRef<Path>) {
     let dir = dir.as_ref();
     let reading = Reading::new(dir);
     let view = reading.view();
-    assert!(view.is_dir(dir), "`{}` is not a directory, so no lint source was read", dir.display());
+    assert!(
+        view.is_dir(dir),
+        "`{}` is not a directory, so no lint source was read",
+        dir.display()
+    );
     let found = bypasses_under(&view, dir);
     let lines: Vec<String> = found.iter().map(ToString::to_string).collect();
     assert!(
@@ -239,7 +249,8 @@ fn skip_entry(_path: &Path, entry: &Entry) -> bool {
 
 /// A file of test code or a tool's, which the guard does not read.
 fn not_lint_source(path: &Path) -> bool {
-    path.components().any(|c| c.as_os_str() == "tests" || c.as_os_str() == "tools")
+    path.components()
+        .any(|c| c.as_os_str() == "tests" || c.as_os_str() == "tools")
         || path
             .file_stem()
             .and_then(|s| s.to_str())
@@ -249,7 +260,8 @@ fn not_lint_source(path: &Path) -> bool {
 fn opens_with_cfg_test(root: Node, source: &str) -> bool {
     let mut cursor = root.walk();
     root.children(&mut cursor).any(|child| {
-        child.kind() == "inner_attribute_item" && crate::attribute_is_cfg_test(&source[child.byte_range()])
+        child.kind() == "inner_attribute_item"
+            && crate::attribute_is_cfg_test(&source[child.byte_range()])
     })
 }
 
@@ -342,17 +354,25 @@ fn calls_untraced(statement: Node, scan: &Scan) -> bool {
         call.kind() == "call_expression"
             && call.child_by_field_name("function").is_some_and(|f| {
                 f.kind() == "field_expression"
-                    && f.child_by_field_name("field").is_some_and(|name| scan.text(name) == "untraced")
+                    && f.child_by_field_name("field")
+                        .is_some_and(|name| scan.text(name) == "untraced")
             })
     })
 }
 
 /// Whether the file declares a type named `name` of its own.
 fn declares_type(node: Node, scan: &Scan, name: &str) -> bool {
-    let declares = matches!(node.kind(), "struct_item" | "enum_item" | "union_item" | "type_item")
-        && node.child_by_field_name("name").is_some_and(|n| scan.text(n) == name);
+    let declares = matches!(
+        node.kind(),
+        "struct_item" | "enum_item" | "union_item" | "type_item"
+    ) && node
+        .child_by_field_name("name")
+        .is_some_and(|n| scan.text(n) == name);
     let mut cursor = node.walk();
-    declares || node.children(&mut cursor).any(|child| declares_type(child, scan, name))
+    declares
+        || node
+            .children(&mut cursor)
+            .any(|child| declares_type(child, scan, name))
 }
 
 /// How a `use` names a path: as itself, every name under it, or under a name of its own.
@@ -392,7 +412,10 @@ fn use_paths(node: Node, scan: &Scan, prefix: &str, out: &mut Vec<(String, Impor
         },
         "use_wildcard" => {
             let text = squash(scan.text(node));
-            out.push((join(text.trim_end_matches("::*").trim_end_matches('*')), Imported::Glob));
+            out.push((
+                join(text.trim_end_matches("::*").trim_end_matches('*')),
+                Imported::Glob,
+            ));
         },
         _ => out.push((join(&squash(scan.text(node))), Imported::Itself)),
     }
@@ -406,7 +429,9 @@ fn imported((path, how): &(String, Imported), scan: &Scan) -> Option<String> {
         return Some(what);
     }
     let path = path.trim_start_matches("::");
-    let above = FORBIDDEN_PATHS.iter().any(|reach| reach.starts_with(&format!("{path}::")));
+    let above = FORBIDDEN_PATHS
+        .iter()
+        .any(|reach| reach.starts_with(&format!("{path}::")));
     match how {
         Imported::Glob if above => Some(format!("{path}::*")),
         Imported::Renamed if above => Some(path.to_string()),

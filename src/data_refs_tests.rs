@@ -10,7 +10,10 @@ fn decl(ns: &str, path: &str) -> DataRefDecl {
 
 #[test]
 fn declarations_with_a_namespace_and_a_path_each_are_accepted() {
-    assert_eq!(validate(&[decl("notes", "notes"), decl("research", "research")]), Ok(()));
+    assert_eq!(
+        validate(&[decl("notes", "notes"), decl("research", "research")]),
+        Ok(())
+    );
 }
 
 #[test]
@@ -20,8 +23,14 @@ fn nothing_declared_is_accepted() {
 
 #[test]
 fn every_mistake_is_named_in_one_run() {
-    let why = validate(&[DataRefDecl::default(), decl("a", "x"), decl("a", "x/y"), decl("b", "/abs"), decl("c", "../up")])
-        .unwrap_err();
+    let why = validate(&[
+        DataRefDecl::default(),
+        decl("a", "x"),
+        decl("a", "x/y"),
+        decl("b", "/abs"),
+        decl("c", "../up"),
+    ])
+    .unwrap_err();
     let all = why.join("\n");
     assert!(all.contains("`namespace` is missing"), "{all}");
     assert!(all.contains("`path` is missing"), "{all}");
@@ -36,7 +45,10 @@ fn a_path_under_another_refs_path_overlaps_it_both_ways() {
     assert!(validate(&[decl("a", "research"), decl("b", "research/notes")]).is_err());
     assert!(validate(&[decl("a", "research/notes"), decl("b", "research")]).is_err());
     // the control: a sibling that only shares a name prefix does not overlap
-    assert_eq!(validate(&[decl("a", "research"), decl("b", "research_old")]), Ok(()));
+    assert_eq!(
+        validate(&[decl("a", "research"), decl("b", "research_old")]),
+        Ok(())
+    );
 }
 
 #[test]
@@ -49,7 +61,8 @@ fn a_form_that_is_neither_branch_nor_ref_is_refused() {
 
 #[test]
 fn a_misspelt_key_refuses_the_table() {
-    let parsed: Result<DataRefDecl, _> = toml_edit::de::from_str("namespace = \"a\"\npath = \"x\"\npaths = [\"y\"]\n");
+    let parsed: Result<DataRefDecl, _> =
+        toml_edit::de::from_str("namespace = \"a\"\npath = \"x\"\npaths = [\"y\"]\n");
     assert!(parsed.is_err());
     let ok: DataRefDecl = toml_edit::de::from_str("namespace = \"a\"\npath = \"x\"\n").unwrap();
     assert_eq!(ok.path.as_deref(), Some("x"));
@@ -74,21 +87,38 @@ fn held(ns: &str, path: &str, include: &[&str]) -> DataRefDecl {
 
 #[test]
 fn a_ref_may_hold_the_files_of_a_directory_that_patterns_name() {
-    assert_eq!(validate(&[held("templates", "crates", &["**/*.md.tmpl"])]), Ok(()));
-    let why = validate(&[held("templates", "crates", &["what?"])]).unwrap_err().join("\n");
+    assert_eq!(
+        validate(&[held("templates", "crates", &["**/*.md.tmpl"])]),
+        Ok(())
+    );
+    let why = validate(&[held("templates", "crates", &["what?"])])
+        .unwrap_err()
+        .join("\n");
     assert!(why.contains("`include`") && why.contains("what?"), "{why}");
-    let why = validate(&[held("templates", "crates", &[])]).unwrap_err().join("\n");
+    let why = validate(&[held("templates", "crates", &[])])
+        .unwrap_err()
+        .join("\n");
     assert!(why.contains("no pattern is given"), "{why}");
     // files held by pattern lie among the branch's, so they cannot be placed elsewhere
     let mut moved = held("templates", "crates", &["**/*.md.tmpl"]);
     moved.instance = Some("elsewhere".into());
     let why = validate(&[moved]).unwrap_err().join("\n");
-    assert!(why.contains("`instance` and `include` are both given"), "{why}");
+    assert!(
+        why.contains("`instance` and `include` are both given"),
+        "{why}"
+    );
 }
 
 #[test]
 fn one_ref_may_hold_the_rest_of_the_mock_directory_by_patterns_that_name_where_they_reach() {
-    let rest = ["research/**", "benches/**", "design_rounds/*/**", "crates/**/*.md.tmpl", "*.md.tmpl", "catalogue.md"];
+    let rest = [
+        "research/**",
+        "benches/**",
+        "design_rounds/*/**",
+        "crates/**/*.md.tmpl",
+        "*.md.tmpl",
+        "catalogue.md",
+    ];
     assert_eq!(validate(&[held("mock", ".", &rest)]), Ok(()));
     for (pattern, word) in [
         ("**/*.md", "wildcard"),
@@ -100,28 +130,44 @@ fn one_ref_may_hold_the_rest_of_the_mock_directory_by_patterns_that_name_where_t
         ("*.toml", "mockspace.toml"),
         ("mockspace.toml", "mockspace.toml"),
     ] {
-        let why = validate(&[held("mock", ".", &[pattern])]).unwrap_err().join("\n");
-        assert!(why.contains(word) && why.contains(pattern), "{pattern}: {why}");
+        let why = validate(&[held("mock", ".", &[pattern])])
+            .unwrap_err()
+            .join("\n");
+        assert!(
+            why.contains(word) && why.contains(pattern),
+            "{pattern}: {why}"
+        );
     }
     // the whole directory with no pattern is the branch's tree gone, and is not a ref
     let why = validate(&[decl("mock", ".")]).unwrap_err().join("\n");
     assert!(why.contains("only by `include`"), "{why}");
     // and it lies around every other ref
-    let why = validate(&[held("mock", ".", &["research/**"]), decl("benches", "benches")]).unwrap_err().join("\n");
+    let why = validate(&[held("mock", ".", &["research/**"]), decl("benches", "benches")])
+        .unwrap_err()
+        .join("\n");
     assert!(why.contains("overlaps"), "{why}");
-    let why = validate(&[decl("benches", "benches"), held("mock", ".", &["research/**"])]).unwrap_err().join("\n");
+    let why = validate(&[decl("benches", "benches"), held("mock", ".", &["research/**"])])
+        .unwrap_err()
+        .join("\n");
     assert!(why.contains("overlaps"), "{why}");
 }
 
 #[test]
 fn the_closed_rounds_may_go_to_a_ref_and_a_flat_round_file_may_not() {
-    assert_eq!(validate(&[held("rounds", "design_rounds", &["*/**"])]), Ok(()));
+    assert_eq!(
+        validate(&[held("rounds", "design_rounds", &["*/**"])]),
+        Ok(())
+    );
     for flat in ["*.md", "**", "**/*.md", "topic.md"] {
-        let why = validate(&[held("rounds", "design_rounds", &[flat])]).unwrap_err().join("\n");
+        let why = validate(&[held("rounds", "design_rounds", &[flat])])
+            .unwrap_err()
+            .join("\n");
         assert!(why.contains("open") && why.contains(flat), "{flat}: {why}");
     }
     // the control: without patterns the directory is refused whole, as it was
-    let why = validate(&[decl("rounds", "design_rounds")]).unwrap_err().join("\n");
+    let why = validate(&[decl("rounds", "design_rounds")])
+        .unwrap_err()
+        .join("\n");
     assert!(why.contains("has a store of its own"), "{why}");
     // and patterns do not open the registry or a directory inside the rounds
     for p in ["registry", "design_rounds/202611010000"] {
@@ -134,8 +180,13 @@ fn the_closed_rounds_may_go_to_a_ref_and_a_flat_round_file_may_not() {
 fn two_refs_may_not_place_their_instances_over_each_other() {
     let mut b = decl("b", "other");
     b.instance = Some("research/notes".into());
-    let why = validate(&[decl("a", "research"), b.clone()]).unwrap_err().join("\n");
-    assert!(why.contains("instance") && why.contains("overlaps"), "{why}");
+    let why = validate(&[decl("a", "research"), b.clone()])
+        .unwrap_err()
+        .join("\n");
+    assert!(
+        why.contains("instance") && why.contains("overlaps"),
+        "{why}"
+    );
     // the control: an instance elsewhere is fine
     b.instance = Some("elsewhere".into());
     assert_eq!(validate(&[decl("a", "research"), b.clone()]), Ok(()));
@@ -147,7 +198,10 @@ fn an_instance_inside_a_store_of_its_own_is_refused() {
         let mut d = decl("a", "notes");
         d.instance = Some(p.into());
         let why = validate(&[d]).unwrap_err().join("\n");
-        assert!(why.contains("instance") && why.contains("has a store of its own"), "{p}: {why}");
+        assert!(
+            why.contains("instance") && why.contains("has a store of its own"),
+            "{p}: {why}"
+        );
     }
     // the control: a sibling that only shares a prefix is fine
     let mut d = decl("a", "notes");
@@ -159,7 +213,9 @@ fn an_instance_inside_a_store_of_its_own_is_refused() {
 fn a_namespace_a_registry_store_or_the_history_writes_is_refused() {
     let taken = vec!["registry/ticket".to_string(), "test-history".to_string()];
     for ns in ["registry/ticket", "test-history"] {
-        let why = validate_against(&[decl(ns, "x")], &taken).unwrap_err().join("\n");
+        let why = validate_against(&[decl(ns, "x")], &taken)
+            .unwrap_err()
+            .join("\n");
         assert!(why.contains("registry store"), "{ns}: {why}");
     }
     // the control: a namespace of its own passes against the same list
@@ -188,9 +244,15 @@ mod verbs {
         assert_eq!(run(&a, &["commit"]), ExitCode::SUCCESS);
 
         let b = with_ref(&w, "b");
-        assert!(!b.mock_dir.join("research").exists(), "the control: b holds nothing before it instantiates");
+        assert!(
+            !b.mock_dir.join("research").exists(),
+            "the control: b holds nothing before it instantiates"
+        );
         assert_eq!(run(&b, &["instantiate"]), ExitCode::SUCCESS);
-        assert_eq!(std::fs::read_to_string(b.mock_dir.join("research/note.md")).unwrap(), "findings\n");
+        assert_eq!(
+            std::fs::read_to_string(b.mock_dir.join("research/note.md")).unwrap(),
+            "findings\n"
+        );
     }
 
     #[test]
@@ -199,21 +261,48 @@ mod verbs {
         let mut a = w.clone_of("a", false);
         a.data_refs = vec![held("templates", "crates", &["**/*.md.tmpl"])];
         std::fs::create_dir_all(a.mock_dir.join("crates/one/src")).unwrap();
-        std::fs::write(a.mock_dir.join("crates/one/src/lib.rs"), "pub fn one() {}\n").unwrap();
-        std::fs::write(a.mock_dir.join("crates/one/DESIGN.md.tmpl"), "design of one\n").unwrap();
+        std::fs::write(
+            a.mock_dir.join("crates/one/src/lib.rs"),
+            "pub fn one() {}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            a.mock_dir.join("crates/one/DESIGN.md.tmpl"),
+            "design of one\n",
+        )
+        .unwrap();
         assert_eq!(run(&a, &["commit"]), ExitCode::SUCCESS);
-        assert_eq!(run(&a, &["verify"]), ExitCode::SUCCESS, "a source beside the template is no change");
+        assert_eq!(
+            run(&a, &["verify"]),
+            ExitCode::SUCCESS,
+            "a source beside the template is no change"
+        );
 
         let mut b = w.clone_of("b", false);
         b.data_refs = a.data_refs.clone();
         assert_eq!(run(&b, &["instantiate"]), ExitCode::SUCCESS);
-        assert_eq!(std::fs::read_to_string(b.mock_dir.join("crates/one/DESIGN.md.tmpl")).unwrap(), "design of one\n");
-        assert!(!b.mock_dir.join("crates/one/src/lib.rs").exists(), "the control: a source came out of a data ref");
+        assert_eq!(
+            std::fs::read_to_string(b.mock_dir.join("crates/one/DESIGN.md.tmpl")).unwrap(),
+            "design of one\n"
+        );
+        assert!(
+            !b.mock_dir.join("crates/one/src/lib.rs").exists(),
+            "the control: a source came out of a data ref"
+        );
     }
 
     fn git(dir: &std::path::Path, args: &[&str]) {
-        let out = std::process::Command::new("git").arg("-C").arg(dir).args(args).output().unwrap();
-        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
     }
 
     #[test]
@@ -221,11 +310,18 @@ mod verbs {
         let w = World::new();
         let a = with_ref(&w, "a");
         let why = standing(&a).unwrap_err().join("\n");
-        assert!(why.contains("`research`") && why.contains("data-refs instantiate"), "{why}");
+        assert!(
+            why.contains("`research`") && why.contains("data-refs instantiate"),
+            "{why}"
+        );
         std::fs::create_dir_all(a.mock_dir.join("research")).unwrap();
         std::fs::write(a.mock_dir.join("research/note.md"), "findings\n").unwrap();
         assert_eq!(run(&a, &["commit"]), ExitCode::SUCCESS);
-        assert_eq!(standing(&a), Ok(()), "the control: with the instance in place the run goes on");
+        assert_eq!(
+            standing(&a),
+            Ok(()),
+            "the control: with the instance in place the run goes on"
+        );
         // and a project that declares nothing is never stopped
         let mut none = w.clone_of("b", false);
         none.data_refs = Vec::new();
@@ -238,21 +334,56 @@ mod verbs {
         let mut a = w.clone_of("a", false);
         a.data_refs = vec![held("templates", "crates", &["**/*.md.tmpl"])];
         std::fs::create_dir_all(a.mock_dir.join("crates/one/src")).unwrap();
-        std::fs::write(a.mock_dir.join("crates/one/src/lib.rs"), "pub fn one() {}\n").unwrap();
-        std::fs::write(a.mock_dir.join("crates/one/DESIGN.md.tmpl"), "design of one\n").unwrap();
+        std::fs::write(
+            a.mock_dir.join("crates/one/src/lib.rs"),
+            "pub fn one() {}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            a.mock_dir.join("crates/one/DESIGN.md.tmpl"),
+            "design of one\n",
+        )
+        .unwrap();
         // tracked before the ref was made, as in a repository not yet migrated
         git(&a.repo_root, &["add", "-f", "--", "."]);
         assert_eq!(run(&a, &["commit"]), ExitCode::SUCCESS);
         let why = standing(&a).unwrap_err().join("\n");
-        assert!(why.contains("DESIGN.md.tmpl") && why.contains("tracked"), "{why}");
-        assert!(!why.contains("lib.rs"), "a source is the branch's to track: {why}");
+        assert!(
+            why.contains("DESIGN.md.tmpl") && why.contains("tracked"),
+            "{why}"
+        );
+        assert!(
+            !why.contains("lib.rs"),
+            "a source is the branch's to track: {why}"
+        );
 
-        git(&a.repo_root, &["rm", "-q", "--cached", "--sparse", "--", "mock/crates/one/DESIGN.md.tmpl"]);
-        assert_eq!(standing(&a), Ok(()), "the control: untracked, with the source still tracked, it stands");
+        git(&a.repo_root, &[
+            "rm",
+            "-q",
+            "--cached",
+            "--sparse",
+            "--",
+            "mock/crates/one/DESIGN.md.tmpl",
+        ]);
+        assert_eq!(
+            standing(&a),
+            Ok(()),
+            "the control: untracked, with the source still tracked, it stands"
+        );
     }
 
     fn head_message(dir: &std::path::Path, message: &str) {
-        git(dir, &["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", message]);
+        git(dir, &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.invalid",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            message,
+        ]);
     }
 
     #[test]
@@ -272,12 +403,23 @@ mod verbs {
 
         // a commit that names no pairing for a declared ref is not paired
         head_message(&a.repo_root, "land another thing\n");
-        assert_eq!(run(&a, &["paired", "HEAD"]), ExitCode::FAILURE, "the control: no trailer");
+        assert_eq!(
+            run(&a, &["paired", "HEAD"]),
+            ExitCode::FAILURE,
+            "the control: no trailer"
+        );
 
         // and one whose trailer names files the ref never held is not either
-        let forged = lines[0].rsplit_once(' ').map(|(head, _)| format!("{head} {}", "0".repeat(64))).unwrap();
+        let forged = lines[0]
+            .rsplit_once(' ')
+            .map(|(head, _)| format!("{head} {}", "0".repeat(64)))
+            .unwrap();
         head_message(&a.repo_root, &format!("land a third\n\n{forged}\n"));
-        assert_eq!(run(&a, &["paired", "HEAD"]), ExitCode::FAILURE, "the control: a digest of other files");
+        assert_eq!(
+            run(&a, &["paired", "HEAD"]),
+            ExitCode::FAILURE,
+            "the control: a digest of other files"
+        );
     }
 
     #[test]
@@ -293,9 +435,15 @@ mod verbs {
         // what `git clean -fdx` does to an excluded directory: the files go, the record stays
         std::fs::remove_dir_all(a.mock_dir.join("research")).unwrap();
         let why = standing(&a).unwrap_err().join("\n");
-        assert!(why.contains("none of its 2 file(s)") && why.contains("data-refs restore research"), "{why}");
+        assert!(
+            why.contains("none of its 2 file(s)") && why.contains("data-refs restore research"),
+            "{why}"
+        );
         assert_eq!(run(&a, &["restore"]), ExitCode::SUCCESS);
-        assert_eq!(std::fs::read_to_string(a.mock_dir.join("research/deep/er.md")).unwrap(), "more\n");
+        assert_eq!(
+            std::fs::read_to_string(a.mock_dir.join("research/deep/er.md")).unwrap(),
+            "more\n"
+        );
         assert_eq!(standing(&a), Ok(()));
         assert_eq!(run(&a, &["verify"]), ExitCode::SUCCESS);
 
@@ -314,11 +462,16 @@ mod verbs {
         std::fs::write(a.mock_dir.join("research/note.md"), "findings\n").unwrap();
         assert_eq!(run(&a, &["commit"]), ExitCode::SUCCESS);
         let lines = trailer_lines(&a, None).unwrap();
-        assert!(lines[0].starts_with("Mock-Ref: data/notes.v1 "), "{lines:?}");
+        assert!(
+            lines[0].starts_with("Mock-Ref: data/notes.v1 "),
+            "{lines:?}"
+        );
         head_message(&a.repo_root, &format!("land a thing\n\n{}\n", lines[0]));
         assert_eq!(run(&a, &["paired", "HEAD"]), ExitCode::SUCCESS);
         // the control: a namespace no ref can carry is refused where it is declared
-        let why = validate(&[decl("a..b", "research")]).unwrap_err().join("\n");
+        let why = validate(&[decl("a..b", "research")])
+            .unwrap_err()
+            .join("\n");
         assert!(why.contains("`a..b`"), "{why}");
     }
 
@@ -334,8 +487,18 @@ mod verbs {
         git(&a.repo_root, &["add", "-f", "--", "mock/notes/note.md"]);
         assert_eq!(run(&a, &["commit"]), ExitCode::SUCCESS);
         let why = standing(&a).unwrap_err().join("\n");
-        assert!(why.contains("mock/notes/note.md") && why.contains("tracked"), "{why}");
-        git(&a.repo_root, &["rm", "-q", "--cached", "--sparse", "--", "mock/notes/note.md"]);
+        assert!(
+            why.contains("mock/notes/note.md") && why.contains("tracked"),
+            "{why}"
+        );
+        git(&a.repo_root, &[
+            "rm",
+            "-q",
+            "--cached",
+            "--sparse",
+            "--",
+            "mock/notes/note.md",
+        ]);
         assert_eq!(standing(&a), Ok(()), "the control: untracked, it stands");
     }
 
@@ -356,7 +519,10 @@ mod verbs {
         std::fs::create_dir_all(a.mock_dir.join("research")).unwrap();
         std::fs::write(a.mock_dir.join("research/note.md"), "findings\n").unwrap();
         assert_eq!(run(&a, &["commit"]), ExitCode::SUCCESS);
-        assert!(trailer_lines(&a, None).is_ok(), "the control: clean, it is written");
+        assert!(
+            trailer_lines(&a, None).is_ok(),
+            "the control: clean, it is written"
+        );
         std::fs::write(a.mock_dir.join("research/note.md"), "changed\n").unwrap();
         let why = trailer_lines(&a, None).unwrap_err();
         assert!(why.contains("commit"), "{why}");
@@ -366,31 +532,48 @@ mod verbs {
     fn verify_passes_on_a_clean_instance_and_names_what_is_wrong_otherwise() {
         let w = World::new();
         let a = with_ref(&w, "a");
-        assert_eq!(run(&a, &["verify"]), ExitCode::FAILURE, "the control: nothing is instantiated yet");
+        assert_eq!(
+            run(&a, &["verify"]),
+            ExitCode::FAILURE,
+            "the control: nothing is instantiated yet"
+        );
         std::fs::create_dir_all(a.mock_dir.join("research")).unwrap();
         std::fs::write(a.mock_dir.join("research/note.md"), "findings\n").unwrap();
         assert_eq!(run(&a, &["commit"]), ExitCode::SUCCESS);
         assert_eq!(run(&a, &["verify"]), ExitCode::SUCCESS);
         std::fs::write(a.mock_dir.join("research/note.md"), "changed\n").unwrap();
-        assert_eq!(run(&a, &["verify"]), ExitCode::FAILURE, "the control: a changed file is not verified");
+        assert_eq!(
+            run(&a, &["verify"]),
+            ExitCode::FAILURE,
+            "the control: a changed file is not verified"
+        );
     }
 
     #[test]
     fn status_without_an_instance_fails_and_names_instantiate() {
         let w = World::new();
         let a = with_ref(&w, "a");
-        assert_eq!(run(&a, &["status"]), ExitCode::FAILURE, "nothing is instantiated yet");
+        assert_eq!(
+            run(&a, &["status"]),
+            ExitCode::FAILURE,
+            "nothing is instantiated yet"
+        );
         std::fs::create_dir_all(a.mock_dir.join("research")).unwrap();
         std::fs::write(a.mock_dir.join("research/note.md"), "findings\n").unwrap();
         assert_eq!(run(&a, &["commit"]), ExitCode::SUCCESS);
-        assert_eq!(run(&a, &["status"]), ExitCode::SUCCESS, "the control: with the instance present it passes");
+        assert_eq!(
+            run(&a, &["status"]),
+            ExitCode::SUCCESS,
+            "the control: with the instance present it passes"
+        );
     }
 
     #[test]
     fn an_instance_follows_what_another_clone_committed_and_keeps_what_only_it_changed() {
         let w = World::new();
         let (a, b) = (with_ref(&w, "a"), with_ref(&w, "b"));
-        let note = |cfg: &crate::config::Config, name: &str| cfg.mock_dir.join("research").join(name);
+        let note =
+            |cfg: &crate::config::Config, name: &str| cfg.mock_dir.join("research").join(name);
         std::fs::create_dir_all(a.mock_dir.join("research")).unwrap();
         std::fs::write(note(&a, "note.md"), "findings\n").unwrap();
         std::fs::write(note(&a, "other.md"), "other\n").unwrap();
@@ -401,12 +584,26 @@ mod verbs {
         std::fs::write(note(&a, "new.md"), "new\n").unwrap();
         assert_eq!(run(&a, &["commit"]), ExitCode::SUCCESS);
         std::fs::write(note(&b, "other.md"), "b's own\n").unwrap();
-        assert_eq!(std::fs::read_to_string(note(&b, "note.md")).unwrap(), "findings\n", "the control: b is behind");
+        assert_eq!(
+            std::fs::read_to_string(note(&b, "note.md")).unwrap(),
+            "findings\n",
+            "the control: b is behind"
+        );
 
         assert_eq!(run(&b, &["update"]), ExitCode::SUCCESS);
-        assert_eq!(std::fs::read_to_string(note(&b, "note.md")).unwrap(), "more findings\n");
-        assert_eq!(std::fs::read_to_string(note(&b, "new.md")).unwrap(), "new\n");
-        assert_eq!(std::fs::read_to_string(note(&b, "other.md")).unwrap(), "b's own\n", "a file changed here only stays");
+        assert_eq!(
+            std::fs::read_to_string(note(&b, "note.md")).unwrap(),
+            "more findings\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(note(&b, "new.md")).unwrap(),
+            "new\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(note(&b, "other.md")).unwrap(),
+            "b's own\n",
+            "a file changed here only stays"
+        );
     }
 
     #[test]
@@ -421,7 +618,10 @@ mod verbs {
         assert_eq!(run(&a, &["commit"]), ExitCode::SUCCESS);
         std::fs::write(b.mock_dir.join("research/note.md"), "b's\n").unwrap();
         assert_eq!(run(&b, &["update"]), ExitCode::FAILURE);
-        assert_eq!(std::fs::read_to_string(b.mock_dir.join("research/note.md")).unwrap(), "b's\n");
+        assert_eq!(
+            std::fs::read_to_string(b.mock_dir.join("research/note.md")).unwrap(),
+            "b's\n"
+        );
     }
 
     #[test]
@@ -438,9 +638,17 @@ mod verbs {
         std::fs::create_dir_all(a.mock_dir.join("research")).unwrap();
         std::fs::write(a.mock_dir.join("research/note.md"), "findings\n").unwrap();
         assert_eq!(run(&a, &["commit"]), ExitCode::SUCCESS);
-        assert_eq!(run(&a, &["status"]), ExitCode::SUCCESS, "the control: the files are there");
+        assert_eq!(
+            run(&a, &["status"]),
+            ExitCode::SUCCESS,
+            "the control: the files are there"
+        );
         std::fs::remove_dir_all(a.mock_dir.join("research")).unwrap();
-        assert_eq!(run(&a, &["status"]), ExitCode::FAILURE, "an emptied instance is not an edited one");
+        assert_eq!(
+            run(&a, &["status"]),
+            ExitCode::FAILURE,
+            "an emptied instance is not an edited one"
+        );
         assert_eq!(run(&a, &["restore"]), ExitCode::SUCCESS);
         assert_eq!(run(&a, &["status"]), ExitCode::SUCCESS);
     }

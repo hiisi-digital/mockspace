@@ -10,7 +10,10 @@ const STALE: Duration = Duration::from_secs(6 * 60 * 60);
 
 fn age(d: &Path) {
     let long_ago = SystemTime::now() - Duration::from_secs(7 * 60 * 60);
-    std::fs::File::open(d).unwrap().set_modified(long_ago).unwrap();
+    std::fs::File::open(d)
+        .unwrap()
+        .set_modified(long_ago)
+        .unwrap();
 }
 
 fn fixture(name: &str) -> PathBuf {
@@ -48,8 +51,14 @@ fn an_old_root_of_a_dead_process_goes_and_a_fresh_one_and_our_own_stay() {
     age(&own);
     reap(&base, STALE);
     assert!(!old.exists(), "an old root of a dead process is removed");
-    assert!(fresh.exists(), "a root added to within the stale time stays");
-    assert!(own.exists(), "this process's own root stays whatever its age");
+    assert!(
+        fresh.exists(),
+        "a root added to within the stale time stays"
+    );
+    assert!(
+        own.exists(),
+        "this process's own root stays whatever its age"
+    );
 }
 
 #[test]
@@ -60,7 +69,10 @@ fn an_old_root_of_a_live_process_stays() {
     std::fs::create_dir_all(theirs.join("work")).unwrap();
     age(&theirs);
     reap(&base, STALE);
-    assert!(theirs.join("work").exists(), "a root whose process still runs is never removed");
+    assert!(
+        theirs.join("work").exists(),
+        "a root whose process still runs is never removed"
+    );
 }
 
 #[test]
@@ -71,7 +83,11 @@ fn a_claimed_root_starts_empty_whatever_a_dead_run_left_in_it() {
     std::fs::write(reused.join("left-over.txt"), "old").unwrap();
     claim(&reused);
     assert!(reused.is_dir(), "the claimed root exists");
-    assert_eq!(std::fs::read_dir(&reused).unwrap().count(), 0, "the claimed root is empty");
+    assert_eq!(
+        std::fs::read_dir(&reused).unwrap().count(),
+        0,
+        "the claimed root is empty"
+    );
 }
 
 #[test]
@@ -80,7 +96,10 @@ fn scratch_lands_under_this_process_root() {
     assert!(r.is_dir());
     assert!(r.ends_with(Path::new(SCRATCH_DIR).join(std::process::id().to_string())));
     let t = super::tempdir().unwrap();
-    assert!(t.path().starts_with(&r), "a scratch dir is made under the root");
+    assert!(
+        t.path().starts_with(&r),
+        "a scratch dir is made under the root"
+    );
 }
 
 #[test]
@@ -94,7 +113,10 @@ fn a_held_directory_goes_when_its_thread_ends_even_on_a_panic() {
     })
     .join()
     .unwrap();
-    assert!(!paths.0.exists() && !paths.1.exists(), "gone with the thread");
+    assert!(
+        !paths.0.exists() && !paths.1.exists(),
+        "gone with the thread"
+    );
     let panicked = std::thread::spawn(|| {
         let p = held();
         std::fs::write(p.join("f"), "x").unwrap();
