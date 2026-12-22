@@ -365,6 +365,7 @@ mod sparse;
 mod standing;
 pub use gate::{repo_lints_pass, run_gated};
 pub use landing::trailer_lines;
+pub(crate) use sparse::held_lines;
 pub use sparse::{
     check as git_is_kept_off_the_instances,
     install as keep_git_off_the_instances,

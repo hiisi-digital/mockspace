@@ -402,7 +402,9 @@ fn a_commit_that_may_be_made_here_is_checked_though_a_variable_may_name_another_
         format!("W={o}-new; git worktree add $W side2 && git -C $W commit -m x"),
         format!("git worktree add {o}-new side2 && git -C \"{o}-new\" commit -m x"),
         // whatever else the command says
-        format!("git worktree add {o}-new side2 && git -C \"{o}-new\" commit -m 'fix: init the reader'"),
+        format!(
+            "git worktree add {o}-new side2 && git -C \"{o}-new\" commit -m 'fix: init the reader'"
+        ),
         format!("git worktree add {o}-new side2 && git -C {o}-new commit -m 'fix: clone the list'"),
     ] {
         assert!(!message_seen(&repo, &command).0.is_empty(), "{command}");
@@ -411,6 +413,13 @@ fn a_commit_that_may_be_made_here_is_checked_though_a_variable_may_name_another_
     let elsewhere = format!("W={o}; git -C \"$W\" commit -m x");
     assert!(message_seen(&repo, &elsewhere).0.is_empty());
     // and a repository of its own the command makes
+    for made in [
+        format!("cargo init {o}-new && git -C {o}-new commit -m x"),
+        format!("cargo new {o}-new && git -C {o}-new commit -m x"),
+        format!("gh repo clone a/b {o}-new && git -C {o}-new commit -m x"),
+    ] {
+        assert!(message_seen(&repo, &made).0.is_empty(), "{made}");
+    }
     let made = format!("git init {o}-new && git -C \"{o}-new\" commit -m x");
     assert!(message_seen(&repo, &made).0.is_empty());
 }

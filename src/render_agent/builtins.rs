@@ -335,6 +335,13 @@ pub(crate) fn builtin_write_guard(cfg: &Config) -> String {
         super::helpers::ask_check_edit("changelist-required", "changelist-required", "REPO_ROOT");
     let phase_detection = super::guard_phase::phase_detection();
     let name_flags = super::guard_phase::name_flags();
+    // a declaration that cannot be read holds nothing here, and the untracking is refused
+    let ref_lines = crate::data_refs::held_lines(cfg)
+        .unwrap_or_default()
+        .iter()
+        .map(|l| format!("-x {}", crate::shell_word::sh_word(l)))
+        .collect::<Vec<_>>()
+        .join(" ");
     let kind_patterns = super::guard_phase::kind_patterns();
     let command_tree = super::command_tree::command_tree();
     format!(
@@ -622,15 +629,16 @@ _every_tree() {{
         [[ -d "$__tree/$MOCK_ROOT" ]] && printf '%s\n' "$__tree"
     done
 }}
-# Taking a file off the index leaves the file. What the ignore rules of the tree leave out is none of the branch's, as a file is that a data ref holds, so a branch that tracks it all the same loses nothing where it stops.
+# Taking a file off the index leaves the file. What a declared data ref holds is none of the branch's, so a branch that tracks it all the same loses nothing where it stops. The patterns are the ones the refs are declared with, and no other ignore rule is asked: a file of the branch's own may match one.
+_REF_LINES=({ref_lines})
 _is_none_of_the_branchs() {{
-    local tree tracked ignored
+    local tree tracked held
+    [[ ${{#_REF_LINES[@]}} -gt 0 ]] || return 1
     tree=$(_tree_holding "$1/.")
     [[ -n "$tree" ]] || return 1
     tracked=$(git -C "$tree" --literal-pathspecs ls-files -z -- "$1" 2>/dev/null | tr -cd "\0" | wc -c)
-    ignored=$(git -C "$tree" --literal-pathspecs ls-files -z -- "$1" 2>/dev/null \
-        | git -C "$tree" check-ignore --no-index --stdin -z 2>/dev/null | tr -cd "\0" | wc -c)
-    [[ "$tracked" -gt 0 && "$tracked" -eq "$ignored" ]]
+    held=$(git -C "$tree" --literal-pathspecs ls-files -z -c -i "${{_REF_LINES[@]}}" -- "$1" 2>/dev/null | tr -cd "\0" | wc -c)
+    [[ "$tracked" -gt 0 && "$tracked" -eq "$held" ]]
 }}
 # The first refusal is the answer.
 __TREES=""

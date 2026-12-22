@@ -26,32 +26,56 @@
 
 use std::path::{Path, PathBuf};
 
-use mockspace_store::{Git, Held, sparse_lines};
+use mockspace_store::{Git, Held, exclude_lines, sparse_lines};
 
 use crate::config::Config;
 
-const BEGIN: &str = "# mockspace data refs: the instances git must not write over (managed, do not edit)";
+const BEGIN: &str =
+    "# mockspace data refs: the instances git must not write over (managed, do not edit)";
 const END: &str = "# end mockspace data refs";
 
 fn git(repo: &Path, args: &[&str]) -> Result<String, String> {
-    Git::new(repo.to_path_buf()).must(args, &[], None).map(|o| o.text()).map_err(|e| e.to_string())
+    Git::new(repo.to_path_buf())
+        .must(args, &[], None)
+        .map(|o| o.text())
+        .map_err(|e| e.to_string())
 }
 
 /// A config value, `None` where it is not set; a failed read is an error.
 fn config(repo: &Path, args: &[&str], key: &str) -> Result<Option<String>, String> {
-    Git::new(repo.to_path_buf()).config_get(args, key).map_err(|e| e.to_string())
+    Git::new(repo.to_path_buf())
+        .config_get(args, key)
+        .map_err(|e| e.to_string())
 }
 
 /// The path of `dir` from the repository root, `/`-separated, with no slash at either end.
 fn from_root(cfg: &Config, dir: &Path) -> String {
     dir.strip_prefix(&cfg.repo_root)
-        .map(|rel| rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/"))
+        .map(|rel| {
+            rel.components()
+                .map(|c| c.as_os_str().to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("/")
+        })
         .unwrap_or_default()
 }
 
 /// The sparse-checkout lines of every declared ref, anchored at the repository root, from the
 /// same writer as the exclude lines of the instance.
 pub fn managed_lines(cfg: &Config) -> Result<Vec<String>, String> {
+    lines_of(cfg, sparse_lines)
+}
+
+/// The exclude lines of every declared ref, anchored at the repository root: what matches them is
+/// what a ref holds.
+pub(crate) fn held_lines(cfg: &Config) -> Result<Vec<String>, String> {
+    lines_of(cfg, exclude_lines)
+}
+
+fn lines_of(
+    cfg: &Config,
+    write: fn(&str, Option<&Held>) -> Vec<String>,
+) -> Result<Vec<String>, String> {
     let mut out = Vec::new();
     for d in &cfg.data_refs {
         let rel = from_root(cfg, &d.instance_dir(&cfg.mock_dir));
@@ -59,7 +83,7 @@ pub fn managed_lines(cfg: &Config) -> Result<Vec<String>, String> {
             None => None,
             Some(patterns) => Some(Held::new(patterns).map_err(|e| e.to_string())?),
         };
-        out.extend(sparse_lines(&rel, held.as_ref()));
+        out.extend(write(&rel, held.as_ref()));
     }
     Ok(out)
 }
@@ -94,7 +118,12 @@ fn compose(existing: &str, lines: &[String]) -> String {
 }
 
 fn path_of(cfg: &Config, what: &str) -> Result<PathBuf, String> {
-    Ok(PathBuf::from(git(&cfg.repo_root, &["rev-parse", "--path-format=absolute", "--git-path", what])?))
+    Ok(PathBuf::from(git(&cfg.repo_root, &[
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-path",
+        what,
+    ])?))
 }
 
 /// The text of this worktree's sparse-checkout file, empty where there is none. A file that cannot
@@ -104,11 +133,13 @@ fn patterns(file: &Path) -> Result<String, String> {
     match std::fs::read_to_string(file) {
         Ok(text) => Ok(text),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
-        Err(e) => Err(format!(
-            "the sparse-checkout file {} cannot be read as text ({e}), so the lines in it are not known and it is not \
+        Err(e) => {
+            Err(format!(
+                "the sparse-checkout file {} cannot be read as text ({e}), so the lines in it are not known and it is not \
              written; make it readable UTF-8 or move it aside, then run `cargo mock data-refs instantiate`",
-            file.display()
-        )),
+                file.display()
+            ))
+        },
     }
 }
 
@@ -154,14 +185,23 @@ pub fn preflight(cfg: &Config) -> Result<Planned, String> {
     let existing = patterns(&file)?;
     // a copy is made before every write that follows, and one that cannot be made would stop it
     // part way
-    mockspace_store::kept::ready().map_err(|e| format!("no copy of a file can be kept in the cache before it is written: {e}"))?;
+    mockspace_store::kept::ready().map_err(|e| {
+        format!("no copy of a file can be kept in the cache before it is written: {e}")
+    })?;
     if lines.is_empty() {
-        return Ok(Planned { file, existing, lines, on: None });
+        return Ok(Planned {
+            file,
+            existing,
+            lines,
+            on: None,
+        });
     }
     let repo = &cfg.repo_root;
     // a failed read is an error, never read as the setting being off: the patterns a person keeps
     // would be dropped as left over
-    let setting = |key: &str| -> Result<bool, String> { Ok(config(repo, &["--type=bool"], key)?.as_deref() == Some("true")) };
+    let setting = |key: &str| -> Result<bool, String> {
+        Ok(config(repo, &["--type=bool"], key)?.as_deref() == Some("true"))
+    };
     // lines a sparse checkout that is off left in the file are no patterns of anybody's now, and
     // turning it on would hide the branch's files they leave out
     let was_on = setting("core.sparseCheckout")?;
@@ -175,38 +215,71 @@ pub fn preflight(cfg: &Config) -> Result<Planned, String> {
     let per_worktree = setting("extensions.worktreeConfig")?;
     // turning the shared switch on reads the patterns file of every other worktree, and one an
     // earlier sparse checkout left behind would hide the branch's files it leaves out there
-    let elsewhere = if !was_on && !per_worktree { files_elsewhere(cfg, &file)? } else { Vec::new() };
+    let elsewhere =
+        if !was_on && !per_worktree { files_elsewhere(cfg, &file)? } else { Vec::new() };
     let scope: &'static [&'static str] = if per_worktree { &["--worktree"] } else { &[] };
     // the edit is kept on disk where git un-skips a file present outside the patterns: at a commit
     // from before the migration the file then stays skipped, and the forced ways back keep it
     let mut set = Vec::new();
-    for (key, value) in [("core.sparseCheckout", "true"), ("core.sparseCheckoutCone", "false"), ("sparse.expectFilesOutsideOfPatterns", "true")] {
+    for (key, value) in [
+        ("core.sparseCheckout", "true"),
+        ("core.sparseCheckoutCone", "false"),
+        ("sparse.expectFilesOutsideOfPatterns", "true"),
+    ] {
         if config(repo, &["--type=bool"], key)?.as_deref() != Some(value) {
             set.push((key, value));
         }
     }
     let monitor = super::monitor::plan(cfg)?;
     let hooks = super::hook::plan(cfg)?;
-    Ok(Planned { file, existing, lines, on: Some(On { set, scope, per_worktree, cone, elsewhere, monitor, hooks }) })
+    Ok(Planned {
+        file,
+        existing,
+        lines,
+        on: Some(On {
+            set,
+            scope,
+            per_worktree,
+            cone,
+            elsewhere,
+            monitor,
+            hooks,
+        }),
+    })
 }
 
 /// Writes what [`preflight`] decided, each file kept in the cache first.
 fn write(cfg: &Config, planned: Planned) -> Result<(), String> {
-    let Planned { file, existing, lines, on } = planned;
+    let Planned {
+        file,
+        existing,
+        lines,
+        on,
+    } = planned;
     let Some(on) = on else {
         if has_block(&existing) {
             keep(&file)?;
-            std::fs::write(&file, compose(&existing, &[])).map_err(|e| format!("writing {}: {e}", file.display()))?;
+            std::fs::write(&file, compose(&existing, &[]))
+                .map_err(|e| format!("writing {}: {e}", file.display()))?;
         }
         for held in [remembered_file(cfg)?, path_of(cfg, super::hook::DIRS)?] {
             if held.exists() {
                 keep(&held)?;
-                std::fs::remove_file(&held).map_err(|e| format!("removing {}: {e}", held.display()))?;
+                std::fs::remove_file(&held)
+                    .map_err(|e| format!("removing {}: {e}", held.display()))?;
             }
         }
         return Ok(());
     };
-    let On { set, scope, per_worktree, cone, elsewhere, monitor, hooks } = on;
+    let On {
+        set,
+        scope,
+        per_worktree,
+        cone,
+        elsewhere,
+        monitor,
+        hooks,
+    } = on;
     // first the monitor, whose registration with git-shook is the step a program outside the engine
     // carries out
     super::monitor::write(cfg, monitor, scope, || keep_config(cfg, per_worktree))?;
@@ -234,13 +307,17 @@ fn write(cfg: &Config, planned: Planned) -> Result<(), String> {
     let text = compose(&existing, &lines);
     if text != existing {
         if let Some(parent) = file.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| format!("creating {}: {e}", parent.display()))?;
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("creating {}: {e}", parent.display()))?;
         }
         keep(&file)?;
         std::fs::write(&file, text).map_err(|e| format!("writing {}: {e}", file.display()))?;
     }
     let declared = serde_json::to_string(&cfg.data_refs).map_err(|e| e.to_string())?;
-    for (held, want) in [(remembered_file(cfg)?, declared), (path_of(cfg, super::hook::DIRS)?, instance_dirs(cfg))] {
+    for (held, want) in [
+        (remembered_file(cfg)?, declared),
+        (path_of(cfg, super::hook::DIRS)?, instance_dirs(cfg)),
+    ] {
         if std::fs::read_to_string(&held).ok().as_deref() != Some(want.as_str()) {
             keep(&held)?;
             std::fs::write(&held, want).map_err(|e| format!("writing {}: {e}", held.display()))?;
@@ -253,8 +330,12 @@ fn write(cfg: &Config, planned: Planned) -> Result<(), String> {
 /// copy as it stands where the engine that installed them is gone. A path with a line break in it
 /// cannot be one line, and is left out.
 fn instance_dirs(cfg: &Config) -> String {
-    let mut dirs: Vec<String> =
-        cfg.data_refs.iter().map(|d| d.instance_dir(&cfg.mock_dir).to_string_lossy().into_owned()).filter(|d| !d.contains('\n')).collect();
+    let mut dirs: Vec<String> = cfg
+        .data_refs
+        .iter()
+        .map(|d| d.instance_dir(&cfg.mock_dir).to_string_lossy().into_owned())
+        .filter(|d| !d.contains('\n'))
+        .collect();
     dirs.sort();
     dirs.dedup();
     dirs.iter().map(|d| format!("{d}\n")).collect()
@@ -290,7 +371,9 @@ pub fn check(cfg: &Config) -> Result<(), String> {
             Ok(())
         };
     }
-    let set = |key: &str| -> Result<bool, String> { Ok(config(&cfg.repo_root, &["--type=bool"], key)?.as_deref() == Some("true")) };
+    let set = |key: &str| -> Result<bool, String> {
+        Ok(config(&cfg.repo_root, &["--type=bool"], key)?.as_deref() == Some("true"))
+    };
     let on = set("core.sparseCheckout")? && !set("core.sparseCheckoutCone")?;
     if !(on && compose(&existing, &lines) == existing) {
         return Err("this worktree does not keep git from writing over its instances (a checkout of a commit from before \
@@ -329,15 +412,22 @@ pub fn check(cfg: &Config) -> Result<(), String> {
 /// Keeps a copy of what stands at `path` in the person's cache before it is written over, changed
 /// or removed (`mockspace_store::kept`); a copy that cannot be made stops the write.
 fn keep(path: &Path) -> Result<(), String> {
-    mockspace_store::kept::keep(path)
-        .map(|_| ())
-        .map_err(|e| format!("keeping a copy of {} before writing over it: {e}", path.display()))
+    mockspace_store::kept::keep(path).map(|_| ()).map_err(|e| {
+        format!(
+            "keeping a copy of {} before writing over it: {e}",
+            path.display()
+        )
+    })
 }
 
 /// Keeps the config files a setting is about to change: the common one, and this worktree's own
 /// where per-worktree config is on.
 fn keep_config(cfg: &Config, per_worktree: bool) -> Result<(), String> {
-    let common = PathBuf::from(git(&cfg.repo_root, &["rev-parse", "--path-format=absolute", "--git-common-dir"])?);
+    let common = PathBuf::from(git(&cfg.repo_root, &[
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-common-dir",
+    ])?);
     keep(&common.join("config"))?;
     if per_worktree {
         keep(&path_of(cfg, "config.worktree")?)?;
@@ -351,12 +441,26 @@ fn keep_config(cfg: &Config, per_worktree: bool) -> Result<(), String> {
 /// that worktree's next checkout. Each is kept in the cache before it is written. A worktree with no
 /// such file reads every path already. Nothing is written here.
 fn files_elsewhere(cfg: &Config, own: &Path) -> Result<Vec<PathBuf>, String> {
-    let common = PathBuf::from(git(&cfg.repo_root, &["rev-parse", "--path-format=absolute", "--git-common-dir"])?);
+    let common = PathBuf::from(git(&cfg.repo_root, &[
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-common-dir",
+    ])?);
     let mut files = vec![common.join("info").join("sparse-checkout")];
     match std::fs::read_dir(common.join("worktrees")) {
-        Ok(dirs) => files.extend(dirs.flatten().map(|d| d.path().join("info").join("sparse-checkout"))),
+        Ok(dirs) => {
+            files.extend(
+                dirs.flatten()
+                    .map(|d| d.path().join("info").join("sparse-checkout")),
+            )
+        },
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {},
-        Err(e) => return Err(format!("reading the worktrees of {}: {e}", common.display())),
+        Err(e) => {
+            return Err(format!(
+                "reading the worktrees of {}: {e}",
+                common.display()
+            ));
+        },
     }
     let own = own.canonicalize().unwrap_or_else(|_| own.to_path_buf());
     let mut out = Vec::new();

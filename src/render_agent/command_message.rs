@@ -48,6 +48,7 @@ _message_steps() {
                 else if (verb == "commit-tree") takes = "pmS"
                 else { count = 0; fed_by = ""; return }
             }
+            else if (v == "cargo") { if (words[2] ~ /^(init|new)$/) print "I"; count = 0; fed_by = ""; return }
             else if (v ~ /^(gh|glab)$/) {
                 for (j = 2; j < count; j++) if (words[j] == "repo" && words[j + 1] == "clone") print "I"
                 at = 2; takes = "aBbHlmpRrTt"

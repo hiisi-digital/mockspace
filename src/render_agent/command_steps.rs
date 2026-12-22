@@ -171,10 +171,10 @@ _command_steps() {
                 if (words[j] ~ MANY) for (name in vars) if (!(name in pick) && (index(words[j], MARK name MARK) || index(words[j], SPLIT name SPLIT))) { pick[name] = gsub(OR, OR, vars[name]) + 1; most *= pick[name]; read = 1 }
             }
             was_count = count
-            # Every way to choose one value of each, up to a limit. Past it come the ways that take the nth value of every variable with as many of them, as the arms of one `case` set them, with each value of those that have another number; then the one where each has what was set last, and the one where only the shell has them.
+            # Every way to choose one value of each, up to a limit. Past it come the ways that take the nth value of every variable with as many of them, as the arms of one `case` set them, with each value of those that have another number, up to twice the limit; then the one where each has what was set last, and the one where only the shell has them.
             crossed = 1; split("", every)
             for (name in pick) if (!(pick[name] in every)) { every[pick[name]] = crossed; crossed *= pick[name] }
-            if (crossed > WAYS) crossed = WAYS
+            if (crossed > 2 * WAYS) crossed = 2 * WAYS
             ways = (most > WAYS) ? WAYS + crossed + 2 : most
             for (n = 0; n < ways; n++) {
                 if (read) {

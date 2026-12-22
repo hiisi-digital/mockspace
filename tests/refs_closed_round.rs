@@ -46,11 +46,24 @@ fn a_close_leaves_the_closed_round_to_the_ref_that_holds_it() {
     lock_a_round(&c);
     let close = c.ok(&["close", "--auto-commit"]);
     let branch = c.git(&["ls-files", "mock/design_rounds"]);
-    assert!(!branch.contains(ROUND), "the round is on the branch still or again:\n{branch}");
-    assert!(branch.contains("202611010000_topic.open.md"), "the control: an open topic stays\n{branch}");
+    assert!(
+        !branch.contains(ROUND),
+        "the round is on the branch still or again:\n{branch}"
+    );
+    assert!(
+        branch.contains("202611010000_topic.open.md"),
+        "the control: an open topic stays\n{branch}"
+    );
     let status = c.git(&["status", "--porcelain"]);
-    assert_eq!(status, "", "the close leaves nothing to commit on the branch");
-    assert_eq!(said_of_the_branch(&c), "", "a gate finds the round in two places");
+    assert_eq!(
+        status, "",
+        "the close leaves nothing to commit on the branch"
+    );
+    assert_eq!(
+        said_of_the_branch(&c),
+        "",
+        "a gate finds the round in two places"
+    );
     // what it names saves the round, every byte of it
     let save = "cargo mock data-refs commit rounds";
     assert!(close.all().contains(save), "{}", close.all());
@@ -59,9 +72,38 @@ fn a_close_leaves_the_closed_round_to_the_ref_that_holds_it() {
     assert_ne!(tip(&w, "rounds"), before, "the ref has a commit of it");
     let held = w.remote_git(&["ls-tree", "-r", "--name-only", "refs/heads/mock/rounds"]);
     for name in FILES.into_iter().chain([".meta"]) {
-        assert!(held.contains(&format!("{ROUND}/{name}")), "{name} is not in the ref:\n{held}");
+        assert!(
+            held.contains(&format!("{ROUND}/{name}")),
+            "{name} is not in the ref:\n{held}"
+        );
         assert!(c.exists(&closed(name)), "{name} is not on disk");
     }
+}
+
+// Mutation: name the branch's commit alone, as where no ref holds a round.
+#[test]
+fn a_close_that_commits_nothing_says_what_saves_each_half() {
+    let (w, _) = migrated();
+    let c = seat(&w, "a");
+    lock_a_round(&c);
+    let close = c.ok(&["close"]).all();
+    let holds = format!("holds {} of the files", FILES.len() + 2);
+    assert!(
+        close.contains(&holds),
+        "the files and the two the close writes: {close}"
+    );
+    assert!(
+        close.contains("cargo mock data-refs commit rounds"),
+        "{close}"
+    );
+    // the two it prints, as it prints them
+    c.git(&["add", "mock/design_rounds"]);
+    c.commit_staged("chore: close the round");
+    c.ok(&["data-refs", "commit", "rounds"]);
+    assert_eq!(c.git(&["status", "--porcelain", "mock/design_rounds"]), "");
+    assert_eq!(said_of_the_branch(&c), "");
+    let held = w.remote_git(&["ls-tree", "-r", "--name-only", "refs/heads/mock/rounds"]);
+    assert!(held.contains(&format!("{ROUND}/{}", FILES[0])), "{held}");
 }
 
 #[test]
@@ -88,13 +130,10 @@ fn a_closed_round_the_branch_tracks_is_freed_by_the_command_the_engine_names() {
     c.git(&["add", "-f", "--sparse", "--", &dir]);
     c.commit_staged("chore: a closed round on the branch");
     let said = said_of_the_branch(&c);
-    assert!(said.contains("git rm --cached --sparse"), "the control: {said:?}");
-    // what the write guard asks before it lets that command by: every file of the round is one the
-    // ignore rules leave out, and the flat ones are not
-    let ignored = c.git_out(&["check-ignore", "--no-index", &closed(FILES[0]), &closed(".meta")]);
-    assert_eq!(ignored.stdout.lines().count(), 2, "{}", ignored.all());
-    let open = c.git_out(&["check-ignore", "--no-index", "mock/design_rounds/202611010000_topic.open.md"]);
-    assert_eq!(open.stdout, "");
+    assert!(
+        said.contains("git rm --cached --sparse"),
+        "the control: {said:?}"
+    );
     c.git(&["rm", "-r", "-q", "--cached", "--sparse", "--", &dir]);
     c.commit_staged("chore: free the round");
     assert_eq!(said_of_the_branch(&c), "");

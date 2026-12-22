@@ -70,7 +70,7 @@ pub(super) fn repo_with_rounds(_tag: &str, rounds: &[&str]) -> std::path::PathBu
     d
 }
 
-fn cfg_at(repo_root: &std::path::Path) -> Config {
+pub(super) fn cfg_at(repo_root: &std::path::Path) -> Config {
     let mut c = Config::from_dir(std::path::Path::new("/nonexistent-mock-dir"));
     c.project_name = "fodder".to_string();
     c.repo_root = repo_root.to_path_buf();
@@ -80,10 +80,14 @@ fn cfg_at(repo_root: &std::path::Path) -> Config {
 }
 
 pub(super) fn guard_for(repo_root: &std::path::Path) -> String {
-    let cfg = cfg_at(repo_root);
-    builtin_write_guard(&cfg)
+    guard_of(&cfg_at(repo_root))
+}
+
+/// The guard generated for `cfg`, as it is written into its repository.
+pub(super) fn guard_of(cfg: &Config) -> String {
+    builtin_write_guard(cfg)
         .replace("{{HOOK_HELPERS}}", crate::render_agent::CLAUDE_HOOK_HELPERS)
-        .replace("{{REPO_ROOT}}", &repo_root.display().to_string())
+        .replace("{{REPO_ROOT}}", &cfg.repo_root.display().to_string())
 }
 
 /// A Write of `path`, which is how an agent edits a design template.

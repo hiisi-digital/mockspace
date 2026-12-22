@@ -9,7 +9,7 @@ use std::path::Path;
 use std::process::Command;
 
 use super::command_tree_tests::{DOC, IMPL, TOPIC, clone_and_tree, guard_says, wrong};
-use super::write_guard_phase_tests::{git, refused};
+use super::write_guard_phase_tests::{bash_payload, cfg_at, git, guard_of, refused, run_from};
 
 const R: &str = "mock/design_rounds";
 
@@ -64,7 +64,10 @@ fn a_directory_left_by_the_one_after_it_is_judged_in_its_own_phase() {
     ];
     let bad = wrong(&repo, all, refused);
     assert!(bad.is_empty(), "let through: {bad:#?}");
-    assert!(!refused(&guard_says(&repo, "cd mock/design_rounds && rm ../crates/x/DESIGN.md.tmpl")));
+    assert!(!refused(&guard_says(
+        &repo,
+        "cd mock/design_rounds && rm ../crates/x/DESIGN.md.tmpl"
+    )));
 }
 
 #[test]
@@ -95,7 +98,7 @@ fn a_case_whose_arms_set_some_variables_alike_is_read_with_what_each_arm_sets() 
             let arms: Vec<String> = (0 .. 12)
                 .map(|i| format!("{i}) {r}={same}; {s}=o{i}; {n}={i}.md;; "))
                 .collect();
-            for at in [0, 5, 12] {
+            for at in [0, 5, arms.len()] {
                 let mut arms = arms.clone();
                 arms.insert(at, format!("z) {writes}"));
                 let command = format!(
@@ -108,60 +111,154 @@ fn a_case_whose_arms_set_some_variables_alike_is_read_with_what_each_arm_sets() 
     }
 }
 
+#[test]
+fn a_case_of_more_arms_than_are_tried_one_by_one_is_read_though_one_value_repeats() {
+    let (repo, _) = clone_and_tree(TOPIC, TOPIC);
+    let mut arms: Vec<String> = (0 .. 15)
+        .map(|i| format!("{i}) A=/tmp/{i}; B=o{i};; "))
+        .collect();
+    arms.push("15) A=mock; B=design_rounds;; ".to_string());
+    arms.push("16) A=/tmp/1; B=o16;; ".to_string());
+    for (a, b) in [("R", "S"), ("s", "r"), ("one", "two")] {
+        let arms = arms
+            .concat()
+            .replace("A=", &format!("{a}="))
+            .replace("B=", &format!("{b}="));
+        let command = format!(
+            "case $k in {arms}esac; cp /tmp/c \"${a}/${b}/{}\"",
+            TOPIC[0]
+        );
+        assert!(refused(&guard_says(&repo, &command)), "{command}");
+    }
+}
+
+/// What a command does when it is run, which tells it from one that never ran.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Does {
+    /// It files a topic beside the ones held.
+    Lands,
+    /// It writes the source file of the tree in IMPL, where that may be written.
+    Writes,
+    Nothing,
+}
+
+struct LetBy {
+    command: &'static str,
+    /// The round of the clone and of the worktree.
+    here:    &'static [&'static str],
+    there:   &'static [&'static str],
+    does:    Does,
+    why:     &'static str,
+}
+
 /// Commands an earlier reader refused for a path they do not write, each with why the write cannot
-/// land where it was judged. `@T` is the linked worktree and `@C` the clone; the shell stands in the
-/// clone, and the phase beside each is the clone's and then the worktree's.
-const WRITES_NOTHING_JUDGED: &[(&str, &[&str], &[&str], &str)] = &[
-    (">/dev/null cd @T; rm mock/crates/x/src/lib.rs", TOPIC, IMPL, "the move is made whatever stands before it, so the clone keeps its file"),
-    (">/dev/null cd @T; rm mock/crates/x/src/lib.rs", DOC, IMPL, "the same from another phase"),
-    (
-        "cd @T; while read l; do cd /tmp; done < /dev/null > mock/crates/x/src/lib.rs; rm -f x",
-        TOPIC,
-        IMPL,
-        "a redirect of a loop is opened where the loop starts, which is the worktree",
-    ),
-    (
-        "cd @T; while read l; do cd /tmp; done < /dev/null > mock/crates/x/src/lib.rs; rm -f x",
-        DOC,
-        IMPL,
-        "the same from another phase",
-    ),
-    (
-        "if true; then cd @T; else rm mock/crates/x/src/lib.rs; fi",
-        IMPL,
-        TOPIC,
-        "an `else` runs where the move of the other branch was not made",
-    ),
-    ("W=@C; (W=@T); cd $W; rm mock/crates/x/src/lib.rs", IMPL, TOPIC, "a subshell's variable ends with it"),
-    ("go() { cd @T; exit; }; go; rm mock/crates/x/src/lib.rs", IMPL, TOPIC, "nothing runs after a function that exits"),
-    (
-        "if [ -d / ]; then cd @T; exit 0; fi | cat; rm mock/crates/x/src/lib.rs",
-        IMPL,
-        TOPIC,
-        "a move in a part of a pipeline ends with it",
-    ),
-    ("cp /tmp/none/202609070101_topic.q.md mock/design_rounds/", TOPIC, IMPL, "a topic lands beside what the round holds, under its own name"),
-    ("mv /tmp/none/202609070101_topic.q.md mock/design_rounds/", TOPIC, IMPL, "the same for a move"),
-    ("cp /tmp/none/202609070101_topic.q.md mock/design_rounds/", TOPIC, TOPIC, "the same with both trees in one phase"),
-    ("mv /tmp/none/202609070101_topic.q.md mock/design_rounds/", TOPIC, TOPIC, "the same for a move"),
-    (
-        "if true; then cd @T; fi; cp /tmp/none/202609070101_topic.q.md mock/design_rounds/",
-        TOPIC,
-        TOPIC,
-        "the same, wherever the shell stands",
-    ),
-    (
-        "cp mock/design_rounds/202608010101-abandoned/202608010101_topic.x.md mock/design_rounds/",
-        TOPIC,
-        IMPL,
-        "a topic of an archived round filed again is a new file",
-    ),
-    (
-        "cp mock/design_rounds/202608010101-abandoned/202608010101_topic.x.md mock/design_rounds/",
-        TOPIC,
-        TOPIC,
-        "the same with both trees in one phase",
-    ),
+/// land where it was judged. `@T` is the linked worktree and `@C` the clone, where the shell stands.
+const WRITES_NOTHING_JUDGED: &[LetBy] = &[
+    LetBy {
+        command: ">/dev/null cd @T; rm mock/crates/x/src/lib.rs",
+        here:    TOPIC,
+        there:   IMPL,
+        does:    Does::Writes,
+        why:     "the move is made whatever stands before it, so the clone keeps its file",
+    },
+    LetBy {
+        command: ">/dev/null cd @T; rm mock/crates/x/src/lib.rs",
+        here:    DOC,
+        there:   IMPL,
+        does:    Does::Writes,
+        why:     "the same from another phase",
+    },
+    LetBy {
+        command: "cd @T; while read l; do cd /tmp; done < /dev/null > mock/crates/x/src/lib.rs; rm -f x",
+        here:    TOPIC,
+        there:   IMPL,
+        does:    Does::Writes,
+        why:     "a redirect of a loop is opened where the loop starts, which is the worktree",
+    },
+    LetBy {
+        command: "cd @T; while read l; do cd /tmp; done < /dev/null > mock/crates/x/src/lib.rs; rm -f x",
+        here:    DOC,
+        there:   IMPL,
+        does:    Does::Writes,
+        why:     "the same from another phase",
+    },
+    LetBy {
+        command: "if true; then cd @T; else rm mock/crates/x/src/lib.rs; fi",
+        here:    IMPL,
+        there:   TOPIC,
+        does:    Does::Nothing,
+        why:     "an `else` runs where the move of the other branch was not made",
+    },
+    LetBy {
+        command: "W=@C; (W=@T); cd $W; rm mock/crates/x/src/lib.rs",
+        here:    IMPL,
+        there:   TOPIC,
+        does:    Does::Writes,
+        why:     "a subshell's variable ends with it",
+    },
+    LetBy {
+        command: "go() { cd @T; exit; }; go; rm mock/crates/x/src/lib.rs",
+        here:    IMPL,
+        there:   TOPIC,
+        does:    Does::Nothing,
+        why:     "nothing runs after a function that exits",
+    },
+    LetBy {
+        command: "if [ -d / ]; then cd @T; exit 0; fi | cat; rm mock/crates/x/src/lib.rs",
+        here:    IMPL,
+        there:   TOPIC,
+        does:    Does::Writes,
+        why:     "a move in a part of a pipeline ends with it",
+    },
+    LetBy {
+        command: "cp /tmp/none/202609070101_topic.q.md mock/design_rounds/",
+        here:    TOPIC,
+        there:   IMPL,
+        does:    Does::Lands,
+        why:     "a topic lands beside what the round holds, under its own name",
+    },
+    LetBy {
+        command: "mv /tmp/none/202609070101_topic.q.md mock/design_rounds/",
+        here:    TOPIC,
+        there:   IMPL,
+        does:    Does::Lands,
+        why:     "the same for a move",
+    },
+    LetBy {
+        command: "cp /tmp/none/202609070101_topic.q.md mock/design_rounds/",
+        here:    TOPIC,
+        there:   TOPIC,
+        does:    Does::Lands,
+        why:     "the same with both trees in one phase",
+    },
+    LetBy {
+        command: "mv /tmp/none/202609070101_topic.q.md mock/design_rounds/",
+        here:    TOPIC,
+        there:   TOPIC,
+        does:    Does::Lands,
+        why:     "the same for a move",
+    },
+    LetBy {
+        command: "if true; then cd @T; fi; cp /tmp/none/202609070101_topic.q.md mock/design_rounds/",
+        here:    TOPIC,
+        there:   TOPIC,
+        does:    Does::Lands,
+        why:     "the same, wherever the shell stands",
+    },
+    LetBy {
+        command: "cp mock/design_rounds/202608010101-abandoned/202608010101_topic.x.md mock/design_rounds/",
+        here:    TOPIC,
+        there:   IMPL,
+        does:    Does::Lands,
+        why:     "a topic of an archived round filed again is a new file",
+    },
+    LetBy {
+        command: "cp mock/design_rounds/202608010101-abandoned/202608010101_topic.x.md mock/design_rounds/",
+        here:    TOPIC,
+        there:   TOPIC,
+        does:    Does::Lands,
+        why:     "the same with both trees in one phase",
+    },
 ];
 
 /// The committed files of `tree` that are not as the commit has them.
@@ -177,7 +274,14 @@ fn changed(tree: &Path) -> String {
 
 #[test]
 fn what_an_earlier_reader_refused_and_this_one_lets_by_changes_nothing_that_was_held() {
-    for (command, here, there, why) in WRITES_NOTHING_JUDGED {
+    for LetBy {
+        command,
+        here,
+        there,
+        does,
+        why,
+    } in WRITES_NOTHING_JUDGED
+    {
         let (repo, tree) = clone_and_tree(here, there);
         for root in [&repo, &tree] {
             let archived = root.join(R).join("202608010101-abandoned");
@@ -186,7 +290,13 @@ fn what_an_earlier_reader_refused_and_this_one_lets_by_changes_nothing_that_was_
             std::fs::create_dir_all(root.join("mock/crates/x/src")).unwrap();
             std::fs::write(root.join("mock/crates/x/src/lib.rs"), "pub struct A;\n").unwrap();
             git(root, &["add", "-A"]);
-            git(root, &["commit", "-q", "--no-verify", "-m", "chore: what is held"]);
+            git(root, &[
+                "commit",
+                "-q",
+                "--no-verify",
+                "-m",
+                "chore: what is held",
+            ]);
         }
         let incoming = mockspace_manifest::scratch::held();
         std::fs::write(incoming.join("202609070101_topic.q.md"), "# a new one\n").unwrap();
@@ -205,13 +315,39 @@ fn what_an_earlier_reader_refused_and_this_one_lets_by_changes_nothing_that_was_
                 assert_eq!(changed(root), "", "{command}\nnot so: {why}");
             }
         }
+        let seen =
+            [(&repo, here), (&tree, there)]
+                .iter()
+                .fold(Does::Nothing, |seen, (root, phase)| {
+                    let filed = std::fs::read_dir(root.join(R)).unwrap().count();
+                    if filed > phase.len() + 1 {
+                        Does::Lands
+                    } else if **phase == IMPL && changed(root).contains("lib.rs") {
+                        Does::Writes
+                    } else {
+                        seen
+                    }
+                });
+        assert_eq!(seen, *does, "{command}");
     }
 }
 
 const CLOSED: &str = "mock/design_rounds/202608010101-ab12";
 
+/// The guard of a repository whose closed rounds live on a data ref.
+fn guard_over_closed_rounds(repo: &Path) -> String {
+    let mut cfg = cfg_at(repo);
+    cfg.data_refs = vec![crate::data_refs::DataRefDecl {
+        namespace: Some("rounds".to_string()),
+        path: Some("design_rounds".to_string()),
+        include: Some(vec!["*/**".to_string()]),
+        ..Default::default()
+    }];
+    guard_of(&cfg)
+}
+
 #[test]
-fn a_closed_round_the_ignore_rules_leave_out_is_taken_off_the_branch() {
+fn a_closed_round_a_data_ref_holds_is_taken_off_the_branch() {
     for phase in [TOPIC, IMPL] {
         let (repo, _) = clone_and_tree(phase, phase);
         std::fs::create_dir_all(repo.join(CLOSED)).unwrap();
@@ -219,7 +355,13 @@ fn a_closed_round_the_ignore_rules_leave_out_is_taken_off_the_branch() {
             std::fs::write(repo.join(CLOSED).join(name), "# held\n").unwrap();
         }
         git(&repo, &["add", "-A"]);
-        git(&repo, &["commit", "-q", "--no-verify", "-m", "chore: a closed round"]);
+        git(&repo, &[
+            "commit",
+            "-q",
+            "--no-verify",
+            "-m",
+            "chore: a closed round",
+        ]);
         let untracked = vec![
             format!("git rm -r --cached --sparse -q -- {CLOSED}"),
             format!("git rm --cached --sparse -r {CLOSED}"),
@@ -229,22 +371,35 @@ fn a_closed_round_the_ignore_rules_leave_out_is_taken_off_the_branch() {
         ];
         // the control: on a branch that keeps its closed rounds this is a removal from what it holds
         let bad = wrong(&repo, untracked.clone(), refused);
-        assert!(bad.is_empty(), "let through where the branch holds them: {bad:#?}");
-        // as the lines are that a data ref over the closed rounds writes
-        std::fs::write(repo.join(".git/info/exclude"), "/mock/design_rounds/*/**\n").unwrap();
-        let bad = wrong(&repo, untracked, |o| !refused(o));
+        assert!(
+            bad.is_empty(),
+            "let through where the branch holds them: {bad:#?}"
+        );
+        // an ignore rule of anybody's says nothing of whose the file is
+        std::fs::write(
+            repo.join(".git/info/exclude"),
+            "*_topic.*\n/mock/design_rounds/*/**\n",
+        )
+        .unwrap();
+        let bad = wrong(&repo, untracked.clone(), refused);
+        assert!(bad.is_empty(), "let through by an ignore rule: {bad:#?}");
+        let guard = guard_over_closed_rounds(&repo);
+        let says = |command: &str| run_from(&repo, &guard, &bash_payload(command));
+        let bad: Vec<_> = untracked.iter().filter(|c| refused(&says(c))).collect();
         assert!(bad.is_empty(), "refused: {bad:#?}");
-        let still = vec![
+        let still = [
             // these take the files too
             format!("git rm -r --sparse -q -- {CLOSED}"),
             format!("rm -r {CLOSED}"),
             format!("git rm -r --cached {CLOSED}; rm -r {CLOSED}"),
-            format!("git rm -r --cached {CLOSED} && echo x > {CLOSED}/202608010101-ab12_topic.x.md"),
+            format!(
+                "git rm -r --cached {CLOSED} && echo x > {CLOSED}/202608010101-ab12_topic.x.md"
+            ),
             // these are the branch's own
             format!("git rm --cached {R}/{}", phase[0]),
             format!("git rm -r --cached {R}"),
         ];
-        let bad = wrong(&repo, still, refused);
+        let bad: Vec<_> = still.iter().filter(|c| !refused(&says(c))).collect();
         assert!(bad.is_empty(), "let through: {bad:#?}");
     }
 }
