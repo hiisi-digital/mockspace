@@ -20,7 +20,8 @@
 //! - `_command_steps <command>`: the simple commands of a command, each a line `D<tab><dir>` with the
 //!   directory it runs in, then a line for each word: `A` for an assignment, `N` for the target of a
 //!   move, `W` for the program and its arguments. Each has the word, and after a tab the word as it
-//!   is spelled, variables unread. A line `P` before them says that the command is fed by the one
+//!   is spelled, variables unread. The text of a here-document is a line `H` with the directory of the
+//!   command it is given to, 1 where that is a commit, and the text. A line `P` before a command says that it is fed by the one
 //!   before it. A directory only the shell can tell starts with `?`;
 //! - `_command_paths <mock dir>`: the paths under the mock directory to judge in `$COMMAND`, each
 //!   absolute, or `?` and the path as far as it is known;
@@ -178,6 +179,17 @@ _command_steps() {
             } else { word = word value; raw = raw spelling }
             return end
         }
+        # Whether the text read now goes to a commit: the command being read is one, or a command whose substitution this is.
+        function in_commit(    d, j, git) {
+            git = 0
+            for (j = 1; j <= count; j++) { if (words[j] ~ /^(.*\/)?git$/) git = 1; else if (git && words[j] == "commit") return 1 }
+            for (d = depth; d > 0 && kinds[d] != "("; d--) {
+                git = 0
+                for (j = 1; j <= counts[d]; j++) { if (saved[d, j] ~ /^(.*\/)?git$/) git = 1; else if (git && saved[d, j] == "commit") return 1 }
+            }
+            return 0
+        }
+        # A here-document belongs to the command it is given to, and its text runs or is read where that command does.
         function heredoc_mark(i,    c, strip, mark) {
             strip = 0; mark = ""
             if (substr(text, i, 1) == "-") { strip = 1; i++ }
@@ -187,18 +199,21 @@ _command_steps() {
                 if (c ~ /[ \t\n;&|<>()]/) break
                 if (c != "\047" && c != "\"" && c != "\\") mark = mark c
             }
-            marks[++waiting] = mark; strips[waiting] = strip
+            marks[++waiting] = mark; strips[waiting] = strip; owners[waiting] = dir "\t" in_commit()
             return i - 1
         }
-        function skip_heredocs(i,    m, end, line) {
+        function skip_heredocs(i,    m, end, line, body) {
             for (m = 1; m <= waiting; m++) {
+                body = ""
                 while (i < size) {
                     end = index(substr(text, i + 1), "\n")
                     line = substr(text, i + 1, end - 1)
                     i += end
                     if (strips[m]) sub(/^\t+/, "", line)
                     if (line == marks[m]) break
+                    gsub(/\t/, " ", line); body = body " " line
                 }
+                print "H\t" owners[m] "\t" body
             }
             waiting = 0
             return i
@@ -272,6 +287,10 @@ _command_paths() {
             if (!under_mock(path)) return
             if (!(path in given)) { given[path] = 1; written[++w] = path }
         }
+        # The first path under the mock directory inside a text, cut where a quote or a bracket ends it.
+        function buried(text) {
+            return match(text, "[^ \"\047()`;&|<>=:,{}]*" mock "/[^ \"\047()`;&|<>,]*") ? substr(text, RSTART, RLENGTH) : ""
+        }
         # Named, written or not: the first such path of the command is judged whatever the command does with it. A word of several, a script for one, names the first of them. The path the plain search found is placed where the word that holds it names it, and is left to the end where no word does.
         function names(word, spelling, unjudged,    parts, n, i, path, hit) {
             hit = found != "" && !placed && index(spelling, found)
@@ -281,10 +300,11 @@ _command_paths() {
             if (word ~ / / && word !~ /^[~\/]/ && !(path in given)) {
                 n = split(word, parts, " ")
                 for (i = 1; i <= n && !under_mock(parts[i]); i++) { }
-                if (i > n) return
-                word = parts[i]; path = whole(word, dir)
+                word = (i > n) ? buried(word) : parts[i]
+                path = whole(word, dir)
                 if (!index(word, found)) hit = 0
             }
+            if (!under_mock(word)) { word = buried(word); path = whole(word, dir) }
             if (!under_mock(word)) return
             if (hit) placed = 1
             if (first == "") first = path
@@ -313,9 +333,12 @@ _command_paths() {
                 if (arg == "<") { j++; continue }
                 if (skip) { skip = 0; continue }
                 if (v == "cp" || v == "install") {
-                    if (arg == "-t" || arg == "--target-directory") { target = words[++j]; continue }
+                    if (arg ~ /^-[A-Za-z]*t$/ || arg == "--target-directory") { target = words[++j]; continue }
                     if (arg ~ /^--target-directory=/) { target = substr(arg, 20); continue }
-                    if (arg ~ /^-t./) { target = substr(arg, 3); continue }
+                    if (arg ~ /^-[A-Za-su-z]*t./) { sub(/^-[A-Za-su-z]*t/, "", arg); target = arg; continue }
+                    # The value of an option is neither end of the copy.
+                    if (arg ~ /^(-[A-Za-z]*S|--suffix)$/) { j++; continue }
+                    if (v == "install" && arg ~ /^(-[A-Za-z]*[mog]|--mode|--owner|--group)$/) { j++; continue }
                     if (arg !~ /^-/) { if (last) sources[last] = 1; last = j }
                 }
                 else if (v == "dd") { if (arg ~ /^of=/) wrote(substr(arg, 4)) }
@@ -342,6 +365,7 @@ _command_paths() {
         $1 == "D" { flush(); dir = $2 }
         $1 == "A" { sub(/^[A-Za-z0-9_]+=/, "", $2); names($2, $3, 0) }
         $1 == "N" { names($2, $3, 0) }
+        $1 == "H" { flush(); dir = $2; names($4, $4, $3) }
         $1 == "W" { words[++count] = $2; spelt[count] = $3 }
         END {
             flush()
