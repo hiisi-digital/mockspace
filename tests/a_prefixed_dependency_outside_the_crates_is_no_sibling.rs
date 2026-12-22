@@ -7,6 +7,10 @@
 //! One that lives elsewhere, a crate outside the source directories or one from a registry or a
 //! git source, is no node of the graph, and the structure graph indexed the map by it and panicked.
 
+/// Takes the machine's git environment out of this process before `main`.
+#[path = "common/ambient.rs"]
+mod ambient;
+
 use std::fs;
 use std::path::Path;
 
@@ -31,7 +35,7 @@ fn only_a_discovered_package_is_a_dependency_edge() {
     let map = mockspace::parse::discover_crates(&crates, "p");
     assert_eq!(map["p-a"].deps, ["p-b"]);
 
-    let across = mockspace::parse::discover_crates_in(&[crates.clone()], "p");
+    let across = mockspace::parse::discover_crates_in(std::slice::from_ref(&crates), "p");
     assert_eq!(across["p-a"].deps, ["p-b"]);
 
     // every edge the graph draws must index the map

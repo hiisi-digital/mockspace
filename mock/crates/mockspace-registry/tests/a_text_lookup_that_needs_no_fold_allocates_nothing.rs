@@ -8,6 +8,10 @@
 //! allocations are counted on the thread that asks, so the harness's own threads are not in the
 //! count.
 
+/// Takes the machine's git environment out of this process before `main`.
+#[path = "../../../../tests/common/ambient.rs"]
+mod ambient;
+
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 

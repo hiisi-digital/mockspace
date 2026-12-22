@@ -114,11 +114,11 @@ pub(crate) fn recombines<'a>(
         let next = ids.len() as u32;
         *ids.entry(line).or_insert(next)
     };
-    let staged: Vec<u32> = staged.iter().map(|l| id_of(*l)).collect();
-    let base: Vec<u32> = base.iter().map(|l| id_of(*l)).collect();
+    let staged: Vec<u32> = staged.iter().map(|l| id_of(l)).collect();
+    let base: Vec<u32> = base.iter().map(|l| id_of(l)).collect();
     let parents: Vec<Vec<u32>> = parents
         .iter()
-        .map(|p| p.iter().map(|l| id_of(*l)).collect())
+        .map(|p| p.iter().map(|l| id_of(l)).collect())
         .collect();
     if !counted(&staged, &parents, &base) {
         return Verdict::Authored(Why::Counted);
@@ -145,7 +145,11 @@ fn tally(lines: &[u32]) -> HashMap<u32, usize> {
 fn counted(staged: &[u32], parents: &[Vec<u32>], base: &[u32]) -> bool {
     let (staged, base) = (tally(staged), tally(base));
     let parents: Vec<HashMap<u32, usize>> = parents.iter().map(|p| tally(p)).collect();
-    let in_parent = |id: u32| parents.iter().map(move |p| p.get(&id).copied().unwrap_or(0));
+    let in_parent = |id: u32| {
+        parents
+            .iter()
+            .map(move |p| p.get(&id).copied().unwrap_or(0))
+    };
     let top = |id: u32| -> usize {
         let b = base.get(&id).copied().unwrap_or(0) as i64;
         let added: i64 = in_parent(id).map(|n| n as i64 - b).sum();
@@ -180,7 +184,11 @@ fn anchors_keep_their_order(staged: &[u32], parents: &[Vec<u32>]) -> bool {
         anchors.retain(|id, _| here.contains_key(id));
     }
     let ordered = |lines: &[u32]| -> Vec<u32> {
-        lines.iter().copied().filter(|l| anchors.contains_key(l)).collect()
+        lines
+            .iter()
+            .copied()
+            .filter(|l| anchors.contains_key(l))
+            .collect()
     };
     let spine = ordered(staged);
     parents.iter().any(|p| ordered(p) == spine)
@@ -191,7 +199,7 @@ struct TooLarge;
 
 /// Whether the staged lines split into one subsequence per parent.
 fn in_sequence(staged: &[u32], parents: &[Vec<u32>]) -> Result<bool, TooLarge> {
-    let mut order: Vec<usize> = (0..parents.len()).collect();
+    let mut order: Vec<usize> = (0 .. parents.len()).collect();
     if parents.len() > MAX_PERMUTED_PARENTS {
         let given = leaves_nothing(staged, parents, &order)?;
         order.reverse();
@@ -318,11 +326,10 @@ mod tests {
     fn a_blank_line_each_side_brought_may_both_stand() {
         // two appended sections, each with its own separator, over a base with
         // none: the control for the base bound
-        assert!(ok(
-            "x\n\n## A\nbody\n\n## B\nbody\n",
-            "x\n",
-            &["x\n\n## A\nbody\n", "x\n\n## B\nbody\n"],
-        ));
+        assert!(ok("x\n\n## A\nbody\n\n## B\nbody\n", "x\n", &[
+            "x\n\n## A\nbody\n",
+            "x\n\n## B\nbody\n"
+        ],));
     }
 
     #[test]
@@ -330,9 +337,20 @@ mod tests {
         // the base has the line once and neither side added a second
         let base = "head\nx += 1;\nmid\ntail\n";
         let parents = ["head\nx += 1;\nours\ntail\n", "head\nx += 1;\ntheirs\ntail\n"];
-        assert!(ok("head\nx += 1;\nours\ntheirs\ntail\n", base, &parents), "the control");
-        assert!(!ok("head\nx += 1;\nx += 1;\nours\ntheirs\ntail\n", base, &parents));
-        assert!(!ok("head\nx += 1;\nours\nx += 1;\ntheirs\ntail\n", base, &parents));
+        assert!(
+            ok("head\nx += 1;\nours\ntheirs\ntail\n", base, &parents),
+            "the control"
+        );
+        assert!(!ok(
+            "head\nx += 1;\nx += 1;\nours\ntheirs\ntail\n",
+            base,
+            &parents
+        ));
+        assert!(!ok(
+            "head\nx += 1;\nours\nx += 1;\ntheirs\ntail\n",
+            base,
+            &parents
+        ));
     }
 
     #[test]
@@ -365,7 +383,10 @@ mod tests {
         let swapped = "x\nb\nb\na\na\n";
         let five = [first, "y", "y", "y", "y"];
         assert!(!ok(swapped, "", &[first, "y"]));
-        assert!(!ok(swapped, "", &five), "no ordering explains the swap, and no fail-open");
+        assert!(
+            !ok(swapped, "", &five),
+            "no ordering explains the swap, and no fail-open"
+        );
         // a consolidation with one line from each parent, in the given order or not
         let each = ["h\n1\n", "h\n2\n", "h\n3\n", "h\n4\n", "h\n5\n"];
         assert!(ok("h\n1\n2\n3\n4\n5\n", "h\n", &each));
@@ -403,7 +424,10 @@ mod tests {
         let base = "use a;\nuse c;\nbody\n";
         let parents = ["use a;\nuse c;\nbody\nmine\n", "use c;\nuse a;\nbody\n"];
         assert!(ok("use c;\nuse a;\nbody\nmine\n", base, &parents));
-        assert!(ok("use a;\nuse c;\nbody\nmine\n", base, &parents), "the branch's order too");
+        assert!(
+            ok("use a;\nuse c;\nbody\nmine\n", base, &parents),
+            "the branch's order too"
+        );
     }
 
     #[test]
@@ -412,7 +436,10 @@ mod tests {
         // x before y, so putting y first is an edit nobody made
         let base = "use a;\nuse c;\nx\ny\n";
         let parents = ["use a;\nuse c;\nx\ny\nmine\n", "use c;\nuse a;\nx\ny\n"];
-        assert!(ok("use c;\nuse a;\nx\ny\nmine\n", base, &parents), "the control");
+        assert!(
+            ok("use c;\nuse a;\nx\ny\nmine\n", base, &parents),
+            "the control"
+        );
         assert!(!ok("use c;\nuse a;\ny\nx\nmine\n", base, &parents));
     }
 
@@ -422,19 +449,40 @@ mod tests {
         // side had it, though each pair of the three is in some side's order.
         let base = "a\nb\nc\n";
         let parents = ["a\nb\nc\nmine\n", "c\na\nb\n"];
-        assert_eq!(verdict("c\na\nb\nmine\n", base, &parents), Verdict::Recombines, "the control");
-        assert_eq!(verdict("a\nc\nb\nmine\n", base, &parents), Verdict::Authored(Why::Order));
+        assert_eq!(
+            verdict("c\na\nb\nmine\n", base, &parents),
+            Verdict::Recombines,
+            "the control"
+        );
+        assert_eq!(
+            verdict("a\nc\nb\nmine\n", base, &parents),
+            Verdict::Authored(Why::Order)
+        );
         // three parents covering every pair between them, and a reversal none has
         let three = ["a\nb\nc\n", "b\nc\na\n", "c\na\nb\n"];
-        assert_eq!(verdict("b\nc\na\n", base, &three), Verdict::Recombines, "the control");
-        assert_eq!(verdict("c\nb\na\n", base, &three), Verdict::Authored(Why::Order));
+        assert_eq!(
+            verdict("b\nc\na\n", base, &three),
+            Verdict::Recombines,
+            "the control"
+        );
+        assert_eq!(
+            verdict("c\nb\na\n", base, &three),
+            Verdict::Authored(Why::Order)
+        );
         // each side moved a different shared line: a recombination, refused on
         // purpose, so that widening the rule to a three-way merge of the orders is
         // a choice somebody makes and not a drift
         let moved_apart = ["b\na\nc\nd\n", "a\nb\nd\nc\n"];
         let base4 = "a\nb\nc\nd\n";
-        assert_eq!(verdict("b\na\nc\nd\n", base4, &moved_apart), Verdict::Recombines, "the control");
-        assert_eq!(verdict("b\na\nd\nc\n", base4, &moved_apart), Verdict::Authored(Why::Order));
+        assert_eq!(
+            verdict("b\na\nc\nd\n", base4, &moved_apart),
+            Verdict::Recombines,
+            "the control"
+        );
+        assert_eq!(
+            verdict("b\na\nd\nc\n", base4, &moved_apart),
+            Verdict::Authored(Why::Order)
+        );
     }
 
     #[test]
@@ -443,12 +491,19 @@ mod tests {
         // line from a moved one, so each test answers for itself
         let base = "h\nx\ny\n";
         let parents = ["h\nx\ny\nours\n", "h\nx\ny\ntheirs\n"];
-        assert_eq!(verdict("h\nx\ny\nours\ntheirs\n", base, &parents), Verdict::Recombines, "the control");
+        assert_eq!(
+            verdict("h\nx\ny\nours\ntheirs\n", base, &parents),
+            Verdict::Recombines,
+            "the control"
+        );
         assert_eq!(
             verdict("h\nx\ny\nours\ntheirs\nmine\n", base, &parents),
             Verdict::Authored(Why::Counted)
         );
-        assert_eq!(verdict("h\ny\nx\nours\ntheirs\n", base, &parents), Verdict::Authored(Why::Order));
+        assert_eq!(
+            verdict("h\ny\nx\nours\ntheirs\n", base, &parents),
+            Verdict::Authored(Why::Order)
+        );
         // a and b repeat, so no line anchors them, and only the sequence test sees the swap
         assert_eq!(
             verdict("x\nb\nb\na\na\n", "", &["x\na\na\nb\nb\n", "y"]),
@@ -459,9 +514,11 @@ mod tests {
     #[test]
     fn the_split_longest_common_subsequence_is_one_and_a_longest() {
         // against a plain table, over many small inputs from a fixed generator
-        let mut seed = 0x2545_f491_u64;
+        let mut seed = 0x2545_F491_u64;
         let mut next = move |m: u64| {
-            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             (seed >> 33) % m
         };
         for _ in 0 .. 400 {
@@ -479,7 +536,12 @@ mod tests {
             }
             let mut matched = vec![false; a.len()];
             mark_common(&a, &b, 0, &mut matched);
-            let taken: Vec<u32> = a.iter().zip(&matched).filter(|(_, m)| **m).map(|(x, _)| *x).collect();
+            let taken: Vec<u32> = a
+                .iter()
+                .zip(&matched)
+                .filter(|(_, m)| **m)
+                .map(|(x, _)| *x)
+                .collect();
             assert_eq!(taken.len(), table[a.len()][b.len()], "{a:?} against {b:?}");
             let mut rest = b.iter();
             assert!(
@@ -489,4 +551,3 @@ mod tests {
         }
     }
 }
-

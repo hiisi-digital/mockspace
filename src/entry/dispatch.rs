@@ -1372,6 +1372,17 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
             }
         }
 
+        let project = lint::Linted::of(&cfg, &crates, pack);
+        let run = lint::Run {
+            mode,
+            scope: None,
+            doc_only,
+            registry: &lint_registry_view,
+            canon_paths: &cfg.canon_paths,
+            open_panels: &open_panels,
+            ref_files: &ref_files,
+        };
+
         match scope_arg {
             Some("") => {
                 eprintln!(
@@ -1390,25 +1401,10 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
                 // reintroduced.
                 eprintln!("  scope: infra (repo lints only)");
                 let empty: Vec<String> = Vec::new();
-                let violations = lint::run_lints(
-                    &crates,
-                    &cfg.src_dirs,
-                    &cfg.mock_dir,
-                    &cfg.repo_root,
-                    mode,
-                    Some(&empty),
-                    doc_only,
-                    &cfg.proc_macro_crates,
-                    cfg.lint_proc_macro_source,
-                    &cfg.crate_prefix,
-                    &cfg.lint_overrides,
-                    &lint_registry_view,
-                    &cfg.canon_paths,
-                    &open_panels,
-                    &ref_files,
-                    &cfg.primitive_introductions,
-                    pack,
-                );
+                let violations = lint::run_lints(&project, &lint::Run {
+                    scope: Some(&empty),
+                    ..run
+                });
                 if violations > 0 {
                     eprintln!("lint check failed: {violations} violation(s)");
                     return ExitCode::FAILURE;
@@ -1432,25 +1428,10 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
                         names.join(", ")
                     );
                 }
-                let violations = lint::run_lints(
-                    &crates,
-                    &cfg.src_dirs,
-                    &cfg.mock_dir,
-                    &cfg.repo_root,
-                    mode,
-                    Some(&names),
-                    doc_only,
-                    &cfg.proc_macro_crates,
-                    cfg.lint_proc_macro_source,
-                    &cfg.crate_prefix,
-                    &cfg.lint_overrides,
-                    &lint_registry_view,
-                    &cfg.canon_paths,
-                    &open_panels,
-                    &ref_files,
-                    &cfg.primitive_introductions,
-                    pack,
-                );
+                let violations = lint::run_lints(&project, &lint::Run {
+                    scope: Some(&names),
+                    ..run
+                });
                 if violations > 0 {
                     eprintln!("lint check failed: {violations} violation(s)");
                     return ExitCode::FAILURE;
@@ -1458,25 +1439,7 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
                 eprintln!("  all lints passed");
             },
             None => {
-                let violations = lint::run_lints(
-                    &crates,
-                    &cfg.src_dirs,
-                    &cfg.mock_dir,
-                    &cfg.repo_root,
-                    mode,
-                    None,
-                    doc_only,
-                    &cfg.proc_macro_crates,
-                    cfg.lint_proc_macro_source,
-                    &cfg.crate_prefix,
-                    &cfg.lint_overrides,
-                    &lint_registry_view,
-                    &cfg.canon_paths,
-                    &open_panels,
-                    &ref_files,
-                    &cfg.primitive_introductions,
-                    pack,
-                );
+                let violations = lint::run_lints(&project, &run);
                 if violations > 0 {
                     eprintln!("lint check failed: {violations} violation(s)");
                     return ExitCode::FAILURE;
@@ -1857,11 +1820,17 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
     // the caller's flag.
     if let Err(what) = bootstrap::finish_generation(
         &cfg.repo_root,
-        &cfg.docs_dir,
-        &cfg.mock_dir.join("registry"),
-        &crate::suite::history::History::dir(&cfg.mock_dir),
-        &bootstrap::append_attribute_lines(&cfg.repo_root, &cfg.src_dirs, &cfg.append_only),
-        &bootstrap::lockfile_paths(&cfg.repo_root, &cfg.mock_dir, &cfg.lockfiles),
+        &bootstrap::Attributed {
+            docs_dir:     &cfg.docs_dir,
+            registry_dir: &cfg.mock_dir.join("registry"),
+            history_dir:  &crate::suite::history::History::dir(&cfg.mock_dir),
+            append_lines: &bootstrap::append_attribute_lines(
+                &cfg.repo_root,
+                &cfg.src_dirs,
+                &cfg.append_only,
+            ),
+            lockfiles:    &bootstrap::lockfile_paths(&cfg.repo_root, &cfg.mock_dir, &cfg.lockfiles),
+        },
         &generated,
         commit_regenerated,
         stage_generated,

@@ -27,7 +27,7 @@ fn commit_msg_run(stub: Option<&str>) -> (Option<i32>, String) {
         crate::test_exec::write_executable(&bin.join("mock"), body);
     }
     let hook = dir.join("hook.sh");
-    crate::test_exec::write_executable(&hook, &gen_commit_msg(&dir.join("no-user-hook")));
+    crate::test_exec::write_executable(&hook, gen_commit_msg(&dir.join("no-user-hook")));
     let out = Command::new(&hook)
         .arg(&msg)
         .current_dir(dir)
@@ -39,15 +39,26 @@ fn commit_msg_run(stub: Option<&str>) -> (Option<i32>, String) {
         .env("GIT_COMMITTER_EMAIL", "t@t")
         .output()
         .unwrap();
-    (out.status.code(), String::from_utf8_lossy(&out.stderr).into_owned())
+    (
+        out.status.code(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
 }
 
 #[test]
 fn a_commit_message_the_lints_refuse_is_refused_by_name() {
-    let (code, said) = commit_msg_run(Some("#!/usr/bin/env bash\necho 'a lint said no' >&2\nexit 1\n"));
+    let (code, said) = commit_msg_run(Some(
+        "#!/usr/bin/env bash\necho 'a lint said no' >&2\nexit 1\n",
+    ));
     assert_eq!(code, Some(1), "{said}");
-    assert!(said.contains("a lint said no"), "the lint's own words stay: {said}");
-    assert!(said.contains("blocked: commit-msg"), "and the hook says which refused: {said}");
+    assert!(
+        said.contains("a lint said no"),
+        "the lint's own words stay: {said}"
+    );
+    assert!(
+        said.contains("blocked: commit-msg"),
+        "and the hook says which refused: {said}"
+    );
 }
 
 #[test]
@@ -55,14 +66,20 @@ fn a_commit_message_hook_with_no_launcher_says_which_hook_cannot_run() {
     let (code, said) = commit_msg_run(None);
     assert_eq!(code, Some(1), "{said}");
     assert!(said.contains("blocked: commit-msg"), "{said}");
-    assert!(said.contains("cargo install cargo-mock"), "and how to mend it: {said}");
+    assert!(
+        said.contains("cargo install cargo-mock"),
+        "and how to mend it: {said}"
+    );
 }
 
 #[test]
 fn a_commit_message_that_passes_prints_nothing() {
     let (code, said) = commit_msg_run(Some("#!/usr/bin/env bash\nexit 0\n"));
     assert_eq!(code, Some(0), "{said}");
-    assert!(said.is_empty(), "a hook with nothing to report prints nothing: {said}");
+    assert!(
+        said.is_empty(),
+        "a hook with nothing to report prints nothing: {said}"
+    );
 }
 
 // Mutation: drop the `blocked: pre-push` line from the refusal of the message scan.
@@ -73,7 +90,11 @@ fn a_push_with_no_launcher_says_which_hook_cannot_run() {
     let bin = dir.join("bin");
     fs::create_dir_all(&bin).unwrap();
     let scan = dir.join("scan.sh");
-    fs::write(&scan, format!("PREPUSH_STDIN=''\n{}", super::message_prepush_scan_body())).unwrap();
+    fs::write(
+        &scan,
+        format!("PREPUSH_STDIN=''\n{}", super::message_prepush_scan_body()),
+    )
+    .unwrap();
 
     let out = Command::new("bash")
         .arg(&scan)
@@ -86,8 +107,15 @@ fn a_push_with_no_launcher_says_which_hook_cannot_run() {
     let said = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(1), "{said}");
     assert!(said.contains("blocked: pre-push"), "{said}");
-    assert!(said.contains("cargo install cargo-mock"), "and how to mend it: {said}");
-    assert!(out.stdout.is_empty(), "nothing goes to stdout: {}", String::from_utf8_lossy(&out.stdout));
+    assert!(
+        said.contains("cargo install cargo-mock"),
+        "and how to mend it: {said}"
+    );
+    assert!(
+        out.stdout.is_empty(),
+        "nothing goes to stdout: {}",
+        String::from_utf8_lossy(&out.stdout)
+    );
 }
 
 #[test]
@@ -95,7 +123,11 @@ fn a_test_history_commit_the_check_refuses_is_refused_by_name() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     let root = tmp.path();
     let git = |args: &[&str]| {
-        let out = Command::new("git").args(args).current_dir(root).output().expect("git runs");
+        let out = Command::new("git")
+            .args(args)
+            .current_dir(root)
+            .output()
+            .expect("git runs");
         assert!(out.status.success(), "git {args:?}");
     };
     git(&["init", "-q"]);
@@ -104,24 +136,48 @@ fn a_test_history_commit_the_check_refuses_is_refused_by_name() {
     git(&["add", "mock/test-history/a.json"]);
     let bin = root.join("bin");
     fs::create_dir_all(&bin).unwrap();
-    crate::test_exec::write_executable(&bin.join("cargo"), "#!/bin/sh\necho 'member m lost its green'\nexit 1\n");
+    crate::test_exec::write_executable(
+        &bin.join("cargo"),
+        "#!/bin/sh\necho 'member m lost its green'\nexit 1\n",
+    );
     let hook = root.join("hook.sh");
     crate::test_exec::write_executable(
         &hook,
-        &gen_pre_commit("mock", &HookLayout::of(&["crates"]), &root.join("no-user-hook")),
+        gen_pre_commit(
+            "mock",
+            &HookLayout::of(&["crates"]),
+            &root.join("no-user-hook"),
+        ),
     );
 
     let out = Command::new("bash")
         .arg(&hook)
         .current_dir(root)
-        .env("PATH", format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default()))
+        .env(
+            "PATH",
+            format!(
+                "{}:{}",
+                bin.display(),
+                std::env::var("PATH").unwrap_or_default()
+            ),
+        )
         .env("HOME", root)
         .env_remove("XDG_CONFIG_HOME")
         .output()
         .expect("bash runs");
 
-    let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    let said = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
     assert_eq!(out.status.code(), Some(1), "{said}");
-    assert!(said.contains("member m lost its green"), "the check's own words stay: {said}");
-    assert!(said.contains("blocked: pre-commit"), "and the hook says which refused: {said}");
+    assert!(
+        said.contains("member m lost its green"),
+        "the check's own words stay: {said}"
+    );
+    assert!(
+        said.contains("blocked: pre-commit"),
+        "and the hook says which refused: {said}"
+    );
 }

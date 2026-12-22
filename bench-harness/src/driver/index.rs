@@ -85,14 +85,21 @@ fn render_index(root: &Path) -> String {
             Some((r, crate::history::parse_summary(&text)))
         });
         if let Some((r, rows)) = latest {
-            let best = rows.iter().map(|e| e.median_ns).fold(f64::INFINITY, f64::min);
+            let best = rows
+                .iter()
+                .map(|e| e.median_ns)
+                .fold(f64::INFINITY, f64::min);
             md.push_str(&format!(
                 "Latest: `{}`\n\n| variant | median | vs best |\n|---|---|---|\n",
                 r.run
             ));
             for e in &rows {
                 let ratio = if best > 0.0 { e.median_ns / best } else { 1.0 };
-                md.push_str(&format!("| {} | {} | {ratio:.2}x |\n", e.variant, fmt_ns(e.median_ns)));
+                md.push_str(&format!(
+                    "| {} | {} | {ratio:.2}x |\n",
+                    e.variant,
+                    fmt_ns(e.median_ns)
+                ));
             }
             md.push('\n');
         }
@@ -122,15 +129,21 @@ fn measures_section(root: &Path, bench: &str, cell: &str, machines: &[&str]) -> 
     let mut pools = Vec::new();
     for (i, machine) in machines.iter().enumerate() {
         match crate::measure::pool(root, bench, &cell_v, machine) {
-            Ok(ps) => pools.extend(
-                ps.into_iter()
-                    .filter(|p| p.decl.depends == crate::measure::Depends::Machine || i == 0)
-                    .map(|p| (*machine, p)),
-            ),
+            Ok(ps) => {
+                pools.extend(
+                    ps.into_iter()
+                        .filter(|p| p.decl.depends == crate::measure::Depends::Machine || i == 0)
+                        .map(|p| (*machine, p)),
+                )
+            },
             Err(e) => return format!("\nMeasures: not pooled, a run does not read: {e}\n"),
         }
     }
-    let Some(commit) = pools.iter().max_by(|a, b| a.1.newest.cmp(&b.1.newest)).map(|(_, p)| p.commit.clone()) else {
+    let Some(commit) = pools
+        .iter()
+        .max_by(|a, b| a.1.newest.cmp(&b.1.newest))
+        .map(|(_, p)| p.commit.clone())
+    else {
         return String::new();
     };
     let mut md = format!(
@@ -170,16 +183,18 @@ mod tests {
 
     const M: &str = "linux-x86_64-c4-bare-amd";
 
-    fn temp_root(tag: &str) -> std::path::PathBuf {
-        let root =
-            mockspace_manifest::scratch::held();
+    fn temp_root(_tag: &str) -> std::path::PathBuf {
+        let root = mockspace_manifest::scratch::held();
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         root
     }
 
     fn run(root: &Path, machine: &str, run: &str, median: f64, summary: bool) {
-        let cell = layout::Cell { sweep: "hash".into(), n: 64 };
+        let cell = layout::Cell {
+            sweep: "hash".into(),
+            n:     64,
+        };
         let dir = root.join(layout::run_rel("hash", &cell, machine, run));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join(layout::REPORT_FILE), "# f\n").unwrap();
@@ -195,7 +210,11 @@ mod tests {
                 ci_lo_ns:   median,
                 ci_hi_ns:   median,
             };
-            std::fs::write(dir.join(layout::SUMMARY_FILE), crate::history::render_summary(&[e])).unwrap();
+            std::fs::write(
+                dir.join(layout::SUMMARY_FILE),
+                crate::history::render_summary(&[e]),
+            )
+            .unwrap();
         }
     }
 
@@ -204,15 +223,30 @@ mod tests {
         let root = temp_root("write");
         run(&root, M, "20261114T000000Z-a", 10.0, true);
         run(&root, M, "20261115T000000Z-b", 12.0, true);
-        run(&root, "macos-aarch64-c8-bare-apple", "20261115T000000Z-b", 7.0, true);
+        run(
+            &root,
+            "macos-aarch64-c8-bare-apple",
+            "20261115T000000Z-b",
+            7.0,
+            true,
+        );
         write_index(&root).unwrap();
         let md = std::fs::read_to_string(root.join("INDEX.md")).unwrap();
         assert!(md.contains("## hash/hash_n64"), "{md}");
         assert!(md.contains(&format!("### {M}, 2 run(s)")), "{md}");
         assert!(md.contains("Latest: `20261115T000000Z-b`"), "{md}");
-        assert!(md.contains("| fnv1a | 12 ns |"), "the latest run's row, not the older one:\n{md}");
-        assert!(md.contains("| fnv1a | 7 ns |"), "the other machine's run:\n{md}");
-        assert!(md.contains(&format!("hash/hash_n64/{M}/20261114T000000Z-a/report.md")), "{md}");
+        assert!(
+            md.contains("| fnv1a | 12 ns |"),
+            "the latest run's row, not the older one:\n{md}"
+        );
+        assert!(
+            md.contains("| fnv1a | 7 ns |"),
+            "the other machine's run:\n{md}"
+        );
+        assert!(
+            md.contains(&format!("hash/hash_n64/{M}/20261114T000000Z-a/report.md")),
+            "{md}"
+        );
         std::fs::remove_dir_all(&root).ok();
     }
 

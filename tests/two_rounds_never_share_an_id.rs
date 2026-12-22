@@ -25,9 +25,18 @@ const ID: &str = "202610221529";
 fn close_round(r: &Repo, id: &str, closed: &str, tag: bool) {
     let dir = format!("mock/design_rounds/{id}");
     for (name, text) in [
-        (format!("{id}_changelist.doc.lock.md"), "# doc\nbody\n".to_string()),
-        (format!("{id}_changelist.src.lock.md"), "# src\nbody\n".to_string()),
-        (".meta".to_string(), format!("round: {id}\nclosed: {closed}\nabandoned: false\n")),
+        (
+            format!("{id}_changelist.doc.lock.md"),
+            "# doc\nbody\n".to_string(),
+        ),
+        (
+            format!("{id}_changelist.src.lock.md"),
+            "# src\nbody\n".to_string(),
+        ),
+        (
+            ".meta".to_string(),
+            format!("round: {id}\nclosed: {closed}\nabandoned: false\n"),
+        ),
         (".history".to_string(), format!("{closed} one\n")),
     ] {
         write(&r.root.join(&dir).join(name), &text);
@@ -59,7 +68,11 @@ fn control_without_the_driver_the_merge_fails_and_says_nothing_of_rounds() {
     let r = two_closes();
     r.git(&["config", "--local", "--remove-section", "merge.mockspace-round"]);
     let merged = merge_a(&r);
-    assert!(!merged.status.success(), "the fixture must collide: {}", Repo::failure(&merged));
+    assert!(
+        !merged.status.success(),
+        "the fixture must collide: {}",
+        Repo::failure(&merged)
+    );
     assert!(
         !Repo::failure(&merged).contains("round id collision"),
         "{}",
@@ -73,8 +86,16 @@ fn two_closes_of_one_id_fail_the_merge_naming_the_id_and_the_command() {
     let merged = merge_a(&r);
     let said = Repo::failure(&merged);
     assert!(!merged.status.success(), "{said}");
-    assert!(said.contains(&format!("round id collision: `{ID}` was closed on both branches")), "{said}");
-    assert!(said.contains(&format!("cargo mock rename-round {ID}")), "{said}");
+    assert!(
+        said.contains(&format!(
+            "round id collision: `{ID}` was closed on both branches"
+        )),
+        "{said}"
+    );
+    assert!(
+        said.contains(&format!("cargo mock rename-round {ID}")),
+        "{said}"
+    );
 }
 
 #[test]
@@ -101,8 +122,15 @@ fn renaming_one_side_lets_the_merge_through_with_both_rounds_whole() {
     assert_eq!(dirs.len(), 2, "{dirs:?}");
     // the bare id sorts ahead of the same minute's tagged one, as `-` < `_` does for files
     assert_eq!(dirs[0], ID);
-    assert_eq!(dirs[1].len(), ID.len() + 5, "the renamed one is tagged: {dirs:?}");
-    assert!(dirs[1].starts_with(ID) && dirs[1].as_bytes()[12] == b'-', "{dirs:?}");
+    assert_eq!(
+        dirs[1].len(),
+        ID.len() + 5,
+        "the renamed one is tagged: {dirs:?}"
+    );
+    assert!(
+        dirs[1].starts_with(ID) && dirs[1].as_bytes()[12] == b'-',
+        "{dirs:?}"
+    );
 
     // dev's round is untouched
     let kept = fs::read_to_string(rounds.join(ID).join(".meta")).unwrap();
@@ -119,7 +147,10 @@ fn renaming_one_side_lets_the_merge_through_with_both_rounds_whole() {
         assert!(moved.join(&f).is_file(), "{f} missing in {new}");
     }
     let meta = fs::read_to_string(moved.join(".meta")).unwrap();
-    assert!(meta.starts_with(&format!("round: {new}\n")) && meta.contains("closed: aaaa"), "{meta}");
+    assert!(
+        meta.starts_with(&format!("round: {new}\n")) && meta.contains("closed: aaaa"),
+        "{meta}"
+    );
     assert_eq!(r.status(), "");
 }
 
@@ -137,8 +168,15 @@ fn the_local_tag_follows_the_rename() {
     let tags = r.git(&["tag", "-l", "round/*"]);
     assert_eq!(tags.lines().count(), 1, "{tags}");
     let tag = tags.trim();
-    assert!(tag.starts_with(&format!("round/{ID}-")) && tag.ends_with("/end"), "{tag}");
-    assert_eq!(r.git(&["rev-parse", tag]), before, "the tag keeps its object");
+    assert!(
+        tag.starts_with(&format!("round/{ID}-")) && tag.ends_with("/end"),
+        "{tag}"
+    );
+    assert_eq!(
+        r.git(&["rev-parse", tag]),
+        before,
+        "the tag keeps its object"
+    );
 }
 
 #[test]
@@ -149,8 +187,16 @@ fn round_id_prints_one_tagged_id_and_nothing_else() {
     let id = String::from_utf8_lossy(&out.stdout).to_string();
     let id = id.strip_suffix('\n').expect("one line");
     assert_eq!(id.len(), 17, "{id}");
-    assert!(id[.. 12].bytes().all(|b| b.is_ascii_digit()) && id.as_bytes()[12] == b'-', "{id}");
-    assert!(id[13 ..].bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()), "{id}");
+    assert!(
+        id[.. 12].bytes().all(|b| b.is_ascii_digit()) && id.as_bytes()[12] == b'-',
+        "{id}"
+    );
+    assert!(
+        id[13 ..]
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()),
+        "{id}"
+    );
 }
 
 #[test]
@@ -161,7 +207,13 @@ fn a_new_id_names_files_every_reader_takes() {
     let out = r.cmd("cargo").args(["mock", "round-id"]).output().unwrap();
     let id = String::from_utf8_lossy(&out.stdout).trim().to_string();
     let dr = r.root.join("mock/design_rounds");
-    write(&dr.join(format!("{id}_changelist.doc.md")), "# doc changelist: none\n");
+    write(
+        &dr.join(format!("{id}_changelist.doc.md")),
+        "# doc changelist: none\n",
+    );
+    // the lock moves only a changelist that is committed as it stands
+    r.git(&["add", "-A"]);
+    r.git(&["commit", "-q", "--no-verify", "-m", "docs: open a round"]);
     let locked = r.cmd("cargo").args(["mock", "lock"]).output().unwrap();
     assert!(locked.status.success(), "{}", Repo::failure(&locked));
     assert!(dr.join(format!("{id}_changelist.doc.lock.md")).is_file());
@@ -174,10 +226,16 @@ fn the_wiring_is_written_once() {
     let line = "/mock/design_rounds/*/.meta merge=mockspace-round";
     assert_eq!(attrs.matches(line).count(), 1, "{attrs}");
     let driver = r.git(&["config", "--local", "merge.mockspace-round.driver"]);
-    assert!(driver.contains("cargo mock merge-round-meta %O %A %B %P"), "{driver}");
+    assert!(
+        driver.contains("cargo mock merge-round-meta %O %A %B %P"),
+        "{driver}"
+    );
     r.generate();
     r.generate();
-    assert_eq!(fs::read_to_string(r.root.join(".gitattributes")).unwrap(), attrs);
+    assert_eq!(
+        fs::read_to_string(r.root.join(".gitattributes")).unwrap(),
+        attrs
+    );
     assert_eq!(
         r.git(&["config", "--local", "--get-all", "merge.mockspace-round.driver"])
             .lines()

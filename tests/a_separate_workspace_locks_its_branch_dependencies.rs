@@ -8,6 +8,10 @@
 //! the dependency is whatever the branch head is today, and a branch that drops a package leaves
 //! the crate's graph unreadable, which is a refused push gate for the whole repository.
 
+/// Takes the machine's git environment out of this process before `main`.
+#[path = "common/ambient.rs"]
+mod ambient;
+
 use std::path::Path;
 
 /// The dependency tables of a manifest: the three kinds at the top, the same three under each

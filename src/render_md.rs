@@ -111,6 +111,11 @@ pub fn generate_structure_md(crates: &CrateMap, cfg: &Config) -> String {
     writeln!(md).unwrap();
 
     // Each crate section
+    let graph = CrateGraph {
+        crates,
+        depths: &depths,
+        reduced: &reduced,
+    };
     for (d, names) in by_depth.iter().enumerate() {
         if names.is_empty() {
             continue;
@@ -120,33 +125,33 @@ pub fn generate_structure_md(crates: &CrateMap, cfg: &Config) -> String {
         writeln!(md).unwrap();
 
         for dir_name in names {
-            let info = &crates[*dir_name];
-            write_crate_section(
-                &mut md,
-                dir_name,
-                info,
-                &depths,
-                &reduced,
-                crates,
-                project_name,
-                cfg,
-            );
+            write_crate_section(&mut md, dir_name, &graph, project_name, cfg);
         }
     }
 
     md
 }
 
+/// The crates of the project, how deep each sits, and its dependencies with the implied ones left out.
+struct CrateGraph<'a> {
+    crates:  &'a CrateMap,
+    depths:  &'a BTreeMap<String, usize>,
+    reduced: &'a BTreeMap<String, Vec<String>>,
+}
+
 fn write_crate_section(
     md: &mut String,
     dir_name: &str,
-    info: &CrateInfo,
-    depths: &BTreeMap<String, usize>,
-    reduced: &BTreeMap<String, Vec<String>>,
-    crates: &CrateMap,
+    graph: &CrateGraph,
     project_name: &str,
     cfg: &Config,
 ) {
+    let CrateGraph {
+        crates,
+        depths,
+        reduced,
+    } = *graph;
+    let info = &crates[dir_name];
     let short = &info.short_name;
     let depth = depths.get(dir_name).copied().unwrap_or(0);
 

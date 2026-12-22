@@ -101,7 +101,7 @@ fn claimed(out: &str) -> bool {
 
 /// Two repositories side by side, which is what the workspace actually looks
 /// like and what the single-root fixtures could not express.
-pub(super) fn two_repos(tag: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+pub(super) fn two_repos(_tag: &str) -> (std::path::PathBuf, std::path::PathBuf) {
     let base = mockspace_manifest::scratch::held();
     let mine = base.join("mine");
     let other = base.join("other");
@@ -326,10 +326,16 @@ fn the_mockspace_gate_takes_commit_and_push_and_not_commit_graph() {
         "git -C . commit",
     ] {
         let out = run_from(&mine, &gate, &bash_payload(cmd));
-        assert!(claimed(&out), "`{cmd}` slipped past the mockspace gate: {out}");
+        assert!(
+            claimed(&out),
+            "`{cmd}` slipped past the mockspace gate: {out}"
+        );
     }
     for cmd in ["git commit-graph write", "git push-not-a-verb", "git status"] {
         let out = run_from(&mine, &gate, &bash_payload(cmd));
-        assert!(!claimed(&out), "`{cmd}` was taken by the mockspace gate: {out}");
+        assert!(
+            !claimed(&out),
+            "`{cmd}` was taken by the mockspace gate: {out}"
+        );
     }
 }

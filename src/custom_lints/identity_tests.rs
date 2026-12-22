@@ -23,10 +23,13 @@ fn inputs() -> Inputs {
     }
 }
 
+/// What a change is called, and the change.
+type Mutation = (&'static str, Box<dyn Fn(&mut Inputs)>);
+
 #[test]
 fn every_input_that_decides_the_library_moves_the_identity() {
     let base = digest_inputs(&inputs());
-    let mutations: Vec<(&str, Box<dyn Fn(&mut Inputs)>)> = vec![
+    let mutations: Vec<Mutation> = vec![
         ("toolchain", Box::new(|i| i.toolchain.push('x'))),
         ("config", Box::new(|i| i.config.push('x'))),
         ("manifest", Box::new(|i| i.manifest.push('x'))),

@@ -54,7 +54,7 @@ pub fn measure(
         .unwrap_or(DEFAULT_QUALITY_SEEDS);
 
     let mut rng = Rng::new(QUALITY_ROOT_SEED);
-    let seeds: Vec<u64> = (0 .. quality_seeds).map(|_| rng.next()).collect();
+    let seeds: Vec<u64> = (0 .. quality_seeds).map(|_| rng.next_u64()).collect();
 
     let mut results: Vec<VariantQuality> = Vec::new();
     let mut _libs: Vec<libloading::Library> = Vec::new();

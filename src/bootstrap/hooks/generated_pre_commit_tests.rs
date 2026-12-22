@@ -318,7 +318,8 @@ fn source_under_a_declared_directory_alone_is_scoped_to_its_crate() {
     // Nothing under `crates/`, which is the whole of the case. Anything
     // under `mock/` puts the hook past its own early exit, so one source
     // file is the entire fixture.
-    for (path, body) in [("mock/libs/bar/src/lib.rs", "fn b() {}\n")] {
+    {
+        let (path, body) = ("mock/libs/bar/src/lib.rs", "fn b() {}\n");
         let p = root.join(path);
         fs::create_dir_all(p.parent().unwrap()).unwrap();
         fs::write(&p, body).unwrap();

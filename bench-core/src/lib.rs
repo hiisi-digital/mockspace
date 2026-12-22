@@ -308,6 +308,13 @@ pub trait Routine {
     }
 }
 
+/// Compares two outputs within a relative error, and says how they differ.
+#[cfg(feature = "std")]
+pub type ApproxComparator = fn(&[u8], &[u8], f64) -> Result<(), std::string::String>;
+
+/// Scores an output against its input, where the routine has a score.
+pub type Scorer = fn(&[u8], &[u8]) -> Option<f64>;
+
 /// Byte-level bridge for one monomorphised Routine. Captures all the
 /// fn pointers the harness needs without knowing the concrete
 /// Input/Output types. Built via `routine_bridge!`.
@@ -318,8 +325,8 @@ pub struct RoutineBridge {
     pub validator:          fn(&[u8], &[u8]) -> Result<(), std::string::String>,
     pub outputs_may_differ: bool,
     pub max_relative_error: Option<f64>,
-    pub approx_comparator:  fn(&[u8], &[u8], f64) -> Result<(), std::string::String>,
-    pub scorer:             fn(&[u8], &[u8]) -> Option<f64>,
+    pub approx_comparator:  ApproxComparator,
+    pub scorer:             Scorer,
     pub score_label:        Option<&'static str>,
     pub ops_per_call:       fn(&[u8]) -> u64,
     pub max_call_us:        fn(usize) -> Option<u64>,

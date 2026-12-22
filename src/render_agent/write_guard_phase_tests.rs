@@ -52,7 +52,7 @@ pub(super) fn git(dir: &std::path::Path, args: &[&str]) {
 
 /// A repository whose mock directory holds the named design-round files,
 /// committed, since the guard reads tracked files rather than the working tree.
-pub(super) fn repo_with_rounds(tag: &str, rounds: &[&str]) -> std::path::PathBuf {
+pub(super) fn repo_with_rounds(_tag: &str, rounds: &[&str]) -> std::path::PathBuf {
     let d = mockspace_manifest::scratch::held();
     git(&d, &["init", "-q", "-b", "main"]);
     git(&d, &["config", "user.name", "t"]);
@@ -70,7 +70,7 @@ pub(super) fn repo_with_rounds(tag: &str, rounds: &[&str]) -> std::path::PathBuf
     d
 }
 
-fn cfg_at(repo_root: &std::path::Path) -> Config {
+pub(super) fn cfg_at(repo_root: &std::path::Path) -> Config {
     let mut c = Config::from_dir(std::path::Path::new("/nonexistent-mock-dir"));
     c.project_name = "fodder".to_string();
     c.repo_root = repo_root.to_path_buf();
@@ -80,10 +80,14 @@ fn cfg_at(repo_root: &std::path::Path) -> Config {
 }
 
 pub(super) fn guard_for(repo_root: &std::path::Path) -> String {
-    let cfg = cfg_at(repo_root);
-    builtin_write_guard(&cfg)
+    guard_of(&cfg_at(repo_root))
+}
+
+/// The guard generated for `cfg`, as it is written into its repository.
+pub(super) fn guard_of(cfg: &Config) -> String {
+    builtin_write_guard(cfg)
         .replace("{{HOOK_HELPERS}}", crate::render_agent::CLAUDE_HOOK_HELPERS)
-        .replace("{{REPO_ROOT}}", &repo_root.display().to_string())
+        .replace("{{REPO_ROOT}}", &cfg.repo_root.display().to_string())
 }
 
 /// A Write of `path`, which is how an agent edits a design template.
@@ -125,7 +129,7 @@ pub(super) fn refused(out: &str) -> bool {
 
 /// A repository with no rounds at all, standing in for a workspace root: the
 /// place a session actually runs from when it addresses members by path.
-fn elsewhere(tag: &str) -> std::path::PathBuf {
+fn elsewhere(_tag: &str) -> std::path::PathBuf {
     let d = mockspace_manifest::scratch::held();
     git(&d, &["init", "-q", "-b", "main"]);
     git(&d, &["config", "user.name", "t"]);
@@ -339,13 +343,20 @@ fn a_committed_topic_takes_an_edit_that_keeps_its_anchor() {
             "new_string": format!("{HELD}\n## The second pass\n"),
         }),
     );
-    assert!(!refused(&out), "an insertion was refused as a rewrite: {out}");
+    assert!(
+        !refused(&out),
+        "an insertion was refused as a rewrite: {out}"
+    );
 }
 
 #[test]
 fn a_committed_topic_refuses_every_shape_of_rewrite() {
     let cases = [
-        ("rw-write", "Write", serde_json::json!({ "content": "# a round file, reworded\n" })),
+        (
+            "rw-write",
+            "Write",
+            serde_json::json!({ "content": "# a round file, reworded\n" }),
+        ),
         ("rw-trunc", "Write", serde_json::json!({ "content": "" })),
         (
             "rw-edit",
@@ -365,7 +376,11 @@ fn a_committed_topic_refuses_every_shape_of_rewrite() {
                 { "old_string": "round", "new_string": "ROUND" },
             ]}),
         ),
-        ("rw-multi-none", "MultiEdit", serde_json::json!({ "edits": [] })),
+        (
+            "rw-multi-none",
+            "MultiEdit",
+            serde_json::json!({ "edits": [] }),
+        ),
         // An insertion keeps its anchor and still lands inside what the commit
         // holds, which is a rewrite whatever the anchor looks like.
         (
@@ -407,7 +422,10 @@ fn a_committed_topic_refuses_every_shape_of_rewrite() {
         })
         .map(|(tag, ..)| tag)
         .collect();
-    assert!(through.is_empty(), "rewrites that went through: {through:?}");
+    assert!(
+        through.is_empty(),
+        "rewrites that went through: {through:?}"
+    );
 }
 
 #[test]
@@ -429,7 +447,10 @@ fn a_section_appended_since_the_commit_can_be_edited_and_nothing_above_it() {
         run_from(&repo, &guard, &payload("Edit", input))
     };
     let within = edit("draft\n", "the argument, written out\n", false);
-    assert!(!refused(&within), "an edit inside the new section was refused: {within}");
+    assert!(
+        !refused(&within),
+        "an edit inside the new section was refused: {within}"
+    );
     // `round` sits in the committed line only; `a` sits in both, so replacing
     // every one reaches back.
     for (old, new, all) in [("round", "ROUND", false), ("a", "A", true)] {
@@ -487,7 +508,10 @@ fn a_first_src_changelist_is_allowed_once_the_doc_one_is_locked() {
         &guard,
         &write_to_round(&repo, "202610301702_changelist.src.md"),
     );
-    assert!(!refused(&out), "the round's src changelist was refused: {out}");
+    assert!(
+        !refused(&out),
+        "the round's src changelist was refused: {out}"
+    );
 }
 
 #[test]
@@ -528,7 +552,10 @@ fn rewriting_the_one_src_changelist_is_not_a_second_one() {
         &guard,
         &write_to_round(&repo, "202610301702_changelist.src.md"),
     );
-    assert!(!refused(&out), "the same file was taken for a second one: {out}");
+    assert!(
+        !refused(&out),
+        "the same file was taken for a second one: {out}"
+    );
 }
 
 #[test]
@@ -553,13 +580,10 @@ fn a_second_doc_changelist_beside_an_uncommitted_first_is_refused() {
 fn a_locked_changelist_is_never_named_as_the_place_to_write() {
     // CLOSED: the phase refuses a new src changelist, and the refusal must not send the writer to
     // the frozen lock.
-    let repo = repo_with_rounds(
-        "closed-new",
-        &[
-            "202610301702_changelist.doc.lock.md",
-            "202610301702_changelist.src.lock.md",
-        ],
-    );
+    let repo = repo_with_rounds("closed-new", &[
+        "202610301702_changelist.doc.lock.md",
+        "202610301702_changelist.src.lock.md",
+    ]);
     let guard = guard_for(&repo);
     let out = run_from(
         &repo,
@@ -567,21 +591,21 @@ fn a_locked_changelist_is_never_named_as_the_place_to_write() {
         &write_to_round(&repo, "202610301710_changelist.src.md"),
     );
     assert!(refused(&out), "{out}");
-    assert!(!out.contains("Write to"), "the refusal pointed at a frozen file: {out}");
+    assert!(
+        !out.contains("Write to"),
+        "the refusal pointed at a frozen file: {out}"
+    );
 }
 
 #[test]
 fn a_stub_beside_both_locks_is_answered_with_deprecate_not_with_the_stub() {
     // CLOSED, with a committed stub: writing a new src changelist must be pointed at the command
     // that retires the stub, since the stub itself is frozen in that phase.
-    let repo = repo_with_rounds(
-        "stub-closed",
-        &[
-            "202610301702_changelist.doc.lock.md",
-            "202610301702_changelist.src.lock.md",
-            "202610301710_changelist.src.md",
-        ],
-    );
+    let repo = repo_with_rounds("stub-closed", &[
+        "202610301702_changelist.doc.lock.md",
+        "202610301702_changelist.src.lock.md",
+        "202610301710_changelist.src.md",
+    ]);
     let guard = guard_for(&repo);
     let out = run_from(
         &repo,
@@ -589,6 +613,9 @@ fn a_stub_beside_both_locks_is_answered_with_deprecate_not_with_the_stub() {
         &write_to_round(&repo, "202610301720_changelist.src.md"),
     );
     assert!(refused(&out), "{out}");
-    assert!(out.contains("cargo mock deprecate"), "the refusal should name the remedy: {out}");
+    assert!(
+        out.contains("cargo mock deprecate"),
+        "the refusal should name the remedy: {out}"
+    );
     assert!(!out.contains("Write to"), "{out}");
 }

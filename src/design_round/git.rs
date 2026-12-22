@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: MPL-2.0     https://mozilla.org/MPL/2.0        contact@hiisi.digital
 //--------------------------------------------------------------------------------------------------
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use super::*;
 
 /// Either surgically commit the exact files we touched, or print a suggestion.
@@ -12,17 +14,41 @@ use super::*;
 /// elsewhere stays staged and no other modification is carried. No stash
 /// needed. The real index is then brought to the new `HEAD` for those paths
 /// alone, so `git status` is clean afterwards.
+///
+/// A file a data ref holds is none of the branch's, so it is left out of the commit, and the command
+/// that saves it in the ref is named.
 pub(crate) fn commit_or_suggest(cfg: &Config, opts: &SubcmdOpts, files: &[PathBuf], message: &str) {
+    let root = &cfg.repo_root;
+    let (rels, saves) = match by_holder(cfg, files) {
+        Ok(split) => split,
+        Err(e) => {
+            eprintln!("error: {e}");
+            suggest_fallback(cfg, message);
+            return;
+        },
+    };
+    let to_save = || {
+        for (ns, held) in &saves {
+            eprintln!(
+                "  the data ref `{ns}` holds {} of the files, which are on disk and in no commit yet\n  \
+                 to save them:\n    cargo mock data-refs commit {ns}",
+                held.len()
+            );
+        }
+    };
     if !opts.auto_commit {
-        let dr_rel = pathdiff(&cfg.repo_root, &cfg.mock_dir.join("design_rounds"));
+        // the ignore rules keep what a ref holds out of this `git add`
+        let dr_rel = pathdiff(root, &cfg.mock_dir.join("design_rounds"));
         eprintln!();
         eprintln!("  to commit:");
         eprintln!("    git add {dr_rel} && git commit -m \"{message}\"");
+        to_save();
         return;
     }
-
-    let root = &cfg.repo_root;
-    let rels: Vec<String> = files.iter().map(|f| pathdiff(root, f)).collect();
+    if rels.is_empty() {
+        to_save();
+        return;
+    }
 
     // A surgical commit of exactly our files, built through a temporary index
     // so the real one is never read while it is made. See `crate::plumbing`.
@@ -31,6 +57,7 @@ pub(crate) fn commit_or_suggest(cfg: &Config, opts: &SubcmdOpts, files: &[PathBu
         Err(e) => {
             eprintln!("error: {e}");
             suggest_fallback(cfg, message);
+            to_save();
             return;
         },
     }
@@ -46,6 +73,36 @@ pub(crate) fn commit_or_suggest(cfg: &Config, opts: &SubcmdOpts, files: &[PathBu
         eprintln!("warning: the commit landed but the index was not brought to it: {e}");
         eprintln!("  run: git reset -q");
     }
+    to_save();
+}
+
+/// Files on disk, by the namespace of the data ref that holds them.
+type HeldFiles = BTreeMap<String, BTreeSet<String>>;
+
+/// The paths of `files` the branch holds, from the repository root, and those of the rest that are
+/// there by the data ref that holds them.
+fn by_holder(cfg: &Config, files: &[PathBuf]) -> Result<(Vec<String>, HeldFiles), String> {
+    let mut refs = Vec::new();
+    for decl in &cfg.data_refs {
+        refs.push((
+            decl.namespace(),
+            decl.holder(&cfg.repo_root, &cfg.mock_dir)?,
+        ));
+    }
+    let mut saves = HeldFiles::new();
+    let mut branch = Vec::new();
+    for rel in files.iter().map(|f| pathdiff(&cfg.repo_root, f)) {
+        match refs.iter().find(|(_, holds)| holds(&rel)) {
+            Some((ns, _)) => {
+                let held = saves.entry((*ns).to_string()).or_default();
+                if cfg.repo_root.join(&rel).exists() {
+                    held.insert(rel);
+                }
+            },
+            None => branch.push(rel),
+        }
+    }
+    Ok((branch, saves))
 }
 
 /// Print fallback manual commit instructions.
@@ -96,7 +153,6 @@ pub(crate) fn chrono_date() -> String {
         .unwrap_or_else(|| "unknown".to_string())
 }
 
-
 /// The twelve-digit local `YYYYMMDDHHMM` minute now, the form a round id carries. `close` writes it
 /// into `.meta` as `close_at`, so a later `--take` compares a topic's stamp with the minute the round
 /// closed and not with whichever commit happened to precede the closing one.
@@ -116,7 +172,10 @@ pub(crate) fn git_commit_stamp(cfg: &Config, sha: &str) -> Option<String> {
         .output()
         .ok()?;
     let text = String::from_utf8(out.stdout).ok()?;
-    out.status.success().then(|| valid_minute(text.trim()).map(str::to_string)).flatten()
+    out.status
+        .success()
+        .then(|| valid_minute(text.trim()).map(str::to_string))
+        .flatten()
 }
 
 /// `s` when it is a twelve-digit `YYYYMMDDHHMM`, else nothing.

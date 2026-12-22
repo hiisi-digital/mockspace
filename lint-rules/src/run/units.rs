@@ -52,7 +52,9 @@ enum What<'a> {
         bound: Vec<&'a CrateInput>,
     },
     /// The repository, for a repo lint.
-    Repo { lint: &'a dyn RepoLint },
+    Repo {
+        lint: &'a dyn RepoLint,
+    },
 }
 
 struct Unit<'a> {
@@ -82,9 +84,18 @@ impl<'a> Runner<'a> {
         let mut crates = crate::all_lints();
         let mut workspaces = crate::all_workspace_lints();
         let mut repos = crate::all_repo_lints();
-        configure_all(crates.iter_mut().map(|l| l.as_mut() as &mut dyn Lint), input.overrides);
-        configure_all(workspaces.iter_mut().map(|l| l.as_mut() as &mut dyn Lint), input.overrides);
-        configure_all(repos.iter_mut().map(|l| l.as_mut() as &mut dyn Lint), input.overrides);
+        configure_all(
+            crates.iter_mut().map(|l| l.as_mut() as &mut dyn Lint),
+            input.overrides,
+        );
+        configure_all(
+            workspaces.iter_mut().map(|l| l.as_mut() as &mut dyn Lint),
+            input.overrides,
+        );
+        configure_all(
+            repos.iter_mut().map(|l| l.as_mut() as &mut dyn Lint),
+            input.overrides,
+        );
         Self {
             input,
             pack: Packed {
@@ -99,11 +110,14 @@ impl<'a> Runner<'a> {
     }
 
     fn wanted(&self, lint: &dyn Lint) -> bool {
-        self.input.only.is_none_or(|n| n == lint.name()) && enabled(lint, self.input.doc_only, self.input.overrides)
+        self.input.only.is_none_or(|n| n == lint.name())
+            && enabled(lint, self.input.doc_only, self.input.overrides)
     }
 
     fn binds(&self, lint: &dyn Lint, krate: &str) -> bool {
-        self.input.overrides.is_none_or(|cfg| cfg.binds_crate(lint.name(), krate))
+        self.input
+            .overrides
+            .is_none_or(|cfg| cfg.binds_crate(lint.name(), krate))
     }
 
     /// Every unit of the run, in the order a serial run judges them.
@@ -127,7 +141,10 @@ impl<'a> Runner<'a> {
             .collect();
         let mut out = Vec::new();
         for krate in input.crates {
-            if input.scope.is_some_and(|names| !names.iter().any(|n| *n == krate.name)) {
+            if input
+                .scope
+                .is_some_and(|names| !names.contains(&krate.name))
+            {
                 continue;
             }
             let scalars = LintContext::scalars(krate, input.workspace);
@@ -137,7 +154,10 @@ impl<'a> Runner<'a> {
                     continue;
                 }
                 let filter = input.overrides.and_then(|cfg| cfg.filter_for(lint.name()));
-                let kept: Vec<&PathBuf> = files.iter().filter(|f| filter.is_none_or(|p| p.allows(f))).collect();
+                let kept: Vec<&PathBuf> = files
+                    .iter()
+                    .filter(|f| filter.is_none_or(|p| p.allows(f)))
+                    .collect();
                 // A filter admitting no file leaves the lint nothing to look at, which is not a pass.
                 if filter.is_some() && kept.is_empty() {
                     continue;
@@ -155,7 +175,8 @@ impl<'a> Runner<'a> {
                     continue;
                 }
                 let root = [PathBuf::from(ROOT)];
-                let kept: Vec<&PathBuf> = if kept.is_empty() { root.iter().collect() } else { kept };
+                let kept: Vec<&PathBuf> =
+                    if kept.is_empty() { root.iter().collect() } else { kept };
                 for file in kept {
                     let rel = crate::reading::names::text_of(file.as_os_str());
                     out.push(Unit {
@@ -182,11 +203,18 @@ impl<'a> Runner<'a> {
             }
             // Bound to nothing, a cross-crate lint does not run: a check over an empty set is a
             // pass it never established.
-            let bound: Vec<&CrateInput> = input.crates.iter().filter(|k| self.binds(lint, &k.name)).collect();
+            let bound: Vec<&CrateInput> = input
+                .crates
+                .iter()
+                .filter(|k| self.binds(lint, &k.name))
+                .collect();
             if bound.is_empty() && !input.crates.is_empty() {
                 continue;
             }
-            let scalars: Vec<String> = bound.iter().map(|k| LintContext::scalars(k, input.workspace)).collect();
+            let scalars: Vec<String> = bound
+                .iter()
+                .map(|k| LintContext::scalars(k, input.workspace))
+                .collect();
             let mut parts: Vec<&[u8]> = vec![b"workspace"];
             parts.extend(scalars.iter().map(|s| s.as_bytes()));
             let key = key(lint, origin, &parts);
@@ -265,9 +293,12 @@ impl<'a> Runner<'a> {
                 lint,
                 bound,
             } => {
-                let ctxs: Vec<LintContext<'_>> =
-                    bound.iter().map(|k| LintContext::new(view, k, ws, Path::new(ROOT))).collect();
-                let pairs: Vec<(&str, &LintContext<'_>)> = ctxs.iter().map(|c| (c.crate_name, c)).collect();
+                let ctxs: Vec<LintContext<'_>> = bound
+                    .iter()
+                    .map(|k| LintContext::new(view, k, ws, Path::new(ROOT)))
+                    .collect();
+                let pairs: Vec<(&str, &LintContext<'_>)> =
+                    ctxs.iter().map(|c| (c.crate_name, c)).collect();
                 lint.check_all(&pairs)
             },
             What::Repo {
@@ -361,17 +392,20 @@ impl<'a> Runner<'a> {
             None => {
                 units
                     .iter()
-                    .map(|_| Lookup {
-                        hit:   None,
-                        last:  None,
-                        prior: Vec::new(),
+                    .map(|_| {
+                        Lookup {
+                            hit:   None,
+                            last:  None,
+                            prior: Vec::new(),
+                        }
                     })
                     .collect()
             },
         };
 
         let mut slots: Vec<Option<Vec<LintError>>> = Vec::with_capacity(units.len());
-        let mut misses: Vec<(usize, Option<Duration>, Vec<crate::reading::store::Alt>)> = Vec::new();
+        let mut misses: Vec<(usize, Option<Duration>, Vec<crate::reading::store::Alt>)> =
+            Vec::new();
         for (i, l) in lookups.into_iter().enumerate() {
             match l.hit {
                 Some((findings, _)) => slots.push(Some(findings)),
@@ -416,7 +450,13 @@ impl<'a> Runner<'a> {
                 timing::record(&format!("lint:{}", unit.lint.name()), took);
             }
             if let Some(s) = store {
-                s.save(&unit.key, prior.clone(), &view.into_trace(), &findings, took);
+                s.save(
+                    &unit.key,
+                    prior.clone(),
+                    &view.into_trace(),
+                    &findings,
+                    took,
+                );
             }
             findings
         });

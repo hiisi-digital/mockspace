@@ -58,16 +58,15 @@ pub(super) fn quarantine_stale(results_root: &Path) {
         let recent = ts_from_runid(&name)
             .map(|ts| now_secs().saturating_sub(ts) < MAX_INFLIGHT_AGE_SECS)
             .unwrap_or(false);
-        if recent {
-            if let Some(pid) = pid_from_runid(&name) {
-                if pid_alive(pid) {
-                    eprintln!(
-                        "  note: in-flight results of live run {name} left alone \
+        if recent
+            && let Some(pid) = pid_from_runid(&name)
+            && pid_alive(pid)
+        {
+            eprintln!(
+                "  note: in-flight results of live run {name} left alone \
                          (concurrent bench run?)"
-                    );
-                    continue;
-                }
-            }
+            );
+            continue;
         }
         let void_dir = results_root.join(VOID_DIR);
         if let Err(e) = std::fs::create_dir_all(&void_dir) {
@@ -214,7 +213,7 @@ fn pid_alive(pid: u32) -> bool {
 mod tests {
     use super::*;
 
-    fn temp_results_root(tag: &str) -> PathBuf {
+    fn temp_results_root(_tag: &str) -> PathBuf {
         let root = mockspace_manifest::scratch::held();
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
@@ -311,13 +310,29 @@ mod tests {
         let root = temp_results_root("beside");
         let cell = "hash/hash_n64/linux-x86_64-c4-bare-amd";
         std::fs::create_dir_all(root.join(cell).join("20261114T000000Z-a")).unwrap();
-        std::fs::write(root.join(cell).join("20261114T000000Z-a/samples.csv"), "old\n").unwrap();
+        std::fs::write(
+            root.join(cell).join("20261114T000000Z-a/samples.csv"),
+            "old\n",
+        )
+        .unwrap();
         let stage = create_stage_root(&root).unwrap();
         std::fs::create_dir_all(stage.join(cell).join("20261115T000000Z-b")).unwrap();
-        std::fs::write(stage.join(cell).join("20261115T000000Z-b/samples.csv"), "new\n").unwrap();
+        std::fs::write(
+            stage.join(cell).join("20261115T000000Z-b/samples.csv"),
+            "new\n",
+        )
+        .unwrap();
         promote(&root, &stage).unwrap();
-        assert_eq!(std::fs::read_to_string(root.join(cell).join("20261114T000000Z-a/samples.csv")).unwrap(), "old\n");
-        assert_eq!(std::fs::read_to_string(root.join(cell).join("20261115T000000Z-b/samples.csv")).unwrap(), "new\n");
+        assert_eq!(
+            std::fs::read_to_string(root.join(cell).join("20261114T000000Z-a/samples.csv"))
+                .unwrap(),
+            "old\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join(cell).join("20261115T000000Z-b/samples.csv"))
+                .unwrap(),
+            "new\n"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -334,7 +349,10 @@ mod tests {
         std::fs::write(stage.join("hash/hash_n64.csv"), "this run\n").unwrap();
         let err = promote(&root, &stage).unwrap_err();
         assert_eq!(err.kind(), std::io::ErrorKind::AlreadyExists, "{err}");
-        assert_eq!(std::fs::read_to_string(root.join("hash/hash_n64.csv")).unwrap(), "earlier run\n");
+        assert_eq!(
+            std::fs::read_to_string(root.join("hash/hash_n64.csv")).unwrap(),
+            "earlier run\n"
+        );
         assert!(stage.join("hash/hash_n64.csv").exists());
         let _ = std::fs::remove_dir_all(&root);
     }

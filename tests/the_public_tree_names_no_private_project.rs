@@ -43,7 +43,8 @@ use std::process::Command;
 /// says so. Deriving it would mean a network call from a test, which is worse;
 /// what is written down instead is that the list is a snapshot of a fact that
 /// can move.
-const PRIVATE: &[&str] = &["clause-dev", "kolli", "ikiuni", "loisto", "loimu", "saalis", "kirjo", "kaski"];
+const PRIVATE: &[&str] =
+    &["clause-dev", "kolli", "ikiuni", "loisto", "loimu", "saalis", "kirjo", "kaski"];
 
 /// Where a path on somebody's own machine gives itself away.
 ///
@@ -409,7 +410,7 @@ fn every_relative_link_in_the_readme_points_at_something_that_ships() {
             if !root.join(&target).exists() {
                 continue;
             }
-            if !shipped.iter().any(|s| *s == target) {
+            if !shipped.contains(&target) {
                 dead.push(format!("{}:{}: {target}", "README.md", at + 1));
             }
         }
@@ -436,11 +437,13 @@ fn link_targets(line: &str) -> Vec<String> {
     let chars: Vec<char> = line.chars().collect();
     let mut i = 0;
     while i < chars.len() {
-        if chars[i] == '(' && i > 0 && chars[i - 1] == ']' {
-            if let Some(end) = chars[i ..].iter().position(|c| *c == ')') {
-                out.push(chars[i + 1 .. i + end].iter().collect());
-                i += end;
-            }
+        if chars[i] == '('
+            && i > 0
+            && chars[i - 1] == ']'
+            && let Some(end) = chars[i ..].iter().position(|c| *c == ')')
+        {
+            out.push(chars[i + 1 .. i + end].iter().collect());
+            i += end;
         }
         i += 1;
     }

@@ -1242,7 +1242,7 @@ fn panel_discipline_rule_states_the_seat_cap_and_the_canon_prohibition() {
 /// A module's source with any inline `#[cfg(test)]` block removed, and a
 /// `#[cfg(test)] mod tests;` declaration left where it is.
 fn only_the_shipping_half(src: &str) -> String {
-    let mut out = src;
+    let out = src;
     let mut cut = 0usize;
     while let Some(at) = out[cut ..].find("\n#[cfg(test)]") {
         let at = cut + at + 1;
@@ -1257,7 +1257,6 @@ fn only_the_shipping_half(src: &str) -> String {
         }
         return out[.. at].to_string();
     }
-    out = &out[..];
     out.to_string()
 }
 

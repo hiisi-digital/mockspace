@@ -189,6 +189,27 @@ pub fn configured_target_dir(start: &Path, cargo_home: Option<&Path>) -> Option<
     configured_target_dir_within(start, Path::new("/"), cargo_home)
 }
 
+/// Where cargo puts what is no final file of a build, `deps/` and `.fingerprint/` among it, where
+/// that is not the target directory: `CARGO_BUILD_BUILD_DIR`, then `[build] build-dir` of the
+/// config files [`build_target_dir`] reads. A value with a placeholder in it is one only cargo can
+/// fill, and reads as none.
+pub fn intermediate_dir(start: &Path) -> Option<PathBuf> {
+    intermediate_dir_from(std::env::var_os("CARGO_BUILD_BUILD_DIR"), start, Path::new("/"), cargo_home().as_deref())
+}
+
+/// [`intermediate_dir`] with the environment's answer, the last directory read and the cargo home
+/// passed in, so a test asks nothing of the machine it is on.
+fn intermediate_dir_from(
+    env: Option<std::ffi::OsString>,
+    start: &Path,
+    stop: &Path,
+    cargo_home: Option<&Path>,
+) -> Option<PathBuf> {
+    env.map(PathBuf::from)
+        .or_else(|| configured_within("build-dir", start, stop, cargo_home))
+        .filter(|d| !d.to_string_lossy().contains('{'))
+}
+
 /// `configured_target_dir` with the walk stopped at `stop`, which is the last
 /// directory whose `.cargo` is read. A directory that is not above `start`
 /// stops nothing, and the walk goes to the root. Tests pass their tempdir, so a
@@ -198,6 +219,11 @@ fn configured_target_dir_within(
     stop: &Path,
     cargo_home: Option<&Path>,
 ) -> Option<PathBuf> {
+    configured_within("target-dir", start, stop, cargo_home)
+}
+
+/// The path `[build] <key>` names, from the first config file that sets it.
+fn configured_within(key: &str, start: &Path, stop: &Path, cargo_home: Option<&Path>) -> Option<PathBuf> {
     let mut above = Vec::new();
     for d in start.ancestors() {
         above.push(d.join(".cargo"));
@@ -212,7 +238,7 @@ fn configured_target_dir_within(
             let Ok(doc) = text.parse::<toml_edit::DocumentMut>() else { continue };
             if let Some(v) = doc
                 .get("build")
-                .and_then(|b| b.get("target-dir"))
+                .and_then(|b| b.get(key))
                 .and_then(|t| t.as_str())
             {
                 let base = dir.parent().unwrap_or(&dir);
@@ -248,6 +274,20 @@ pub fn may_pass_target_dir(args: &[&str], inherited: Option<&std::ffi::OsStr>) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_build_directory_is_read_from_the_same_files_and_a_placeholder_is_none() {
+        let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+        put(&tmp.path().join(".cargo"), "config.toml", "[build]\ntarget-dir = \"out\"\nbuild-dir = \"work\"\n");
+        let below = deep(tmp.path());
+        let read = |key| configured_within(key, &below, tmp.path(), None);
+        assert_eq!(read("build-dir"), Some(tmp.path().join("work")));
+        assert_eq!(read("target-dir"), Some(tmp.path().join("out")));
+        put(&tmp.path().join(".cargo"), "config.toml", "[build]\nbuild-dir = \"{workspace-root}/work\"\n");
+        assert_eq!(intermediate_dir_from(None, &below, tmp.path(), None), None, "only cargo can fill it");
+        let named = intermediate_dir_from(Some("/apart".into()), &below, tmp.path(), None);
+        assert_eq!(named, Some(PathBuf::from("/apart")), "the environment wins");
+    }
 
     #[test]
     fn asking_where_a_thing_goes_creates_nothing() {

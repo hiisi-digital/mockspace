@@ -307,7 +307,7 @@ pub fn validate(
     let plan = validation_plan(routine.bridge.outputs_may_differ, approx_eps);
 
     let mut rng = Rng::new(VALIDATION_ROOT_SEED);
-    let seeds: Vec<u64> = (0 .. validation_seeds).map(|_| rng.next()).collect();
+    let seeds: Vec<u64> = (0 .. validation_seeds).map(|_| rng.next_u64()).collect();
 
     // ABI-hash, output-size and name checks only: the library is dropped
     // right after, and `bench_entry` is never called in this process.
@@ -490,12 +490,12 @@ pub fn validate(
                     .stdout(std::process::Stdio::null())
                     .stderr(std::process::Stdio::null())
                     .output();
-                if let Ok(o) = out {
-                    if !o.status.success() {
-                        eprintln!("  SKIPPING {}: crashed on seed {}", name, ps);
-                        slow_variants.insert(vi);
-                        break;
-                    }
+                if let Ok(o) = out
+                    && !o.status.success()
+                {
+                    eprintln!("  SKIPPING {}: crashed on seed {}", name, ps);
+                    slow_variants.insert(vi);
+                    break;
                 }
             }
         }
@@ -564,10 +564,11 @@ pub fn validate(
             let _seed = parts.next();
             let a = parts.next().and_then(from_hex);
             let b = parts.next().and_then(from_hex);
-            if let (Some(a), Some(b)) = (a, b) {
-                if a.len() == output_size && b.len() == output_size {
-                    rows.push((a, b));
-                }
+            if let (Some(a), Some(b)) = (a, b)
+                && a.len() == output_size
+                && b.len() == output_size
+            {
+                rows.push((a, b));
             }
         }
         if rows.len() != seeds.len() {
@@ -842,7 +843,7 @@ fn subprocess_sanity_check(variant_path: &str, n: usize, bench_name: &str) {
 
 /// Decode a lowercase hex string into bytes; `None` on malformed input.
 fn from_hex(s: &str) -> Option<Vec<u8>> {
-    if s.len() % 2 != 0 {
+    if !s.len().is_multiple_of(2) {
         return None;
     }
     (0 .. s.len() / 2)

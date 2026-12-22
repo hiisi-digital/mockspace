@@ -128,7 +128,7 @@ impl RunSummary {
     /// Run every detector, keep the ones that fire, ranked most-important first.
     pub fn highlights(&self) -> Vec<Highlight> {
         let mut hs: Vec<Highlight> = DETECTORS.iter().filter_map(|d| d(self)).collect();
-        hs.sort_by(|a, b| b.importance.cmp(&a.importance));
+        hs.sort_by_key(|h| std::cmp::Reverse(h.importance));
         hs
     }
 
@@ -260,18 +260,18 @@ pub fn summarise(ds: &DataSet, title: &str, seed: u64) -> RunSummary {
         };
         let median = v.algo_all.median;
         lines.push(VariantLine {
-            name:             v.name.clone(),
-            median_ns:        median,
-            mean_ns:          v.algo_all.mean,
-            std_dev_ns:       v.algo_all.std_dev,
-            cv:               if median > 0.0 { v.algo_all.std_dev / median } else { 0.0 },
-            best_20pct_ns:    v.algo_all.best_20pct,
-            worst_20pct_ns:   v.algo_all.worst_20pct,
-            ratio_vs_best:    if best_median > 0.0 { median / best_median } else { 1.0 },
+            name: v.name.clone(),
+            median_ns: median,
+            mean_ns: v.algo_all.mean,
+            std_dev_ns: v.algo_all.std_dev,
+            cv: if median > 0.0 { v.algo_all.std_dev / median } else { 0.0 },
+            best_20pct_ns: v.algo_all.best_20pct,
+            worst_20pct_ns: v.algo_all.worst_20pct,
+            ratio_vs_best: if best_median > 0.0 { median / best_median } else { 1.0 },
             delta_vs_base_ns: delta,
-            significant:      sig,
-            tie_frac:         tie_frac,
-            autocorrelation:  v.autocorrelation,
+            significant: sig,
+            tie_frac,
+            autocorrelation: v.autocorrelation,
         });
     }
     RunSummary {

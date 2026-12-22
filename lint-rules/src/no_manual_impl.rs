@@ -39,7 +39,6 @@ const FORBIDDEN_IMPLS: &[(&str, &str)] = &[
 
 /// No blanket exemptions for manual impls. Backend crates use
 /// `// lint:allow(no_manual_impl)` on specific impl blocks.
-
 pub struct NoManualImpl;
 
 impl Lint for NoManualImpl {

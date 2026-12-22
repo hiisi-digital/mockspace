@@ -3,8 +3,7 @@
 // SPDX-License-Identifier: MPL-2.0     https://mozilla.org/MPL/2.0        contact@hiisi.digital
 //--------------------------------------------------------------------------------------------------
 
-#[cfg(test)]
-mod tests {
+mod names_and_phases {
     use mockspace_lint_rules::changelist_helpers::parse_changelist;
 
     use crate::design_round::*;

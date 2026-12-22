@@ -10,6 +10,10 @@
 //! Every run's exit status is asserted. A row file written and never staged is read by a run and by
 //! a query, and a run that only generates opens no verdict store.
 
+/// Takes the machine's git environment out of this process before `main`.
+#[path = "common/ambient.rs"]
+mod ambient;
+
 mod common;
 
 use std::path::Path;

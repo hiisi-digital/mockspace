@@ -39,7 +39,7 @@ pub struct Stats {
 }
 
 impl Stats {
-    pub fn from_values(vals: &mut Vec<f64>) -> Self {
+    pub fn from_values(vals: &mut [f64]) -> Self {
         if vals.is_empty() {
             return Stats {
                 count:       0,
@@ -418,7 +418,7 @@ pub fn lag1_autocorrelation(vals: &[f64]) -> f64 {
 /// After the call the slice is sorted by ascending p-value (not
 /// restored to original order); callers use the stored index to map
 /// back to variants.
-pub fn bh_fdr_adjust(p_values: &mut Vec<(usize, f64)>) {
+pub fn bh_fdr_adjust(p_values: &mut [(usize, f64)]) {
     let m = p_values.len();
     if m == 0 {
         return;
@@ -426,9 +426,9 @@ pub fn bh_fdr_adjust(p_values: &mut Vec<(usize, f64)>) {
 
     p_values.sort_by(|a, b| a.1.total_cmp(&b.1));
 
-    for i in 0 .. m {
+    for (i, (_, p)) in p_values.iter_mut().enumerate() {
         let rank = (i + 1) as f64;
-        p_values[i].1 = (p_values[i].1 * m as f64 / rank).min(1.0);
+        *p = (*p * m as f64 / rank).min(1.0);
     }
 
     for i in (0 .. m - 1).rev() {
@@ -482,7 +482,7 @@ pub fn median(vals: &[f64]) -> f64 {
     let mut sorted = vals.to_vec();
     sorted.sort_by(|a, b| a.total_cmp(b));
     let n = sorted.len();
-    if n % 2 == 0 {
+    if n.is_multiple_of(2) {
         (sorted[n / 2 - 1] + sorted[n / 2]) / 2.0
     } else {
         sorted[n / 2]
@@ -519,7 +519,7 @@ pub fn bootstrap_ci_median(vals: &[f64], seed: u64) -> (f64, f64, f64) {
     let n = vals.len();
     let mut sorted = vals.to_vec();
     sorted.sort_by(|a, b| a.total_cmp(b));
-    let true_median = if n % 2 == 0 {
+    let true_median = if n.is_multiple_of(2) {
         (sorted[n / 2 - 1] + sorted[n / 2]) / 2.0
     } else {
         sorted[n / 2]
@@ -536,7 +536,7 @@ pub fn bootstrap_ci_median(vals: &[f64], seed: u64) -> (f64, f64, f64) {
             resample.push(sorted[idx]);
         }
         resample.sort_by(|a, b| a.total_cmp(b));
-        let boot_med = if n % 2 == 0 {
+        let boot_med = if n.is_multiple_of(2) {
             (resample[n / 2 - 1] + resample[n / 2]) / 2.0
         } else {
             resample[n / 2]
@@ -734,7 +734,7 @@ pub fn compare(variant: &[f64], baseline: &[f64], seed: u64) -> Comparison {
     let mut sorted_b = baseline.to_vec();
     sorted_b.sort_by(|a, b| a.total_cmp(b));
     let nb = sorted_b.len();
-    let base_median = if nb % 2 == 0 {
+    let base_median = if nb.is_multiple_of(2) {
         (sorted_b[nb / 2 - 1] + sorted_b[nb / 2]) / 2.0
     } else {
         sorted_b[nb / 2]

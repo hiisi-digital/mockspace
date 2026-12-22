@@ -226,14 +226,14 @@ fn extract_typed_form_types(func: &ItemFn) -> syn::Result<(Type, Type)> {
             ));
         }
     }
-    if let FnArg::Typed(pt) = output_arg {
-        if !matches!(&*pt.pat, Pat::Ident(_)) {
-            return Err(syn::Error::new_spanned(
-                &pt.pat,
-                "#[bench_variant] typed form: parameter must use a \
+    if let FnArg::Typed(pt) = output_arg
+        && !matches!(&*pt.pat, Pat::Ident(_))
+    {
+        return Err(syn::Error::new_spanned(
+            &pt.pat,
+            "#[bench_variant] typed form: parameter must use a \
                  simple identifier pattern",
-            ));
-        }
+        ));
     }
 
     Ok((input_ty, output_ty))

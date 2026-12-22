@@ -112,10 +112,10 @@ pub(crate) fn write_gitattributes(
     let path = repo_root.join(".gitattributes");
     let existing = fs::read_to_string(&path).unwrap_or_default();
     let mut next = with_attributes(&existing, &line);
-    if registry_dir.is_dir() {
-        if let Some(line) = registry_attributes_line(repo_root, registry_dir) {
-            next = with_note_line(&next, REGISTRY_NOTE, &line);
-        }
+    if registry_dir.is_dir()
+        && let Some(line) = registry_attributes_line(repo_root, registry_dir)
+    {
+        next = with_note_line(&next, REGISTRY_NOTE, &line);
     }
     // Beside the registry, the design rounds: the line is written before the
     // first round exists, so it is there on every branch that will ever close one.
@@ -177,14 +177,16 @@ pub(crate) fn generated_driver_command() -> String {
 /// directory, which only a clone target has.
 pub(crate) fn register_driver(target: &ConfigTarget, actions: &mut Vec<String>) {
     let wrote_script = match target {
-        ConfigTarget::Clone(repo_root) => match ensure_driver_script(&driver_script_path(repo_root)) {
-            Ok(changed) => changed,
-            // a driver registered over a script that is not there would run git's text merge and say it was
-            // the driver
-            Err(e) => {
-                actions.push(format!("could not register the {DRIVER} merge driver: {e}"));
-                return;
-            },
+        ConfigTarget::Clone(repo_root) => {
+            match ensure_driver_script(&driver_script_path(repo_root)) {
+                Ok(changed) => changed,
+                // a driver registered over a script that is not there would run git's text merge and say it was
+                // the driver
+                Err(e) => {
+                    actions.push(format!("could not register the {DRIVER} merge driver: {e}"));
+                    return;
+                },
+            }
         },
         ConfigTarget::User(_) => false,
     };

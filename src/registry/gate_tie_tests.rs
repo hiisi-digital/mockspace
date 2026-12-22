@@ -263,7 +263,10 @@ fn the_tie_of_the_repositorys_bench_holds_the_manifests_generated_for_its_arms()
         &root.join("mock/benches/registry-cold"),
     )
     .unwrap();
-    let labels: Vec<&String> = held.keys().filter(|l| l.starts_with("generated/")).collect();
+    let labels: Vec<&String> = held
+        .keys()
+        .filter(|l| l.starts_with("generated/"))
+        .collect();
     assert!(
         labels.iter().any(|l| l.contains("registry-cold")),
         "the generated manifests of the bench's arms are among its inputs: {labels:?}"
@@ -272,7 +275,14 @@ fn the_tie_of_the_repositorys_bench_holds_the_manifests_generated_for_its_arms()
 
 /// What git itself reports as changed under `repo`, as paths relative to it.
 fn reported_by_git(repo: &Path) -> Vec<String> {
-    let out = git(repo, &["status", "--porcelain"]);
+    // read untrimmed: the first line of a file only the work tree changed begins with a space
+    let out = Command::new("git")
+        .args(["status", "--porcelain"])
+        .current_dir(repo)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git status in {}", repo.display());
+    let out = String::from_utf8(out.stdout).unwrap();
     out.lines()
         .filter_map(|l| l.get(3 ..))
         .map(|p| p.trim_matches('"').to_string())
@@ -308,7 +318,11 @@ fn the_changes_since_a_commit_name_only_what_git_reports_as_changed() {
         .status()
         .unwrap();
     assert!(cloned.success(), "git clones the repository");
-    assert_eq!(reported_by_git(&clone), Vec::<String>::new(), "control: a clone is clean");
+    assert_eq!(
+        reported_by_git(&clone),
+        Vec::<String>::new(),
+        "control: a clone is clean"
+    );
     assert_eq!(
         changed_since(
             &clone,

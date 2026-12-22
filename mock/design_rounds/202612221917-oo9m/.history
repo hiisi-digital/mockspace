@@ -1,0 +1,50 @@
+7ca3c97c chore: lock src changelist 202612221917-oo9m
+0f65a10b fix: keep a side under git-shook only where the hook runs first
+8964330c fix: suggest a command only for a word near one
+b2e79544 fix: find the regenerating hook where git-shook holds the hooks
+8ea6f234 fix: sweep the intermediates of a build directory apart
+15e2623b test: name the machine each scenario runs on
+c4a88b98 docs: write the src changelist of the machine round
+5d9b71f4 chore: lock doc changelist 202612221917-oo9m
+aac799b3 docs: name the example of a hyphenated kind after nothing real
+83f9ed95 docs: write the doc changelist of the machine round
+9e93f3c1 docs: open the round on a suite that says what machine it is on
+36327c75 chore: close design round 202612221748-ounx
+f23d725a chore: lock src changelist 202612221748-ounx
+cfbbce92 fix: cross more values and tell a read pattern from a written one
+4b283678 fix: judge every way a branch, a value and a directory may combine
+5ddbd699 fix: keep every place and value a command may have
+c727dced fix: read what a command writes and where from its steps
+80b3b1eb test: show the writers, moves and git commands the hooks misread
+cf6a0947 docs: write the src changelist of the written paths round
+b4a6bfab chore: lock doc changelist 202612221748-ounx
+f06b146d docs: say which writers the guard sees and where a move may not hold
+b36c6b73 docs: write the doc changelist of the written paths round
+f4d1d19e docs: open the round on what a command writes and where
+90a03ddf fix: read the tree a command works in for every generated hook
+a7ef432d test: write the hook tests' scripts through the one writer
+e86ab861 chore: close design round 202612221505-e9qt
+c4446ef8 chore: lock src changelist 202612221505-e9qt
+e577343a fix: read a here-document with the command it is given to
+b6d6466d test: show a script and a message in a here-document judged apart
+3e63c447 docs: write the src changelist of the here-document round
+a8b51ebb chore: lock doc changelist 202612221505-e9qt
+fb10721d docs: say what the write guard judges of scripts, copies and loops
+73526037 docs: write the doc changelist of the here-document round
+f07f56a9 docs: open the round on what a here-document belongs to
+31b5d740 chore: close design round 202612221447-wcoq
+4d07b008 chore: lock src changelist 202612221447-wcoq
+b0a6b81a fix: print a take command that runs as it stands
+b2fc66e6 feat: print beside each flat file a close leaves what carries it
+412b6417 test: show a close leaving a topic with no command that carries it
+ec3b1302 docs: write the src changelist of the left topic round
+534d9092 chore: lock doc changelist 202612221447-wcoq
+db185501 docs: say how a topic a close leaves is carried
+720a5b1b docs: write the doc changelist of the left topic round
+8947a480 docs: open the round on how a topic a round leaves is carried
+e41ee1a9 chore: close design round 202612221343-jhnn
+7779d812 chore: lock src changelist 202612221343-jhnn
+16017a8e fix: judge a path the reader sees and does not place
+4096acaa test: show the paths the reader sees and does not place
+f149cf96 chore: lock doc changelist 202612221343-jhnn
+a1e9f3ed docs: say which tree each generated hook reads

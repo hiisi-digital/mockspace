@@ -51,7 +51,7 @@ fn per_crate_doc_regeneration_is_timestamp_stable() {
     );
 
     let cfg = Config::from_dir(&mock);
-    let crates = mockspace::parse::discover_crates(&cfg.crates_dir, &cfg.crate_prefix);
+    let crates = mockspace::parse::discover_crates_in(&cfg.src_dirs, &cfg.crate_prefix);
     let ph = render_design::Placeholders::compute(&crates, &cfg);
     render_design::ensure_docs_dir(&cfg);
     let out = cfg.docs_dir.join("ONE.md");
@@ -145,7 +145,7 @@ fn passthrough_templates_expand_placeholders() {
     );
 
     let cfg = Config::from_dir(&mock);
-    let crates = mockspace::parse::discover_crates(&cfg.crates_dir, &cfg.crate_prefix);
+    let crates = mockspace::parse::discover_crates_in(&cfg.src_dirs, &cfg.crate_prefix);
     let ph = render_design::Placeholders::compute(&crates, &cfg);
 
     assert!(
@@ -206,7 +206,7 @@ fn per_crate_docs_expand_placeholders() {
     );
 
     let cfg = Config::from_dir(&mock);
-    let crates = mockspace::parse::discover_crates(&cfg.crates_dir, &cfg.crate_prefix);
+    let crates = mockspace::parse::discover_crates_in(&cfg.src_dirs, &cfg.crate_prefix);
     let ph = render_design::Placeholders::compute(&crates, &cfg);
     render_design::ensure_docs_dir(&cfg);
 
@@ -254,7 +254,7 @@ fn summary_links_match_the_files_written() {
     );
 
     let cfg = Config::from_dir(&mock);
-    let crates = mockspace::parse::discover_crates(&cfg.crates_dir, &cfg.crate_prefix);
+    let crates = mockspace::parse::discover_crates_in(&cfg.src_dirs, &cfg.crate_prefix);
     let ph = render_design::Placeholders::compute(&crates, &cfg);
     render_design::ensure_docs_dir(&cfg);
     {
@@ -373,10 +373,10 @@ fn snapshot(dir: &Path) -> std::collections::BTreeMap<String, String> {
     let Ok(rd) = fs::read_dir(dir) else { return out };
     for e in rd.flatten() {
         let p = e.path();
-        if p.is_file() {
-            if let Ok(s) = fs::read_to_string(&p) {
-                out.insert(p.file_name().unwrap().to_string_lossy().to_string(), s);
-            }
+        if p.is_file()
+            && let Ok(s) = fs::read_to_string(&p)
+        {
+            out.insert(p.file_name().unwrap().to_string_lossy().to_string(), s);
         }
     }
     out

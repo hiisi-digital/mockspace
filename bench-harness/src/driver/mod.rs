@@ -23,9 +23,9 @@
 //! earlier runs of the same cell on the same machine class, an end-of-run
 //! summary table, and the index over every run.
 
+mod cell;
 pub mod hooks;
 mod index;
-mod cell;
 mod measures;
 mod samples;
 mod seed;
@@ -40,22 +40,21 @@ pub use hooks::{AfterCell, CellVerdict, Hooks, InitContext, InitVerdict, RunPlan
 use index::{SummaryRow, fmt_ns, write_index};
 
 mod staging;
+/// Root directory (relative to `mock/benches/`) of every run.
+pub use mockspace_bench_layout::RESULTS_DIR;
+use mockspace_bench_layout::{self as layout, Cell};
 use worker::drive_worker;
 
 use crate::config::{BenchConfig, BenchManifest};
 use crate::core::ByteDispatch;
 use crate::error::BenchError;
+use crate::harness;
 use crate::history::{self, HistoryEntry};
 use crate::interval::Analysis;
 use crate::quiet::{Execution, Verdict};
-use mockspace_bench_layout::{self as layout, Cell};
 use crate::sample::BenchResult;
 use crate::spec::RoutineSpec;
 use crate::workload::Workload;
-use crate::harness;
-
-/// Root directory (relative to `mock/benches/`) of every run.
-pub use mockspace_bench_layout::RESULTS_DIR;
 
 /// The driver specification: the registrations plus the named hooks. The
 /// generated driver builds one from `bench.toml`.
@@ -98,7 +97,10 @@ fn parse_cli(args: &[String]) -> Result<Cli, String> {
             },
             "--seed-block" => {
                 let v = args.get(i + 1).ok_or("`--seed-block` wants a value")?;
-                seed_block = Some(v.parse::<u64>().map_err(|e| format!("`--seed-block {v}` is not a block number: {e}"))?);
+                seed_block = Some(
+                    v.parse::<u64>()
+                        .map_err(|e| format!("`--seed-block {v}` is not a block number: {e}"))?,
+                );
                 i += 1;
             },
             a if !a.starts_with("--") => only.push(a.to_string()),
@@ -115,7 +117,6 @@ fn parse_cli(args: &[String]) -> Result<Cli, String> {
         raw: args.to_vec(),
     })
 }
-
 
 /// Resolve the routine for one config: the `routine_for` hook first,
 /// then the declared byte dispatch.
@@ -176,8 +177,18 @@ fn cell_of(config: &BenchConfig) -> Cell {
 /// One cell's run directory under `root` with its samples and report paths.
 /// During a run `root` is the in-flight staging tree, which promotes into
 /// `results/` with the same relative paths.
-fn run_paths(config: &BenchConfig, root: &Path, machine: &str, run: &str) -> (PathBuf, PathBuf, PathBuf) {
-    let dir = root.join(layout::run_rel(&config.bench, &cell_of(config), machine, run));
+fn run_paths(
+    config: &BenchConfig,
+    root: &Path,
+    machine: &str,
+    run: &str,
+) -> (PathBuf, PathBuf, PathBuf) {
+    let dir = root.join(layout::run_rel(
+        &config.bench,
+        &cell_of(config),
+        machine,
+        run,
+    ));
     let samples = dir.join(layout::SAMPLES_FILE);
     let report = dir.join(layout::REPORT_FILE);
     (dir, samples, report)
@@ -187,7 +198,9 @@ fn run_paths(config: &BenchConfig, root: &Path, machine: &str, run: &str) -> (Pa
 /// own report states the methodology it ran under, which its samples cannot,
 /// so one that exists is never rendered again.
 fn reportless(runs: &[layout::RunDir]) -> Vec<&layout::RunDir> {
-    runs.iter().filter(|r| !r.dir.join(layout::REPORT_FILE).exists()).collect()
+    runs.iter()
+        .filter(|r| !r.dir.join(layout::REPORT_FILE).exists())
+        .collect()
 }
 
 /// The run id this run takes: `base`, or `base` with the first `-<k>` suffix
@@ -388,7 +401,9 @@ fn drive_parsed(spec: &DriverSpec, root: &Path, cli: &Cli) -> ExitCode {
                         c.master_seed = seed;
                     }
                     if let Some(block) = cli.seed_block {
-                        if crate::measure::Seeds::block(0, block, measures::seed_count(&c)).is_none() {
+                        if crate::measure::Seeds::block(0, block, measures::seed_count(&c))
+                            .is_none()
+                        {
                             eprintln!(
                                 "error: `--seed-block {block}` of `{name}` runs past the last seed index \
                                  at {} seeds a block",
@@ -460,10 +475,7 @@ fn drive_parsed(spec: &DriverSpec, root: &Path, cli: &Cli) -> ExitCode {
     let run = unique_run_id(
         &results_root,
         &machine,
-        &layout::run_id(
-            history::timestamp(),
-            &crate::env::run_commit(),
-        ),
+        &layout::run_id(history::timestamp(), &crate::env::run_commit()),
     );
 
     // ── run plan ──
@@ -575,7 +587,8 @@ fn drive_parsed(spec: &DriverSpec, root: &Path, cli: &Cli) -> ExitCode {
         // ── master-seed resolution (replayable) ──
         let mut config = config.clone();
         // Before validation, the workers and the deadline, which all read it.
-        config.max_call_us = samples::call_bound(config.max_call_us, routine.bridge.max_call_us, config.n);
+        config.max_call_us =
+            samples::call_bound(config.max_call_us, routine.bridge.max_call_us, config.n);
         if config.master_seed == 0 {
             let random = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -594,19 +607,20 @@ fn drive_parsed(spec: &DriverSpec, root: &Path, cli: &Cli) -> ExitCode {
             results_root:  &results_root,
             findings_path: &findings_path,
         };
-        let (result, analysis, cell_measures, dropped) = match cell::run(&mut config, &inputs, &mut failures) {
-            cell::Step::Ran(ran) => {
-                let cell::Ran {
-                    result,
-                    analysis,
-                    measures,
-                    dropped,
-                } = *ran;
-                (result, analysis, measures, dropped)
-            },
-            cell::Step::Skip => continue,
-            cell::Step::Abort => return ExitCode::FAILURE,
-        };
+        let (result, analysis, cell_measures, dropped) =
+            match cell::run(&mut config, &inputs, &mut failures) {
+                cell::Step::Ran(ran) => {
+                    let cell::Ran {
+                        result,
+                        analysis,
+                        measures,
+                        dropped,
+                    } = *ran;
+                    (result, analysis, measures, dropped)
+                },
+                cell::Step::Skip => continue,
+                cell::Step::Abort => return ExitCode::FAILURE,
+            };
         let cell = cell_of(&config);
         // How busy the machine was around the timed passes, or around an
         // experiment's measure pass, against the bounds the bench declared: the
@@ -657,7 +671,10 @@ fn drive_parsed(spec: &DriverSpec, root: &Path, cli: &Cli) -> ExitCode {
                 eprint!("{}", rs.render_terminal(&findings_path));
             }
         } else if let Some(m) = &cell_measures
-            && let Err(e) = std::fs::write(&findings_path, measures::experiment_report(&result.title, m))
+            && let Err(e) = std::fs::write(
+                &findings_path,
+                measures::experiment_report(&result.title, m),
+            )
         {
             eprintln!("error: writing report: {e}");
             return ExitCode::FAILURE;
@@ -750,7 +767,10 @@ fn drive_parsed(spec: &DriverSpec, root: &Path, cli: &Cli) -> ExitCode {
             // baseline: only an accepted run carries a summary. The staged
             // artifacts still promote as the evidence of what ran and why it
             // was failed.
-            eprintln!("  summary withheld for {}: after_cell returned Fail", cell.name());
+            eprintln!(
+                "  summary withheld for {}: after_cell returned Fail",
+                cell.name()
+            );
         } else if !execution.verdict().writes_row(cell_failed) {
             // An `unmet` cell is withheld as a failed one is, for the same
             // reason: a run taken on a machine busier than the bench declared
@@ -760,20 +780,21 @@ fn drive_parsed(spec: &DriverSpec, root: &Path, cli: &Cli) -> ExitCode {
                 "  summary withheld for {}: the machine was not quiet enough",
                 cell.name()
             );
-        } else if let Err(e) =
-            harness::write_new(&dir.join(layout::SUMMARY_FILE), history::render_summary(&entries).as_bytes())
-        {
+        } else if let Err(e) = harness::write_new(
+            &dir.join(layout::SUMMARY_FILE),
+            history::render_summary(&entries).as_bytes(),
+        ) {
             eprintln!("error: writing the run's summary: {e}");
             return ExitCode::FAILURE;
         }
     }
 
     // ── orderly completion: promote the staged run ──
-    if let Some(stage) = &stage_root {
-        if let Err(e) = staging::promote(&results_root, stage) {
-            eprintln!("error: promoting staged results: {e}");
-            return ExitCode::FAILURE;
-        }
+    if let Some(stage) = &stage_root
+        && let Err(e) = staging::promote(&results_root, stage)
+    {
+        eprintln!("error: promoting staged results: {e}");
+        return ExitCode::FAILURE;
     }
 
     // ── summary table + index ──
@@ -966,8 +987,18 @@ mod tests {
         assert_eq!(dir, Path::new("results/hash/hash_n64").join(M).join(R));
         assert_eq!(samples, dir.join("samples.csv"));
         assert_eq!(report, dir.join("report.md"));
-        let (dir, ..) = run_paths(&cfg("warm-container", "width-l1", 80003, true), Path::new("results"), M, R);
-        assert_eq!(dir, Path::new("results/warm-container/width-l1_n80003").join(M).join(R));
+        let (dir, ..) = run_paths(
+            &cfg("warm-container", "width-l1", 80003, true),
+            Path::new("results"),
+            M,
+            R,
+        );
+        assert_eq!(
+            dir,
+            Path::new("results/warm-container/width-l1_n80003")
+                .join(M)
+                .join(R)
+        );
         assert_eq!(
             mockspace_bench_layout::place(&dir.join("samples.csv"), |_| true),
             mockspace_bench_layout::Placement::InLayout,
@@ -983,10 +1014,14 @@ mod tests {
         let root = mockspace_manifest::scratch::held();
         let _ = std::fs::remove_dir_all(&root);
         assert_eq!(unique_run_id(&root, M, R), R);
-        let cell = Cell { sweep: "hash".into(), n: 64 };
+        let cell = Cell {
+            sweep: "hash".into(),
+            n:     64,
+        };
         std::fs::create_dir_all(root.join(layout::run_rel("hash", &cell, M, R))).unwrap();
         assert_eq!(unique_run_id(&root, M, R), format!("{R}-2"));
-        std::fs::create_dir_all(root.join(layout::run_rel("hash", &cell, M, &format!("{R}-2")))).unwrap();
+        std::fs::create_dir_all(root.join(layout::run_rel("hash", &cell, M, &format!("{R}-2"))))
+            .unwrap();
         assert_eq!(unique_run_id(&root, M, R), format!("{R}-3"));
         assert_eq!(unique_run_id(&root, "macos-aarch64-c8-bare-apple", R), R);
         std::fs::remove_dir_all(&root).ok();
@@ -998,7 +1033,10 @@ mod tests {
     fn report_only_leaves_an_existing_report_alone() {
         let root = mockspace_manifest::scratch::held();
         let _ = std::fs::remove_dir_all(&root);
-        let cell = Cell { sweep: "hash".into(), n: 64 };
+        let cell = Cell {
+            sweep: "hash".into(),
+            n:     64,
+        };
         for (run, report) in [("20261114T000000Z-a", true), ("20261115T000000Z-b", false)] {
             let d = root.join(layout::run_rel("hash", &cell, M, run));
             std::fs::create_dir_all(&d).unwrap();
@@ -1068,7 +1106,7 @@ mod tests {
         }
     }
 
-    fn temp_tree(name: &str) -> std::path::PathBuf {
+    fn temp_tree(_name: &str) -> std::path::PathBuf {
         let root = mockspace_manifest::scratch::held();
         std::fs::remove_dir_all(&root).ok();
         std::fs::create_dir_all(&root).unwrap();

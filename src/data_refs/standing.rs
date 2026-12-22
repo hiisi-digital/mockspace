@@ -23,21 +23,25 @@ pub fn standing(cfg: &crate::config::Config) -> Result<(), Vec<String>> {
             }
             // a clean of the work tree takes the files and leaves the record, and the directory then
             // reads as one with nothing in it
-            if let (0, held) = inst.present().map_err(|e| e.to_string())? {
-                if held > 0 {
-                    return Ok(Some(format!(
-                        "the data ref `{ns}` has none of its {held} file(s) at {}, so `cargo mock data-refs restore {ns}` \
+            if let (0, held) = inst.present().map_err(|e| e.to_string())?
+                && held > 0
+            {
+                return Ok(Some(format!(
+                    "the data ref `{ns}` has none of its {held} file(s) at {}, so `cargo mock data-refs restore {ns}` \
                          writes them again",
-                        d.instance_dir(&cfg.mock_dir).display()
-                    )));
-                }
+                    d.instance_dir(&cfg.mock_dir).display()
+                )));
             }
             let tracked = d.tracked(&cfg.repo_root, &cfg.mock_dir)?;
             if tracked.is_empty() {
                 return Ok(None);
             }
             let shown: Vec<&str> = tracked.iter().take(5).map(String::as_str).collect();
-            let more = if tracked.len() > 5 { format!(" and {} more", tracked.len() - 5) } else { String::new() };
+            let more = if tracked.len() > 5 {
+                format!(" and {} more", tracked.len() - 5)
+            } else {
+                String::new()
+            };
             Ok(Some(format!(
                 "the data ref `{ns}` holds {} file(s) the branch still has tracked ({}{more}); `git rm --cached --sparse` takes \
                  them out of the tree and leaves the files",

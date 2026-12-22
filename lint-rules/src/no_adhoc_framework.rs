@@ -90,21 +90,21 @@ impl CrateLint for NoAdhocFramework {
             }
 
             // ── Heuristic 1: struct named *Registry ──────────────────────
-            if let Some(name) = extract_struct_name(trimmed) {
-                if name.ends_with("Registry") {
-                    // Check current line AND up to 3 preceding lines for suppression.
-                    let context_lines = gather_context_lines(ctx.source(), line_num, 3);
-                    emit_with_explanation(
-                        &context_lines,
-                        line_num,
-                        ctx.crate_name,
-                        crate::Severity::HARD_ERROR,
-                        &format!(
-                            "struct `{name}` looks like an ad-hoc registry: use `define_registry!` instead"
-                        ),
-                        &mut errors,
-                    );
-                }
+            if let Some(name) = extract_struct_name(trimmed)
+                && name.ends_with("Registry")
+            {
+                // Check current line AND up to 3 preceding lines for suppression.
+                let context_lines = gather_context_lines(ctx.source(), line_num, 3);
+                emit_with_explanation(
+                    &context_lines,
+                    line_num,
+                    ctx.crate_name,
+                    crate::Severity::HARD_ERROR,
+                    &format!(
+                        "struct `{name}` looks like an ad-hoc registry: use `define_registry!` instead"
+                    ),
+                    &mut errors,
+                );
             }
 
             // ── Heuristic 2: direct inventory crate usage ────────────────
@@ -232,10 +232,8 @@ fn extract_allow_explanation(context: &str) -> Option<&str> {
 fn extract_struct_name(line: &str) -> Option<&str> {
     let rest = if let Some(after) = line.strip_prefix("pub struct ") {
         after
-    } else if let Some(after) = line.strip_prefix("struct ") {
-        after
     } else {
-        return None;
+        line.strip_prefix("struct ")?
     };
 
     let name = rest

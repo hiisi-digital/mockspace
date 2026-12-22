@@ -55,7 +55,12 @@ pub enum NotFmtOnly {
 ///
 /// Returns [`NotFmtOnly`] rather than a bool so the gate can say which of
 /// the three cases it hit. Every one of them means "refuse".
-pub fn is_fmt_only_change(view: &View<'_>, dir: &Path, file: &str, current: &str) -> Result<(), NotFmtOnly> {
+pub fn is_fmt_only_change(
+    view: &View<'_>,
+    dir: &Path,
+    file: &str,
+    current: &str,
+) -> Result<(), NotFmtOnly> {
     let committed = git_show(view, dir, file).ok_or(NotFmtOnly::Undeterminable)?;
 
     // Cheap exit: unchanged content is trivially fmt-only and needs no rustfmt.
@@ -89,7 +94,8 @@ pub fn drop_fmt_only(
     files
         .into_iter()
         .filter(|(file, source)| {
-            let Some(current) = crate::changelist_required::staged_or_worktree(view, workspace_root, file, *source)
+            let Some(current) =
+                crate::changelist_required::staged_or_worktree(view, workspace_root, file, *source)
             else {
                 return true; // cannot resolve the content: refuse
             };
@@ -120,7 +126,8 @@ pub fn drop_fmt_only(
 /// `<repo>/crates/...` and miss `<repo>/mock/crates/...` entirely, reporting
 /// every file as untracked and refusing every change.
 fn git_show<'r>(view: &View<'r>, dir: &Path, file: &str) -> Option<&'r str> {
-    view.git_in(dir, &["show", &format!("HEAD:./{file}")]).ok_text()
+    view.git_in(dir, &["show", &format!("HEAD:./{file}")])
+        .ok_text()
 }
 
 /// Run `rustfmt` over `source`, resolving the repo's own `rustfmt.toml` by
@@ -145,7 +152,13 @@ fn rustfmt<'r>(view: &View<'r>, dir: &Path, source: &str) -> Result<&'r str, Not
         at = d.parent();
     }
     let inputs: Vec<&Path> = inputs.iter().map(PathBuf::as_path).collect();
-    let out = view.run_with_input("rustfmt", &["--emit=stdout", "--quiet"], dir, source.as_bytes(), &inputs);
+    let out = view.run_with_input(
+        "rustfmt",
+        &["--emit=stdout", "--quiet"],
+        dir,
+        source.as_bytes(),
+        &inputs,
+    );
     formatted(view, out)
 }
 
@@ -161,9 +174,12 @@ fn formatted<'r>(view: &View<'r>, out: &'r Answer) -> Result<&'r str, NotFmtOnly
         return Err(NotFmtOnly::RustfmtMissing);
     }
     if !out.ok() {
-        let read_the_source = std::str::from_utf8(out.stderr()).is_ok_and(|e| e.contains("<stdin>"));
+        let read_the_source =
+            std::str::from_utf8(out.stderr()).is_ok_and(|e| e.contains("<stdin>"));
         if !read_the_source {
-            view.untraced("rustfmt failed before reading the source, a toolchain or component missing");
+            view.untraced(
+                "rustfmt failed before reading the source, a toolchain or component missing",
+            );
         }
         return Err(NotFmtOnly::Undeterminable);
     }
@@ -172,8 +188,9 @@ fn formatted<'r>(view: &View<'r>, out: &'r Answer) -> Result<&'r str, NotFmtOnly
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::process::Command;
+
+    use super::*;
 
     /// A git repo with one committed Rust file, deliberately unformatted.
     struct Repo {
@@ -181,13 +198,7 @@ mod tests {
     }
 
     impl Repo {
-        fn new(name: &str, committed: &str) -> Repo {
-            // A process-wide counter, not a clock. SystemTime here has microsecond
-            // resolution at best (twenty back-to-back samples yield four distinct
-            // values on this host), and `create_dir_all` succeeds silently on an
-            // existing directory, so two tests starting in the same tick shared a
-            // scratch directory and overwrote each other's fixtures.
-            static SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        fn new(_name: &str, committed: &str) -> Repo {
             let root = mockspace_manifest::scratch::held();
             let _ = std::fs::remove_dir_all(&root);
             std::fs::create_dir_all(root.join("crates/foo/src")).unwrap();
@@ -217,7 +228,12 @@ mod tests {
         /// Judge the worktree copy, which is what these unit tests vary.
         fn check(&self) -> Result<(), NotFmtOnly> {
             let cur = std::fs::read_to_string(self.root.join("crates/foo/src/lib.rs")).unwrap();
-            is_fmt_only_change(&crate::Reading::new(&self.root).view(), &self.root, "crates/foo/src/lib.rs", &cur)
+            is_fmt_only_change(
+                &crate::Reading::new(&self.root).view(),
+                &self.root,
+                "crates/foo/src/lib.rs",
+                &cur,
+            )
         }
     }
 
@@ -251,7 +267,9 @@ mod tests {
         require_rustfmt();
         let r = Repo::new("clean", UGLY);
         let reading = crate::Reading::new(&r.root);
-        let formatted = rustfmt(&reading.view(), &r.root, UGLY).expect("rustfmt runs").to_string();
+        let formatted = rustfmt(&reading.view(), &r.root, UGLY)
+            .expect("rustfmt runs")
+            .to_string();
         assert_ne!(formatted, UGLY, "the fixture must actually be reformatted");
         r.write(&formatted);
         assert_eq!(r.check(), Ok(()));
@@ -265,7 +283,9 @@ mod tests {
         // case the whole exemption turns on: it looks formatted, it compiles,
         // and it is not what rustfmt produced.
         let reading = crate::Reading::new(&r.root);
-        let formatted = rustfmt(&reading.view(), &r.root, UGLY).expect("rustfmt runs").to_string();
+        let formatted = rustfmt(&reading.view(), &r.root, UGLY)
+            .expect("rustfmt runs")
+            .to_string();
         r.write(&formatted.replace("x + 1", "x + 2"));
         assert_eq!(r.check(), Err(NotFmtOnly::ContentDiffers));
     }
@@ -289,7 +309,12 @@ mod tests {
         let r = Repo::new("untracked", UGLY);
         std::fs::write(r.root.join("crates/foo/src/new.rs"), UGLY).unwrap();
         assert_eq!(
-            is_fmt_only_change(&crate::Reading::new(&r.root).view(), &r.root, "crates/foo/src/new.rs", UGLY),
+            is_fmt_only_change(
+                &crate::Reading::new(&r.root).view(),
+                &r.root,
+                "crates/foo/src/new.rs",
+                UGLY
+            ),
             Err(NotFmtOnly::Undeterminable),
             "a file with no committed version has nothing to compare against"
         );
@@ -315,8 +340,14 @@ mod tests {
         let r = Repo::new("refused", UGLY);
         let reading = crate::Reading::new(&r.root);
         let view = reading.view();
-        assert_eq!(rustfmt(&view, &r.root, "pub fn a( {{{ \n"), Err(NotFmtOnly::Undeterminable));
-        assert!(view.trace().untraced.is_none(), "the source was refused, which is an answer");
+        assert_eq!(
+            rustfmt(&view, &r.root, "pub fn a( {{{ \n"),
+            Err(NotFmtOnly::Undeterminable)
+        );
+        assert!(
+            view.trace().untraced.is_none(),
+            "the source was refused, which is an answer"
+        );
 
         // What a rustup proxy says when the pinned toolchain is not installed: no place in the
         // source, since none was read.
@@ -325,7 +356,10 @@ mod tests {
         let view = reading.view();
         let out = view.run("sh", &["-c", missing], &r.root, &[]);
         assert_eq!(formatted(&view, out), Err(NotFmtOnly::Undeterminable));
-        assert!(view.trace().untraced.is_some(), "the machine failed, so the unit is not saved");
+        assert!(
+            view.trace().untraced.is_some(),
+            "the machine failed, so the unit is not saved"
+        );
 
         // The control: the same failure naming the source it read is an answer.
         let refused = "echo ' --> <stdin>:1:9' >&2; exit 1";

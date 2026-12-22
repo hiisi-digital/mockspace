@@ -232,16 +232,16 @@ impl WorkloadItemKind {
                 let n = (*u64_count).min(1024);
                 let mut buf = [0u64; 1024];
                 let mut h = seed;
-                for i in 0 .. n {
+                for slot in &mut buf[.. n] {
                     h = mix(h);
-                    buf[i] = h;
+                    *slot = h;
                 }
                 let mut acc = 0u64;
-                for i in 0 .. n {
-                    acc = acc.wrapping_add(buf[i]);
+                for v in &buf[.. n] {
+                    acc = acc.wrapping_add(*v);
                 }
-                for i in 0 .. n {
-                    acc = acc.wrapping_add(buf[i].wrapping_mul(3));
+                for v in &buf[.. n] {
+                    acc = acc.wrapping_add(v.wrapping_mul(3));
                 }
                 *accum = accum.wrapping_add(acc);
             },

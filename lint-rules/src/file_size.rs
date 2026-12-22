@@ -65,10 +65,10 @@ impl Lint for FileSize {
     }
 
     fn configure(&mut self, params: &HashMap<String, String>) {
-        if let Some(val) = params.get("max_lines") {
-            if let Ok(n) = val.parse::<usize>() {
-                self.max_lines = n;
-            }
+        if let Some(val) = params.get("max_lines")
+            && let Ok(n) = val.parse::<usize>()
+        {
+            self.max_lines = n;
         }
         if let Some(val) = params.get("exempt") {
             self.exempt_suffixes = val
@@ -107,7 +107,7 @@ impl CrateLint for FileSize {
         }
         for file in ctx.all_sources() {
             let path = file.rel_path.to_string_lossy();
-            if let Some(err) = self.measure(ctx, &path, &file.text) {
+            if let Some(err) = self.measure(ctx, &path, file.text) {
                 errors.push(err);
             }
         }
@@ -225,16 +225,12 @@ mod tests {
 
     #[test]
     fn blanks_and_comments_not_counted() {
-        let mut lines = Vec::new();
-        for _ in 0 .. 300 {
-            lines.push("let x = 1;");
-        }
-        for _ in 0 .. 300 {
-            lines.push("");
-        }
-        for _ in 0 .. 300 {
-            lines.push("// comment");
-        }
+        let mut lines = vec!["let x = 1;"; 300];
+        lines.extend(
+            ["", "// comment"]
+                .iter()
+                .flat_map(|l| std::iter::repeat_n(*l, 300)),
+        );
         let src = lines.join("\n");
         let ctx = make_ctx(&src);
         assert!(FileSize::new().check(&ctx).is_empty());
@@ -244,9 +240,7 @@ mod tests {
     fn block_comments_not_counted() {
         let mut lines = Vec::new();
         lines.push("/*");
-        for _ in 0 .. 600 {
-            lines.push(" * comment");
-        }
+        lines.extend(std::iter::repeat_n(" * comment", 600));
         lines.push(" */");
         lines.push("fn main() {}");
         let src = lines.join("\n");

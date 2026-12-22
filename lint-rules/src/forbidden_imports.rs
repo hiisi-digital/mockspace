@@ -80,12 +80,12 @@ impl Lint for ForbiddenImports {
         // First, collect all unique rule names.
         let mut rule_names: Vec<String> = Vec::new();
         for key in params.keys() {
-            if let Some(rest) = key.strip_prefix("rule.") {
-                if let Some((name, _field)) = rest.rsplit_once('.') {
-                    let name = name.to_string();
-                    if !rule_names.contains(&name) {
-                        rule_names.push(name);
-                    }
+            if let Some(rest) = key.strip_prefix("rule.")
+                && let Some((name, _field)) = rest.rsplit_once('.')
+            {
+                let name = name.to_string();
+                if !rule_names.contains(&name) {
+                    rule_names.push(name);
                 }
             }
         }
@@ -224,8 +224,8 @@ fn is_exported(mac: Node, source: &str) -> bool {
                 if attribute_exports(sibling, source) {
                     return true;
                 }
-            }
-            "line_comment" | "block_comment" => {}
+            },
+            "line_comment" | "block_comment" => {},
             _ => return false,
         }
         prev = sibling.prev_sibling();
@@ -245,9 +245,11 @@ fn attribute_exports(item: Node, source: &str) -> bool {
     };
     match &source[path.byte_range()] {
         "macro_export" => true,
-        "cfg_attr" => children
-            .find(|c| c.kind() == "token_tree")
-            .is_some_and(|args| cfg_attr_applies_export(args, source)),
+        "cfg_attr" => {
+            children
+                .find(|c| c.kind() == "token_tree")
+                .is_some_and(|args| cfg_attr_applies_export(args, source))
+        },
         _ => false,
     }
 }
@@ -628,7 +630,8 @@ mod exported_macro_tests {
 
     #[test]
     fn exported_macro_with_doc_and_other_attribute_is_not_flagged() {
-        let src = format!("/// docs\n#[macro_export]\n#[doc(hidden)]\nmacro_rules! emit {{\n{BODY}}}\n");
+        let src =
+            format!("/// docs\n#[macro_export]\n#[doc(hidden)]\nmacro_rules! emit {{\n{BODY}}}\n");
         assert!(findings(&src).is_empty());
     }
 
@@ -657,7 +660,8 @@ mod exported_macro_tests {
 
     #[test]
     fn raw_string_with_a_brace_in_the_body_does_not_end_the_mask_early() {
-        let src = "#[macro_export]\nmacro_rules! m {\n    () => { r#\"a\"}\"# };\n}\nuse std::fmt;\n";
+        let src =
+            "#[macro_export]\nmacro_rules! m {\n    () => { r#\"a\"}\"# };\n}\nuse std::fmt;\n";
         assert_eq!(findings(src), vec![5]);
     }
 
@@ -701,7 +705,8 @@ mod exported_macro_tests {
 
     #[test]
     fn a_cfg_attr_that_applies_the_export_exports_the_macro() {
-        let src = format!("#[cfg_attr(feature = \"x\", macro_export)]\nmacro_rules! m {{\n{BODY}}}\n");
+        let src =
+            format!("#[cfg_attr(feature = \"x\", macro_export)]\nmacro_rules! m {{\n{BODY}}}\n");
         assert!(findings(&src).is_empty());
     }
 
@@ -719,9 +724,11 @@ mod exported_macro_tests {
 
     #[test]
     fn parenthesis_and_bracket_delimited_exported_macros_are_skipped() {
-        let paren = "#[macro_export]\nmacro_rules! m (\n    () => ( ::std::x )\n);\nuse std::fmt;\n";
+        let paren =
+            "#[macro_export]\nmacro_rules! m (\n    () => ( ::std::x )\n);\nuse std::fmt;\n";
         assert_eq!(findings(paren), vec![5]);
-        let bracket = "#[macro_export]\nmacro_rules! m [\n    () => [ ::std::x ]\n];\nuse std::fmt;\n";
+        let bracket =
+            "#[macro_export]\nmacro_rules! m [\n    () => [ ::std::x ]\n];\nuse std::fmt;\n";
         assert_eq!(findings(bracket), vec![5]);
     }
 

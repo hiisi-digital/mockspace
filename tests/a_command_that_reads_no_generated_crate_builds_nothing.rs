@@ -42,11 +42,16 @@ impl Probe {
         let calls = repo.home.join("cargo-calls");
         write_executable(
             &shims.join("cargo"),
-            &format!("#!/bin/sh\necho \"$*\" >> '{}'\nexit 1\n", calls.display()),
+            format!("#!/bin/sh\necho \"$*\" >> '{}'\nexit 1\n", calls.display()),
         );
         let path = format!("{}:{}", shims.display(), std::env::var("PATH").unwrap());
         let cache = repo.home.join("cache");
-        Probe { repo, path, calls, cache }
+        Probe {
+            repo,
+            path,
+            calls,
+            cache,
+        }
     }
 
     fn engine(&self, args: &[&str]) -> Output {
@@ -120,7 +125,11 @@ fn the_append_driver_merges_with_no_generation_and_no_build() {
     let probe = Probe::new();
     let [base, ours, theirs] = probe.sides("a\nb\n");
     let out = probe.engine(&["merge-additions", &base, &ours, &theirs, "x.txt", "7"]);
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     assert_eq!(fs::read_to_string(Path::new(&ours)).unwrap(), "a\nb\nc\n");
     assert_eq!(probe.cargo_calls(), "");
     assert!(!probe.generated());
@@ -155,6 +164,13 @@ fn the_test_unit_report_builds_nothing() {
 fn the_control_listing_the_lints_does_build() {
     let probe = Probe::new();
     let _ = probe.engine(&["lints"]);
-    assert_ne!(probe.cargo_calls(), "", "the probe saw no cargo call from a command that reads the pack");
-    assert!(probe.generated(), "the probe saw no generated store from a command that reads the pack");
+    assert_ne!(
+        probe.cargo_calls(),
+        "",
+        "the probe saw no cargo call from a command that reads the pack"
+    );
+    assert!(
+        probe.generated(),
+        "the probe saw no generated store from a command that reads the pack"
+    );
 }

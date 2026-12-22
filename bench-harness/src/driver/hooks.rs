@@ -276,17 +276,21 @@ mod tests {
         };
         let r = result();
 
-        let mut failing = BenchConfig::default();
-        failing.bench = "gate".into();
-        failing.n = 64;
+        let failing = BenchConfig {
+            bench: "gate".into(),
+            n: 64,
+            ..BenchConfig::default()
+        };
         assert!(
             run_after_cell(&hooks, &cell(&failing, &r, &[])),
             "Fail must report the cell as failed"
         );
 
-        let mut noting = BenchConfig::default();
-        noting.bench = "other".into();
-        noting.n = 64;
+        let noting = BenchConfig {
+            bench: "other".into(),
+            n: 64,
+            ..BenchConfig::default()
+        };
         assert!(
             !run_after_cell(&hooks, &cell(&noting, &r, &[])),
             "Note must not report the cell as failed"

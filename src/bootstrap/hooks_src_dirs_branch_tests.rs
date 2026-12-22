@@ -21,12 +21,27 @@ use super::hooks_src_dirs_tests::{
 };
 use super::*;
 
+/// A label, the files staged or pushed, and the arguments the launcher is handed for them.
+pub(super) type Branch = (
+    &'static str,
+    &'static [(&'static str, &'static str)],
+    &'static str,
+);
+
+/// A label, the files pushed, the remote sha made from the base commit, and the reason said.
+type FullScope = (
+    &'static str,
+    Vec<(&'static str, &'static str)>,
+    Box<dyn Fn(&str) -> String>,
+    &'static str,
+);
+
 /// The labels the hook echoes and the arguments it hands the launcher are two
 /// things, and only the second decides what runs. Each branch is asserted on the
 /// arguments the stub `cargo` recorded.
 #[test]
 fn the_commit_branches_pass_these_arguments() {
-    let table: &[(&str, &[(&str, &str)], &str)] = &[
+    let table: &[Branch] = &[
         (
             "one crate",
             &[(CONSOLE_SRC, "fn x() {}\n")],
@@ -84,7 +99,7 @@ fn the_commit_branches_pass_these_arguments() {
 
 /// What a push of `files` on top of a base commit hands the launcher, one row for each
 /// branch of the pre-push hook: the label, the files, the arguments.
-pub(super) const PUSH_TABLE: &[(&str, &[(&str, &str)], &str)] = &[
+pub(super) const PUSH_TABLE: &[Branch] = &[
     (
         "one crate",
         &[(CONSOLE_SRC, "fn x() {}\n")],
@@ -217,7 +232,7 @@ fn push_with_remote(files: &[(&str, &str)], remote: impl Fn(&str) -> String) -> 
 #[test]
 fn the_full_scope_is_given_its_own_reason() {
     let zeros = "0".repeat(40);
-    let cases: [(&str, Vec<(&str, &str)>, Box<dyn Fn(&str) -> String>, &str); 4] = [
+    let cases: [FullScope; 4] = [
         (
             "a new branch",
             vec![(CONSOLE_SRC, "fn x() {}\n")],
@@ -267,7 +282,7 @@ fn push_two_refs(first: &[(&str, &str)], second: &[(&str, &str)], swap: bool) ->
     stage(root, second);
     git(root, &["commit", "-q", "-m", "second"]);
     let two = git(root, &["rev-parse", "HEAD"]);
-    let mut lines = vec![
+    let mut lines = [
         format!("refs/heads/a {one} refs/heads/a {base}\n"),
         format!("refs/heads/b {two} refs/heads/b {one}\n"),
     ];
@@ -331,4 +346,3 @@ pub(super) fn push_lines(files: &[(&str, &str)], lines: &[&str]) -> (String, Vec
         &stdin,
     )
 }
-

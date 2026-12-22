@@ -182,19 +182,12 @@ fn the_forbidden_imports_check_reaches_a_crate_under_each_source_directory() {
     let crates = crate::parse::discover_crates_in(&cfg.src_dirs, &cfg.crate_prefix);
     let blocked = |file: &str| {
         crate::lint::lint_edit(
-            &crates,
-            &cfg.src_dirs,
-            &cfg.mock_dir,
-            &cfg.repo_root,
-            &cfg.proc_macro_crates,
-            cfg.lint_proc_macro_source,
-            &cfg.crate_prefix,
-            &cfg.lint_overrides,
-            &cfg.primitive_introductions,
-            &mockspace_lint_rules::LintPack::default(),
-            "forbidden-imports",
-            &repo.join(file),
-            "use std::fmt;\n",
+            &crate::lint::Linted::of(&cfg, &crates, &mockspace_lint_rules::LintPack::default()),
+            &crate::lint::Edit {
+                lint_name: "forbidden-imports",
+                file:      &repo.join(file),
+                text:      "use std::fmt;\n",
+            },
         )
         .map(|found| !found.is_empty())
     };

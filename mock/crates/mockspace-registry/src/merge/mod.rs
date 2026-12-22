@@ -23,7 +23,7 @@
 //! added under one id in two different files by two branches is two additions
 //! to it and the registry's duplicate check is what reports it.
 
-mod merge;
+mod rows;
 pub mod scan;
 
 use std::path::Path;
@@ -46,7 +46,10 @@ pub const ATTRIBUTES_NOTE: &str =
 /// The attribute line that sends every `*.toml` under the registry directory, at any depth, to
 /// the driver: the loader reads them all by their `[[namespace]]` key and never by what a file is
 /// called. `None` where the directory is outside the repository or is its root.
-pub fn attributes_line(repo_root: &std::path::Path, registry_dir: &std::path::Path) -> Option<String> {
+pub fn attributes_line(
+    repo_root: &std::path::Path,
+    registry_dir: &std::path::Path,
+) -> Option<String> {
     use mockspace_store::attributes::{pattern, relative};
     let rel = relative(repo_root, registry_dir).filter(|r| !r.is_empty())?;
     Some(format!("{}/**/*.toml merge={DRIVER}", pattern(&rel)))
@@ -63,9 +66,9 @@ pub fn merge_text(
     ours: &str,
     theirs: &str,
     marker: usize,
-) -> Result<merge::Outcome, scan::Unsupported> {
+) -> Result<rows::Outcome, scan::Unsupported> {
     let (b, o, t) = (Doc::parse(base)?, Doc::parse(ours)?, Doc::parse(theirs)?);
-    let out = merge::merge(&b, &o, &t, marker);
+    let out = rows::merge(&b, &o, &t, marker);
     if out.conflicts == 0 {
         let again = Doc::parse(&out.text).map_err(|e| {
             scan::Unsupported(format!("the merged text does not read back: {}", e.0))

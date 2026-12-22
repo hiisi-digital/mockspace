@@ -327,10 +327,11 @@ pub(crate) fn path_roots(json: &serde_json::Value, generated_manifest: &Path) ->
             continue;
         };
         let manifest = Path::new(manifest);
-        if text("source").is_none() && manifest != generated_manifest {
-            if let Some(root) = manifest.parent() {
-                roots.add(format!("pkg:{name}@{version}"), root);
-            }
+        if text("source").is_none()
+            && manifest != generated_manifest
+            && let Some(root) = manifest.parent()
+        {
+            roots.add(format!("pkg:{name}@{version}"), root);
         }
     }
     roots

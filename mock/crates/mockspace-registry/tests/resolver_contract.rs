@@ -6,6 +6,10 @@
 //! The resolver held to the contract every resolver is held to, from outside the crate, and each
 //! law shown refusing a resolver that is the resolver but for the one change that breaks it.
 
+/// Takes the machine's git environment out of this process before `main`.
+#[path = "../../../../tests/common/ambient.rs"]
+mod ambient;
+
 use std::collections::BTreeMap;
 
 use mockspace_registry::resolver::contract::{self, OneResolver, ResolverFixture};
@@ -21,13 +25,20 @@ fn the_resolver_keeps_every_law() {
     assert_eq!(report.ran.len(), 10, "{report:?}");
 }
 
+/// What the resolver answers for a row it read.
+type Read = Result<Fields, Vec<Refusal>>;
+
+/// A change of what a text resolves to.
+type ChangeFound = for<'r> fn(&Resolver<'r>, &Origin, &str, Found<'r>) -> Found<'r>;
+
+/// A change of what a row reads as.
+type ChangeRead = for<'r> fn(RowRef<'r>, Read) -> Read;
+
 /// The one change a planted resolver makes to the resolver's answers.
 #[derive(Clone, Copy, Default)]
 struct Change {
-    resolve: Option<for<'r> fn(&Resolver<'r>, &Origin, &str, Found<'r>) -> Found<'r>>,
-    answer: Option<
-        for<'r> fn(RowRef<'r>, Result<Fields, Vec<Refusal>>) -> Result<Fields, Vec<Refusal>>,
-    >,
+    resolve: Option<ChangeFound>,
+    answer:  Option<ChangeRead>,
     quiet:   bool,
 }
 

@@ -1,0 +1,277 @@
+//--------------------------------------------------------------------------------------------------
+// Copyright (c) 2026                   orgrinrt                 ort@hiisi.digital
+// SPDX-License-Identifier: MPL-2.0     https://mozilla.org/MPL/2.0        contact@hiisi.digital
+//--------------------------------------------------------------------------------------------------
+
+//! Where a command stands after a `cd` that may not have moved it.
+//!
+//! The clone and the worktree are in different phases, so a path placed in one alone answers
+//! differently from one placed in both, and each list is run both ways round.
+
+use super::command_tree_tests::{IMPL, TOPIC, clone_and_tree, wrong};
+use super::write_guard_phase_tests::refused;
+
+const L: &str = "mock/crates/x/src/lib.rs";
+
+/// Commands whose write lands in the clone or in the worktree `t`, and only the shell can tell which.
+fn either(t: &str) -> Vec<String> {
+    vec![
+        format!("if [ -d /nope ]; then cd {t}; fi; rm {L}"),
+        format!("if a; then cd {t}; elif b; then ls; fi\nrm {L}"),
+        format!("if a; then ls; else cd {t}; fi; rm {L}"),
+        format!("[ -d /nope ] && cd {t}; rm {L}"),
+        format!("a || cd {t}; rm {L}"),
+        format!("a && {{ cd {t}; }}; rm {L}"),
+        format!("while read d; do cd {t}; done < list; rm {L}"),
+        format!("for d in a b; do cd {t}; done; rm {L}"),
+        format!("case $1 in a) cd {t} ;; esac; rm {L}"),
+        format!("f() {{ cd {t}; }}; rm {L}"),
+        format!("function f {{\n cd {t}\n}}\nrm {L}"),
+        format!("cd {t} || rm {L}"),
+        // the way back is the one that may not be taken
+        format!("cd {t}; if a; then cd -; fi; rm {L}"),
+    ]
+}
+
+#[test]
+fn a_write_after_a_move_that_may_not_have_been_made_is_judged_in_both_places() {
+    // the source file may be written in IMPL and not in TOPIC, so one tree of the two refuses it
+    for (clone, tree) in [(TOPIC, IMPL), (IMPL, TOPIC)] {
+        let (repo, t) = clone_and_tree(clone, tree);
+        let bad = wrong(&repo, either(&t.display().to_string()), |o| {
+            refused(o) && o.contains("Phase: TOPIC")
+        });
+        assert!(bad.is_empty(), "passed by one tree alone: {bad:#?}");
+    }
+}
+
+#[test]
+fn a_write_after_a_move_into_a_directory_that_is_not_there_is_judged_where_the_shell_stands_too() {
+    let (repo, tree) = clone_and_tree(TOPIC, IMPL);
+    let t = tree.display();
+    let all = vec![
+        format!("cd {t}/nope; rm ../{L} {L}"),
+        format!("cd {t}/nope; rm {L}"),
+        format!("cd {t}/nope && ls; rm {L}"),
+        format!("pushd {t}/nope; rm {L}"),
+        format!("cd {t}/nope || echo no; rm {L}"),
+    ];
+    let bad = wrong(&repo, all, |o| refused(o) && o.contains("Phase: TOPIC"));
+    assert!(
+        bad.is_empty(),
+        "judged by the directory that is not there: {bad:#?}"
+    );
+    // the command may make it first, so the tree it names is judged as well
+    let (repo, tree) = clone_and_tree(IMPL, TOPIC);
+    let made = format!("mkdir -p {0}/new; cd {0}/new; rm ../{L}", tree.display());
+    let bad = wrong(&repo, vec![made], |o| {
+        refused(o) && o.contains("Phase: TOPIC")
+    });
+    assert!(
+        bad.is_empty(),
+        "the directory it makes went unread: {bad:#?}"
+    );
+}
+
+/// Commands whose write lands in the worktree `t` or is not made at all.
+fn moved(t: &str) -> Vec<String> {
+    vec![
+        format!("if a; then cd {t}; rm {L}; fi"),
+        format!("if cd {t}; then rm {L}; fi"),
+        format!("if ! cd {t}; then exit 1; fi; rm {L}"),
+        format!("if a; then exit 1; else cd {t}; fi; rm {L}"),
+        format!("a && cd {t} && rm {L}"),
+        format!("a &&\n  cd {t} &&\n  rm {L}"),
+        format!("a && cd {t} || exit 1\nrm {L}"),
+        format!("cd {t} || {{ echo no; exit 1; }}; rm {L}"),
+        format!("cd {t} || true; rm {L}"),
+        format!("{{ cd {t}; }}; rm {L}"),
+        format!("a | {{ cd {t}; rm {L}; }}"),
+        format!("for d in a b; do cd {t}; rm {L}; done"),
+        format!("for d in a b; do cd {t} || continue; rm {L}; done"),
+        format!("case $1 in a) cd {t}; rm {L} ;; esac"),
+        format!("f() {{ cd {t}; rm {L}; }}; f"),
+        format!("cd {t}/nope && rm ../{L}"),
+        format!("cd {t}/nope || exit 1; rm ../{L}"),
+        format!("set -e; cd {t}/nope; rm ../{L}"),
+        format!("set -euo pipefail\ncd {t}/nope\nrm ../{L}"),
+    ]
+}
+
+#[test]
+fn a_write_that_is_made_only_where_the_move_was_is_judged_there_alone() {
+    let (repo, tree) = clone_and_tree(TOPIC, IMPL);
+    let bad = wrong(&repo, moved(&tree.display().to_string()), |o| !refused(o));
+    assert!(bad.is_empty(), "refused by the clone: {bad:#?}");
+    let (repo, tree) = clone_and_tree(IMPL, TOPIC);
+    let bad = wrong(&repo, moved(&tree.display().to_string()), |o| {
+        refused(o) && o.contains("Phase: TOPIC")
+    });
+    assert!(bad.is_empty(), "passed by the clone: {bad:#?}");
+}
+
+/// Commands whose move is over, or was never this shell's, before the write into the clone.
+fn stayed(t: &str) -> Vec<String> {
+    vec![
+        format!("if a; then cd {t}; else rm {L}; fi"),
+        format!("if a; then cd {t}; exit; fi; rm {L}"),
+        format!("f() {{ cd {t}; exit 1; }}; rm {L}"),
+        format!("case $1 in a) cd {t} ;; b) rm {L} ;; esac"),
+        format!("{{ cd {t}; }} | cat; rm {L}"),
+        format!("a | while read d; do cd {t}; done; rm {L}"),
+        format!("if a; then cd {t}; fi | cat; rm {L}"),
+        format!("a && cd {t} & rm {L}"),
+        format!("{{ cd {t}; ls; }} > {L}"),
+    ]
+}
+
+#[test]
+fn a_write_the_move_cannot_reach_is_judged_where_the_shell_stands_alone() {
+    let (repo, tree) = clone_and_tree(TOPIC, IMPL);
+    let bad = wrong(&repo, stayed(&tree.display().to_string()), |o| {
+        refused(o) && o.contains("Phase: TOPIC")
+    });
+    assert!(bad.is_empty(), "passed by the worktree: {bad:#?}");
+    let (repo, tree) = clone_and_tree(IMPL, TOPIC);
+    let bad = wrong(&repo, stayed(&tree.display().to_string()), |o| !refused(o));
+    assert!(bad.is_empty(), "refused by the worktree: {bad:#?}");
+}
+
+/// Commands that call a function which moves to `t` and returns there, or leave their list or their
+/// branch by a way that is not theirs to leave by.
+fn moved_and_came_back(t: &str) -> Vec<String> {
+    vec![
+        format!("go() {{ cd {t}; return; }}; go; rm {L}"),
+        format!("go() {{ cd {t}; return 0; }}; go && rm {L}"),
+        format!("go() {{ [ -d {t} ] || return 1; cd {t}; return 0; }}; go && rm {L}"),
+        format!("go() {{ if cd {t}; then return 0; fi; exit 1; }}; go; rm {L}"),
+        format!("go() {{ cd {t} && return 0; echo no; exit 1; }}; go; rm {L}"),
+        format!("for d in a b; do cd {t}; break; done; rm {L}"),
+        // the `exit` is the other side's, a pipeline's own, or an uncalled function's
+        format!("[ -d {t} ] || exit 1 && cd {t}; rm {L}"),
+        format!("if a; then cd {t}; echo a | exit 0; fi; rm {L}"),
+        format!("if a; then die() {{ echo no; exit 1; }}; cd {t}; fi; rm {L}"),
+    ]
+}
+
+#[test]
+fn a_move_outlives_what_only_looks_like_leaving_the_shell() {
+    let (repo, tree) = clone_and_tree(IMPL, TOPIC);
+    let bad = wrong(
+        &repo,
+        moved_and_came_back(&tree.display().to_string()),
+        |o| refused(o) && o.contains("Phase: TOPIC"),
+    );
+    assert!(bad.is_empty(), "the move was dropped: {bad:#?}");
+}
+
+#[test]
+fn a_variable_set_on_one_way_only_is_read_with_each_value_it_may_have() {
+    let (repo, tree) = clone_and_tree(IMPL, TOPIC);
+    let (r, t) = (repo.display(), tree.display());
+    let either = vec![
+        format!("W={t}; if a; then W={r}; fi; cd $W; rm {L}"),
+        format!("W={t}; [ -d x ] && W={r}; rm $W/{L}"),
+        format!("W={t}; case $1 in a) W={r} ;; esac; git -C \"$W\" rm {L}"),
+        format!("if a; then W={t}; else W={r}; fi; rm \"$W/{L}\""),
+        format!("W={r}; go() {{ W={t}; return; }}; go; cd $W && rm {L}"),
+        format!("W={r}; W+=/nope; W={t}; rm $W/{L}"),
+        format!("W={r}; [ -d x ] && W={t}; D=$W/mock; rm $D/crates/x/src/lib.rs"),
+    ];
+    let bad = wrong(&repo, either, |o| refused(o) && o.contains("Phase: TOPIC"));
+    assert!(bad.is_empty(), "one value alone was read: {bad:#?}");
+    // one only the shell has is asked for
+    let asked = vec![
+        format!("W={r}; read -r W < x; rm $W/{L}"),
+        format!("W={r}; a | while read -r W; do rm \"$W/{L}\"; done"),
+    ];
+    let bad = wrong(&repo, asked, |o| refused(o) && o.contains("absolute path"));
+    assert!(
+        bad.is_empty(),
+        "the value before the read was kept: {bad:#?}"
+    );
+    // the controls: a value that ends with its subshell, or is set again for certain
+    let certain = vec![
+        format!("W={r}; (W={t}); cd $W; rm {L}"),
+        format!("if a; then W={t}; fi; W={r}; cd $W; rm {L}"),
+        format!("if a; then W={r}; cd $W; rm {L}; fi"),
+        format!("W={t}; W={r} || exit 1; cd $W; rm {L}"),
+    ];
+    let bad = wrong(&repo, certain, |o| !refused(o));
+    assert!(bad.is_empty(), "a value it cannot have was read: {bad:#?}");
+}
+
+#[test]
+fn a_case_after_a_substitution_and_a_block_with_a_redirect_keep_what_they_may_have_moved() {
+    let (repo, tree) = clone_and_tree(IMPL, TOPIC);
+    let t = tree.display();
+    let all = vec![
+        format!("case $x in a) d=$(date); cd {t};; esac; rm {L}"),
+        format!("W=/tmp; case $x in a) d=$(date); W={t};; esac; rm $W/{L}"),
+        format!("case a in (a) cd {t};; esac; rm {L}"),
+        format!("if a; then W=/tmp; else W={t}; fi; {{ echo x; rm /tmp/y; }} > $W/{L}"),
+        format!("if a; then W=/tmp; else W={t}; fi; for i in $W/{L}; do rm $i; done"),
+        // each value of one with each of the other
+        format!(
+            "if a; then W=/tmp; else W={t}; fi; F=agent/a.md; if b; then F=crates/x/src/lib.rs; fi; rm $W/mock/$F"
+        ),
+        format!("if a; then W={t}; else W=/tmp; fi; echo $W/{L} | xargs rm"),
+        // more values than are read one by one
+        format!(
+            "case $x in {} z) D={t};; esac; E=1; [ a ] && E=2; [ b ] && E=3; [ c ] && E=4; rm $E $D/{L}",
+            (0 .. 12)
+                .map(|n| format!("{n}) D=/{n};;"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        ),
+        // bash goes past both where they stand
+        format!("return; cd {t}; rm {L}"),
+        format!("[ a ] && break; cd {t}; rm {L}"),
+    ];
+    let bad = wrong(&repo, all, refused);
+    assert!(
+        bad.is_empty(),
+        "a place it may have moved to was dropped: {bad:#?}"
+    );
+}
+
+#[test]
+fn a_copy_is_placed_from_every_directory_it_may_run_in() {
+    let (repo, tree) = clone_and_tree(IMPL, TOPIC);
+    let t = tree.display();
+    let all = vec![
+        format!("if a; then cd /tmp; else cd {t}/mock; fi; cp /tmp/a crates/x/src/lib.rs"),
+        format!("if a; then cd /tmp; else cd {t}/mock; fi; mv /tmp/a crates/x/src/lib.rs"),
+        format!("if a; then cd /tmp; else cd {t}/mock; fi; install /tmp/a.rs crates/x/src/"),
+        format!(
+            "if a; then cd /tmp; else cd {t}/mock; fi; for f in crates/x/src/*.rs; do rm $f; done"
+        ),
+    ];
+    let bad = wrong(&repo, all, |o| refused(o) && o.contains("Phase: TOPIC"));
+    assert!(bad.is_empty(), "placed from the first alone: {bad:#?}");
+}
+
+#[test]
+fn variables_that_one_case_sets_are_read_together_however_many_ways_they_cross() {
+    // seven arms of three variables cross in 512 ways, past what is tried one by one, and the arm
+    // that writes the source file is the last
+    let (repo, _) = clone_and_tree(TOPIC, TOPIC);
+    for (n, names) in [
+        (3, ["SRC", "DIR", "FILE"]),
+        (3, ["s", "d", "n"]),
+        (6, ["SRC", "DIR", "FILE"]),
+        (6, ["a", "b", "c"]),
+    ] {
+        let [s, d, f] = names;
+        let arms: String = (0 .. n)
+            .map(|i| format!("{i}) {s}=/tmp/{i}; {d}=/tmp/out{i}; {f}={i}.md;; "))
+            .collect();
+        let command = format!(
+            "case $k in {arms}z) {s}=/tmp/c; {d}=mock/crates/x/src; {f}=lib.rs;; esac; cp \"${s}\" \"${d}/${f}\""
+        );
+        assert!(
+            refused(&super::command_tree_tests::guard_says(&repo, &command)),
+            "{command}"
+        );
+    }
+}

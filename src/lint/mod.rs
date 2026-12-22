@@ -37,7 +37,71 @@ use mockspace_lint_rules::{
     timing,
 };
 
+use crate::config::Config;
 use crate::model::CrateMap;
+
+/// What a lint run reads of the project, whatever it judges.
+#[derive(Clone, Copy)]
+pub struct Linted<'a> {
+    pub crates:                  &'a CrateMap,
+    /// Every source directory: a crate lives in exactly one of them, and linting against a single
+    /// one would pass the gate having read a subset.
+    pub src_dirs:                &'a [PathBuf],
+    /// The mock directory, given and never inferred from a source directory: only a project whose
+    /// one source directory sits right under it would infer it right.
+    pub mock_dir:                &'a Path,
+    pub repo_root:               &'a Path,
+    pub proc_macro_crates:       &'a [String],
+    pub lint_proc_macro_source:  bool,
+    pub crate_prefix:            &'a str,
+    pub lint_overrides:          &'a LintConfig,
+    pub primitive_introductions: &'a BTreeMap<String, Vec<String>>,
+    pub pack:                    &'a LintPack,
+}
+
+impl<'a> Linted<'a> {
+    /// The project of `cfg`, with the crates found in it and the lints it adds.
+    #[must_use]
+    pub fn of(cfg: &'a Config, crates: &'a CrateMap, pack: &'a LintPack) -> Self {
+        Self {
+            crates,
+            src_dirs: &cfg.src_dirs,
+            mock_dir: &cfg.mock_dir,
+            repo_root: &cfg.repo_root,
+            proc_macro_crates: &cfg.proc_macro_crates,
+            lint_proc_macro_source: cfg.lint_proc_macro_source,
+            crate_prefix: &cfg.crate_prefix,
+            lint_overrides: &cfg.lint_overrides,
+            primitive_introductions: &cfg.primitive_introductions,
+            pack,
+        }
+    }
+}
+
+/// One run over the project: which gate asks, over what, and what only the caller can work out.
+#[derive(Clone, Copy)]
+pub struct Run<'a> {
+    pub mode:        LintMode,
+    pub scope:       Option<&'a [String]>,
+    pub doc_only:    bool,
+    /// The registry, flattened, so a repo lint can check it. The declared field types are in the
+    /// caller's scope and in no lint's.
+    pub registry:    &'a mockspace_lint_rules::RegistryView,
+    /// What the project calls its canon, and which panels are open. The globs are configuration and
+    /// the panel ledger lives in the engine, so a lint has no route to either.
+    pub canon_paths: &'a [String],
+    pub open_panels: &'a [String],
+    /// The files a data ref holds and which of them changed, read off the instances.
+    pub ref_files:   &'a mockspace_lint_rules::src_layout::RefFiles,
+}
+
+/// A file as an edit would leave it, and the one lint that judges it.
+#[derive(Clone, Copy)]
+pub struct Edit<'a> {
+    pub lint_name: &'a str,
+    pub file:      &'a Path,
+    pub text:      &'a str,
+}
 
 /// What every crate's context shares, from the run's configuration.
 fn workspace_input(
@@ -84,21 +148,24 @@ fn crate_input(name: &str, info: &crate::model::CrateInfo, dir: PathBuf) -> Crat
 /// in no crate this repository has, or is not one of a crate's Rust sources. A `lint_name` that is
 /// no crate lint finds nothing.
 #[must_use]
-pub fn lint_edit(
-    crates: &CrateMap,
-    src_dirs: &[PathBuf],
-    mock_dir: &Path,
-    repo_root: &Path,
-    proc_macro_crates: &[String],
-    lint_proc_macro_source: bool,
-    crate_prefix: &str,
-    lint_overrides: &LintConfig,
-    primitive_introductions: &BTreeMap<String, Vec<String>>,
-    pack: &LintPack,
-    lint_name: &str,
-    file: &Path,
-    text: &str,
-) -> Option<Vec<LintError>> {
+pub fn lint_edit(project: &Linted, edit: &Edit) -> Option<Vec<LintError>> {
+    let Linted {
+        crates,
+        src_dirs,
+        mock_dir,
+        repo_root,
+        proc_macro_crates,
+        lint_proc_macro_source,
+        crate_prefix,
+        lint_overrides,
+        primitive_introductions,
+        pack,
+    } = *project;
+    let Edit {
+        lint_name,
+        file,
+        text,
+    } = *edit;
     // The first component under a source directory names the crate; the rest is
     // the file's place in it.
     let (crate_dir, rel_path) = src_dirs.iter().find_map(|d| {
@@ -122,12 +189,14 @@ pub fn lint_edit(
     let info = match crates.get(crate_name) {
         Some(info) => info,
         None => {
-            let is_link = std::fs::symlink_metadata(&crate_dir).is_ok_and(|m| m.file_type().is_symlink());
+            let is_link =
+                std::fs::symlink_metadata(&crate_dir).is_ok_and(|m| m.file_type().is_symlink());
             if is_link || rel_path != Path::new("src/lib.rs") {
                 return None;
             }
             let mut parser = mockspace_lint_rules::make_parser();
-            new_root = crate::parse::crate_info(&mut parser, &crate_dir, crate_name, text, crate_prefix);
+            new_root =
+                crate::parse::crate_info(&mut parser, &crate_dir, crate_name, text, crate_prefix);
             &new_root
         },
     };
@@ -152,15 +221,15 @@ pub fn lint_edit(
     let krate = [crate_input(crate_name, info, crate_dir.clone())];
     let store = verdicts::DiskVerdicts::for_run(repo_root, &pack.identity);
     let input = RunInput {
-        reading: &reading,
-        cache: store.map(|s| s as &dyn mockspace_lint_rules::verdict::VerdictCache),
+        reading:   &reading,
+        cache:     store.map(|s| s as &dyn mockspace_lint_rules::verdict::VerdictCache),
         overrides: if lint_overrides.is_empty() { None } else { Some(lint_overrides) },
-        doc_only: false,
+        doc_only:  false,
         workspace: &ws,
-        crates: &krate,
-        scope: None,
-        repo: None,
-        only: Some(lint_name),
+        crates:    &krate,
+        scope:     None,
+        repo:      None,
+        only:      Some(lint_name),
     };
     // The crate root's findings carry no path, and a module file's carry its own.
     let here = rel_path.to_string_lossy();
@@ -168,7 +237,9 @@ pub fn lint_edit(
     Some(
         found
             .into_iter()
-            .filter(|e| e.lint_name == lint_name && e.path.as_deref().unwrap_or("src/lib.rs") == here)
+            .filter(|e| {
+                e.lint_name == lint_name && e.path.as_deref().unwrap_or("src/lib.rs") == here
+            })
             .collect(),
     )
 }
@@ -206,36 +277,28 @@ pub fn lint_edit(
 ///
 /// Returns the count of blocking violations (effective level = Error).
 #[must_use]
-pub fn run_lints(
-    crates: &CrateMap,
-    // Every source directory, because a crate lives in exactly one of them and
-    // linting against a single root would pass the gate having read a subset.
-    src_dirs: &[std::path::PathBuf],
-    // The mock directory. Passed rather than inferred: it used to be
-    // `crates_dir.parent()`, which only held while there was one root directly
-    // under the mock dir, and silently produced a different root otherwise.
-    mock_dir: &Path,
-    repo_root: &Path,
-    mode: LintMode,
-    scope: Option<&[String]>,
-    doc_only: bool,
-    proc_macro_crates: &[String],
-    lint_proc_macro_source: bool,
-    crate_prefix: &str,
-    lint_overrides: &LintConfig,
-    // The registry, flattened, so a repo lint can check it. Built by the caller,
-    // which is the only place the declared field types are in scope.
-    registry: &mockspace_lint_rules::RegistryView,
-    // What the project calls its canon, and which panels are open. Both are
-    // computed by the caller: the globs are configuration and the panel ledger
-    // lives in the engine, so a lint has no route to either.
-    canon_paths: &[String],
-    open_panels: &[String],
-    // The files a data ref holds and which of them changed, read off the instances by the caller.
-    ref_files: &mockspace_lint_rules::src_layout::RefFiles,
-    primitive_introductions: &BTreeMap<String, Vec<String>>,
-    pack: &LintPack,
-) -> usize {
+pub fn run_lints(project: &Linted, run: &Run) -> usize {
+    let Linted {
+        crates,
+        src_dirs,
+        mock_dir,
+        repo_root,
+        proc_macro_crates,
+        lint_proc_macro_source,
+        crate_prefix,
+        lint_overrides,
+        primitive_introductions,
+        pack,
+    } = *project;
+    let Run {
+        mode,
+        scope,
+        doc_only,
+        registry,
+        canon_paths,
+        open_panels,
+        ref_files,
+    } = *run;
     // A duplicated lint name is a configuration error, not a linting result:
     // every finding would double and `[lints.<name>]` would be ambiguous
     // between the registrations. Error and guide before running anything,
@@ -275,7 +338,11 @@ pub fn run_lints(
         for (crate_name, info) in crates {
             // The crate lives under exactly one source directory; find which. A crate with no
             // `src/lib.rs` is skipped, which the compiler reports better.
-            let Some(crate_dir) = src_dirs.iter().map(|d| d.join(crate_name)).find(|d| view.is_dir(d)) else {
+            let Some(crate_dir) = src_dirs
+                .iter()
+                .map(|d| d.join(crate_name))
+                .find(|d| view.is_dir(d))
+            else {
                 continue;
             };
             if !view.is_file(crate_dir.join("src/lib.rs")) {
@@ -360,14 +427,16 @@ fn gate_findings(
     warnings: &[mockspace_lint_rules::LintError],
     errors: &[mockspace_lint_rules::LintError],
 ) -> Vec<crate::gate_report::Finding> {
-    let one = |severity: &str, e: &mockspace_lint_rules::LintError| crate::gate_report::Finding {
-        severity: severity.to_string(),
-        kind:     e.lint_name.to_string(),
-        location: match &e.path {
-            Some(p) => format!("{}/{}:{}", e.crate_name, p, e.line),
-            None => format!("{}:{}", e.crate_name, e.line),
-        },
-        message:  e.message.clone(),
+    let one = |severity: &str, e: &mockspace_lint_rules::LintError| {
+        crate::gate_report::Finding {
+            severity: severity.to_string(),
+            kind:     e.lint_name.to_string(),
+            location: match &e.path {
+                Some(p) => format!("{}/{}:{}", e.crate_name, p, e.line),
+                None => format!("{}:{}", e.crate_name, e.line),
+            },
+            message:  e.message.clone(),
+        }
     };
     let mut all = Vec::new();
     all.extend(errors.iter().map(|e| one("error", e)));

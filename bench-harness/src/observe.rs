@@ -172,7 +172,7 @@ pub fn window_pressure(
     window_s: f64,
 ) -> Option<f64> {
     let (start, end) = (start_total?, end_total?);
-    if !(window_s > 0.0) || end < start {
+    if window_s.is_nan() || window_s <= 0.0 || end < start {
         return None;
     }
     Some((end - start) as f64 * 100.0 / (window_s * 1_000_000.0))

@@ -97,11 +97,14 @@ pub fn prefix<F: ResolverFixture>(f: &F) -> Result<(), String> {
     expect(&r, &Origin::Own, "home::note::b", "own|note::b")
 }
 
+/// A text, whether a miss is the one it is held to, and that miss in words.
+type Edge = (&'static str, fn(&Miss) -> bool, &'static str);
+
 /// What law 5 reads beside the texts made from the rows, each with the miss it is held to from the
 /// space read by another: a text the standard refuses, two names after a key, a first name that is
 /// no space's, and a `refsto` of a `refsto`. None is put under a space's name, which would make
 /// it another text.
-const EDGES: [(&str, fn(&Miss) -> bool, &str); 4] = [
+const EDGES: [Edge; 4] = [
     ("note::B", |m| matches!(m, Miss::NotAnId(_)), "no id"),
     (
         "note::x::rel::more",

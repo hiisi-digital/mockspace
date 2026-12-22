@@ -48,7 +48,8 @@ pub(crate) fn builtin_check_message(cfg: &Config) -> String {
         "the message gate cannot run: no mockspace launcher on PATH. Policy is configured in {mock_rel}/agent/config.toml and enforced by the engine, so guessing a weaker rule here would contradict it. Install with: cargo install cargo-mock"
     ));
     let message_guard = message_guard_chain(cfg.agent.message_guard.as_deref());
-    let command_tree = super::command_tree::COMMAND_TREE;
+    let command_tree = super::command_tree::command_tree();
+    let command_message = super::command_message::COMMAND_MESSAGE;
     format!(
         r##"#!/usr/bin/env bash
 # @matchers: *
@@ -74,6 +75,9 @@ FILE_PATH=""
 INPUT_ALL=$(echo "$__INPUT" | jq -r '.tool_input | tostring' 2>/dev/null || echo "")
 
 {command_tree}
+{command_message}
+# What the reader finds is asked beside each pattern below, so a command either of them finds is checked.
+_STEPS=$(_message_steps)
 # Only this repo's business. A command naming a repository (`git -C <path>`, `--git-dir <path>`) beats the cwd. Every root comparison is made as written and as resolved (`pwd -P`), since a root under a symlink is ordinary.
 _root_resolved=$(cd "$__HOOK_REPO_ROOT" 2>/dev/null && pwd -P) || _root_resolved=""
 [ -n "$_root_resolved" ] || _root_resolved="$__HOOK_REPO_ROOT"
@@ -100,19 +104,26 @@ _names_other_repo=0
 _bare_git_message=0
 if [ -n "$COMMAND" ]; then
     # A git message verb with no repository in front of it runs wherever the shell is, so an explicit path elsewhere says nothing about it.
-    if echo "$COMMAND_AUTHORING" | grep -qE '\bgit[[:space:]]+(commit|commit-tree|tag|notes|merge|revert|cherry-pick|am)([^[:alnum:]_-]|$)'; then
+    if echo "$COMMAND_AUTHORING" | grep -qE '\bgit[[:space:]]+(commit|commit-tree|tag|notes|merge|revert|cherry-pick|am)([^[:alnum:]_-]|$)' \
+        || printf '%s\n' "$_STEPS" | awk -F '\t' '$1 == "V" && !$3 {{ found = 1 }} END {{ exit !found }}'; then
         _bare_git_message=1
     fi
-    for _p in $(printf '%s\n' "$COMMAND" \
-        | grep -oE -- '(-C|--git-dir)[= ]+[^ "'"'"']+' \
-        | sed -E 's/^(-C|--git-dir)[= ]+//'); do
+    while IFS= read -r _p; do
         case "$_p" in
-            -*) continue ;;
+            -*|"") continue ;;
+            # One only the shell can tell may be this repository, so the commit in it is checked.
+            "?"*) _bare_git_message=1; continue ;;
         esac
         # A relative `-C` resolves against the cwd; one that resolves to nothing is compared as written.
         # `-C` is also taken by grep, make and tar; the unqualified-git test above keeps that harmless.
         _abs=$(cd "$_p" 2>/dev/null && pwd -P) || _abs=""
         [ -n "$_abs" ] || _abs="$_p"
+        # One that is not there yet may be a worktree the command puts there, and so may an empty one where a step adds one. One a step makes a repository of its own is not.
+        if [ ! -d "$_p" ]; then
+            printf '%s\n' "$_STEPS" | grep -qx 'I' || {{ _bare_git_message=1; continue; }}
+        elif printf '%s\n' "$_STEPS" | grep -qx 'T' && ! git -C "$_p" rev-parse --git-dir >/dev/null 2>&1; then
+            _bare_git_message=1; continue
+        fi
         if _is_this_repo "$_abs" || _is_this_repo "$_p"; then
             _names_this_repo=1
         else
@@ -120,7 +131,10 @@ if [ -n "$COMMAND" ]; then
                 /*) _names_other_repo=1 ;;
             esac
         fi
-    done
+    done <<< "$(printf '%s\n' "$COMMAND" \
+        | grep -oE -- '(-C|--git-dir)[= ]+[^ "'"'"']+' \
+        | sed -E 's/^(-C|--git-dir)[= ]+//'
+        printf '%s\n' "$_STEPS" | awk -F '\t' '$1 == "V" && $3 {{ print $2 }}' | tr '\034' '\n')"
 fi
 
 _in_scope=1
@@ -182,7 +196,8 @@ if [ -z "$DOMAIN" ] && [ -n "$COMMAND" ]; then
        || echo "$COMMAND" | grep -qE "$_GLAB_WRITE" \
        || _forge_api_write; then
         DOMAIN="pull-request-body"
-    elif echo "$COMMAND_AUTHORING" | grep -qE '\bgit[[:space:]]+(-C[[:space:]]+[^[:space:]]+[[:space:]]+)?(commit|commit-tree|tag|notes|merge|revert|cherry-pick|am)([^[:alnum:]_-]|$)'; then
+    elif echo "$COMMAND_AUTHORING" | grep -qE '\bgit[[:space:]]+(-C[[:space:]]+[^[:space:]]+[[:space:]]+)?(commit|commit-tree|tag|notes|merge|revert|cherry-pick|am)([^[:alnum:]_-]|$)' \
+        || printf '%s\n' "$_STEPS" | grep -q '^V'; then
         DOMAIN="commit-message"
     fi
 fi
@@ -205,8 +220,8 @@ SUBMIT="$INPUT_ALL"
 
 # A message handed over by file (`-F`, `--file`, `--body-file`) is still a message. A relative path is read from the directory of each step that is handed one, and from the hook's own where no step is.
 _MESSAGE_DIRS=$(_command_steps "$COMMAND" | awk -F '\t' '
-    $1 == "D" {{ dir = $2 }}
-    $1 == "W" && $2 ~ /^(-F|--file|--body-file)(=|$)/ && dir !~ /^[?]/ && !seen[dir]++ {{ print dir }}')
+    $1 == "D" || $1 == "C" {{ dir = $2 }}
+    $1 == "W" && $2 ~ /^(-F|--file|--body-file)(=|$)/ && !seen[dir]++ {{ print dir }}' | tr '\034' '\n' | grep -v '^?')
 [ -n "$_MESSAGE_DIRS" ] || _MESSAGE_DIRS=$(pwd)
 _read_message_file() {{
     local d path
@@ -230,6 +245,14 @@ _read_referenced_files() {{
 }}
 SUBMIT="$SUBMIT$(_read_referenced_files "$COMMAND")"
 SUBMIT="$SUBMIT$(_read_referenced_files "$INPUT_ALL")"
+# The files the reader finds, each from the directories of its own step.
+while IFS=$(printf '\t') read -r _kind _dirs _file; do
+    [ "$_kind" = "F" ] || continue
+    _MESSAGE_DIRS=$(printf '%s\n' "$_dirs" | tr '\034' '\n' | grep -v '^?')
+    [ -n "$_MESSAGE_DIRS" ] || _MESSAGE_DIRS=$(pwd)
+    case "$_file" in "~/"*) _file=$HOME/${{_file#"~/"}} ;; esac
+    SUBMIT="$SUBMIT$(_read_message_file "$_file")"
+done <<< "$_STEPS"
 
 # Nothing substantive to check.
 if [ -z "$(printf '%s' "$SUBMIT" | tr -d '[:space:]')" ]; then allow; fi
@@ -312,8 +335,15 @@ pub(crate) fn builtin_write_guard(cfg: &Config) -> String {
         super::helpers::ask_check_edit("changelist-required", "changelist-required", "REPO_ROOT");
     let phase_detection = super::guard_phase::phase_detection();
     let name_flags = super::guard_phase::name_flags();
+    // a declaration that cannot be read holds nothing here, and the untracking is refused
+    let ref_lines = crate::data_refs::held_lines(cfg)
+        .unwrap_or_default()
+        .iter()
+        .map(|l| format!("-x {}", crate::shell_word::sh_word(l)))
+        .collect::<Vec<_>>()
+        .join(" ");
     let kind_patterns = super::guard_phase::kind_patterns();
-    let command_tree = super::command_tree::COMMAND_TREE;
+    let command_tree = super::command_tree::command_tree();
     format!(
         r##"#!/usr/bin/env bash
 # Built-in mockspace hook: phase gate enforcement
@@ -332,19 +362,9 @@ TARGETS=""
 if [[ -n "$FILE_PATH" ]]; then
     TARGETS="$FILE_PATH"
 elif [[ -n "$COMMAND" ]]; then
-    # Mutation-only detection: match commands that write to files. The
-    # patterns require either a leading space/start-of-string to avoid
-    # matching substrings in unrelated words, or a trailing space to
-    # avoid matching word-ending tokens. Shell FD redirects (`2>&1`,
-    # `&> file`) are intentionally NOT classified as file writes: they
-    # redirect descriptors, not mutate files. Actual file redirection
-    # (`> path`, `>> path`) goes through Write/Edit tools in the agent
-    # flow, not Bash; we accept the tradeoff.
-    WRITE_MARKERS='(^|[[:space:]])(tee|mv|cp|rm|dd|install|sed[[:space:]]+-i|perl[[:space:]]+-i)([[:space:]]|$)'
-    if ! echo "$COMMAND" | grep -qE "$WRITE_MARKERS"; then
-        allow
-    fi
+    # The reader says what a command writes, by its programs and their options.
     TARGETS=$(_command_paths "$MOCK_ROOT")
+    [[ -n "$TARGETS" ]] || allow
 fi
 # --- Detect phase ---
 # The tree that holds a path, with its phase, read again only where the tree is another. A path in no tree at all is judged by the repository this hook was generated for, then by the cwd's.
@@ -509,6 +529,10 @@ if echo "$REL_PATH" | grep -qE '^design_rounds/'; then
             if [[ "$PHASE" == "IMPL" ]]; then allow; fi
             deny "BLOCKED: cannot edit source changelist '${{BASENAME}}' -- not in IMPL phase.\\n\\nPhase: ${{PHASE}}.\\nLint: changelist-immutability (HARD_ERROR)"
         fi
+        # A pattern written to is every tracked file it matches, and a round holds what it has.
+        if [[ -n "$__PATTERN" ]]; then
+            deny "BLOCKED: '${{REL_PATH}}' matches files the rounds hold, which are committed and FROZEN.\\n\\nName the one file this is about.\\n\\nCurrent phase: ${{PHASE}}"
+        fi
         # Committed means in HEAD, not in the index. Frozen against rewriting, not accretion: an edit keeping every committed byte in place goes on to the phase check.
         if ! $IS_CHANGELIST && [[ -n "$(git -C "$REPO_ROOT" ls-tree --name-only HEAD -- "$FULL_GIT_PATH" 2>/dev/null)" ]]; then
             if ! topic_edit_only_adds "$FULL_GIT_PATH"; then
@@ -605,9 +629,27 @@ _every_tree() {{
         [[ -d "$__tree/$MOCK_ROOT" ]] && printf '%s\n' "$__tree"
     done
 }}
+# Taking a file off the index leaves the file. What a declared data ref holds is none of the branch's, so a branch that tracks it all the same loses nothing where it stops. The patterns are the ones the refs are declared with, and no other ignore rule is asked: a file of the branch's own may match one.
+_REF_LINES=({ref_lines})
+_is_none_of_the_branchs() {{
+    local tree tracked held
+    [[ ${{#_REF_LINES[@]}} -gt 0 ]] || return 1
+    tree=$(_tree_holding "$1/.")
+    [[ -n "$tree" ]] || return 1
+    tracked=$(git -C "$tree" --literal-pathspecs ls-files -z -- "$1" 2>/dev/null | tr -cd "\0" | wc -c)
+    held=$(git -C "$tree" --literal-pathspecs ls-files -z -c -i "${{_REF_LINES[@]}}" -- "$1" 2>/dev/null | tr -cd "\0" | wc -c)
+    [[ "$tracked" -gt 0 && "$tracked" -eq "$held" ]]
+}}
 # The first refusal is the answer.
 __TREES=""
 while IFS= read -r __target; do
+    # A pattern the command writes to is marked, since one it only reads is no write.
+    __PATTERN=""
+    case "$__target" in "="*)
+        __target=${{__target#=}}
+        if _is_none_of_the_branchs "$__target"; then continue; fi ;;
+    esac
+    case "$__target" in "!"*) __PATTERN=yes; __target=${{__target#!}} ;; esac
     case "$__target" in
         "?"*) ;;
         *)
@@ -708,16 +750,19 @@ FILE_PATH=""
 COMMAND=$(_extract "command")
 _scope_or_allow
 
+[ -n "$COMMAND" ] || allow
+{{COMMAND_TREE}}
 # Only gate git commit / git push; everything else passes through. Anchor
 # the verb to the git subcommand position (allowing a leading `-C <dir>`)
 # so read-only commands like `git log --grep=commit` or `git help commit`
-# are not mistaken for a write.
+# are not mistaken for a write. The reader is asked beside the patterns, since it
+# finds the verb whatever options stand before it and whatever the path is.
 if ! echo "$COMMAND" | grep -qE '\bgit[[:space:]]+(commit|push)([^[:alnum:]_-]|$)' \
-   && ! echo "$COMMAND" | grep -qE '\bgit[[:space:]]+-C[[:space:]]+[^[:space:]]+[[:space:]]+(commit|push)([^[:alnum:]_-]|$)'; then
+   && ! echo "$COMMAND" | grep -qE '\bgit[[:space:]]+-C[[:space:]]+[^[:space:]]+[[:space:]]+(commit|push)([^[:alnum:]_-]|$)' \
+   && [ -z "$(_commit_dirs 'commit|push')" ]; then
     allow
 fi
 
-{{COMMAND_TREE}}
 mockdir=$(git -C "$__HOOK_REPO_ROOT" config --local mockspace.mockdir 2>/dev/null || true)
 [ -z "$mockdir" ] && mockdir="mock"
 
@@ -763,7 +808,7 @@ deny "mockspace gate is broken and self-heal failed: the git validator at $valid
 done <<< "$(_commit_trees 'commit|push' "$mockdir")"
 allow
 "##
-    .replace("{{COMMAND_TREE}}", super::command_tree::COMMAND_TREE)
+    .replace("{{COMMAND_TREE}}", &super::command_tree::command_tree())
 }
 
 /// Generate the no-yagni-guard.sh hook content.
@@ -777,7 +822,9 @@ FILE_PATH=""
 COMMAND=$(_extract "command")
 _scope_or_allow
 # Only check git commit commands
-if ! echo "$COMMAND" | grep -q "git commit"; then allow; fi
+[ -n "$COMMAND" ] || allow
+{{COMMAND_TREE}}
+if ! echo "$COMMAND" | grep -q "git commit" && [ -z "$(_commit_dirs commit)" ]; then allow; fi
 # Check for YAGNI-like keywords in the commit message
 YAGNI_PATTERNS="yagni|premature|over-engineer|overkill|good enough for now|not needed yet|too early|unnecessary complexity|keep it simple"
 if echo "$COMMAND" | grep -qiE "$YAGNI_PATTERNS"; then
@@ -785,7 +832,7 @@ if echo "$COMMAND" | grep -qiE "$YAGNI_PATTERNS"; then
 fi
 allow
 "##
-    .to_string()
+    .replace("{{COMMAND_TREE}}", &super::command_tree::command_tree())
 }
 
 #[cfg(test)]

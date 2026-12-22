@@ -109,7 +109,7 @@ impl Merge {
         if staged.is_none() && at_parents.iter().all(Option::is_none) {
             return false;
         }
-        if at_parents.iter().any(|p| *p == staged) {
+        if at_parents.contains(&staged) {
             return true;
         }
         self.is_the_auto_merge(view, dir, file, staged.as_deref(), &at_parents)
@@ -137,7 +137,13 @@ impl Merge {
     /// carries stays authored. A parent lacking the path carries no lines,
     /// which empties the minimum: the file was added on one side, and nothing
     /// is then required to remain.
-    fn recombines_the_parents(&self, view: &View<'_>, dir: &Path, file: &str, has_staged: bool) -> bool {
+    fn recombines_the_parents(
+        &self,
+        view: &View<'_>,
+        dir: &Path,
+        file: &str,
+        has_staged: bool,
+    ) -> bool {
         if !has_staged {
             return false;
         }
@@ -147,7 +153,9 @@ impl Merge {
         let bodies: Vec<&[u8]> = self
             .parents
             .iter()
-            .map(|parent| git_bytes(view, dir, &["show", &format!("{parent}:./{file}")]).unwrap_or_default())
+            .map(|parent| {
+                git_bytes(view, dir, &["show", &format!("{parent}:./{file}")]).unwrap_or_default()
+            })
             .collect();
         let parents: Vec<Vec<&[u8]>> = bodies.iter().map(|b| lines_of(b)).collect();
         // The merge base of all the parents, which bounds how often a line may
@@ -192,7 +200,10 @@ impl Merge {
         let mut args = vec!["merge-base", "--octopus"];
         args.extend(self.parents.iter().map(String::as_str));
         let base = git(view, dir, &args)?;
-        Some(git_bytes(view, dir, &["show", &format!("{}:./{file}", base.trim())]).unwrap_or_default())
+        Some(
+            git_bytes(view, dir, &["show", &format!("{}:./{file}", base.trim())])
+                .unwrap_or_default(),
+        )
     }
 
     /// Whether the staged content is exactly what git's own three-way merge
@@ -245,7 +256,15 @@ impl Merge {
         let side = |id: &Option<String>| id.clone().unwrap_or_else(|| empty.clone());
         let (o, t) = (side(&at[1]), side(&at[0]));
         let b = blob(view, dir, &format!("{}:", base.trim()), file).unwrap_or(empty);
-        let out = view.git_in(dir, &["merge-file", "-p", "--quiet", "--object-id", &o, &b, &t]);
+        let out = view.git_in(dir, &[
+            "merge-file",
+            "-p",
+            "--quiet",
+            "--object-id",
+            &o,
+            &b,
+            &t,
+        ]);
         // A non-zero status is a conflict count, and a conflicted reproduction
         // is never an excuse, whatever the author staged.
         if !out.ok() {
@@ -299,7 +318,8 @@ fn blob(view: &View<'_>, dir: &Path, rev: &str, file: &str) -> Option<String> {
 
 fn git(view: &View<'_>, cwd: &Path, args: &[&str]) -> Option<String> {
     let out = view.git_in(cwd, args);
-    out.ok().then(|| String::from_utf8_lossy(out.stdout()).into_owned())
+    out.ok()
+        .then(|| String::from_utf8_lossy(out.stdout()).into_owned())
 }
 
 #[cfg(test)]
@@ -326,7 +346,10 @@ mod tests {
         std::fs::write(dir.join(".git"), "not a gitfile\n").unwrap();
         let view = view_of(&dir);
         assert_eq!(super::hash_object(&view, &dir, b"x"), None);
-        assert!(view.trace().untraced.is_some(), "a broken repository was saved as an answer");
+        assert!(
+            view.trace().untraced.is_some(),
+            "a broken repository was saved as an answer"
+        );
         std::fs::remove_dir_all(&dir).unwrap();
 
         let fine = mockspace_manifest::scratch::held();
@@ -352,9 +375,8 @@ mod tests {
     impl Repo {
         /// A repo with a `mock/` subdirectory, because the gates run from
         /// there and the relative-path handling is half of what is under test.
-        fn new(name: &str) -> Self {
-            let root =
-                mockspace_manifest::scratch::held();
+        fn new(_name: &str) -> Self {
+            let root = mockspace_manifest::scratch::held();
             let _ = std::fs::remove_dir_all(&root);
             std::fs::create_dir_all(root.join("mock/crates/foo/src")).unwrap();
             let r = Repo {
@@ -434,8 +456,7 @@ mod tests {
     /// the cleanup afterwards removes the link rather than what it wrote.
     #[test]
     fn the_scratch_directory_refuses_a_path_something_already_holds() {
-        let root =
-            mockspace_manifest::scratch::held();
+        let root = mockspace_manifest::scratch::held();
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("elsewhere")).unwrap();
         let planted = root.join("planted");
@@ -725,7 +746,11 @@ mod tests {
     fn staged_is_inherited(r: &Repo, resolution: &str) -> bool {
         r.write("crates/foo/src/lib.rs", resolution);
         r.git(&["add", "mock/crates/foo/src/lib.rs"]);
-        Merge::detect(&view_of(&r.mock()), &r.mock()).inherited(&view_of(&r.mock()), &r.mock(), "crates/foo/src/lib.rs")
+        Merge::detect(&view_of(&r.mock()), &r.mock()).inherited(
+            &view_of(&r.mock()),
+            &r.mock(),
+            "crates/foo/src/lib.rs",
+        )
     }
 
     /// Two histories with no common ancestor, merged with both sides adding the
@@ -740,7 +765,13 @@ mod tests {
         r.write("crates/foo/src/lib.rs", "one\nthree\n");
         r.commit("feature root");
         assert!(
-            !r.git_may_fail(&["merge", "--no-commit", "--no-ff", "--allow-unrelated-histories", "trunk"]),
+            !r.git_may_fail(&[
+                "merge",
+                "--no-commit",
+                "--no-ff",
+                "--allow-unrelated-histories",
+                "trunk"
+            ]),
             "the fixture was meant to conflict"
         );
     }
@@ -842,11 +873,17 @@ mod tests {
             "the control: both sides' lines, nothing else"
         );
         assert!(
-            !probe("probe-before", "head\nx += 1;\nx += 1;\nours\ntheirs\ntail\n"),
+            !probe(
+                "probe-before",
+                "head\nx += 1;\nx += 1;\nours\ntheirs\ntail\n"
+            ),
             "a copy typed beside the original"
         );
         assert!(
-            !probe("probe-between", "head\nx += 1;\nours\nx += 1;\ntheirs\ntail\n"),
+            !probe(
+                "probe-between",
+                "head\nx += 1;\nours\nx += 1;\ntheirs\ntail\n"
+            ),
             "a copy typed between the sides' lines"
         );
     }
@@ -1044,7 +1081,11 @@ mod tests {
         // staged and absent from both parents cannot happen through the index,
         // so this asks the question the untracked walk would ask
         assert!(
-            !m.inherited(&view_of(&r.mock()), &r.mock(), "crates/foo/src/never_existed.rs"),
+            !m.inherited(
+                &view_of(&r.mock()),
+                &r.mock(),
+                "crates/foo/src/never_existed.rs"
+            ),
             "two absences must not read as a match"
         );
     }
@@ -1061,7 +1102,13 @@ mod tests {
         std::fs::write(r.root.join("crates/foo/src/lib.rs"), "the root copy\n").unwrap();
         r.commit("base");
 
-        let from_mock = blob(&view_of(&r.mock()), &r.mock(), "HEAD:", "crates/foo/src/lib.rs").unwrap();
+        let from_mock = blob(
+            &view_of(&r.mock()),
+            &r.mock(),
+            "HEAD:",
+            "crates/foo/src/lib.rs",
+        )
+        .unwrap();
         let from_root = blob(&view_of(&r.root), &r.root, "HEAD:", "crates/foo/src/lib.rs").unwrap();
         assert_ne!(from_mock, from_root, "the two copies resolved to one blob");
         let mock_body = r.git(&["cat-file", "-p", &from_mock]);

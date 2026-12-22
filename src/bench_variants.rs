@@ -42,9 +42,17 @@ impl VariantPlan {
     /// The builds of `dir`, or one with cargo's own target when no entry
     /// named it, so a whole-tree build still builds every crate once.
     pub(crate) fn builds_of(&self, dir: &str) -> Vec<VariantBuild> {
-        let named: Vec<VariantBuild> = self.builds.iter().filter(|b| b.dir == dir).cloned().collect();
+        let named: Vec<VariantBuild> = self
+            .builds
+            .iter()
+            .filter(|b| b.dir == dir)
+            .cloned()
+            .collect();
         if named.is_empty() {
-            vec![VariantBuild { dir: dir.to_string(), target_dir: None }]
+            vec![VariantBuild {
+                dir:        dir.to_string(),
+                target_dir: None,
+            }]
         } else {
             named
         }
@@ -84,13 +92,23 @@ pub(crate) fn lib_names(bench_dir: &Path) -> Vec<(String, String)> {
 }
 
 /// The build one entry asks for, or `None` where it names no crate.
-pub(crate) fn build_for(entry: &str, bench_dir: &Path, libs: &[(String, String)]) -> Option<VariantBuild> {
+pub(crate) fn build_for(
+    entry: &str,
+    bench_dir: &Path,
+    libs: &[(String, String)],
+) -> Option<VariantBuild> {
     if !entry.contains('/') {
-        return Some(VariantBuild { dir: entry.to_string(), target_dir: None });
+        return Some(VariantBuild {
+            dir:        entry.to_string(),
+            target_dir: None,
+        });
     }
     if let Some(rest) = entry.strip_prefix("variants/") {
         let dir = rest.split('/').next()?.to_string();
-        return Some(VariantBuild { dir, target_dir: None });
+        return Some(VariantBuild {
+            dir,
+            target_dir: None,
+        });
     }
     let path = Path::new(entry);
     let profile_dir = path.parent()?;
@@ -102,14 +120,20 @@ pub(crate) fn build_for(entry: &str, bench_dir: &Path, libs: &[(String, String)]
     // `libX.dylib` entry finds its crate on a Linux or Windows host too.
     let stem = mockspace_bench_harness::library::arm_name(path.file_name()?.to_str()?);
     let (_, dir) = libs.iter().find(|(lib, _)| lib == stem)?;
-    Some(VariantBuild { dir: dir.clone(), target_dir: Some(target_dir) })
+    Some(VariantBuild {
+        dir:        dir.clone(),
+        target_dir: Some(target_dir),
+    })
 }
 
 /// The plan for the named benches of a `bench.toml`, or for all of them when
 /// `names` is empty.
 pub(crate) fn plan_for(bench_dir: &Path, names: &[&str]) -> Result<VariantPlan, String> {
-    let text = fs::read_to_string(bench_dir.join("bench.toml")).map_err(|e| format!("reading bench.toml: {e}"))?;
-    let doc: toml_edit::DocumentMut = text.parse().map_err(|e| format!("parsing bench.toml: {e}"))?;
+    let text = fs::read_to_string(bench_dir.join("bench.toml"))
+        .map_err(|e| format!("reading bench.toml: {e}"))?;
+    let doc: toml_edit::DocumentMut = text
+        .parse()
+        .map_err(|e| format!("parsing bench.toml: {e}"))?;
     let bench = doc
         .get("bench")
         .and_then(|b| b.as_table())
@@ -119,9 +143,12 @@ pub(crate) fn plan_for(bench_dir: &Path, names: &[&str]) -> Result<VariantPlan, 
     let names: &[&str] = if names.is_empty() { &all } else { names };
     let mut plan = VariantPlan::default();
     for name in names {
-        let section = bench
-            .get(name)
-            .ok_or_else(|| format!("bench `{name}` not found in bench.toml. Available: {}", all.join(", ")))?;
+        let section = bench.get(name).ok_or_else(|| {
+            format!(
+                "bench `{name}` not found in bench.toml. Available: {}",
+                all.join(", ")
+            )
+        })?;
         let mut entries: Vec<String> = Vec::new();
         let mut take = |item: Option<&toml_edit::Item>| {
             if let Some(arr) = item.and_then(|v| v.as_array()) {
@@ -137,10 +164,10 @@ pub(crate) fn plan_for(bench_dir: &Path, names: &[&str]) -> Result<VariantPlan, 
             }
             if let Some(arr) = sizes.as_array() {
                 for v in arr.iter() {
-                    if let Some(t) = v.as_inline_table() {
-                        if let Some(tv) = t.get("variants").and_then(|x| x.as_array()) {
-                            entries.extend(tv.iter().filter_map(|e| e.as_str()).map(str::to_string));
-                        }
+                    if let Some(t) = v.as_inline_table()
+                        && let Some(tv) = t.get("variants").and_then(|x| x.as_array())
+                    {
+                        entries.extend(tv.iter().filter_map(|e| e.as_str()).map(str::to_string));
                     }
                 }
             }

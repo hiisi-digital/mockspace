@@ -19,9 +19,12 @@ pub(super) struct Entry {
     pub(super) is_file: bool,
 }
 
+/// Directories already listed, each with its entries.
+type Listed = HashMap<PathBuf, Rc<[Entry]>>;
+
 thread_local! {
     /// The directory listings held while a [`CacheScope`] is open, and how many scopes are.
-    static LISTINGS: std::cell::RefCell<(usize, HashMap<PathBuf, Rc<[Entry]>>)> =
+    static LISTINGS: std::cell::RefCell<(usize, Listed)> =
         std::cell::RefCell::new((0, HashMap::new()));
     static READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
@@ -68,8 +71,8 @@ pub(super) fn listing(dir: &Path) -> Rc<[Entry]> {
                 .map(|e| {
                     let path = e.path();
                     Entry {
-                        name:    e.file_name().to_string_lossy().into_owned(),
-                        is_dir:  path.is_dir(),
+                        name: e.file_name().to_string_lossy().into_owned(),
+                        is_dir: path.is_dir(),
                         is_file: path.is_file(),
                         path,
                     }
@@ -86,4 +89,3 @@ pub(super) fn listing(dir: &Path) -> Rc<[Entry]> {
     });
     held
 }
-

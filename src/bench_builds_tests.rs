@@ -97,8 +97,12 @@ fn is_a_build_of(name: &str, crates: &[String]) -> bool {
         let stem = stem.strip_prefix("lib").unwrap_or(stem);
         let dashed = c.replace('_', "-");
         stem == c
-            || stem.strip_prefix(c.as_str()).is_some_and(|r| r.starts_with('-'))
-            || stem.strip_prefix(dashed.as_str()).is_some_and(|r| r.starts_with('-'))
+            || stem
+                .strip_prefix(c.as_str())
+                .is_some_and(|r| r.starts_with('-'))
+            || stem
+                .strip_prefix(dashed.as_str())
+                .is_some_and(|r| r.starts_with('-'))
     })
 }
 
@@ -138,18 +142,29 @@ fn a_run_leaves_no_arm_or_driver_build_and_compiles_the_shared_dependency_once()
     );
     for arm in &arms {
         write(
-            &bench_dir.join("pair").join("arms").join(arm).join("src").join("lib.rs"),
+            &bench_dir
+                .join("pair")
+                .join("arms")
+                .join(arm)
+                .join("src")
+                .join("lib.rs"),
             &ARM_LIB.replace("NAME", arm),
         );
     }
 
     let own_target = mock_dir.join("target");
-    let shared = std::env::var_os("CARGO_TARGET_DIR").map(PathBuf::from).unwrap_or(own_target.clone());
+    let shared = std::env::var_os("CARGO_TARGET_DIR")
+        .map(PathBuf::from)
+        .unwrap_or(own_target.clone());
     let before = bench_core_copies(&[&shared]);
 
     let cfg = crate::config::Config::from_dir(&mock_dir);
     let code = crate::bench::cmd(&cfg, &["run"]);
-    assert_eq!(format!("{code:?}"), format!("{:?}", std::process::ExitCode::SUCCESS), "the fixture run");
+    assert_eq!(
+        format!("{code:?}"),
+        format!("{:?}", std::process::ExitCode::SUCCESS),
+        "the fixture run"
+    );
     assert!(
         found(&[&bench_dir.join("results")], &|n| n == "samples.csv").len() == 1,
         "the results were written"
@@ -160,36 +175,68 @@ fn a_run_leaves_no_arm_or_driver_build_and_compiles_the_shared_dependency_once()
     let crates = [arms[0].clone(), arms[1].clone(), driver.clone(), driver.replace('-', "_")];
     // builds only: not the arms' source directories, nor the fingerprint directory
     // of a cdylib arm, whose hash is in no file name and which is a few small files
-    let left = found(&[&bench_dir.join("target"), &shared], &|n| is_a_build_of(n, &crates));
+    let left = found(&[&bench_dir.join("target"), &shared], &|n| {
+        is_a_build_of(n, &crates)
+    });
     let left: Vec<_> = left
         .iter()
-        .filter(|p| !p.components().any(|c| c.as_os_str() == ".fingerprint" || c.as_os_str() == "mockspace-bench-arms"))
+        .filter(|p| {
+            !p.components()
+                .any(|c| c.as_os_str() == ".fingerprint" || c.as_os_str() == "mockspace-bench-arms")
+        })
         .collect();
-    assert!(left.is_empty(), "arm or driver builds left behind: {left:#?}");
-    assert!(!bench_dir.join("target").join("mock-arms").exists(), "the per-arm target stays");
-    assert!(!own_target.join("mockspace-bench").join("target").exists(), "the driver's own target stays");
+    assert!(
+        left.is_empty(),
+        "arm or driver builds left behind: {left:#?}"
+    );
+    assert!(
+        !bench_dir.join("target").join("mock-arms").exists(),
+        "the per-arm target stays"
+    );
+    assert!(
+        !own_target.join("mockspace-bench").join("target").exists(),
+        "the driver's own target stays"
+    );
 
     // the shared dependency: every copy of it, in the fixture and the shared
     // target, new to this run. One compile means one new copy at most; the old
     // layout made one for each arm target and one for the driver's target.
     let after = bench_core_copies(&[root, &shared]);
     let new_copies = after.saturating_sub(before);
-    assert!(new_copies <= 1, "{new_copies} copies of the shared dependency were compiled by one run");
+    assert!(
+        new_copies <= 1,
+        "{new_copies} copies of the shared dependency were compiled by one run"
+    );
 }
 
 #[test]
 fn the_shared_target_is_the_mock_directorys_own_unless_the_machine_chose_one() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     assert_eq!(shared_target(tmp.path(), Some(OsStr::new("/shared"))), None);
-    assert!(!tmp.path().join("target").exists(), "declining creates nothing");
-    assert_eq!(shared_target(tmp.path(), None), Some(tmp.path().join("target")));
+    assert!(
+        !tmp.path().join("target").exists(),
+        "declining creates nothing"
+    );
+    assert_eq!(
+        shared_target(tmp.path(), None),
+        Some(tmp.path().join("target"))
+    );
 }
 
 #[test]
 fn the_keep_flag_is_taken_off_the_driver_args_before_the_separator_only() {
-    assert_eq!(take_keep_flag(&["--seed", "3", KEEP_BUILDS]), (vec!["--seed", "3"], true));
-    assert_eq!(take_keep_flag(&["--seed", "3"]), (vec!["--seed", "3"], false));
-    assert_eq!(take_keep_flag(&["--", KEEP_BUILDS]).1, false, "after `--` it is not ours");
+    assert_eq!(
+        take_keep_flag(&["--seed", "3", KEEP_BUILDS]),
+        (vec!["--seed", "3"], true)
+    );
+    assert_eq!(
+        take_keep_flag(&["--seed", "3"]),
+        (vec!["--seed", "3"], false)
+    );
+    assert!(
+        !take_keep_flag(&["--", KEEP_BUILDS]).1,
+        "after `--` it is not ours"
+    );
 }
 
 /// A package of its own workspace, `kind` the list of its `[lib]` crate types, in `dir`.
@@ -205,17 +252,34 @@ fn crate_at(dir: &Path, name: &str, version: &str, kind: &str, deps: &str) -> Pa
     dir.join("Cargo.toml")
 }
 
-/// Build `manifest` into `target` the way the run does, and return cargo's output.
+/// Build `manifest` into `target` the way the run does, and return cargo's output. The intermediates
+/// go there too, whatever build directory the machine's cargo config names.
 fn cargo_build(manifest: &Path, target: &Path) -> Vec<u8> {
+    cargo_build_apart(manifest, target, target, None)
+}
+
+/// The same with the intermediates in `build`.
+fn cargo_build_apart(
+    manifest: &Path,
+    target: &Path,
+    build: &Path,
+    triple: Option<&str>,
+) -> Vec<u8> {
     let out = std::process::Command::new("cargo")
         .args(["build", "--release", "--offline", "--message-format=json-render-diagnostics"])
+        .env("CARGO_BUILD_BUILD_DIR", build)
+        .envs(triple.map(|t| ("CARGO_BUILD_TARGET", t)))
         .arg("--target-dir")
         .arg(target)
         .arg("--manifest-path")
         .arg(manifest)
         .output()
         .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     out.stdout
 }
 
@@ -240,7 +304,9 @@ fn entries(dir: &Path, pred: &dyn Fn(&str) -> bool) -> Vec<String> {
 fn bin_at(dir: &Path, name: &str) -> PathBuf {
     write(
         &dir.join("Cargo.toml"),
-        &format!("[workspace]\n\n[package]\nname = \"{name}\"\nversion = \"0.0.0\"\nedition = \"2021\"\npublish = false\n"),
+        &format!(
+            "[workspace]\n\n[package]\nname = \"{name}\"\nversion = \"0.0.0\"\nedition = \"2021\"\npublish = false\n"
+        ),
     );
     write(&dir.join("src").join("main.rs"), "fn main() {}\n");
     dir.join("Cargo.toml")
@@ -250,12 +316,20 @@ fn bin_at(dir: &Path, name: &str) -> PathBuf {
 /// shared target, then the package `make` writes, also named `a`, built and
 /// swept as an arm or the driver is. Returns the scratch guard and the target's
 /// `release` directory, after the sweep.
-fn sweep_beside_a_same_named_dependency(make: &dyn Fn(&Path) -> PathBuf) -> (tempfile::TempDir, PathBuf) {
+fn sweep_beside_a_same_named_dependency(
+    make: &dyn Fn(&Path) -> PathBuf,
+) -> (tempfile::TempDir, PathBuf) {
     let guard = mockspace_manifest::scratch::tempdir().unwrap();
     let tmp = guard.path().to_path_buf();
     let target = tmp.join("target");
     let release = target.join("release");
-    let dep = crate_at(&tmp.join("registry").join("a-1.0.0"), "a", "1.0.0", "\"rlib\"", "");
+    let dep = crate_at(
+        &tmp.join("registry").join("a-1.0.0"),
+        "a",
+        "1.0.0",
+        "\"rlib\"",
+        "",
+    );
     let user = crate_at(
         &tmp.join("user"),
         "user",
@@ -273,7 +347,11 @@ fn sweep_beside_a_same_named_dependency(make: &dyn Fn(&Path) -> PathBuf) -> (tem
     let mut run = builds(&tmp, false);
     run.record(&ours, &cargo_build(&ours, &target));
     let a = |n: &str| n.starts_with("a-");
-    assert_eq!(entries(&release.join(".fingerprint"), &a).len(), 2, "the package's and the dependency's");
+    assert_eq!(
+        entries(&release.join(".fingerprint"), &a).len(),
+        2,
+        "the package's and the dependency's"
+    );
     drop(run);
     (guard, release)
 }
@@ -288,12 +366,28 @@ fn a_sweep_removes_a_hashless_arm_and_leaves_a_dependency_of_the_same_crate_name
     let (_guard, release) =
         sweep_beside_a_same_named_dependency(&|dir| crate_at(dir, "a", "0.0.0", "\"cdylib\"", ""));
     assert!(!release.join("liba.so").exists(), "the arm's uplifted file");
-    assert!(!release.join("deps").join("liba.so").exists(), "the arm's own file");
-    assert!(!release.join("deps").join("a.d").exists(), "the arm's record");
-    let deps = entries(&release.join("deps"), &|n| n.starts_with("a-") || n.starts_with("liba-"));
-    assert_eq!(deps.len(), 3, "the dependency's record, rlib and rmeta stay: {deps:?}");
+    assert!(
+        !release.join("deps").join("liba.so").exists(),
+        "the arm's own file"
+    );
+    assert!(
+        !release.join("deps").join("a.d").exists(),
+        "the arm's record"
+    );
+    let deps = entries(&release.join("deps"), &|n| {
+        n.starts_with("a-") || n.starts_with("liba-")
+    });
+    assert_eq!(
+        deps.len(),
+        3,
+        "the dependency's record, rlib and rmeta stay: {deps:?}"
+    );
     let fingerprints = entries(&release.join(".fingerprint"), &|n| n.starts_with("a-"));
-    assert_eq!(fingerprints.len(), 2, "the arm's fingerprint directory stays and so does the dependency's: {fingerprints:?}");
+    assert_eq!(
+        fingerprints.len(),
+        2,
+        "the arm's fingerprint directory stays and so does the dependency's: {fingerprints:?}"
+    );
 }
 
 /// A binary's file names carry the metadata hash, so the files of its stem and
@@ -304,12 +398,79 @@ fn a_sweep_removes_a_hashed_binary_by_its_hash_and_leaves_a_dependency_of_the_sa
     let (_guard, release) = sweep_beside_a_same_named_dependency(&|dir| bin_at(dir, "a"));
     assert!(!release.join("a").exists(), "the binary's uplifted file");
     let fingerprints = entries(&release.join(".fingerprint"), &|n| n.starts_with("a-"));
-    assert_eq!(fingerprints.len(), 1, "the binary's fingerprint goes and the dependency's stays: {fingerprints:?}");
-    let deps = entries(&release.join("deps"), &|n| n.starts_with("a-") || n.starts_with("liba-"));
-    assert_eq!(deps.len(), 3, "only the dependency's record, rlib and rmeta stay: {deps:?}");
-    let record = entries(&release.join("deps"), &|n| n.starts_with("a-") && n.ends_with(".d"));
+    assert_eq!(
+        fingerprints.len(),
+        1,
+        "the binary's fingerprint goes and the dependency's stays: {fingerprints:?}"
+    );
+    let deps = entries(&release.join("deps"), &|n| {
+        n.starts_with("a-") || n.starts_with("liba-")
+    });
+    assert_eq!(
+        deps.len(),
+        3,
+        "only the dependency's record, rlib and rmeta stay: {deps:?}"
+    );
+    let record = entries(&release.join("deps"), &|n| {
+        n.starts_with("a-") && n.ends_with(".d")
+    });
     let text = std::fs::read_to_string(release.join("deps").join(&record[0])).unwrap();
-    assert!(text.contains("a-1.0.0"), "the survivor is the dependency's: {text}");
+    assert!(
+        text.contains("a-1.0.0"),
+        "the survivor is the dependency's: {text}"
+    );
+}
+
+/// Where cargo keeps its intermediates in a directory apart, a sweep takes the package out of that one
+/// too, and leaves the dependency of the same name there.
+#[test]
+fn a_sweep_reaches_the_intermediates_of_a_build_directory_apart() {
+    sweep_apart(None);
+}
+
+/// A build that names its target has a directory of that name over the profile, in both places.
+#[test]
+fn a_sweep_reaches_the_intermediates_apart_of_a_build_that_names_its_target() {
+    let said = std::process::Command::new("rustc")
+        .arg("-vV")
+        .output()
+        .unwrap();
+    let said = String::from_utf8(said.stdout).unwrap();
+    let host = said.lines().find_map(|l| l.strip_prefix("host: ")).unwrap();
+    sweep_apart(Some(host));
+}
+
+fn sweep_apart(triple: Option<&str>) {
+    let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+    let (target, build) = (tmp.path().join("target"), tmp.path().join("build"));
+    let dep = crate_at(&tmp.path().join("a-1.0.0"), "a", "1.0.0", "\"rlib\"", "");
+    cargo_build_apart(&dep, &target, &build, triple);
+    let ours = bin_at(&tmp.path().join("ours"), "a");
+    let arm = crate_at(&tmp.path().join("arm"), "b", "0.0.0", "\"cdylib\"", "");
+    let mut run = builds(tmp.path(), false);
+    run.intermediates = Some(build.clone());
+    run.record(&ours, &cargo_build_apart(&ours, &target, &build, triple));
+    run.record(&arm, &cargo_build_apart(&arm, &target, &build, triple));
+    let release = build.join(triple.unwrap_or("")).join("release");
+    let deps = release.join("deps");
+    let of_a = |n: &str| n.starts_with("a-") || n.starts_with("liba-");
+    let before = entries(&deps, &of_a);
+    assert!(
+        before.len() > 3 && deps.join("libb.so").is_file(),
+        "the control: {before:?}"
+    );
+    drop(run);
+    let after = entries(&deps, &of_a);
+    assert_eq!(
+        after.len(),
+        3,
+        "only the dependency's record, rlib and rmeta stay: {after:?}"
+    );
+    assert!(!deps.join("libb.so").exists(), "the arm's own file");
+    assert_eq!(
+        entries(&release.join(".fingerprint"), &|n| { n.starts_with("a-") }).len(),
+        1
+    );
 }
 
 /// A cdylib has no hash in its name, so a build of another tree, or an earlier
@@ -329,7 +490,10 @@ fn a_sweep_leaves_the_file_a_build_outside_the_run_replaced() {
         write(&f, "another tree's arm");
     }
     drop(run);
-    assert_eq!(std::fs::read_to_string(release.join("liba.so")).unwrap(), "another tree's arm");
+    assert_eq!(
+        std::fs::read_to_string(release.join("liba.so")).unwrap(),
+        "another tree's arm"
+    );
     assert!(release.join("deps").join("liba.so").is_file());
 }
 
@@ -340,8 +504,20 @@ fn a_sweep_removes_every_arm_of_one_library_name_the_run_built() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     let target = tmp.path().join("target");
     let release = target.join("release");
-    let first = crate_at(&tmp.path().join("one").join("a"), "a", "0.0.0", "\"cdylib\"", "");
-    let second = crate_at(&tmp.path().join("two").join("a"), "a", "0.0.0", "\"cdylib\"", "");
+    let first = crate_at(
+        &tmp.path().join("one").join("a"),
+        "a",
+        "0.0.0",
+        "\"cdylib\"",
+        "",
+    );
+    let second = crate_at(
+        &tmp.path().join("two").join("a"),
+        "a",
+        "0.0.0",
+        "\"cdylib\"",
+        "",
+    );
     let mut run = builds(tmp.path(), false);
     run.record(&first, &cargo_build(&first, &target));
     run.record(&second, &cargo_build(&second, &target));

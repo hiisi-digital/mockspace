@@ -148,7 +148,11 @@ pub(crate) fn append_driver_command(launcher: &str) -> String {
 }
 
 /// Register the driver in the clone's config. Idempotent.
-pub(crate) fn register_append_driver(target: &ConfigTarget, launcher: &str, actions: &mut Vec<String>) {
+pub(crate) fn register_append_driver(
+    target: &ConfigTarget,
+    launcher: &str,
+    actions: &mut Vec<String>,
+) {
     register_engine_driver(
         target,
         APPEND_DRIVER,
@@ -240,14 +244,20 @@ mod tests {
     fn taking_an_entry_out_takes_its_attribute_line_out_and_the_rest_stays() {
         let a = format!("/a merge={APPEND_DRIVER}");
         let b = format!("/b merge={APPEND_DRIVER}");
-        let both = with_lines("*.png binary\n*.lock -diff\n", APPEND_NOTE, &[a.clone(), b.clone()]);
-        let one = with_lines(&both, APPEND_NOTE, &[a.clone()]);
+        let both = with_lines("*.png binary\n*.lock -diff\n", APPEND_NOTE, &[
+            a.clone(),
+            b.clone(),
+        ]);
+        let one = with_lines(&both, APPEND_NOTE, std::slice::from_ref(&a));
         assert!(!one.contains("/b "), "{one}");
         assert!(one.contains(&a), "{one}");
         assert_eq!(one.matches(APPEND_NOTE).count(), 1, "{one}");
         assert!(one.starts_with("*.png binary\n*.lock -diff\n\n"), "{one}");
         let none = with_lines(&one, APPEND_NOTE, &[]);
-        assert_eq!(none, "*.png binary\n*.lock -diff\n", "no entry leaves no block");
+        assert_eq!(
+            none, "*.png binary\n*.lock -diff\n",
+            "no entry leaves no block"
+        );
         assert_eq!(with_lines(&none, APPEND_NOTE, &[]), none);
     }
 
@@ -263,7 +273,7 @@ mod tests {
             format!("*.png binary\n\n{APPEND_NOTE}\n{theirs}\n{mine}\n")
         );
         // not declared: it is removed, and the unrelated line stays
-        let without = with_lines(&existing, APPEND_NOTE, &[mine.clone()]);
+        let without = with_lines(&existing, APPEND_NOTE, std::slice::from_ref(&mine));
         assert_eq!(without, format!("*.png binary\n\n{APPEND_NOTE}\n{mine}\n"));
         assert!(!without.contains("/hand"), "{without}");
     }

@@ -140,7 +140,11 @@ pub(crate) fn report(
     findings: impl IntoIterator<Item = RegistryFinding>,
     changed: &Changed,
 ) -> (usize, usize) {
-    report_into(findings, changed, crate::gate_report::findings_file().as_deref())
+    report_into(
+        findings,
+        changed,
+        crate::gate_report::findings_file().as_deref(),
+    )
 }
 
 /// [`report`], recording into `sink`, the findings file a hook named, where there is one.
@@ -173,18 +177,20 @@ pub(crate) fn gate_findings(
 ) -> Vec<crate::gate_report::Finding> {
     findings
         .iter()
-        .map(|f| crate::gate_report::Finding {
-            severity: match verdict(f, changed) {
-                Verdict::Error => "error",
-                Verdict::Warning => "warn",
+        .map(|f| {
+            crate::gate_report::Finding {
+                severity: match verdict(f, changed) {
+                    Verdict::Error => "error",
+                    Verdict::Warning => "warn",
+                }
+                .to_string(),
+                kind:     f.kind.to_string(),
+                location: match &f.source {
+                    Some(file) => format!("{}:{}", file.display(), f.line.unwrap_or(0)),
+                    None => "-:0".to_string(),
+                },
+                message:  f.message.clone(),
             }
-            .to_string(),
-            kind:     f.kind.to_string(),
-            location: match &f.source {
-                Some(file) => format!("{}:{}", file.display(), f.line.unwrap_or(0)),
-                None => "-:0".to_string(),
-            },
-            message:  f.message.clone(),
         })
         .collect()
 }
@@ -210,7 +216,7 @@ pub(crate) fn printed(f: &RegistryFinding, level: Verdict) -> String {
 /// A reference to a row gates the run that changes `template`, the document's template, as a row
 /// citing a missing row does; a computed document has no template, and its findings gate every
 /// run. A row reference is one into a declared namespace under the standard, with its root read in
-/// the host's naming (`ikiuni-renderer::a_row`), or one the reference migration reads as a row
+/// the host's naming (`ember-renderer::a_row`), or one the reference migration reads as a row
 /// reference in the spelling before the standard and rewrites, which keeps the scope it had then,
 /// which the design holds as provisional. Everything else, a crate, an undeclared namespace, a text
 /// neither reading takes and the migration does not rewrite into a row reference, is a defect of
