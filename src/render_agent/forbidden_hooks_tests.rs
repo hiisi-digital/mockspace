@@ -125,6 +125,12 @@ fn generated_hook(repo: &Path) -> String {
         .name
 }
 
+/// The text of the hook as it is written for `repo`.
+pub(super) fn hook_text(repo: &Path) -> String {
+    let name = generated_hook(repo);
+    fs::read_to_string(repo.join(".claude/hooks").join(name)).unwrap()
+}
+
 #[test]
 fn one_hook_is_written_however_many_scopes_the_rules_name() {
     // The lint holds the scopes, so a hook per scope ran the whole lint once for

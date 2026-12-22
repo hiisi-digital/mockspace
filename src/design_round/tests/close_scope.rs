@@ -54,6 +54,12 @@ fn sorted(names: &[&str]) -> Vec<String> {
     v
 }
 
+/// What a close says of the files `left`, in a repository where no round is closed.
+fn notice_of(left: &[String]) -> Option<String> {
+    let dir = mock(&[]);
+    leaving(&Config::from_dir(dir.path()), &dir.path().join("design_rounds"), "202610230520", left)
+}
+
 /// A closable round: both changelists locked and saying something.
 fn closable<'a>(extra: &[(&'a str, &'a str)]) -> tempfile::TempDir {
     let mut files: Vec<(&str, &str)> =
@@ -185,7 +191,7 @@ fn close_takes_a_file_a_changelist_names_though_it_carries_no_round_id() {
     let files = files_of_round(&names, |n| {
         Some(if n == DOC_LOCK { text.to_string() } else { String::new() })
     });
-    let notice = left_notice(&files.left).expect("the parked topic was left");
+    let notice = notice_of(&files.left).expect("the parked topic was left");
     assert!(
         !notice.contains(named),
         "the notice lists a file the round took:\n{notice}"
@@ -391,7 +397,7 @@ fn the_files_close_reports_it_left_are_exactly_the_flat_ones_it_did_not_take_in_
 
 #[test]
 fn the_notice_names_every_file_left_one_to_a_line_and_says_nothing_when_none_is() {
-    let notice = left_notice(&owned(&[PARKED_OLDER, PARKED_LATER])).expect("two files were left");
+    let notice = notice_of(&owned(&[PARKED_OLDER, PARKED_LATER])).expect("two files were left");
     let lines: Vec<&str> = notice.lines().collect();
     assert!(
         lines.contains(&format!("  {PARKED_OLDER}").as_str()),
@@ -407,7 +413,7 @@ fn the_notice_names_every_file_left_one_to_a_line_and_says_nothing_when_none_is(
         "the files are not listed in the order given:\n{notice}"
     );
     assert_eq!(
-        left_notice(&[]),
+        notice_of(&[]),
         None,
         "a close that left nothing has nothing to list"
     );

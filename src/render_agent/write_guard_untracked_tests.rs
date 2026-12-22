@@ -110,7 +110,8 @@ fn shell_syntax_keeps_the_phase_rule_though_every_word_is_an_untracked_file() {
         ';', '&', '|', '<', '>', '$', '`', '*', '?', '[', ']', '(', ')', '{', '}', '"', '\'', '\\',
         '~',
     ] {
-        let name = format!("a{c}b.rs");
+        // A separator ends the path at `a.rs`, which is then what the shell removes.
+        let name = format!("a.rs{c}b.rs");
         untracked_named(&d, &name);
         let cmd = format!("rm {dir}/{name}");
         assert!(

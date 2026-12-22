@@ -502,7 +502,7 @@ Topics, then a doc changelist, then a source changelist, then execution. No mock
 2. DOC: commit `{id}_changelist.doc.md` (per crate, per file, section-level), then edit `*.md.tmpl` per it. Source stays blocked.
 3. `cargo mock lock` (DOC to DRAFT) freezes the docs. Write and commit `{id}_changelist.src.md` (opens IMPL). Where a src changelist is kept beside the doc changelist, `lock` goes DOC to IMPL.
 4. IMPL: edit `src/*.rs` per it, `cargo check`, `cargo mock`.
-5. `cargo mock lock` (IMPL to CLOSED), then `cargo mock close`. Close takes the changelists, files sharing their id or named by one, and each `--take <file>`; other flat files stay and are listed.
+5. `cargo mock lock` (IMPL to CLOSED), then `cargo mock close`. Close takes the changelists and files sharing their id or named by one. It lists each flat file it leaves: a topic of this round is filed with the command printed beside it, `cargo mock close --take <file>`, before the branch lands.
 
 ## Rules
 

@@ -141,20 +141,120 @@ fn names_file(text: &str, name: &str) -> bool {
     })
 }
 
-/// What a close prints about the flat files it left, one to a line, or `None` when it left
-/// none.
-pub(crate) fn left_notice(left: &[String]) -> Option<String> {
+/// The round a `--take` with no round open files under: of the closed rounds of `dr`, the ones with
+/// a `.meta` and not abandoned, the one with the greatest id.
+pub(crate) fn round_taking(dr: &Path) -> Option<String> {
+    fs::read_dir(dr)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .filter(|n| lint_rules::round_id::is_round_dir(n) && dr.join(n).join(".meta").is_file())
+        .max()
+}
+
+/// When a closed round closed, as far as its `.meta` tells.
+///
+/// The minute `close` wrote as `close_at`; for a round closed before it wrote one, the minute of the
+/// closing commit from the sha `.meta` recorded; the day alone only where that commit cannot be
+/// read. It is the local clock of the machine that closed the round, compared with the one that
+/// stamped a topic, so it is a boundary on one machine and a good guess across two.
+pub(crate) struct ClosedAt {
+    stamp:         String,
+    to_the_minute: bool,
+}
+
+impl ClosedAt {
+    pub(crate) fn read(cfg: &Config, dr: &Path, round: &str) -> Self {
+        let meta = fs::read_to_string(dr.join(round).join(".meta")).unwrap_or_default();
+        let field = |key: &str| {
+            meta.lines()
+                .find_map(|l| l.strip_prefix(key))
+                .map(str::trim)
+        };
+        let minute = field("close_at:")
+            .and_then(valid_minute)
+            .map(str::to_string)
+            .or_else(|| field("closed:").and_then(|sha| git_commit_stamp(cfg, sha)));
+        let to_the_minute = minute.is_some();
+        let day = || {
+            field("close_date:")
+                .map(|d| d.chars().filter(char::is_ascii_digit).collect())
+                .unwrap_or_default()
+        };
+        Self {
+            stamp: minute.unwrap_or_else(day),
+            to_the_minute,
+        }
+    }
+}
+
+/// Why a `--take` with no round open refuses to file `name` under `round`, or `None` where it files
+/// it. A topic stamped after the round closed is the next round's, not this one's, and while a new
+/// round is open in TOPIC that is the only thing keeping its topics out of the old one.
+pub(crate) fn take_refusal(name: &str, round: &str, closed: &ClosedAt) -> Option<String> {
+    let Some((id, _)) = lint_rules::round_id::split_prefix(name) else {
+        return Some(
+            "no round id leads the name, so there is no telling whose it is; only a stamped flat file is taken"
+                .to_string(),
+        );
+    };
+    let width = closed.stamp.len().min(12);
+    if closed.stamp.is_empty() || id[.. id.len().min(width)] <= closed.stamp[..] {
+        return None;
+    }
+    let when = if closed.to_the_minute { "the minute" } else { "the day" };
+    Some(format!(
+        "stamped after {when} {round} closed ({}), so it is the next round's and stays flat",
+        closed.stamp
+    ))
+}
+
+/// What the archive of `round` prints of the flat files it left, or `None` when it left none: under
+/// each its name, and the command that files it under the round or why none does. Read once the
+/// round's `.meta` is written, since a `--take` reads it too.
+pub(crate) fn leaving(cfg: &Config, dr: &Path, round: &str, left: &[String]) -> Option<String> {
     if left.is_empty() {
         return None;
     }
+    let taking = round_taking(dr);
+    let closed = ClosedAt::read(cfg, dr, round);
     let mut out = String::from("left flat (no id of its changelists, named by none of them):");
     for name in left {
-        out.push_str(&format!("\n  {name}"));
+        let carried = match &taking {
+            Some(r) if r == round => {
+                match take_refusal(name, round, &closed) {
+                    None => {
+                        format!(
+                            "if it is this round's: cargo mock close --take {}",
+                            crate::shell_word::sh_word(name)
+                        )
+                    },
+                    Some(why) => why,
+                }
+            },
+            Some(other) => {
+                format!(
+                    "`--take` files under {other}, the closed round with the greatest id, and not under this one"
+                )
+            },
+            None => "no round is closed for `--take` to file it under".to_string(),
+        };
+        out.push_str(&format!("\n  {name}\n    {carried}"));
     }
     out.push_str(
-        "\n  a file of this round's among them lands flat unless it is named: `cargo mock close --take <file>` \
-         archives it with the round, on a close, or after one with `cargo mock close --take <file>`",
+        "\n  a topic of this round is filed before the branch lands; one of a later round, or with no command \
+         beside it, stays flat for the next round's changelist to name",
     );
+    // Where no file carries a round id, `archive` has nothing to name its round by and refuses.
+    if left
+        .iter()
+        .any(|name| lint_rules::round_id::split_prefix(name).is_some())
+    {
+        out.push_str(
+            "; `cargo mock archive` takes every flat file, for topics nothing will answer",
+        );
+    }
     Some(out)
 }
 
@@ -253,9 +353,6 @@ pub(crate) fn perform_archive(
     }
 
     eprintln!("moved {moved} files to {archive_dir_name}/");
-    if let Some(notice) = left_notice(&left) {
-        eprintln!("{notice}");
-    }
 
     let head_sha = git_head_sha(cfg);
     let today = chrono_date();
@@ -297,6 +394,11 @@ pub(crate) fn perform_archive(
         eprintln!("    git tag {tag_name}");
     }
 
+    // Last, since it is what is left to do.
+    if let Some(notice) = leaving(cfg, dr, archive_dir_name, &left) {
+        eprintln!("{notice}");
+    }
+
     ExitCode::SUCCESS
 }
 
@@ -332,11 +434,8 @@ pub(crate) fn determine_round_name(cls: &[ParsedChangelist]) -> String {
         .iter()
         .filter(|cl| !cl.name().status().is_deprecated())
         .collect();
-    let candidates: Vec<&ParsedChangelist> = if relevant.is_empty() {
-        cls.iter().collect()
-    } else {
-        relevant
-    };
+    let candidates: Vec<&ParsedChangelist> =
+        if relevant.is_empty() { cls.iter().collect() } else { relevant };
 
     // The earliest file name has the earliest id; its name holds the id the round is called by.
     candidates

@@ -244,6 +244,9 @@ mod tests {
 mod seal;
 
 #[cfg(test)]
+mod close_leaves;
+
+#[cfg(test)]
 mod close_scope;
 
 #[cfg(test)]

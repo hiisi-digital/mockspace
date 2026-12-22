@@ -51,6 +51,7 @@ const RENAMED_BUILTIN_RULES: &[(&str, &str)] = &[
 mod helpers;
 pub(crate) use helpers::*;
 mod builtins;
+mod command_tree;
 mod guard_phase;
 mod message_guard;
 pub(crate) use message_guard::*;
@@ -68,6 +69,10 @@ mod vars;
 pub(crate) use vars::*;
 mod bookend;
 pub(crate) use bookend::*;
+#[cfg(test)]
+mod command_tree_tests;
+#[cfg(test)]
+mod command_tree_text_tests;
 #[cfg(test)]
 mod forbidden_hooks_tests;
 #[cfg(test)]
