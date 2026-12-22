@@ -327,7 +327,7 @@ FILE_PATH=$(_extract file_path)
 COMMAND=$(_extract command)
 _scope_or_allow
 {command_tree}
-# --- Determine the paths written ---
+# --- Determine the paths to judge ---
 TARGETS=""
 if [[ -n "$FILE_PATH" ]]; then
     TARGETS="$FILE_PATH"
@@ -346,17 +346,34 @@ elif [[ -n "$COMMAND" ]]; then
     fi
     TARGETS=$(_command_paths "$MOCK_ROOT")
 fi
-# One path's verdict, in the words of `allow` and `deny`. Both end the shell they run in, so a command's paths are each judged in a shell of its own.
+# --- Detect phase ---
+# The tree that holds a path, with its phase, read again only where the tree is another. A path in no tree at all is judged by the repository this hook was generated for, then by the cwd's.
+# Every git query runs with `-C "$REPO_ROOT"`, so phase detection is cwd-independent.
+# The queries and the table below are written from the phase table and the name grammar of the lint crate.
+REPO_ROOT=""
+PHASE=""
+__TREE_DIR=""
+_read_tree_of() {{
+    local dir tree
+    dir=$(dirname "$1")
+    [[ "$dir" != "$__TREE_DIR" ]] || return 0
+    __TREE_DIR="$dir"
+    tree=$(_tree_holding "$1")
+    [[ -n "$tree" ]] || tree=$(git -C "$__HOOK_REPO_ROOT" rev-parse --show-toplevel 2>/dev/null || echo "")
+    [[ -n "$tree" ]] || tree=$(git rev-parse --show-toplevel 2>/dev/null || echo "")
+    [[ "$tree" != "$REPO_ROOT" ]] || return 0
+    REPO_ROOT="$tree"
+    [[ -n "$REPO_ROOT" ]] || return 0
+{phase_detection}DIRTY_DOCS=$(git -C "$REPO_ROOT" diff --name-only 2>/dev/null \
+    | grep -E "^${{MOCK_ROOT}}/{src_grep}/.*\.(md\.tmpl|md)$" | head -1) || true
+}}
+# One path's verdict in the tree read, in the words of `allow` and `deny`. Both end the shell they run in, so each path is judged in a shell of its own.
 _judge() {{
 TARGET="$1"
 # Not targeting the mock subdir? Allow (scope-to-repo already passed).
 if [[ -z "$TARGET" ]] || ! echo "$TARGET" | grep -q "$MOCK_ROOT"; then
     allow
 fi
-case "$TARGET" in
-    "?$__TAB"*)
-        deny "BLOCKED: '${{TARGET#"?$__TAB"}}' cannot be placed in a tree, so its phase cannot be read.\\n\\nThe directory it is written from is worked out by the shell as the command runs. Give the absolute path, or write the directory out in the \`cd\`, and run it again." ;;
-esac
 REL_PATH=$(echo "$TARGET" | sed "s|.*${{MOCK_ROOT}}/||")
 # --- Always allowed: agent templates ---
 if echo "$REL_PATH" | grep -qE '^agent/'; then
@@ -365,14 +382,6 @@ fi
 # --- Always allowed: root-level mockspace templates ---
 if echo "$REL_PATH" | grep -qE '^[^/]+\.md\.tmpl$'; then
     allow
-fi
-# The phase is read from the tree that holds the path written. Only a path in no tree at all is judged by the repository this hook was generated for, then by the cwd's.
-REPO_ROOT=$(_tree_holding "$TARGET")
-if [[ -z "$REPO_ROOT" ]]; then
-    REPO_ROOT=$(git -C "$__HOOK_REPO_ROOT" rev-parse --show-toplevel 2>/dev/null || echo "")
-fi
-if [[ -z "$REPO_ROOT" ]]; then
-    REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || echo "")
 fi
 if [[ -z "$REPO_ROOT" ]]; then
     allow
@@ -421,11 +430,6 @@ if [[ -z "$FILE_PATH" ]] && [[ "$(printf '%s' "$COMMAND" | tr -d "$__RM_META")" 
         fi
     fi
 fi
-# --- Detect phase ---
-# Every git query runs with `-C "$REPO_ROOT"`, so phase detection is cwd-independent.
-# The queries and the table below are written from the phase table and the name grammar of the lint crate.
-{phase_detection}DIRTY_DOCS=$(git -C "$REPO_ROOT" diff --name-only 2>/dev/null \
-    | grep -E "^${{MOCK_ROOT}}/{src_grep}/.*\.(md\.tmpl|md)$" | head -1) || true
 # Whether this edit to a committed file only adds to it. A Write has to begin
 # with the whole committed text; an Edit, and every edit of a MultiEdit, has to
 # keep its old string at the start of its new one, which inserts after it and
@@ -571,12 +575,48 @@ if echo "$REL_PATH" | grep -qE '^Cargo\.toml$'; then
 fi
 allow
 }}
+# Leaves the refusal of a path in `__REFUSAL`, empty where it passes.
+_verdict_on() {{
+    _read_tree_of "$1"
+    __REFUSAL=$(_judge "$1")
+    case "$__REFUSAL" in
+        *'"permissionDecision":"deny"'*) return 1 ;;
+    esac
+    __REFUSAL=""
+}}
+# The working trees a path may be in where only the shell can tell: the repository's own, and the one the call starts in.
+_every_tree() {{
+    {{
+        git -C "$__HOOK_REPO_ROOT" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p'
+        git -C "$__CALL_DIR" rev-parse --show-toplevel 2>/dev/null
+    }} | awk '!seen[$0]++' | while IFS= read -r __tree; do
+        [[ -d "$__tree/$MOCK_ROOT" ]] && printf '%s\n' "$__tree"
+    done
+}}
 # The first refusal is the answer.
 while IFS= read -r __target; do
-    __said=$(_judge "$__target")
-    case "$__said" in
-        *'"permissionDecision":"deny"'*) printf '%s\n' "$__said"; exit 0 ;;
+    case "$__target" in
+        "?"*) ;;
+        *)
+            _verdict_on "$__target" || {{ printf '%s\n' "$__REFUSAL"; exit 0; }}
+            continue ;;
     esac
+    __under=${{__target##*"$MOCK_ROOT/"}}
+    __refused=""
+    __passed=""
+    while IFS= read -r __tree; do
+        if _verdict_on "${{__tree:-$__HOOK_REPO_ROOT}}/$MOCK_ROOT/$__under"; then
+            __passed=yes
+        else
+            __refused="$__REFUSAL"
+        fi
+    done <<< "$(_every_tree)"
+    [[ -n "$__refused" ]] || continue
+    if [[ -n "$__passed" ]]; then
+        deny "BLOCKED: '$MOCK_ROOT/$__under' may be written in one working tree of this repository and not in another, and only the shell can tell which one this command means.\\n\\nGive the absolute path, or write the directory out in the \`cd\`, and run it again."
+    fi
+    printf '%s\n' "$__refused"
+    exit 0
 done <<< "$TARGETS"
 allow
 "##
