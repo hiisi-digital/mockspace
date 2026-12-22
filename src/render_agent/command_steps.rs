@@ -162,7 +162,7 @@ _command_steps() {
             else if (blocks && word == "else") { branch_done(b_else[blocks]); b_else[blocks] = "" }
         }
         # A command with a variable of several values is one command for each of them.
-        function command_done(    n, j, most, widest, name, read, was_words, was_spelt, was_count) {
+        function command_done(    n, j, most, ways, name, read, was_words, was_spelt, was_count) {
             word_done()
             if (!count) return
             most = 1; read = 0
@@ -171,9 +171,12 @@ _command_steps() {
                 if (words[j] ~ MANY) for (name in vars) if (!(name in pick) && (index(words[j], MARK name MARK) || index(words[j], SPLIT name SPLIT))) { pick[name] = gsub(OR, OR, vars[name]) + 1; most *= pick[name]; read = 1 }
             }
             was_count = count
-            # Every way to choose one value of each, up to a limit. Past it come the ways that take the same arm of each variable, as the arms of one `case` set them, and one where only the shell has them.
-            widest = 1; for (name in pick) if (pick[name] > widest) widest = pick[name]
-            for (n = 0; n < most && n <= WAYS + widest; n++) {
+            # Every way to choose one value of each, up to a limit. Past it come the ways that take the nth value of every variable with as many of them, as the arms of one `case` set them, with each value of those that have another number; then the one where each has what was set last, and the one where only the shell has them.
+            crossed = 1; split("", every)
+            for (name in pick) if (!(pick[name] in every)) { every[pick[name]] = crossed; crossed *= pick[name] }
+            if (crossed > WAYS) crossed = WAYS
+            ways = (most > WAYS) ? WAYS + crossed + 2 : most
+            for (n = 0; n < ways; n++) {
                 if (read) {
                     count = 0
                     for (j = 1; j <= was_count; j++) put_words(was_words[j], was_spelt[j], n)
@@ -183,12 +186,14 @@ _command_steps() {
             count = 0; split("", pick)
         }
         # The word with one value of each variable in it, by the nth of the ways to choose them. One out of quotes is split as the shell splits it.
-        function put_words(word, spelling, n,    parts, name, i, value, values, splits, total) {
+        function put_words(word, spelling, n,    parts, held, name, i, value, values, splits, total) {
             splits = index(word, SPLIT); i = n
             for (name in pick) {
                 split(vars[name], values, OR)
-                if (n < WAYS) { value = values[i % pick[name] + 1]; i = int(i / pick[name]) }
-                else value = (n < WAYS + widest) ? values[(n - WAYS < pick[name]) ? n - WAYS + 1 : pick[name]] : RAW
+                held = pick[name]
+                if (n < WAYS) { value = values[i % held + 1]; i = int(i / held) }
+                else if (n < WAYS + crossed) value = values[int((n - WAYS) / every[held]) % held + 1]
+                else value = (n > WAYS + crossed) ? RAW : (values[held] == RAW && held > 1) ? values[held - 1] : values[held]
                 if (value == RAW) value = "$" name
                 word = swapped(swapped(word, MARK name MARK, value), SPLIT name SPLIT, value)
             }

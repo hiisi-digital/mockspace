@@ -118,10 +118,10 @@ if [ -n "$COMMAND" ]; then
         # `-C` is also taken by grep, make and tar; the unqualified-git test above keeps that harmless.
         _abs=$(cd "$_p" 2>/dev/null && pwd -P) || _abs=""
         [ -n "$_abs" ] || _abs="$_p"
-        # One that is not there yet may be a worktree the command puts there, and so may an empty one where it says so. One it makes a repository of its own is not.
+        # One that is not there yet may be a worktree the command puts there, and so may an empty one where a step adds one. One a step makes a repository of its own is not.
         if [ ! -d "$_p" ]; then
-            printf '%s' "$COMMAND" | grep -qE '(^|[^[:alnum:]_-])(init|clone)([^[:alnum:]_-]|$)' || {{ _bare_git_message=1; continue; }}
-        elif printf '%s' "$COMMAND" | grep -q 'worktree' && ! git -C "$_p" rev-parse --git-dir >/dev/null 2>&1; then
+            printf '%s\n' "$_STEPS" | grep -qx 'I' || {{ _bare_git_message=1; continue; }}
+        elif printf '%s\n' "$_STEPS" | grep -qx 'T' && ! git -C "$_p" rev-parse --git-dir >/dev/null 2>&1; then
             _bare_git_message=1; continue
         fi
         if _is_this_repo "$_abs" || _is_this_repo "$_p"; then
@@ -622,11 +622,25 @@ _every_tree() {{
         [[ -d "$__tree/$MOCK_ROOT" ]] && printf '%s\n' "$__tree"
     done
 }}
+# Taking a file off the index leaves the file. What the ignore rules of the tree leave out is none of the branch's, as a file is that a data ref holds, so a branch that tracks it all the same loses nothing where it stops.
+_is_none_of_the_branchs() {{
+    local tree tracked ignored
+    tree=$(_tree_holding "$1/.")
+    [[ -n "$tree" ]] || return 1
+    tracked=$(git -C "$tree" --literal-pathspecs ls-files -z -- "$1" 2>/dev/null | tr -cd "\0" | wc -c)
+    ignored=$(git -C "$tree" --literal-pathspecs ls-files -z -- "$1" 2>/dev/null \
+        | git -C "$tree" check-ignore --no-index --stdin -z 2>/dev/null | tr -cd "\0" | wc -c)
+    [[ "$tracked" -gt 0 && "$tracked" -eq "$ignored" ]]
+}}
 # The first refusal is the answer.
 __TREES=""
 while IFS= read -r __target; do
     # A pattern the command writes to is marked, since one it only reads is no write.
     __PATTERN=""
+    case "$__target" in "="*)
+        __target=${{__target#=}}
+        if _is_none_of_the_branchs "$__target"; then continue; fi ;;
+    esac
     case "$__target" in "!"*) __PATTERN=yes; __target=${{__target#!}} ;; esac
     case "$__target" in
         "?"*) ;;

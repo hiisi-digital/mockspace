@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: MPL-2.0     https://mozilla.org/MPL/2.0        contact@hiisi.digital
 //--------------------------------------------------------------------------------------------------
 
+use std::collections::BTreeMap;
+
 use super::*;
 
 /// Either surgically commit the exact files we touched, or print a suggestion.
@@ -12,6 +14,9 @@ use super::*;
 /// elsewhere stays staged and no other modification is carried. No stash
 /// needed. The real index is then brought to the new `HEAD` for those paths
 /// alone, so `git status` is clean afterwards.
+///
+/// A file a data ref holds is none of the branch's, so it is left out of the commit, and the command
+/// that saves it in the ref is named.
 pub(crate) fn commit_or_suggest(cfg: &Config, opts: &SubcmdOpts, files: &[PathBuf], message: &str) {
     if !opts.auto_commit {
         let dr_rel = pathdiff(&cfg.repo_root, &cfg.mock_dir.join("design_rounds"));
@@ -22,7 +27,26 @@ pub(crate) fn commit_or_suggest(cfg: &Config, opts: &SubcmdOpts, files: &[PathBu
     }
 
     let root = &cfg.repo_root;
-    let rels: Vec<String> = files.iter().map(|f| pathdiff(root, f)).collect();
+    let (rels, saves) = match by_holder(cfg, files) {
+        Ok(split) => split,
+        Err(e) => {
+            eprintln!("error: {e}");
+            suggest_fallback(cfg, message);
+            return;
+        },
+    };
+    let to_save = || {
+        for (ns, count) in &saves {
+            eprintln!(
+                "  the data ref `{ns}` holds {count} of the files, which are on disk and in no commit yet\n  \
+                 to save them:\n    cargo mock data-refs commit {ns}"
+            );
+        }
+    };
+    if rels.is_empty() {
+        to_save();
+        return;
+    }
 
     // A surgical commit of exactly our files, built through a temporary index
     // so the real one is never read while it is made. See `crate::plumbing`.
@@ -46,6 +70,28 @@ pub(crate) fn commit_or_suggest(cfg: &Config, opts: &SubcmdOpts, files: &[PathBu
         eprintln!("warning: the commit landed but the index was not brought to it: {e}");
         eprintln!("  run: git reset -q");
     }
+    to_save();
+}
+
+/// The paths of `files` the branch holds, from the repository root, and how many of the rest each
+/// data ref holds.
+fn by_holder(cfg: &Config, files: &[PathBuf]) -> Result<(Vec<String>, BTreeMap<String, usize>), String> {
+    let mut refs = Vec::new();
+    for decl in &cfg.data_refs {
+        refs.push((
+            decl.namespace(),
+            decl.holder(&cfg.repo_root, &cfg.mock_dir)?,
+        ));
+    }
+    let mut saves = BTreeMap::new();
+    let mut branch = Vec::new();
+    for rel in files.iter().map(|f| pathdiff(&cfg.repo_root, f)) {
+        match refs.iter().find(|(_, holds)| holds(&rel)) {
+            Some((ns, _)) => *saves.entry((*ns).to_string()).or_default() += 1,
+            None => branch.push(rel),
+        }
+    }
+    Ok((branch, saves))
 }
 
 /// Print fallback manual commit instructions.

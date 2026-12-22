@@ -10,7 +10,7 @@
 //! option, so the message check asks them beside its patterns.
 
 /// The fragment. It needs [`super::command_steps::COMMAND_STEPS`] and `$COMMAND`.
-pub(super) const COMMAND_MESSAGE: &str = r##"# The steps of the command that author a message, a line `V<tab><dirs><tab><1 where git names the directory itself>` for each `git` that does, and a line `F<tab><dirs><tab><file>` for each file a step takes its message from.
+pub(super) const COMMAND_MESSAGE: &str = r##"# The steps of the command that author a message, a line `V<tab><dirs><tab><1 where git names the directory itself>` for each `git` that does, and a line `F<tab><dirs><tab><file>` for each file a step takes its message from. A step that makes a repository of its own is a line `I`, and one that adds a worktree a line `T`.
 _message_steps() {
     [ -n "$COMMAND" ] || return 0
     _command_steps "$COMMAND" | awk -F '\t' '
@@ -34,6 +34,8 @@ _message_steps() {
             if (v == "git") {
                 for (at = 2; at <= count && words[at] ~ /^-/; at++) if (words[at] ~ /^(-C|-c|--git-dir|--work-tree|--namespace|--config-env|--super-prefix|--attr-source)$/) at++
                 verb = words[at++]
+                if (verb ~ /^(init|clone)$/) print "I"
+                if (verb == "worktree" && words[at] == "add") print "T"
                 # Merge control authors no message.
                 if (verb ~ /^(commit|commit-tree|tag|notes|merge|revert|cherry-pick|am)$/ \
                     && !(verb ~ /^(merge|revert|cherry-pick|am)$/ && words[at] ~ /^--(abort|quit)$/) \
@@ -46,7 +48,10 @@ _message_steps() {
                 else if (verb == "commit-tree") takes = "pmS"
                 else { count = 0; fed_by = ""; return }
             }
-            else if (v ~ /^(gh|glab)$/) { at = 2; takes = "aBbHlmpRrTt" }
+            else if (v ~ /^(gh|glab)$/) {
+                for (j = 2; j < count; j++) if (words[j] == "repo" && words[j + 1] == "clone") print "I"
+                at = 2; takes = "aBbHlmpRrTt"
+            }
             else { count = 0; fed_by = ""; return }
             for (j = at; j <= count && words[j] != "--"; j++) {
                 how = reads_file(words[j], takes)

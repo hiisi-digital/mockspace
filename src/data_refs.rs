@@ -323,36 +323,36 @@ impl DataRefDecl {
                 String::from_utf8_lossy(&out.stderr).trim()
             ));
         }
-        let held = match self.include.as_deref() {
-            None => None,
-            Some(patterns) => {
-                Some(mockspace_store::Held::new(patterns).map_err(|e| e.to_string())?)
-            },
-        };
-        let lead = match dir.strip_prefix(repo_root) {
-            Ok(rel) => {
-                rel.components()
-                    .map(|c| c.as_os_str().to_string_lossy())
-                    .collect::<Vec<_>>()
-                    .join("/")
-            },
-            Err(_) => return Err(format!("{} is not under the repository", dir.display())),
-        };
+        let holds = self.holder(repo_root, mock_dir)?;
         Ok(String::from_utf8_lossy(&out.stdout)
             .split('\0')
-            .filter(|p| !p.is_empty())
-            .filter(|p| {
-                let inside = p
-                    .strip_prefix(lead.as_str())
-                    .map(|r| r.trim_start_matches('/'));
-                match (&held, inside) {
-                    (None, _) => true,
-                    (Some(h), Some(rel)) => h.holds(rel),
-                    (Some(_), None) => false,
-                }
-            })
+            .filter(|p| !p.is_empty() && holds(p))
             .map(str::to_owned)
             .collect())
+    }
+
+    /// Whether a path from the repository root is one this ref holds, or would once it is there.
+    pub(crate) fn holder(
+        &self,
+        repo_root: &Path,
+        mock_dir: &Path,
+    ) -> Result<impl Fn(&str) -> bool, String> {
+        let dir = self.instance_dir(mock_dir);
+        let held = self
+            .include
+            .as_deref()
+            .map(|patterns| mockspace_store::Held::new(patterns).map_err(|e| e.to_string()))
+            .transpose()?;
+        let lead: String = dir
+            .strip_prefix(repo_root)
+            .map_err(|_| format!("{} is not under the repository", dir.display()))?
+            .components()
+            .map(|c| format!("{}/", c.as_os_str().to_string_lossy()))
+            .collect();
+        Ok(move |path: &str| {
+            path.strip_prefix(lead.as_str())
+                .is_some_and(|inside| held.as_ref().is_none_or(|h| h.holds(inside)))
+        })
     }
 }
 

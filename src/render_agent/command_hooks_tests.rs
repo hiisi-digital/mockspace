@@ -401,6 +401,9 @@ fn a_commit_that_may_be_made_here_is_checked_though_a_variable_may_name_another_
         ),
         format!("W={o}-new; git worktree add $W side2 && git -C $W commit -m x"),
         format!("git worktree add {o}-new side2 && git -C \"{o}-new\" commit -m x"),
+        // whatever else the command says
+        format!("git worktree add {o}-new side2 && git -C \"{o}-new\" commit -m 'fix: init the reader'"),
+        format!("git worktree add {o}-new side2 && git -C {o}-new commit -m 'fix: clone the list'"),
     ] {
         assert!(!message_seen(&repo, &command).0.is_empty(), "{command}");
     }

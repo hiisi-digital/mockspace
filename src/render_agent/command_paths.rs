@@ -7,7 +7,8 @@
 //!
 //! `_command_paths <mock dir>` prints the paths under the mock directory to judge in `$COMMAND`,
 //! each absolute, or `?` and the path as far as it is known. A path is printed once for each
-//! directory its step may run in, and one that is a pattern over the rounds is marked with a `!`.
+//! directory its step may run in. One that is a pattern over the rounds is marked with a `!`, and one
+//! that is only taken off the index of git, which leaves the file, with a `=` before that.
 //!
 //! Every path the command is read to write is one. Beside them stands an older and wider test: where
 //! one of the words `_names_a_writer` looks for is in the text, the first path the command names is
@@ -33,9 +34,19 @@ _command_paths() {
         function first_of(from) { sub(OR ".*", "", from); return from }
         # Whether a word is a path under it from any of the directories of its step.
         function may_be_under(word,    n, i, dirs) { n = split(dir, dirs, OR); for (i = 1; i <= n; i++) if (under_mock(whole(word, dirs[i]))) return 1; return 0 }
+        # The path with nothing in it that names the place it stands in already: a doubled slash, a `.`, or a directory and the `..` after it. One name of several directories is left with its `..`.
+        function straight(path,    before) {
+            gsub(/\/+/, "/", path)
+            while (sub(/\/[.]\//, "/", path)) { }
+            while (match(path, /\/[^\/$`*?\[{]+\/[.][.](\/|$)/) && substr(path, RSTART, 4) != "/../") {
+                before = substr(path, 1, RSTART - 1)
+                path = before "/" substr(path, RSTART + RLENGTH)
+            }
+            return path
+        }
         # A path is unknown where its front, down to the mock directory, is.
         function whole(word, from,    path) {
-            path = (word ~ /^\//) ? word : (word ~ /^~\//) ? ENVIRON["HOME"] substr(word, 2) : from "/" word
+            path = straight((word ~ /^\//) ? word : (word ~ /^~\//) ? ENVIRON["HOME"] substr(word, 2) : from "/" word)
             if (path !~ /^[?]/ && substr("/" path, 1, under_mock(path)) ~ /[$`]/) path = "?" path
             return path
         }
@@ -46,7 +57,8 @@ _command_paths() {
                 if (!under_mock(path)) continue
                 # A whole directory of the mock directory is a path under it.
                 if (path ~ ("/" mock "/[^/]+$") && is_there(path)) path = path "/"
-                if (!(path in given)) { given[path] = 1; written[++w] = path }
+                if (!(path in given)) { given[path] = 1; written[++w] = path; if (stays) unindexed[path] = 1 }
+                else if (!stays) delete unindexed[path]
             }
         }
         function wrote(word,    n, i, item, items, name, at, size) {
@@ -161,8 +173,8 @@ _command_paths() {
                 if (!many && to !~ /\/$/ && !is_there(path)) { wrote_in(to, dirs[k]); continue }
                 for (i = 1; i <= n; i++) {
                     name = sources[i]; sub(/\/+$/, "", name); sub(/^.*\//, "", name)
-                    # Only a topic is known by its name to be no part of a round already held; for the rest the directory is judged too.
-                    if (name !~ /_topic[.]/) wrote_in(to, dirs[k]); else shown[path] = 1
+                    # Only a topic is known by its name to be no part of a round already held; for the rest the directory is judged too, and for a name that only the shell can tell in full.
+                    if (name !~ /_topic[.]/ || name ~ /[$`{}*?\[]/) wrote_in(to, dirs[k]); else shown[path] = 1
                     if (name !~ /^[.]*$/) wrote_in(to "/" name, dirs[k])
                 }
             }
@@ -171,10 +183,13 @@ _command_paths() {
         function flush(    v, from, j, arg, last, target, in_place, script, skip, sources, writer, list, program, taken, ends, many) {
             if (!said) return
             for (j = 1; j <= said; j++) if (says[j] == ">") wrote(say[j])
-            v = words[1]; sub(/^.*\//, "", v); from = 2; writer = 0; last = 0; target = ""; script = 0; taken = 0; split("", sources)
+            v = words[1]; sub(/^.*\//, "", v); from = 2; writer = 0; last = 0; stays = 0; target = ""; script = 0; taken = 0; split("", sources)
             if (v == "git") {
                 while (from <= count && words[from] ~ /^-/) { if (words[from] ~ /^(-C|-c|--git-dir|--work-tree|--namespace|--config-env|--super-prefix|--attr-source)$/) from++; from++ }
-                if (words[from] ~ /^(mv|rm|commit)$/) v = words[from++]
+                if (words[from] ~ /^(mv|rm|commit)$/) {
+                    v = words[from++]
+                    if (v == "rm") for (j = from; j <= count && words[j] != "--"; j++) if (words[j] == "--cached") stays = 1
+                }
                 else if (words[from] ~ /^(checkout|restore)$/) wrote_from_commit(from)
             }
             if (v == "xargs") {
@@ -244,7 +259,7 @@ _command_paths() {
                 # A message is no path, whatever it names.
                 names(arg, spelt[j], (says[j] in sources) || v == "commit")
             }
-            count = 0; said = 0; split("", words)
+            count = 0; said = 0; stays = 0; split("", words)
         }
         # Whether the word after an option is a script or the file of one. `-E` is a script to perl and a syntax to sed.
         function takes_script(v, arg) { return arg ~ /^(-[A-Za-z0-9]*[ef]|--expression|--file)$/ || (v == "perl" && arg ~ /^-[A-Za-z0-9]*E$/) }
@@ -270,7 +285,7 @@ _command_paths() {
             if (found != "" && !placed && under_mock(found)) print_from(found, from_dir)
             if (first != "") print_from(first, first_from)
             # A pattern over the rounds is marked as written, since one only named is read.
-            for (j = 1; j <= w; j++) print (written[j] ~ ("/" mock "/design_rounds/[^/]*[*?[][^/]*$") ? "!" : "") written[j]
+            for (j = 1; j <= w; j++) print ((written[j] in unindexed) ? "=" : "") (written[j] ~ ("/" mock "/design_rounds/[^/]*[*?[][^/]*$") ? "!" : "") written[j]
         }'
 }
 "##;
