@@ -22,7 +22,13 @@ pub enum Setup {
     BareWorktrees,
 }
 
-pub const SETUPS: [Setup; 5] = [Setup::Cone, Setup::OwnRefHook, Setup::HooksPath, Setup::Shook, Setup::BareWorktrees];
+pub const SETUPS: [Setup; 5] = [
+    Setup::Cone,
+    Setup::OwnRefHook,
+    Setup::HooksPath,
+    Setup::Shook,
+    Setup::BareWorktrees,
+];
 
 /// The patterns file a sparse checkout turned off long ago left in a linked worktree of the bare
 /// clone, which would hide every file but the readme there once the sparse checkout is on again.
@@ -31,8 +37,9 @@ pub const STALE_PATTERNS: &str = "/README.md\n";
 /// The person's own hook, kept by every setup that has one.
 pub const OWN_HOOK: &str = "#!/bin/sh\n# the person's own, not the engine's\nexit 0\n";
 
-/// Where the `git-shook` a scenario uses is, or `None` where none is on the `PATH`.
+/// Lets git-shook into the world and says where it is, or `None` where the machine has none.
 pub fn shook_on_path(w: &World) -> Option<PathBuf> {
+    w.let_git_shook_in();
     let o = w.sh(&w.base(), "sh", &["-c", "command -v git-shook"]);
     o.ok.then(|| PathBuf::from(o.stdout.trim()))
 }
@@ -41,7 +48,11 @@ impl Setup {
     /// The person's clone of the world's remote, with this setup made. For the bare clone, the
     /// linked worktree `dev` is checked out in.
     pub fn clone_in<'w>(&self, w: &'w World, name: &str) -> Clone<'w> {
-        let c = if *self == Setup::BareWorktrees { w.bare_with_worktrees(name) } else { w.clone_of(name) };
+        let c = if *self == Setup::BareWorktrees {
+            w.bare_with_worktrees(name)
+        } else {
+            w.clone_of(name)
+        };
         match self {
             Setup::Cone => {
                 let dirs: Vec<String> = std::fs::read_dir(&c.root)
@@ -55,7 +66,11 @@ impl Setup {
                 c.git(&args);
             },
             Setup::OwnRefHook => {
-                mockspace_manifest::write_executable(&c.hooks_dir().join("reference-transaction"), OWN_HOOK).unwrap();
+                mockspace_manifest::write_executable(
+                    &c.hooks_dir().join("reference-transaction"),
+                    OWN_HOOK,
+                )
+                .unwrap();
             },
             Setup::HooksPath => {
                 let own = w.base().join("own-hooks");
@@ -63,8 +78,12 @@ impl Setup {
                 c.git(&["config", "core.hooksPath", own.to_str().unwrap()]);
             },
             Setup::Shook => {
+                w.let_git_shook_in();
                 // the project chains a tool of its own through git-shook, declared on its branch
-                c.write("shook.toml", b"name = \"tidy\"\n\n[hooks.pre-commit]\nrun = [\"true\"]\n");
+                c.write(
+                    "shook.toml",
+                    b"name = \"tidy\"\n\n[hooks.pre-commit]\nrun = [\"true\"]\n",
+                );
                 c.commit_all("chore: chain the hooks through git-shook");
                 let o = w.sh(&c.root, "git", &["shook", "install", "--yes"]);
                 assert!(o.ok, "git shook install: {}", o.all());
@@ -73,7 +92,6 @@ impl Setup {
         }
         c
     }
-
 }
 
 impl World {
@@ -81,15 +99,33 @@ impl World {
     /// `<name>` and a branch `side` in `<name>-side`; the worktree `<name>` is the clone returned.
     pub fn bare_with_worktrees(&self, name: &str) -> Clone<'_> {
         let bare = format!("{name}.git");
-        let o = self.sh(&self.base(), "git", &["clone", "-q", "--bare", self.remote.to_str().unwrap(), &bare]);
+        let o = self.sh(&self.base(), "git", &[
+            "clone",
+            "-q",
+            "--bare",
+            self.remote.to_str().unwrap(),
+            &bare,
+        ]);
         assert!(o.ok, "clone --bare: {}", o.all());
         let git_dir = self.base().join(&bare);
-        let worktrees = [(name.to_string(), "dev".to_string()), (format!("{name}-side"), "side".to_string()), (format!("{name}-stale"), "stale".to_string())];
+        let worktrees = [
+            (name.to_string(), "dev".to_string()),
+            (format!("{name}-side"), "side".to_string()),
+            (format!("{name}-stale"), "stale".to_string()),
+        ];
         for (dir, branch) in worktrees {
             let args: Vec<String> = if branch == "dev" {
                 vec!["worktree".into(), "add".into(), "-q".into(), format!("../{dir}"), branch]
             } else {
-                vec!["worktree".into(), "add".into(), "-q".into(), "-b".into(), branch, format!("../{dir}"), "dev".into()]
+                vec![
+                    "worktree".into(),
+                    "add".into(),
+                    "-q".into(),
+                    "-b".into(),
+                    branch,
+                    format!("../{dir}"),
+                    "dev".into(),
+                ]
             };
             let args: Vec<&str> = args.iter().map(String::as_str).collect();
             let o = self.sh(&git_dir, "git", &args);
@@ -97,10 +133,16 @@ impl World {
         }
         // a patterns file an earlier sparse checkout of that worktree left, which nothing reads while
         // the sparse checkout is off
-        let stale = git_dir.join("worktrees").join(format!("{name}-stale")).join("info");
+        let stale = git_dir
+            .join("worktrees")
+            .join(format!("{name}-stale"))
+            .join("info");
         std::fs::create_dir_all(&stale).unwrap();
         std::fs::write(stale.join("sparse-checkout"), STALE_PATTERNS).unwrap();
-        let c = Clone { w: self, root: self.base().join(name) };
+        let c = Clone {
+            w:    self,
+            root: self.base().join(name),
+        };
         c.configure();
         c
     }
@@ -109,7 +151,11 @@ impl World {
 impl Clone<'_> {
     /// The hooks directory of the repository, which a linked worktree shares with the others.
     pub fn hooks_dir(&self) -> PathBuf {
-        let o = self.w.sh(&self.root, "git", &["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+        let o = self.w.sh(&self.root, "git", &[
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-common-dir",
+        ]);
         assert!(o.ok, "{}", o.all());
         Path::new(o.stdout.trim()).join("hooks")
     }

@@ -6,6 +6,10 @@
 //! The resolver held to the contract every resolver is held to, from outside the crate, and each
 //! law shown refusing a resolver that is the resolver but for the one change that breaks it.
 
+/// Takes the machine's git environment out of this process before `main`.
+#[path = "../../../../tests/common/ambient.rs"]
+mod ambient;
+
 use std::collections::BTreeMap;
 
 use mockspace_registry::resolver::contract::{self, OneResolver, ResolverFixture};

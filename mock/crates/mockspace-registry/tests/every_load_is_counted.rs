@@ -7,6 +7,10 @@
 //! so a caller that means to load once can be held to it. One test in its own process, so the
 //! count is this test's alone.
 
+/// Takes the machine's git environment out of this process before `main`.
+#[path = "../../../../tests/common/ambient.rs"]
+mod ambient;
+
 use mockspace_registry::{
     Env,
     Kinds,

@@ -12,6 +12,10 @@
 //! text in a template must still fail the run, or the hand-written arm passing says nothing about
 //! the scan.
 
+/// Takes the machine's git environment out of this process before `main`.
+#[path = "common/ambient.rs"]
+mod ambient;
+
 mod common;
 
 use common::{Repo, write};
@@ -34,17 +38,32 @@ fn a_dangling_reference_in_a_template_still_fails_the_run() {
     write(&r.root.join("mock/ALPHA.md.tmpl"), DANGLING);
     let out = generate(&r);
     let err = String::from_utf8_lossy(&out.stderr);
-    assert!(!out.status.success(), "a generated page with a dangling reference passed:\n{err}");
-    assert!(err.contains("dangling-reference"), "failed for another reason:\n{err}");
+    assert!(
+        !out.status.success(),
+        "a generated page with a dangling reference passed:\n{err}"
+    );
+    assert!(
+        err.contains("dangling-reference"),
+        "failed for another reason:\n{err}"
+    );
 }
 
 #[test]
 fn a_reference_in_a_hand_written_page_is_left_to_its_author() {
     let r = Repo::new();
     write(&r.root.join("mock/mockspace.toml"), CONFIG);
-    write(&r.root.join("docs/SYNTAX.md"), &format!("# Syntax\n\n{DANGLING}"));
+    write(
+        &r.root.join("docs/SYNTAX.md"),
+        &format!("# Syntax\n\n{DANGLING}"),
+    );
     let out = generate(&r);
     let err = String::from_utf8_lossy(&out.stderr);
-    assert!(out.status.success(), "a hand-written page failed the run:\n{err}");
-    assert!(!err.contains("dangling-reference"), "the hand-written page was read:\n{err}");
+    assert!(
+        out.status.success(),
+        "a hand-written page failed the run:\n{err}"
+    );
+    assert!(
+        !err.contains("dangling-reference"),
+        "the hand-written page was read:\n{err}"
+    );
 }

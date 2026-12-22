@@ -7,6 +7,10 @@
 //! One that lives elsewhere, a crate outside the source directories or one from a registry or a
 //! git source, is no node of the graph, and the structure graph indexed the map by it and panicked.
 
+/// Takes the machine's git environment out of this process before `main`.
+#[path = "common/ambient.rs"]
+mod ambient;
+
 use std::fs;
 use std::path::Path;
 

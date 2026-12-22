@@ -57,12 +57,19 @@ fn a_registry_finding_is_recorded_as_a_gate_finding() {
     let findings = vec![
         finding("duplicate-id", GateScope::Always),
         finding("unknown-row-reference", when_changed("/r/b.toml")),
-        RegistryFinding { source: None, line: None, ..finding("undeclared-namespace", GateScope::Always) },
+        RegistryFinding {
+            source: None,
+            line: None,
+            ..finding("undeclared-namespace", GateScope::Always)
+        },
     ];
 
     let recorded = gate_findings(&findings, &files(&["/r/a.toml"]));
 
-    let lines: Vec<String> = recorded.iter().map(crate::gate_report::Finding::line).collect();
+    let lines: Vec<String> = recorded
+        .iter()
+        .map(crate::gate_report::Finding::line)
+        .collect();
     assert_eq!(
         lines,
         [
@@ -73,7 +80,9 @@ fn a_registry_finding_is_recorded_as_a_gate_finding() {
         "one record each, at the severity its verdict gives, in the form the report parses"
     );
     assert!(
-        recorded.iter().all(|f| crate::gate_report::Finding::parse(&f.line()).is_some()),
+        recorded
+            .iter()
+            .all(|f| crate::gate_report::Finding::parse(&f.line()).is_some()),
         "and every record reads back"
     );
 }
@@ -303,7 +312,7 @@ fn the_push_scope_sees_a_merge_of_a_branch_a_remote_has() {
 /// The gate each unresolved reference of a templated document takes, and whether its finding says
 /// how the older spelling is migrated: one row for each arm.
 fn dangling_of(found: &str) -> (GateScope, bool) {
-    let namespaces = std::collections::BTreeSet::from(["spike", "ikiuni-renderer"]);
+    let namespaces = std::collections::BTreeSet::from(["spike", "ember-renderer"]);
     let out = dangling(
         "DOC.md",
         &[found],
@@ -331,11 +340,7 @@ fn a_legacy_row_reference_keeps_the_template_scope_and_other_refused_text_gates_
     let template = when_changed("/r/DOC.md.tmpl");
     let table: [(&str, GateScope, bool); 7] = [
         ("{{ spike::no_such_row }}", template.clone(), false),
-        (
-            "{{ ikiuni-renderer::no_such_row }}",
-            template.clone(),
-            false,
-        ),
+        ("{{ ember-renderer::no_such_row }}", template.clone(), false),
         ("{{ spike :: no_such_row }}", template.clone(), true),
         ("{{spike ::no_such_row}}", template.clone(), true),
         ("{{ spike::No-Such }}", GateScope::Always, true),

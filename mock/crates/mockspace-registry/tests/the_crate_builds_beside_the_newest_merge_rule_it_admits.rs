@@ -8,6 +8,10 @@
 //!
 //! The candidate is read from the local cache of the registry, so the check runs offline.
 
+/// Takes the machine's git environment out of this process before `main`.
+#[path = "../../../../tests/common/ambient.rs"]
+mod ambient;
+
 use std::path::Path;
 use std::process::Command;
 

@@ -1,5 +1,9 @@
 //! What an `Edit` says of its own entries, apart from any store.
 
+/// Takes the machine's git environment out of this process before `main`.
+#[path = "../../../../tests/common/ambient.rs"]
+mod ambient;
+
 use mockspace_store::{Edit, Guard, Splice, StoreError};
 
 // Mutation: leave the mark in place when a plain put or a removal replaces an executable put.

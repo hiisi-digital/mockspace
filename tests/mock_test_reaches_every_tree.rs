@@ -299,7 +299,8 @@ fn the_bench_crates_build_into_the_target_dir_the_environment_chose() {
         &tmp.path().join("mock/benches/benchy/src/lib.rs"),
         "#[test]\nfn passes() {}\n",
     );
-    let own = tmp.path().join("mock/target/mockspace-bench-test");
+    // the bench crates share the mock directory's own target, with everything else built there
+    let own = tmp.path().join("mock/target/debug");
 
     let shared = tmp.path().join("shared-target");
     let o = run_building_into(tmp.path(), Some(&shared), &[]);
