@@ -70,9 +70,15 @@ pub(crate) use vars::*;
 mod bookend;
 pub(crate) use bookend::*;
 #[cfg(test)]
+mod command_hooks_tests;
+#[cfg(test)]
+mod command_moves_tests;
+#[cfg(test)]
 mod command_tree_tests;
 #[cfg(test)]
 mod command_tree_text_tests;
+#[cfg(test)]
+mod command_writers_tests;
 #[cfg(test)]
 mod forbidden_hooks_tests;
 #[cfg(test)]
