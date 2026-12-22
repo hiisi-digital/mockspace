@@ -80,6 +80,7 @@ _command_paths() {
         # Named, written or not: the first such path of the command is judged whatever the command does with it. A word of several, a script for one, names the first of them. The path the plain search found is placed where the word that holds it names it, and is left to the end where no word does.
         function names(word, spelling, unjudged,    parts, n, i, hit) {
             if (!named) return
+            if (!unjudged) others = others "\n" word
             hit = found != "" && !placed && index(spelling, found)
             if (hit) from_dir = dir
             if (unjudged) { if (hit) placed = 1; return }
@@ -191,7 +192,7 @@ _command_paths() {
                     v = words[from++]
                     if (v == "rm") for (j = from; j <= count && words[j] != "--"; j++) {
                         # The last of the two is the one git takes, cut short or not.
-                        if (words[j] == "--cached") stays = 1
+                        if (length(words[j]) > 2 && index("--cached", words[j]) == 1) stays = 1
                         else if (words[j] ~ /^--no-c/) stays = 0
                     }
                 }
@@ -273,8 +274,12 @@ _command_paths() {
         # Each place of a path the text names, where it is not written as well.
         function print_from(word, from,    n, i, dirs, path) {
             n = split(from, dirs, OR)
-            # One named again beside what takes it off the index may be written there.
-            for (i = 1; i <= n; i++) { path = whole(word, dirs[i]); delete unindexed[path]; if (!(path in given) && !(path in shown)) { given[path] = 1; print path } }
+            for (i = 1; i <= n; i++) { path = whole(word, dirs[i]); if (!(path in given) && !(path in shown)) { given[path] = 1; print path } }
+        }
+        # What is taken off the index and named again by another step, whatever stands between, may be written there. It is known by its round or its directory, since a step may name it from inside the place that holds it.
+        function named_again(path,    parts) {
+            sub("^.*/" mock "/", "", path); split(path, parts, "/")
+            return index(others, parts[2] != "" ? parts[2] : parts[1])
         }
         BEGIN { OR = "\034"; mock = ENVIRON["__MOCK"]; named = ENVIRON["__NAMED"]; found = ENVIRON["__FOUND"]; from_dir = ENVIRON["__FROM"]; sub(/^-+/, "", found) }
         # A step printed again for another value of a variable is handed what the first was, and hands on what both print.
@@ -293,7 +298,7 @@ _command_paths() {
             if (found != "" && !placed && under_mock(found)) print_from(found, from_dir)
             if (first != "") print_from(first, first_from)
             # A pattern over the rounds is marked as written, since one only named is read.
-            for (j = 1; j <= w; j++) print ((written[j] in unindexed) ? "=" : "") (written[j] ~ ("/" mock "/design_rounds/[^/]*[*?[][^/]*$") ? "!" : "") written[j]
+            for (j = 1; j <= w; j++) print ((written[j] in unindexed && !named_again(written[j])) ? "=" : "") (written[j] ~ ("/" mock "/design_rounds/[^/]*[*?[][^/]*$") ? "!" : "") written[j]
         }'
 }
 "##;

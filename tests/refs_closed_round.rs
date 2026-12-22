@@ -134,6 +134,10 @@ fn a_closed_round_the_branch_tracks_is_freed_by_the_command_the_engine_names() {
         said.contains("git rm --cached --sparse"),
         "the control: {said:?}"
     );
+    assert!(
+        said.contains("cargo mock data-refs commit rounds"),
+        "what saves them is said: {said:?}"
+    );
     c.git(&["rm", "-r", "-q", "--cached", "--sparse", "--", &dir]);
     c.commit_staged("chore: free the round");
     assert_eq!(said_of_the_branch(&c), "");

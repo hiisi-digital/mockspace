@@ -141,6 +141,23 @@ fn a_run_made_twice_from_one_moment_leaves_the_same_and_another_run_does_not() {
     );
 }
 
+// Mutation: take a sign in the tick the file was put back in, and let the run begin in it. Linux since
+// 6.13 stamps a file that was asked about by a finer clock, so there the wait is not what holds this.
+#[test]
+fn a_write_right_after_the_moment_is_told_though_nothing_but_the_bytes_moved() {
+    let w = World::new();
+    let c = seated(&w);
+    let mut moment = Moment::of(&w);
+    let untouched = moment.left();
+    let mut missed = 0;
+    for _ in 0 .. 50 {
+        moment.back();
+        fs::write(c.path("kept.txt"), "KEPT\n").unwrap();
+        missed += usize::from(moment.left() == untouched);
+    }
+    assert_eq!(missed, 0, "of 50 writes, as long as what they wrote over");
+}
+
 /// What is left by `run` made from `moment`, which the world is put back to first.
 fn left_by(moment: &mut Moment, run: impl FnOnce()) -> String {
     moment.back();

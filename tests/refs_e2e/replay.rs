@@ -65,7 +65,8 @@ fn name_of(rel: &Path) -> Vec<u8> {
     let mut above: &[u8] = b"";
     for part in rel.components() {
         let part = part.as_os_str().as_bytes();
-        let numbers = |n: &[u8]| !n.is_empty() && n.iter().all(|c| c.is_ascii_digit() || *c == b'-');
+        let numbers =
+            |n: &[u8]| !n.is_empty() && n.iter().all(|c| c.is_ascii_digit() || *c == b'-');
         let index = b"mockspace-store-";
         out.push(b'/');
         if above == b"kept" && numbers(part) {
@@ -106,7 +107,12 @@ fn put(from: &Path, to: &Path) {
             // a read-only file, as git writes its objects
             Err(_) => {
                 fs::set_permissions(to, fs::Permissions::from_mode(0o600)).unwrap();
-                fs::File::options().write(true).open(to).unwrap().set_times(at).unwrap();
+                fs::File::options()
+                    .write(true)
+                    .open(to)
+                    .unwrap()
+                    .set_times(at)
+                    .unwrap();
                 fs::set_permissions(to, m.permissions()).unwrap();
             },
         }
@@ -117,10 +123,45 @@ impl<'w> Moment<'w> {
     /// This moment of `w`.
     pub fn of(w: &'w World) -> Self {
         let copy = tempfile::tempdir().unwrap();
-        let o = w.sh(&w.base(), "cp", &["-a", ".", copy.path().join("world").to_str().unwrap()]);
+        let o = w.sh(&w.base(), "cp", &[
+            "-a",
+            ".",
+            copy.path().join("world").to_str().unwrap(),
+        ]);
         assert!(o.ok, "{}", o.all());
-        let signs = entries(&w.base(), &is_the_spys).iter().map(|(p, m)| (p.clone(), sign(m))).collect();
-        Moment { w, copy, signs, clock: w.clock() }
+        let signs = entries(&w.base(), &is_the_spys)
+            .iter()
+            .map(|(p, m)| (p.clone(), sign(m)))
+            .collect();
+        let moment = Moment {
+            w,
+            copy,
+            signs,
+            clock: w.clock(),
+        };
+        moment.settle();
+        moment
+    }
+
+    /// Waits until a write is stamped later than everything signed. The system stamps files by a clock
+    /// that moves some milliseconds at a time, so one written over in the tick it was signed in, with
+    /// as many bytes, would carry the same sign.
+    fn settle(&self) {
+        let latest = self
+            .signs
+            .values()
+            .filter_map(|s| s.2)
+            .map(|(_, s, ns)| (s, ns))
+            .max();
+        let probe = self.copy.path().join("probe");
+        loop {
+            fs::write(&probe, "").unwrap();
+            let m = fs::symlink_metadata(&probe).unwrap();
+            if Some((m.ctime(), m.ctime_nsec())) > latest {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
     }
 
     /// The commit time of this moment.
@@ -131,8 +172,17 @@ impl<'w> Moment<'w> {
     /// The paths a run touched since: gone, new, or not the entry that was there.
     fn touched(&self) -> Vec<PathBuf> {
         let now = entries(&self.w.base(), &is_the_spys);
-        let mut out: Vec<PathBuf> = self.signs.keys().filter(|p| !now.contains_key(*p)).cloned().collect();
-        out.extend(now.iter().filter(|(p, m)| self.signs.get(*p) != Some(&sign(m))).map(|(p, _)| p.clone()));
+        let mut out: Vec<PathBuf> = self
+            .signs
+            .keys()
+            .filter(|p| !now.contains_key(*p))
+            .cloned()
+            .collect();
+        out.extend(
+            now.iter()
+                .filter(|(p, m)| self.signs.get(*p) != Some(&sign(m)))
+                .map(|(p, _)| p.clone()),
+        );
         out.sort();
         out
     }
@@ -143,8 +193,13 @@ impl<'w> Moment<'w> {
         for p in self.touched() {
             let (from, to) = (self.copy.path().join("world").join(&p), base.join(&p));
             // under a directory put back whole already
-            if self.signs.contains_key(&p) && fs::symlink_metadata(&to).is_ok_and(|m| m.is_dir()) && from.is_dir() && !from.is_symlink() {
-                fs::set_permissions(&to, fs::symlink_metadata(&from).unwrap().permissions()).unwrap();
+            if self.signs.contains_key(&p)
+                && fs::symlink_metadata(&to).is_ok_and(|m| m.is_dir())
+                && from.is_dir()
+                && !from.is_symlink()
+            {
+                fs::set_permissions(&to, fs::symlink_metadata(&from).unwrap().permissions())
+                    .unwrap();
             } else {
                 remove(&to);
                 if self.signs.contains_key(&p) {
@@ -156,6 +211,7 @@ impl<'w> Moment<'w> {
             }
         }
         self.w.set_clock(self.clock);
+        self.settle();
     }
 
     /// What a run left, as one text: equal for two runs that left the same. A file is told by its
@@ -178,13 +234,23 @@ impl<'w> Moment<'w> {
             } else if m.is_file() {
                 let bytes = fs::read(&at).unwrap();
                 if bytes.starts_with(b"DIRC") {
-                    let o = self.w.command("git", at.parent().unwrap()).env("GIT_INDEX_FILE", &at).args(["ls-files", "-s", "-t", "-v"]).output().unwrap();
+                    let o = self
+                        .w
+                        .command("git", at.parent().unwrap())
+                        .env("GIT_INDEX_FILE", &at)
+                        .args(["ls-files", "-s", "-t", "-v"])
+                        .output()
+                        .unwrap();
                     d.update(if o.status.success() { o.stdout } else { bytes });
-                } else if let Some(cache) = bytes.strip_prefix(b"mockspace-stat-cache ".as_slice()) {
+                } else if let Some(cache) = bytes.strip_prefix(b"mockspace-stat-cache ".as_slice())
+                {
                     // the engine's own index of what it hashed: the blob, the size and the name of each file
                     for line in cache.split(|b| *b == b'\n') {
                         let f: Vec<&[u8]> = line.splitn(9, |b| *b == b'\t').collect();
-                        d.update([f[0], f.get(1).unwrap_or(&b"".as_slice()), f.last().unwrap()].join(&b'\t'));
+                        d.update(
+                            [f[0], f.get(1).unwrap_or(&b"".as_slice()), f.last().unwrap()]
+                                .join(&b'\t'),
+                        );
                     }
                 } else {
                     d.update(bytes);

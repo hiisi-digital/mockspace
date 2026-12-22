@@ -131,6 +131,15 @@ fn what_the_last_arm_sets_is_read_though_every_value_of_it_but_one_was_set_befor
             TOPIC[0]
         );
         assert!(refused(&guard_says(&repo, &command)), "{command}");
+        // what is set where it does not last is no value a later command has
+        let gone = format!("{r}=/none; {s}=none; {n}=none");
+        for lost in [
+            command.replace("esac;", &format!("*) {gone}; exit 1;; esac;")),
+            command.replace("esac;", &format!("esac; ({gone});")),
+            command.replace("esac;", &format!("esac; when=$({gone}; date);")),
+        ] {
+            assert!(refused(&guard_says(&repo, &lost)), "{lost}");
+        }
     }
 }
 
@@ -330,12 +339,15 @@ fn what_an_earlier_reader_refused_and_this_one_lets_by_changes_nothing_that_was_
         assert!(!refused(&guard_says(&repo, &command)), "refused: {command}");
         // a mark of its own at the end, so a command that does nothing is one that ran
         let ran = incoming.join("ran");
-        Command::new("bash")
+        let run = Command::new("bash")
             .args(["-c", &format!("trap 'touch {}' EXIT; {command}", ran.display())])
             .current_dir(&repo)
             .output()
             .unwrap();
-        assert!(ran.exists(), "never ran: {command}");
+        assert!(
+            run.status.success() && ran.exists(),
+            "did not run through: {command}: {run:?}"
+        );
         for (root, phase) in [(&repo, here), (&tree, there)] {
             // a source file may be written in IMPL, and what a round holds nowhere
             let held: String = changed(root)
@@ -398,6 +410,8 @@ fn a_closed_round_a_data_ref_holds_is_taken_off_the_branch() {
             format!("git -C {} rm -r --cached {CLOSED}", repo.display()),
             format!("cd mock && git rm -r -q --cached design_rounds/202608010101-ab12"),
             format!("git rm -r -q --no-cached --cached {CLOSED}"),
+            format!("git rm -r -q --no-cached --cach {CLOSED}"),
+            format!("ls mock/crates; git rm -r -q --cached {CLOSED}"),
             format!("git rm -r -q --cached {CLOSED} && git commit -q -m 'chore: free {CLOSED}'"),
         ];
         // the control: on a branch that keeps its closed rounds this is a removal from what it holds
@@ -428,7 +442,16 @@ fn a_closed_round_a_data_ref_holds_is_taken_off_the_branch() {
             ),
             // a write after it, seen or only named
             format!("git rm -r -q --cached {CLOSED}; bash -c 'set -e; rm -r {CLOSED}'"),
-            format!("git rm -r -q --cached {CLOSED}; ls -d {CLOSED} | while read -r d; do rm -r \"$d\"; done"),
+            format!(
+                "git rm -r -q --cached {CLOSED}; ls -d {CLOSED} | while read -r d; do rm -r \"$d\"; done"
+            ),
+            format!(
+                "git rm -r -q --cached {CLOSED}; ls mock/crates; bash -c 'set -e; rm -r {CLOSED}'"
+            ),
+            format!("ls mock/crates; git rm -r -q --cached {CLOSED}; bash -c 'rm -r {CLOSED}'"),
+            format!(
+                "git rm -r -q --cached {CLOSED}; ls mock/crates; cd {R}; bash -c 'rm -r 202608010101-ab12'"
+            ),
             format!("git rm -r --cached --no-cached {CLOSED}"),
             format!("git rm -r --cached --no-cach {CLOSED}"),
             // these are the branch's own
