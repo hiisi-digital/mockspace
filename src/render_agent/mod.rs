@@ -72,6 +72,8 @@ pub(crate) use bookend::*;
 #[cfg(test)]
 mod command_tree_tests;
 #[cfg(test)]
+mod command_tree_text_tests;
+#[cfg(test)]
 mod forbidden_hooks_tests;
 #[cfg(test)]
 mod hook_output_tests;

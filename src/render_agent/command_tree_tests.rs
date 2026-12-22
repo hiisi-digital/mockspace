@@ -24,15 +24,15 @@ use super::write_guard_phase_tests::{
 };
 use super::*;
 
-const TOPIC: &[&str] = &["202609062237_topic.a-thing.md"];
-const DOC: &[&str] = &["202609062237_changelist.doc.md"];
-const IMPL: &[&str] = &["202609062237_changelist.doc.lock.md", "202609062237_changelist.src.md"];
+pub(super) const TOPIC: &[&str] = &["202609062237_topic.a-thing.md"];
+pub(super) const DOC: &[&str] = &["202609062237_changelist.doc.md"];
+pub(super) const IMPL: &[&str] = &["202609062237_changelist.doc.lock.md", "202609062237_changelist.src.md"];
 
 const NEW_TOPIC: &str = "mock/design_rounds/202609070101_topic.new.md";
 const TEMPLATE: &str = "mock/crates/x/DESIGN.md.tmpl";
 
 /// A clone whose round holds `clone`, and a linked worktree of it whose round holds `tree`.
-fn clone_and_tree(clone: &[&str], tree: &[&str]) -> (PathBuf, PathBuf) {
+pub(super) fn clone_and_tree(clone: &[&str], tree: &[&str]) -> (PathBuf, PathBuf) {
     let repo = repo_with_rounds("clone", clone);
     let wt = mockspace_manifest::scratch::held().join("tree");
     let at = wt.display().to_string();
@@ -51,7 +51,7 @@ fn clone_and_tree(clone: &[&str], tree: &[&str]) -> (PathBuf, PathBuf) {
 }
 
 /// What the clone's write guard says of `command`, run from the clone.
-fn guard_says(repo: &Path, command: &str) -> String {
+pub(super) fn guard_says(repo: &Path, command: &str) -> String {
     run_from(repo, &guard_for(repo), &bash_payload(command))
 }
 
@@ -221,7 +221,7 @@ fn a_directory_the_reader_has_is_never_asked_for() {
 }
 
 /// The commands of `all` whose answer from the clone is not what `right` says it should be.
-fn wrong(repo: &Path, all: Vec<String>, right: impl Fn(&str) -> bool) -> Vec<String> {
+pub(super) fn wrong(repo: &Path, all: Vec<String>, right: impl Fn(&str) -> bool) -> Vec<String> {
     all.into_iter().filter(|c| !right(&guard_says(repo, c))).collect()
 }
 
