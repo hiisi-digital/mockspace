@@ -41,7 +41,8 @@ use crate::render_design::{GENERATED_MARKER, MARKER_WITHIN_LINES};
 ///   `core.hooksPath`, so a clone whose hooks are replaced, or a client that
 ///   skips them, is seen. Where git-shook holds the hooks that file is its
 ///   dispatcher, which runs the entry the gate registered, so the program that
-///   entry names is the one asked.
+///   entry names is the one asked, and only where it is the first the dispatcher runs:
+///   an entry before it that fails ends the event with nothing regenerated.
 ///
 /// Having kept ours it writes down that it did, in `mockspace-kept-ours` under
 /// the git directory (see `mockspace_manifest::kept_ours`), because nothing else
@@ -85,13 +86,16 @@ generated() {{
 # the hook that regenerates is installed where git will look for it, which
 # core.hooksPath moves, and says it would hand over to a generated hook in this
 # working tree. Where git-shook holds the hooks, git runs its dispatcher, and the hook is
-# the program of the entry the gate registered: that file has the directory it runs in on
-# its first line and then its words, one a line
+# the program of the entry the gate registered. The dispatcher stops at the first entry that
+# fails, so ours follows for certain only where it is the first. That file has the directory
+# it runs in on its first line and then its words, one a line
 installed() {{
     hook=$(git rev-parse --git-path "hooks/$1") || return 1
     shook=$(git rev-parse --path-format=absolute --git-common-dir)/shook
     if [ "$hook" = "$shook/hooks/$1" ] && [ -x "$hook" ]; then
-        hook=$(sed -n 2p "$shook/entries/$1/{SHOOK_ENTRY}" 2>/dev/null)
+        for entry in "$shook/entries/$1"/*; do break; done
+        [ "${{entry##*/}}" = "{SHOOK_ENTRY}" ] || return 1
+        hook=$(sed -n 2p "$entry" 2>/dev/null)
     fi
     [ -x "$hook" ] && grep -qF -- '{MANAGED_MARKER}' "$hook" || return 1
     MOCKSPACE_PROBE=1 "$hook" </dev/null >/dev/null 2>&1

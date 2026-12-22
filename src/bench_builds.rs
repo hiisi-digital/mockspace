@@ -187,8 +187,10 @@ impl Builds {
         let ids: Vec<FileId> = b.files.iter().filter_map(|(_, id)| *id).collect();
         for (path, _) in &b.files {
             let Some(profile) = path.parent() else { continue };
-            let apart = self.intermediates.as_deref().zip(profile.file_name()).map(|(dir, name)| dir.join(name));
-            for profile in std::iter::once(profile).chain(apart.as_deref()) {
+            // `<target>/<profile>`, or `<target>/<triple>/<profile>` for a build that names its target
+            let under = [profile.file_name().map(PathBuf::from), profile.parent().and_then(Path::file_name).zip(profile.file_name()).map(|(t, p)| Path::new(t).join(p))];
+            let apart: Vec<PathBuf> = self.intermediates.iter().flat_map(|dir| under.iter().flatten().map(move |p| dir.join(p))).collect();
+            for profile in std::iter::once(profile).chain(apart.iter().map(PathBuf::as_path)) {
                 for e in std::fs::read_dir(profile.join("deps")).into_iter().flatten().flatten() {
                     if file_id(&e.path()).is_some_and(|id| ids.contains(&id)) {
                         remove_stem(profile, &e.file_name().to_string_lossy(), &b.crate_name);

@@ -95,6 +95,38 @@ fn a_document_no_registered_hook_would_regenerate_still_conflicts() {
     assert_eq!(r.unmerged(), ["docs/ALPHA.md"]);
 }
 
+#[test]
+fn a_document_a_failing_entry_ahead_of_the_hook_would_leave_stale_still_conflicts() {
+    // git-shook stops at the first entry that fails, and one it kept sorts before the engine's
+    let r = Repo::under_git_shook();
+    held_by_git_shook(&r);
+    r.two_sides();
+    let own = r.root.parent().unwrap().join("own-hook");
+    common::write_executable(&own, "#!/bin/sh\nexit 1\n");
+    let entries = r.root.join(".git/shook/entries/post-merge");
+    std::fs::write(entries.join("00-existing"), format!("\n{}\n", own.display())).unwrap();
+    let merged = r.git_out(&["merge", "a", "-m", "chore: merge a"]);
+    assert!(!merged.status.success(), "{}", Repo::failure(&merged));
+    assert_eq!(r.unmerged(), ["docs/ALPHA.md"]);
+}
+
+#[test]
+fn a_squash_and_a_stopped_merge_commit_the_regenerated_document() {
+    let r = Repo::under_git_shook();
+    held_by_git_shook(&r);
+    r.two_sides();
+    r.git(&["branch", "stopped", "dev"]);
+    let squashed = r.git_out(&["-c", "merge.ff=true", "merge", "--squash", "a"]);
+    assert!(squashed.status.success(), "{}", Repo::failure(&squashed));
+    r.git(&["commit", "-q", "-m", "chore: squash a"]);
+    holds_both_edits(&r);
+    r.git(&["switch", "-q", "stopped"]);
+    let stopped = r.git_out(&["merge", "--no-commit", "a"]);
+    assert!(stopped.status.success(), "{}", Repo::failure(&stopped));
+    r.git(&["commit", "-q", "-m", "chore: merge a by hand"]);
+    holds_both_edits(&r);
+}
+
 /// Takes the machine's git environment out of this process before `main`.
 #[path = "common/ambient.rs"]
 mod ambient;

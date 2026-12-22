@@ -194,9 +194,19 @@ pub fn configured_target_dir(start: &Path, cargo_home: Option<&Path>) -> Option<
 /// config files [`build_target_dir`] reads. A value with a placeholder in it is one only cargo can
 /// fill, and reads as none.
 pub fn intermediate_dir(start: &Path) -> Option<PathBuf> {
-    std::env::var_os("CARGO_BUILD_BUILD_DIR")
-        .map(PathBuf::from)
-        .or_else(|| configured_within("build-dir", start, Path::new("/"), cargo_home().as_deref()))
+    intermediate_dir_from(std::env::var_os("CARGO_BUILD_BUILD_DIR"), start, Path::new("/"), cargo_home().as_deref())
+}
+
+/// [`intermediate_dir`] with the environment's answer, the last directory read and the cargo home
+/// passed in, so a test asks nothing of the machine it is on.
+fn intermediate_dir_from(
+    env: Option<std::ffi::OsString>,
+    start: &Path,
+    stop: &Path,
+    cargo_home: Option<&Path>,
+) -> Option<PathBuf> {
+    env.map(PathBuf::from)
+        .or_else(|| configured_within("build-dir", start, stop, cargo_home))
         .filter(|d| !d.to_string_lossy().contains('{'))
 }
 
@@ -274,7 +284,9 @@ mod tests {
         assert_eq!(read("build-dir"), Some(tmp.path().join("work")));
         assert_eq!(read("target-dir"), Some(tmp.path().join("out")));
         put(&tmp.path().join(".cargo"), "config.toml", "[build]\nbuild-dir = \"{workspace-root}/work\"\n");
-        assert_eq!(intermediate_dir(&below), None, "only cargo can fill it");
+        assert_eq!(intermediate_dir_from(None, &below, tmp.path(), None), None, "only cargo can fill it");
+        let named = intermediate_dir_from(Some("/apart".into()), &below, tmp.path(), None);
+        assert_eq!(named, Some(PathBuf::from("/apart")), "the environment wins");
     }
 
     #[test]
