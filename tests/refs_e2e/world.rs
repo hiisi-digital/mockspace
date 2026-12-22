@@ -7,8 +7,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 pub const BIN: &str = env!("CARGO_BIN_EXE_mockspace");
 
-static CLOCK: AtomicU64 = AtomicU64::new(0);
-
 /// The clean side of the LFS-like filter: the bytes go to the store under their hash, and the blob
 /// is a pointer naming them. A pointer is passed through, as LFS passes one.
 const LFS_CLEAN: &str = r#"#!/bin/sh
@@ -36,12 +34,6 @@ fi
 rm -f "$t"
 "#;
 
-/// A deterministic, strictly increasing commit time.
-fn tick() -> String {
-    let n = CLOCK.fetch_add(60, Ordering::SeqCst);
-    format!("{} +0000", 1_790_000_000 + n)
-}
-
 pub struct Out {
     pub ok:     bool,
     pub stdout: String,
@@ -58,6 +50,8 @@ pub struct World {
     pub tmp:    tempfile::TempDir,
     pub remote: PathBuf,
     pub home:   PathBuf,
+    /// The seconds the next command of this world is dated at, past the first.
+    clock:      AtomicU64,
 }
 
 impl World {
@@ -71,6 +65,7 @@ impl World {
             tmp,
             remote: remote.clone(),
             home,
+            clock: AtomicU64::new(0),
         };
         let shims = base.join("shims");
         fs::create_dir_all(&shims).unwrap();
@@ -100,6 +95,23 @@ impl World {
                 .ok
         );
         w
+    }
+
+    /// A deterministic, strictly increasing commit time, this world's own: two runs of one call from
+    /// one moment then make the same commits, whatever other worlds do beside them.
+    fn tick(&self) -> String {
+        let n = self.clock.fetch_add(60, Ordering::SeqCst);
+        format!("{} +0000", 1_790_000_000 + n)
+    }
+
+    /// Where this world's commit time stands.
+    pub fn clock(&self) -> u64 {
+        self.clock.load(Ordering::SeqCst)
+    }
+
+    /// Puts this world's commit time at `clock`, one [`World::clock`] gave.
+    pub fn set_clock(&self, clock: u64) {
+        self.clock.store(clock, Ordering::SeqCst);
     }
 
     pub fn base(&self) -> PathBuf {
@@ -147,7 +159,7 @@ impl World {
             .env("GIT_CONFIG_VALUE_1", shims.join("lfs-smudge"))
             .env("GIT_CONFIG_KEY_2", "filter.lfslike.required")
             .env("GIT_CONFIG_VALUE_2", "true");
-        let t = tick();
+        let t = self.tick();
         for k in ["GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE"] {
             c.env(k, &t);
         }

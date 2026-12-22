@@ -13,14 +13,13 @@
 mod ambient;
 mod refs_e2e;
 
-use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::collections::BTreeMap;
 
 use refs_e2e::consumer::{self, Shape};
+use refs_e2e::replay::Moment;
 use refs_e2e::spy;
 use refs_e2e::whole::{self, Allowed};
-use refs_e2e::{Clone, World};
+use refs_e2e::{Clone, Out, World};
 
 fn strs(a: &[String]) -> Vec<&str> {
     a.iter().map(String::as_str).collect()
@@ -36,20 +35,6 @@ fn prepared(s: &Shape, k: usize) -> World {
             c.commit_all("chore: a migration");
         }
         c.push();
-    }
-    w
-}
-
-/// A world of its own whose remote is a copy of `prep`'s, with the store its filtered files are in.
-fn copy_of(prep: &World) -> World {
-    let w = World::new();
-    std::fs::remove_dir_all(&w.remote).unwrap();
-    let o = w.sh(&w.base(), "cp", &["-a", prep.remote.to_str().unwrap(), w.remote.to_str().unwrap()]);
-    assert!(o.ok, "{}", o.all());
-    let store = prep.base().join("lfs-store");
-    if store.exists() {
-        let o = w.sh(&w.base(), "cp", &["-a", store.to_str().unwrap(), w.base().join("lfs-store").to_str().unwrap()]);
-        assert!(o.ok, "{}", o.all());
     }
     w
 }
@@ -99,8 +84,8 @@ fn left(c: &Clone) -> Vec<(String, String)> {
 
 /// Every part where `got` and `want` differ, named.
 fn differ(want: &[(String, String)], got: &[(String, String)]) -> Vec<String> {
-    let w: std::collections::BTreeMap<_, _> = want.iter().cloned().collect();
-    let g: std::collections::BTreeMap<_, _> = got.iter().cloned().collect();
+    let w: BTreeMap<_, _> = want.iter().cloned().collect();
+    let g: BTreeMap<_, _> = got.iter().cloned().collect();
     let mut out = Vec::new();
     for (k, v) in &w {
         match g.get(k) {
@@ -113,31 +98,9 @@ fn differ(want: &[(String, String)], got: &[(String, String)]) -> Vec<String> {
     out
 }
 
-/// Runs `one` for each of `0 .. n` on two threads, a world each, and fails naming every case
-/// that failed.
-fn each(n: usize, what: &str, one: impl Fn(usize) -> Result<(), String> + Sync) {
-    let next = AtomicUsize::new(0);
-    let bad = Mutex::new(Vec::new());
-    std::thread::scope(|s| {
-        for _ in 0 .. 2 {
-            s.spawn(|| {
-                loop {
-                    let i = next.fetch_add(1, Ordering::SeqCst);
-                    if i >= n {
-                        break;
-                    }
-                    let r = catch_unwind(AssertUnwindSafe(|| one(i))).unwrap_or_else(|p| {
-                        Err(p.downcast_ref::<String>().cloned().or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default())
-                    });
-                    if let Err(e) = r {
-                        bad.lock().unwrap().push(format!("{what} {i}: {e}"));
-                    }
-                }
-            });
-        }
-    });
-    let mut bad = bad.into_inner().unwrap();
-    bad.sort();
+/// Runs `one` for each of `0 .. n` and fails naming every case that failed.
+fn each(n: usize, what: &str, mut one: impl FnMut(usize) -> Result<(), String>) {
+    let bad: Vec<String> = (0 .. n).filter_map(|i| Some(format!("{what} {i}: {}", one(i).err()?))).collect();
     assert!(bad.is_empty(), "{} of {n} failed:\n\n{}", bad.len(), bad.join("\n\n"));
 }
 
@@ -154,29 +117,32 @@ enum Stop {
 }
 
 /// Call `k` stopped at each git call it makes, then made again.
+///
+/// Every stop is made for real, in one world put back to the moment before the call each time. What
+/// the call made again does follows from what the stopped run left, so it is asked once for each
+/// thing a stop leaves: most calls only read, and a run stopped at one of those leaves what the run
+/// stopped at the call before it left.
 fn stopped_at_each_git_call(s: &Shape, k: usize, stop: Stop) {
     let calls = s.calls();
     let args = strs(&calls[k]);
-    let prep = prepared(s, k);
-    let clean_w = copy_of(&prep);
-    let clean = seat(s, &clean_w);
-    let counted = spy::install(&clean_w);
-    counted.clear();
-    clean.ok(&args);
-    let made = counted.spawns();
-    let want = left(&clean);
+    let w = prepared(s, k);
+    let c = seat(s, &w);
+    let spy = spy::install(&w);
+    let before = whole::capture(&c);
+    let mut moment = Moment::of(&w);
+    spy.clear();
+    c.ok(&args);
+    let made = spy.spawns();
+    let want = left(&c);
     assert!(made > 0, "the control: {args:?} makes git calls");
+    let mut finished: BTreeMap<(bool, String), usize> = BTreeMap::new();
+    let mut bad = Vec::new();
     // the number of calls is not fixed from run to run (a file's stamp is trusted or not by the
     // clock), so a run may not reach a call the clean run made; it must then end as a run nobody
     // stopped
-    let stopped = AtomicUsize::new(0);
-    let locked = AtomicUsize::new(0);
-    each(made, "stopped at git call", |i| {
-        let n = i + 1;
-        let w = copy_of(&prep);
-        let c = seat(s, &w);
-        let spy = spy::install(&w);
-        let before = whole::capture(&c);
+    let (mut stopped, mut locked) = (0, 0);
+    for n in 1 ..= made {
+        moment.back();
         spy.clear();
         match stop {
             Stop::Fail => spy.fail_at(n),
@@ -187,65 +153,90 @@ fn stopped_at_each_git_call(s: &Shape, k: usize, stop: Stop) {
         spy.stop_failing();
         let mark = if stop == Stop::Fail { "INJECTED " } else { "KILLED " };
         let failed = spy.text().lines().find(|l| l.starts_with(mark)).unwrap_or("none").to_string();
-        // a failed git call is a refusal the command reports, naming the call, and never a panic
-        if stop == Stop::Fail && first.all().contains("panicked") {
-            return Err(format!("a failed git call ended the run in a panic; {failed}\nfirst: {}", first.all()));
-        }
-        if failed != "none" {
-            stopped.fetch_add(1, Ordering::SeqCst);
-        } else if !first.ok {
-            return Err(format!("no call {n} was reached, and the run failed\nfirst: {}", first.all()));
-        }
         let left_behind = locks_in(&c.root.join(".git"));
-        if !left_behind.is_empty() {
-            locked.fetch_add(1, Ordering::SeqCst);
-        }
-        if stop != Stop::Fail && failed != "none" && first.ok {
-            return Err(format!("the control: a killed run reads as done; {failed}\nfirst: {}", first.all()));
-        }
-        let mut finish = c.run(&args);
-        // git names a lock a killed call left and says to remove it; the person does, and makes the
-        // same call again, as often as a new lock is named
-        let mut cleared: Vec<String> = Vec::new();
-        while !finish.ok {
-            let fresh: Vec<String> =
-                locks_named(&finish.all()).into_iter().filter(|p| !cleared.contains(p) && std::path::Path::new(p).exists()).collect();
-            if fresh.is_empty() {
-                break;
+        stopped += usize::from(failed != "none");
+        locked += usize::from(!left_behind.is_empty());
+        let r = ends_as_a_stop_does(stop, n, &failed, &first).and_then(|()| {
+            let state = (first.ok, moment.left());
+            if finished.contains_key(&state) {
+                return Ok(());
             }
-            for p in &fresh {
-                std::fs::remove_file(p).unwrap();
-            }
-            cleared.extend(fresh);
-            finish = c.run(&args);
+            finished.insert(state, n);
+            finished_by_the_same_call(&c, &args, &first, &failed, &left_behind, &want)?;
+            whole::kept(&c, &before, &whole::capture(&c), &s.allowed(k)).map_err(|e| format!("lost: {e}\n{failed}\nfirst: {}", first.all()))
+        });
+        if let Err(e) = r {
+            bad.push(format!("stopped at git call {n}: {e}"));
         }
-        let ctx = format!("{failed}\nleft: {left_behind:?}\ncleared: {cleared:?}\nfirst: {}\nfinish: {}", first.all(), finish.all());
-        if first.ok {
-            // the stopped call did not stop the run; it must have left what the clean run did
-            if finish.ok {
-                return Err(format!("made twice; {ctx}"));
-            }
-        } else if !finish.ok && !(finish.all().contains("made here before") && differ(&want, &left(&c)).is_empty()) {
-            // a step stopped at a call whose work an earlier move had done already leaves the move
-            // finished, and the same call then says so
-            return Err(format!("not finished by the same call; {ctx}"));
-        }
-        if c.run(&args).ok {
-            return Err(format!("made again after it was finished; {ctx}"));
-        }
-        whole::kept(&c, &before, &whole::capture(&c), &s.allowed(k)).map_err(|e| format!("lost: {e}\n{ctx}"))?;
-        let d = differ(&want, &left(&c));
-        if d.is_empty() { Ok(()) } else { Err(format!("left other than a run nobody stopped:\n{}\n{ctx}", d.join("\n"))) }
-    });
-    let stopped = stopped.into_inner();
+    }
+    assert!(bad.is_empty(), "{} of {made} failed:\n\n{}", bad.len(), bad.join("\n\n"));
     assert!(stopped > 0, "the control: no run of {made} was stopped at its call");
     // the moves hand git their files on its input while it holds the index or a ref, so a kill there
     // leaves the lock; the renames and the reference rewrite write the files themselves, and their
     // only git writes are the gate's `config` sets, which take no input to hold them at the lock
     let (whole, by_pattern, _) = moves_of(s);
     if stop == Stop::Group && (k == whole || k == by_pattern) {
-        assert!(locked.into_inner() > 0, "the control: no run of {made} killed with its group left a lock behind");
+        assert!(locked > 0, "the control: no run of {made} killed with its group left a lock behind");
+        assert!(finished.len() > 2, "the control: {made} stops left only {} things to finish", finished.len());
     }
+}
+
+/// Whether a run told to stop at call `n` ended the way that stop ends one.
+fn ends_as_a_stop_does(stop: Stop, n: usize, failed: &str, first: &Out) -> Result<(), String> {
+    // a failed git call is a refusal the command reports, naming the call, and never a panic
+    if stop == Stop::Fail && first.all().contains("panicked") {
+        return Err(format!("a failed git call ended the run in a panic; {failed}\nfirst: {}", first.all()));
+    }
+    if failed == "none" && !first.ok {
+        return Err(format!("no call {n} was reached, and the run failed\nfirst: {}", first.all()));
+    }
+    if stop != Stop::Fail && failed != "none" && first.ok {
+        return Err(format!("the control: a killed run reads as done; {failed}\nfirst: {}", first.all()));
+    }
+    Ok(())
+}
+
+/// Whether `args` made again after a stopped run finishes it, leaves `want` and is then refused.
+fn finished_by_the_same_call(
+    c: &Clone,
+    args: &[&str],
+    first: &Out,
+    failed: &str,
+    left_behind: &[String],
+    want: &[(String, String)],
+) -> Result<(), String> {
+    let mut finish = c.run(args);
+    // git names a lock a killed call left and says to remove it; the person does, and makes the
+    // same call again, as often as a new lock is named
+    let mut cleared: Vec<String> = Vec::new();
+    while !finish.ok {
+        let fresh: Vec<String> =
+            locks_named(&finish.all()).into_iter().filter(|p| !cleared.contains(p) && std::path::Path::new(p).exists()).collect();
+        if fresh.is_empty() {
+            break;
+        }
+        for p in &fresh {
+            std::fs::remove_file(p).unwrap();
+        }
+        cleared.extend(fresh);
+        finish = c.run(args);
+    }
+    let ctx = format!("{failed}\nleft: {left_behind:?}\ncleared: {cleared:?}\nfirst: {}\nfinish: {}", first.all(), finish.all());
+    if first.ok {
+        // the stopped call did not stop the run; it must have left what the clean run did
+        if finish.ok {
+            return Err(format!("made twice; {ctx}"));
+        }
+    } else if !finish.ok && !(finish.all().contains("made here before") && differ(want, &left(c)).is_empty()) {
+        // a step stopped at a call whose work an earlier move had done already leaves the move
+        // finished, and the same call then says so
+        return Err(format!("not finished by the same call; {ctx}"));
+    }
+    if c.run(args).ok {
+        return Err(format!("made again after it was finished; {ctx}"));
+    }
+    let d = differ(want, &left(c));
+    if d.is_empty() { Ok(()) } else { Err(format!("left other than a run nobody stopped:\n{}\n{ctx}", d.join("\n"))) }
 }
 
 /// The lock files under `git_dir`, the objects left out.
@@ -282,15 +273,14 @@ fn moves_of(s: &Shape) -> (usize, usize, usize) {
 // Mutation: plan the renames from a list the run keeps of its own, or refuse a tree where some of
 // the dated files are renamed already; the call then cannot finish what a stopped run began.
 fn round_filenames_stopped_after_each_rename(s: &Shape) {
-    let prep = prepared(s, 0);
+    let w = prepared(s, 0);
     let renames = s.renames();
-    let clean_w = copy_of(&prep);
-    let clean = seat(s, &clean_w);
-    clean.ok(&["migrate", "round-filenames"]);
-    let want = left(&clean);
+    let c = seat(s, &w);
+    let mut moment = Moment::of(&w);
+    c.ok(&["migrate", "round-filenames"]);
+    let want = left(&c);
     each(renames.len(), "stopped after rename", |done| {
-        let w = copy_of(&prep);
-        let c = seat(s, &w);
+        moment.back();
         for (f, t) in &renames[.. done] {
             std::fs::rename(c.path(f), c.path(t)).unwrap();
         }
@@ -313,11 +303,11 @@ fn round_filenames_stopped_after_each_rename(s: &Shape) {
 // where some are; the call then cannot finish what a stopped run began, or writes a file twice.
 fn the_reference_rewrite_stopped_after_each_file(s: &Shape) {
     let k = s.calls().len() - 1;
-    let prep = prepared(s, k);
-    let clean_w = copy_of(&prep);
-    let clean = seat(s, &clean_w);
-    let run = clean.ok(&["migrate", "references-to-letkajenkka"]);
-    let want = left(&clean);
+    let w = prepared(s, k);
+    let c = seat(s, &w);
+    let mut moment = Moment::of(&w);
+    let run = c.ok(&["migrate", "references-to-letkajenkka"]);
+    let want = left(&c);
     // a file is named once for each reference it rewrites, and written once
     let mut order: Vec<String> = Vec::new();
     for p in run.stdout.lines().filter_map(|l| Some(l.strip_prefix("rewrite ")?.split(": ").next()?.to_string())) {
@@ -326,10 +316,9 @@ fn the_reference_rewrite_stopped_after_each_file(s: &Shape) {
         }
     }
     assert_eq!(order.len(), s.rewritten().len(), "the control: the run names each file it writes\n{}", run.stdout);
-    let written: Vec<Vec<u8>> = order.iter().map(|p| clean.read(p)).collect();
+    let written: Vec<Vec<u8>> = order.iter().map(|p| c.read(p)).collect();
     each(order.len(), "stopped after file", |done| {
-        let w = copy_of(&prep);
-        let c = seat(s, &w);
+        moment.back();
         for (p, b) in order.iter().zip(&written).take(done) {
             c.write(p, b);
         }
