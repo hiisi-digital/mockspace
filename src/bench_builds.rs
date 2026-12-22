@@ -82,6 +82,8 @@ pub(crate) struct Builds {
     links:   Vec<PathBuf>,
     /// `<benches>/target`, pruned when the links leave it empty.
     links_root: PathBuf,
+    /// Where cargo keeps `deps/` and `.fingerprint/` where that is not beside the uplifted files.
+    intermediates: Option<PathBuf>,
 }
 
 impl Builds {
@@ -91,6 +93,7 @@ impl Builds {
             built: Vec::new(),
             links: Vec::new(),
             links_root: bench_dir.join("target"),
+            intermediates: crate::build_dir::intermediate_dir(bench_dir),
         }
     }
 
@@ -154,7 +157,7 @@ impl Builds {
                 );
                 continue;
             }
-            Self::remove(b);
+            self.remove(b);
         }
         for dir in self.links.drain(..) {
             let _ = std::fs::remove_dir_all(&dir);
@@ -174,8 +177,9 @@ impl Builds {
     /// file identity and by the hash in the file names, never by a crate name or
     /// a source path: the uplifted files, the file each is a link of in `deps/`,
     /// and, where that name carries cargo's metadata hash, the other files of the
-    /// stem and the fingerprint directory of the hash.
-    fn remove(b: &Built) {
+    /// stem and the fingerprint directory of the hash. Where cargo has a build directory of its own,
+    /// `deps/` and the fingerprints are in the profile of the same name there.
+    fn remove(&self, b: &Built) {
         // off unix there is no file identity: leave every file, as for a foreign one
         if !cfg!(unix) {
             return;
@@ -183,10 +187,12 @@ impl Builds {
         let ids: Vec<FileId> = b.files.iter().filter_map(|(_, id)| *id).collect();
         for (path, _) in &b.files {
             let Some(profile) = path.parent() else { continue };
-            let deps = profile.join("deps");
-            for e in std::fs::read_dir(&deps).into_iter().flatten().flatten() {
-                if file_id(&e.path()).is_some_and(|id| ids.contains(&id)) {
-                    remove_stem(profile, &e.file_name().to_string_lossy(), &b.crate_name);
+            let apart = self.intermediates.as_deref().zip(profile.file_name()).map(|(dir, name)| dir.join(name));
+            for profile in std::iter::once(profile).chain(apart.as_deref()) {
+                for e in std::fs::read_dir(profile.join("deps")).into_iter().flatten().flatten() {
+                    if file_id(&e.path()).is_some_and(|id| ids.contains(&id)) {
+                        remove_stem(profile, &e.file_name().to_string_lossy(), &b.crate_name);
+                    }
                 }
             }
             let _ = std::fs::remove_file(path);

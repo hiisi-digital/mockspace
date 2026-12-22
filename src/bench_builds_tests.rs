@@ -205,10 +205,17 @@ fn crate_at(dir: &Path, name: &str, version: &str, kind: &str, deps: &str) -> Pa
     dir.join("Cargo.toml")
 }
 
-/// Build `manifest` into `target` the way the run does, and return cargo's output.
+/// Build `manifest` into `target` the way the run does, and return cargo's output. The intermediates
+/// go there too, whatever build directory the machine's cargo config names.
 fn cargo_build(manifest: &Path, target: &Path) -> Vec<u8> {
+    cargo_build_apart(manifest, target, target)
+}
+
+/// The same with the intermediates in `build`.
+fn cargo_build_apart(manifest: &Path, target: &Path, build: &Path) -> Vec<u8> {
     let out = std::process::Command::new("cargo")
         .args(["build", "--release", "--offline", "--message-format=json-render-diagnostics"])
+        .env("CARGO_BUILD_BUILD_DIR", build)
         .arg("--target-dir")
         .arg(target)
         .arg("--manifest-path")
@@ -310,6 +317,31 @@ fn a_sweep_removes_a_hashed_binary_by_its_hash_and_leaves_a_dependency_of_the_sa
     let record = entries(&release.join("deps"), &|n| n.starts_with("a-") && n.ends_with(".d"));
     let text = std::fs::read_to_string(release.join("deps").join(&record[0])).unwrap();
     assert!(text.contains("a-1.0.0"), "the survivor is the dependency's: {text}");
+}
+
+/// Where cargo keeps its intermediates in a directory apart, a sweep takes the package out of that one
+/// too, and leaves the dependency of the same name there.
+#[test]
+fn a_sweep_reaches_the_intermediates_of_a_build_directory_apart() {
+    let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+    let (target, build) = (tmp.path().join("target"), tmp.path().join("build"));
+    let dep = crate_at(&tmp.path().join("a-1.0.0"), "a", "1.0.0", "\"rlib\"", "");
+    cargo_build_apart(&dep, &target, &build);
+    let ours = bin_at(&tmp.path().join("ours"), "a");
+    let arm = crate_at(&tmp.path().join("arm"), "b", "0.0.0", "\"cdylib\"", "");
+    let mut run = builds(tmp.path(), false);
+    run.intermediates = Some(build.clone());
+    run.record(&ours, &cargo_build_apart(&ours, &target, &build));
+    run.record(&arm, &cargo_build_apart(&arm, &target, &build));
+    let deps = build.join("release").join("deps");
+    let of_a = |n: &str| n.starts_with("a-") || n.starts_with("liba-");
+    let before = entries(&deps, &of_a);
+    assert!(before.len() > 3 && deps.join("libb.so").is_file(), "the control: {before:?}");
+    drop(run);
+    let after = entries(&deps, &of_a);
+    assert_eq!(after.len(), 3, "only the dependency's record, rlib and rmeta stay: {after:?}");
+    assert!(!deps.join("libb.so").exists(), "the arm's own file");
+    assert_eq!(entries(&build.join("release/.fingerprint"), &|n| n.starts_with("a-")).len(), 1);
 }
 
 /// A cdylib has no hash in its name, so a build of another tree, or an earlier
