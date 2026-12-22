@@ -65,7 +65,6 @@ fi
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::PermissionsExt;
     use std::process::{Command, Stdio};
 
     use super::super::*;
@@ -119,8 +118,7 @@ mod tests {
 
     fn guard(root: &std::path::Path, body: &str) {
         let g = root.join("guard.sh");
-        std::fs::write(&g, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&g, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_exec::write_executable(&g, format!("#!/bin/sh\n{body}\n"));
     }
 
     fn root() -> tempfile::TempDir {

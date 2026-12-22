@@ -8,6 +8,9 @@
 //! The real binary closes a round in a scratch repository, and each command it prints is handed to a
 //! shell exactly as it stands in the output, with `cargo mock` shimmed to this build.
 
+/// Takes the machine's git environment out of this process before `main`.
+#[path = "common/ambient.rs"]
+mod ambient;
 mod common;
 
 use std::fs;

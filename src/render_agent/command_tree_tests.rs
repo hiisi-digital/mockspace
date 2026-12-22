@@ -436,12 +436,13 @@ fn with_validator(tree: &Path) {
 /// The gate's answer to `command`, with a `cargo` that writes the validator of the directory it is
 /// run in, as `cargo mock` does, or that does nothing.
 fn gate_says(repo: &Path, repairs: bool, command: &str) -> String {
+    let ready = programs(&[("pre-commit", "exit 0")]).join("pre-commit");
     let body = if repairs {
-        "mkdir -p mock/target/hooks && : > mock/target/hooks/pre-commit && chmod +x mock/target/hooks/pre-commit"
+        format!("mkdir -p mock/target/hooks && cp -p {} {VALIDATOR}", ready.display())
     } else {
-        "exit 1"
+        "exit 1".to_string()
     };
-    let bin = programs(&[("cargo", body)]);
+    let bin = programs(&[("cargo", &body)]);
     run_with(repo, &bin, &rendered(repo, &builtin_mockspace_gate()), &bash_payload(command))
 }
 
