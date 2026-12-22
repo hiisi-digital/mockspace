@@ -24,6 +24,10 @@ pub(crate) fn commit_or_suggest(cfg: &Config, opts: &SubcmdOpts, files: &[PathBu
         Err(e) => {
             eprintln!("error: {e}");
             suggest_fallback(cfg, message);
+            eprintln!("  that leaves out what a data ref holds, which these save:");
+            for decl in &cfg.data_refs {
+                eprintln!("    cargo mock data-refs commit {}", decl.namespace());
+            }
             return;
         },
     };
@@ -36,16 +40,16 @@ pub(crate) fn commit_or_suggest(cfg: &Config, opts: &SubcmdOpts, files: &[PathBu
             );
         }
     };
+    if rels.is_empty() {
+        to_save();
+        return;
+    }
     if !opts.auto_commit {
         // the ignore rules keep what a ref holds out of this `git add`
         let dr_rel = pathdiff(root, &cfg.mock_dir.join("design_rounds"));
         eprintln!();
         eprintln!("  to commit:");
         eprintln!("    git add {dr_rel} && git commit -m \"{message}\"");
-        to_save();
-        return;
-    }
-    if rels.is_empty() {
         to_save();
         return;
     }
@@ -94,9 +98,8 @@ fn by_holder(cfg: &Config, files: &[PathBuf]) -> Result<(Vec<String>, HeldFiles)
     for rel in files.iter().map(|f| pathdiff(&cfg.repo_root, f)) {
         match refs.iter().find(|(_, holds)| holds(&rel)) {
             Some((ns, _)) => {
-                let held = saves.entry((*ns).to_string()).or_default();
                 if cfg.repo_root.join(&rel).exists() {
-                    held.insert(rel);
+                    saves.entry((*ns).to_string()).or_default().insert(rel);
                 }
             },
             None => branch.push(rel),
@@ -181,4 +184,48 @@ pub(crate) fn git_commit_stamp(cfg: &Config, sha: &str) -> Option<String> {
 /// `s` when it is a twelve-digit `YYYYMMDDHHMM`, else nothing.
 pub(crate) fn valid_minute(s: &str) -> Option<&str> {
     (s.len() == 12 && s.bytes().all(|b| b.is_ascii_digit())).then_some(s)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn over_closed_rounds(root: &Path, include: &str) -> Config {
+        let mut cfg = Config::from_dir(Path::new("/nonexistent-mock-dir"));
+        cfg.repo_root = root.to_path_buf();
+        cfg.mock_dir = root.join("mock");
+        cfg.data_refs = vec![crate::data_refs::DataRefDecl {
+            namespace: Some("rounds".to_string()),
+            path: Some("design_rounds".to_string()),
+            include: Some(vec![include.to_string()]),
+            ..Default::default()
+        }];
+        cfg
+    }
+
+    #[test]
+    fn a_ref_is_named_for_the_files_it_holds_that_are_there_and_for_no_other() {
+        let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+        let rounds = tmp.path().join("mock/design_rounds");
+        std::fs::create_dir_all(rounds.join("id")).unwrap();
+        std::fs::write(rounds.join("id/there.md"), "x").unwrap();
+        let cfg = over_closed_rounds(tmp.path(), "*/**");
+        let (there, gone, flat) = (
+            rounds.join("id/there.md"),
+            rounds.join("id/gone.md"),
+            rounds.join("flat.md"),
+        );
+        let (branch, saves) = by_holder(&cfg, &[there.clone(), there, gone.clone(), flat]).unwrap();
+        assert_eq!(
+            branch,
+            ["mock/design_rounds/flat.md"],
+            "gone or not, the branch's own is its"
+        );
+        let held: Vec<_> = saves["rounds"].iter().map(String::as_str).collect();
+        assert_eq!(held, ["mock/design_rounds/id/there.md"]);
+        assert_eq!(
+            by_holder(&cfg, &[gone]).unwrap(),
+            (Vec::new(), HeldFiles::new())
+        );
+    }
 }

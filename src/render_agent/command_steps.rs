@@ -78,7 +78,9 @@ _command_steps() {
         }
         # A variable holds each value it may have, the likeliest first, and RAW where only the shell has it. It is kept over branches and lists the way the directory is.
         function value_of(name) { return (name in vars) ? vars[name] : RAW }
+        # `latest` is what was set last in the text, on any way the shell goes on from.
         function set_var(name, value) {
+            if (value != RAW) latest[name] = value
             if (joined || piped) unsure[blocks, name] = union(unsure[blocks, name], value_of(name))
             vars[name] = value
         }
@@ -90,6 +92,9 @@ _command_steps() {
         function settle_vars(sure,    name) {
             for (name in vars) if ((blocks, name) in unsure) { if (!sure) vars[name] = union(vars[name], unsure[blocks, name]); delete unsure[blocks, name] }
         }
+        # What was set last is as it was where a branch or a frame began, once that one leaves the shell or ends.
+        function hold_latest(    name) { for (name in vars) if (name in latest) b_latest[blocks, name] = latest[name]; else delete b_latest[blocks, name] }
+        function drop_latest(    name) { for (name in vars) if ((blocks, name) in b_latest) latest[name] = b_latest[blocks, name]; else delete latest[name] }
         function hold_vars(    name) { for (name in vars) { b_vars[blocks, name] = vars[name]; delete b_after[blocks, name]; delete unsure[blocks, name] } }
         function was_in(name) { return ((blocks, name) in b_vars) ? b_vars[blocks, name] : RAW }
         function drop_vars(    name) { for (name in vars) delete b_vars[blocks, name] }
@@ -112,7 +117,7 @@ _command_steps() {
             b_kept[blocks] = kept; b_other[blocks] = other; b_left[blocks] = left
             b_ends[blocks] = ""; b_else[blocks] = dir
             piped = 0; left = 0; fresh_list()
-            hold_vars()
+            hold_vars(); hold_latest()
         }
         function drop_block() {
             listed = b_listed[blocks]; begun = b_begun[blocks]; piped = b_piped[blocks]
@@ -124,6 +129,7 @@ _command_steps() {
         function branch_done(to,    name) {
             if (!left) b_ends[blocks] = union(b_ends[blocks], dir)
             for (name in vars) { if (!left) b_after[blocks, name] = union(b_after[blocks, name], vars[name]); vars[name] = was_in(name) }
+            if (left) drop_latest(); else hold_latest()
             left = 0; dir = to; fresh_list()
         }
         # A `return` ends a function where the shell stands, and a `break` or `continue` ends a turn of a loop there.
@@ -171,11 +177,11 @@ _command_steps() {
                 if (words[j] ~ MANY) for (name in vars) if (!(name in pick) && (index(words[j], MARK name MARK) || index(words[j], SPLIT name SPLIT))) { pick[name] = gsub(OR, OR, vars[name]) + 1; most *= pick[name]; read = 1 }
             }
             was_count = count
-            # Every way to choose one value of each, up to a limit. Past it come the ways that take the nth value of every variable with as many of them, as the arms of one `case` set them, with each value of those that have another number, up to twice the limit; then the one where each has what was set last, and the one where only the shell has them.
+            # Every way to choose one value of each, up to a limit. Past it come the ways that take the nth value of every variable with as many of them, as the arms of one `case` set them, with each value of those that have another number, up to twice the limit; then the one where each has what was set last, the one where it has the last of the values it may still have, and the one where only the shell has them.
             crossed = 1; split("", every)
             for (name in pick) if (!(pick[name] in every)) { every[pick[name]] = crossed; crossed *= pick[name] }
             if (crossed > 2 * WAYS) crossed = 2 * WAYS
-            ways = (most > WAYS) ? WAYS + crossed + 2 : most
+            ways = (most > WAYS) ? WAYS + crossed + 3 : most
             for (n = 0; n < ways; n++) {
                 if (read) {
                     count = 0
@@ -193,7 +199,8 @@ _command_steps() {
                 held = pick[name]
                 if (n < WAYS) { value = values[i % held + 1]; i = int(i / held) }
                 else if (n < WAYS + crossed) value = values[int((n - WAYS) / every[held]) % held + 1]
-                else value = (n > WAYS + crossed) ? RAW : (values[held] == RAW && held > 1) ? values[held - 1] : values[held]
+                else if (n == WAYS + crossed && (name in latest)) value = latest[name]
+                else value = (n > WAYS + crossed + 1) ? RAW : (values[held] == RAW && held > 1) ? values[held - 1] : values[held]
                 if (value == RAW) value = "$" name
                 word = swapped(swapped(word, MARK name MARK, value), SPLIT name SPLIT, value)
             }
@@ -327,7 +334,7 @@ _command_steps() {
             step_done(); prints = printed()
             quote = quotes[depth]; word = held[depth]; raw = spelled[depth]; has = full[depth]; count = counts[depth]
             for (j = 1; j <= count; j++) { words[j] = saved[depth, j]; spelt[j] = saved_raw[depth, j] }
-            blocks = bases[depth]; dir = b_dir[blocks]; for (name in vars) vars[name] = was_in(name); drop_vars(); drop_block(); pushes = stacks[depth]
+            blocks = bases[depth]; dir = b_dir[blocks]; drop_latest(); for (name in vars) vars[name] = was_in(name); drop_vars(); drop_block(); pushes = stacks[depth]
             # One the text ends in is no substitution, and leaves the word before it as it was.
             if (kinds[depth] != "(" && i <= size) { word = word prints; raw = raw "$()"; has = 1 }
             depth--

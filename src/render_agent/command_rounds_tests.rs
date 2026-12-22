@@ -26,6 +26,10 @@ fn a_topic_whose_name_only_the_shell_can_tell_is_not_filed_over_what_a_round_hol
         format!("cp -t {R}/ /tmp/r/*_topic.*.md"),
         format!("cp --target-directory={R}/ /tmp/r/*_topic.*.md"),
         format!("cp /tmp/r/202609062237_topic.?-thing.md {R}/"),
+        // what is in a directory lands there, and not the directory
+        format!("cp -rT /tmp/new_topic.d {R}/"),
+        format!("cp -r --no-target-directory /tmp/new_topic.d {R}"),
+        format!("cp -R /tmp/new_topic.d/ {R}/"),
         // a name of several, or one a variable holds
         format!("for id in A B; do cp /tmp/r/${{id}}_topic.x.md {R}/; done"),
         format!("cp /tmp/r/{{A,B}}_topic.x.md {R}/"),
@@ -107,6 +111,34 @@ fn a_case_whose_arms_set_some_variables_alike_is_read_with_what_each_arm_sets() 
                 );
                 assert!(refused(&guard_says(&repo, &command)), "{command}");
             }
+        }
+    }
+}
+
+#[test]
+fn what_the_last_arm_sets_is_read_though_every_value_of_it_but_one_was_set_before() {
+    let (repo, _) = clone_and_tree(TOPIC, TOPIC);
+    for [r, s, n] in [["R", "S", "N"], ["x", "y", "z"], ["c", "a", "b"]] {
+        let arms: String = (0 .. 9)
+            .map(|i| {
+                let root = if i == 5 { "mock".to_string() } else { format!("/t{i}") };
+                let name = if i < 3 { 0 } else { i };
+                format!("{i}) {r}={root}; {s}=s{i}; {n}=n{name};; ")
+            })
+            .collect();
+        let command = format!(
+            "case $k in {arms}z) {r}=mock; {s}=design_rounds; {n}={};; esac; cp /tmp/c \"${r}/${s}/${n}\"",
+            TOPIC[0]
+        );
+        assert!(refused(&guard_says(&repo, &command)), "{command}");
+        // what is set where it does not last is no value a later command has
+        let gone = format!("{r}=/none; {s}=none; {n}=none");
+        for lost in [
+            command.replace("esac;", &format!("*) {gone}; exit 1;; esac;")),
+            command.replace("esac;", &format!("esac; ({gone});")),
+            command.replace("esac;", &format!("esac; when=$({gone}; date);")),
+        ] {
+            assert!(refused(&guard_says(&repo, &lost)), "{lost}");
         }
     }
 }
@@ -305,15 +337,24 @@ fn what_an_earlier_reader_refused_and_this_one_lets_by_changes_nothing_that_was_
             .replace("@C", &repo.display().to_string())
             .replace("/tmp/none", &incoming.display().to_string());
         assert!(!refused(&guard_says(&repo, &command)), "refused: {command}");
-        Command::new("bash")
-            .args(["-c", &command])
+        // a mark of its own at the end, so a command that does nothing is one that ran
+        let ran = incoming.join("ran");
+        let run = Command::new("bash")
+            .args(["-c", &format!("trap 'touch {}' EXIT; {command}", ran.display())])
             .current_dir(&repo)
             .output()
             .unwrap();
+        assert!(
+            run.status.success() && ran.exists(),
+            "did not run through: {command}: {run:?}"
+        );
         for (root, phase) in [(&repo, here), (&tree, there)] {
-            if *phase != IMPL {
-                assert_eq!(changed(root), "", "{command}\nnot so: {why}");
-            }
+            // a source file may be written in IMPL, and what a round holds nowhere
+            let held: String = changed(root)
+                .lines()
+                .filter(|l| *phase != IMPL || !l.ends_with("lib.rs"))
+                .collect();
+            assert_eq!(held, "", "{command}\nnot so: {why}");
         }
         let seen =
             [(&repo, here), (&tree, there)]
@@ -368,6 +409,10 @@ fn a_closed_round_a_data_ref_holds_is_taken_off_the_branch() {
             format!("git rm --cached --sparse {CLOSED}/202608010101-ab12_topic.x.md"),
             format!("git -C {} rm -r --cached {CLOSED}", repo.display()),
             format!("cd mock && git rm -r -q --cached design_rounds/202608010101-ab12"),
+            format!("git rm -r -q --no-cached --cached {CLOSED}"),
+            format!("git rm -r -q --no-cached --cach {CLOSED}"),
+            format!("ls mock/crates; git rm -r -q --cached {CLOSED}"),
+            format!("git rm -r -q --cached {CLOSED} && git commit -q -m 'chore: free {CLOSED}'"),
         ];
         // the control: on a branch that keeps its closed rounds this is a removal from what it holds
         let bad = wrong(&repo, untracked.clone(), refused);
@@ -395,6 +440,20 @@ fn a_closed_round_a_data_ref_holds_is_taken_off_the_branch() {
             format!(
                 "git rm -r --cached {CLOSED} && echo x > {CLOSED}/202608010101-ab12_topic.x.md"
             ),
+            // a write after it, seen or only named
+            format!("git rm -r -q --cached {CLOSED}; bash -c 'set -e; rm -r {CLOSED}'"),
+            format!(
+                "git rm -r -q --cached {CLOSED}; ls -d {CLOSED} | while read -r d; do rm -r \"$d\"; done"
+            ),
+            format!(
+                "git rm -r -q --cached {CLOSED}; ls mock/crates; bash -c 'set -e; rm -r {CLOSED}'"
+            ),
+            format!("ls mock/crates; git rm -r -q --cached {CLOSED}; bash -c 'rm -r {CLOSED}'"),
+            format!(
+                "git rm -r -q --cached {CLOSED}; ls mock/crates; cd {R}; bash -c 'rm -r 202608010101-ab12'"
+            ),
+            format!("git rm -r --cached --no-cached {CLOSED}"),
+            format!("git rm -r --cached --no-cach {CLOSED}"),
             // these are the branch's own
             format!("git rm --cached {R}/{}", phase[0]),
             format!("git rm -r --cached {R}"),

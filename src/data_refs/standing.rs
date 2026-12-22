@@ -44,7 +44,8 @@ pub fn standing(cfg: &crate::config::Config) -> Result<(), Vec<String>> {
             };
             Ok(Some(format!(
                 "the data ref `{ns}` holds {} file(s) the branch still has tracked ({}{more}); `git rm --cached --sparse` takes \
-                 them out of the tree and leaves the files",
+                 them out of the tree and leaves the files, and `cargo mock data-refs commit {ns}` saves the ones the ref has \
+                 not yet",
                 tracked.len(),
                 shown.join(", ")
             )))
