@@ -31,6 +31,8 @@ _command_paths() {
     _command_steps "$COMMAND" | __MOCK="$1" __NAMED="$named" __FOUND="$__FOUND" __FROM="$__CALL_DIR" awk -F '\t' '
         function under_mock(path) { return index("/" path "/", "/" mock "/") }
         function first_of(from) { sub(OR ".*", "", from); return from }
+        # Whether a word is a path under it from any of the directories of its step.
+        function may_be_under(word,    n, i, dirs) { n = split(dir, dirs, OR); for (i = 1; i <= n; i++) if (under_mock(whole(word, dirs[i]))) return 1; return 0 }
         # A path is unknown where its front, down to the mock directory, is.
         function whole(word, from,    path) {
             path = (word ~ /^\//) ? word : (word ~ /^~\//) ? ENVIRON["HOME"] substr(word, 2) : from "/" word
@@ -42,7 +44,7 @@ _command_paths() {
             for (i = 1; i <= n; i++) {
                 path = whole(word, dirs[i])
                 if (!under_mock(path)) continue
-                # A whole directory of the mock directory is every file in it.
+                # A whole directory of the mock directory is a path under it.
                 if (path ~ ("/" mock "/[^/]+$") && is_there(path)) path = path "/"
                 if (!(path in given)) { given[path] = 1; written[++w] = path }
             }
@@ -69,7 +71,7 @@ _command_paths() {
             hit = found != "" && !placed && index(spelling, found)
             if (hit) from_dir = dir
             if (unjudged) { if (hit) placed = 1; return }
-            if (word ~ / / && word !~ /^[~\/]/ && !(whole(word, first_of(dir)) in given)) {
+            if (word ~ / / && word !~ /^[~\/]/ && !((whole(word, first_of(dir))) in given)) {
                 n = split(word, parts, " ")
                 for (i = 1; i <= n && !under_mock(parts[i]); i++) { }
                 word = (i > n) ? buried(word) : parts[i]
@@ -151,18 +153,20 @@ _command_paths() {
             for (; i <= n; i++) wrote(paths[i])
         }
         # A copy or a move into a directory writes the file that lands there, and not the directory.
-        function lands(to, sources, n, many,    i, name, path) {
-            path = whole(to, first_of(dir))
-            if (!under_mock(path)) return
-            if (!many && to !~ /\/$/ && !is_there(path)) { wrote(to); return }
-            for (i = 1; i <= n; i++) {
-                name = sources[i]; sub(/\/+$/, "", name); sub(/^.*\//, "", name)
-                # Only a topic is known by its name to be no part of a round already held; for the rest the directory is judged too.
-                if (name !~ /_topic[.]/) wrote(to); else given_in(to)
-                if (name !~ /^[.]*$/) { path = to; sub(/\/+$/, "", path); wrote(path "/" name) }
+        function lands(to, sources, n, many,    k, dirs, path, i, name) {
+            k = split(dir, dirs, OR)
+            for (; k; k--) {
+                path = whole(to, dirs[k])
+                if (!under_mock(path)) continue
+                if (!many && to !~ /\/$/ && !is_there(path)) { wrote_in(to, dirs[k]); continue }
+                for (i = 1; i <= n; i++) {
+                    name = sources[i]; sub(/\/+$/, "", name); sub(/^.*\//, "", name)
+                    # Only a topic is known by its name to be no part of a round already held; for the rest the directory is judged too.
+                    if (name !~ /_topic[.]/) wrote_in(to, dirs[k]); else shown[path] = 1
+                    if (name !~ /^[.]*$/) wrote_in(to "/" name, dirs[k])
+                }
             }
         }
-        function given_in(word,    n, i, dirs) { n = split(dir, dirs, OR); for (i = 1; i <= n; i++) given[whole(word, dirs[i])] = 1 }
         function is_there(path, how) { gsub(/\047/, "\047\\\047\047", path); return path !~ /^[?]/ && system("[ " (how ? how : "-d") " \047" path "\047 ]") == 0 }
         function flush(    v, from, j, arg, last, target, in_place, script, skip, sources, writer, list, program, taken, ends, many) {
             if (!said) return
@@ -175,7 +179,7 @@ _command_paths() {
             }
             if (v == "xargs") {
                 program = run_by_xargs()
-                for (j = named ? 2 : program; j <= (named ? count : program); j++) if (writes_what_it_is_handed(j)) { for (j = 1; j <= fed; j++) wrote(feeding[j]); break }
+                for (j = named ? 2 : program; j <= (named ? count : program); j++) if (writes_what_it_is_handed(j)) { for (j = 1; j <= handed; j++) wrote(hands[j]); break }
             }
             if (v == "find") for (j = 2; j <= count; j++) if (words[j] == "-delete" || (words[j] ~ /^-(exec|execdir|ok|okdir)$/ && writes_what_it_is_handed(j + 1))) {
                 for (j = 2; words[j] ~ /^-[HLP]$/; j++) { }
@@ -185,7 +189,7 @@ _command_paths() {
             }
             if (v == "for") {
                 list = ""; delete loops[words[2]]
-                for (j = 2; j <= count; j++) if (under_mock(whole(words[j], first_of(dir)))) {
+                for (j = 2; j <= count; j++) if (may_be_under(words[j])) {
                     if (named && under_mock(words[j])) wrote(words[j])
                     else if (j > 3) list = list (list == "" ? "" : "\n") words[j] "\t" dir
                 }
@@ -225,14 +229,16 @@ _command_paths() {
                     else wrote(arg)
                 }
                 else if (writer && arg !~ /^-/) wrote(arg)
+                # The rounds are in the mock directory itself, and are never removed.
+                if (v == "rm" && arg !~ /^-/ && whole(arg, first_of(dir)) ~ ("/" mock "/*$")) wrote(arg "/design_rounds/")
             }
             if (target != "" && last && v != "mv") sources[last] = 1
             many = (target != "" || taken > 2)
             if (target == "" && taken) target = ends[taken--]
             if (v == "mv") for (j = 1; j <= taken; j++) wrote(ends[j])
             if (target != "") { if (taken) lands(target, ends, taken, many); else wrote(target) }
-            for (j = 1; j <= count; j++) feeding[j] = words[j]
-            fed = count
+            if (!again) fed = 0
+            for (j = 1; j <= count; j++) feeding[++fed] = words[j]
             for (j = 1; j <= said; j++) {
                 arg = say[j]; sub(/^[A-Za-z_-]+=/, "", arg)
                 # A message is no path, whatever it names.
@@ -245,11 +251,13 @@ _command_paths() {
         # Each place of a path the text names, where it is not written as well.
         function print_from(word, from,    n, i, dirs, path) {
             n = split(from, dirs, OR)
-            for (i = 1; i <= n; i++) { path = whole(word, dirs[i]); if (!(path in given)) { given[path] = 1; print path } }
+            for (i = 1; i <= n; i++) { path = whole(word, dirs[i]); if (!(path in given) && !(path in shown)) { given[path] = 1; print path } }
         }
         BEGIN { OR = "\034"; mock = ENVIRON["__MOCK"]; named = ENVIRON["__NAMED"]; found = ENVIRON["__FOUND"]; from_dir = ENVIRON["__FROM"]; sub(/^-+/, "", found) }
-        $1 == "P" { flush() }
-        $1 == "D" { flush(); dir = $2 }
+        # A step printed again for another value of a variable is handed what the first was, and hands on what both print.
+        $1 == "P" { flush(); handed = fed; for (j = 1; j <= fed; j++) hands[j] = feeding[j]; again = 0; goes_with = 1; next }
+        $1 == "O" { flush(); again = 1; goes_with = 1; next }
+        $1 == "D" { flush(); if (!goes_with) { again = 0; handed = 0 } goes_with = 0; dir = $2 }
         $1 == "C" { dir = $2 }
         $1 == "A" { sub(/^[A-Za-z0-9_]+=/, "", $2); names($2, $3, 0) }
         $1 == "N" { names($2, $3, 0) }

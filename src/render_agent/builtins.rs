@@ -118,6 +118,8 @@ if [ -n "$COMMAND" ]; then
         # `-C` is also taken by grep, make and tar; the unqualified-git test above keeps that harmless.
         _abs=$(cd "$_p" 2>/dev/null && pwd -P) || _abs=""
         [ -n "$_abs" ] || _abs="$_p"
+        # A worktree the command makes first is not there yet, and may be this repository's.
+        if [ ! -d "$_p" ] && printf '%s' "$COMMAND" | grep -qE 'worktree[[:space:]]+add'; then _bare_git_message=1; continue; fi
         if _is_this_repo "$_abs" || _is_this_repo "$_p"; then
             _names_this_repo=1
         else
@@ -516,6 +518,10 @@ if echo "$REL_PATH" | grep -qE '^design_rounds/'; then
             if [[ "$PHASE" == "IMPL" ]]; then allow; fi
             deny "BLOCKED: cannot edit source changelist '${{BASENAME}}' -- not in IMPL phase.\\n\\nPhase: ${{PHASE}}.\\nLint: changelist-immutability (HARD_ERROR)"
         fi
+        # A pattern that matches tracked files is every one of them, and a round holds what it has.
+        case "$BASENAME" in
+            *[*?[]*) deny "BLOCKED: '${{REL_PATH}}' matches files the rounds hold, which are committed and FROZEN.\\n\\nName the one file this is about.\\n\\nCurrent phase: ${{PHASE}}" ;;
+        esac
         # Committed means in HEAD, not in the index. Frozen against rewriting, not accretion: an edit keeping every committed byte in place goes on to the phase check.
         if ! $IS_CHANGELIST && [[ -n "$(git -C "$REPO_ROOT" ls-tree --name-only HEAD -- "$FULL_GIT_PATH" 2>/dev/null)" ]]; then
             if ! topic_edit_only_adds "$FULL_GIT_PATH"; then

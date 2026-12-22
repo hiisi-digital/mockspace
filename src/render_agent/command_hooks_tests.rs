@@ -301,6 +301,12 @@ fn a_commit_that_may_be_made_here_is_checked_though_a_variable_may_name_another_
         format!("W={o}; read -r W < x; git -C \"$W\" commit -m x"),
         format!("W={o}; echo {t} | while read -r W; do git -C \"$W\" commit -m x; done"),
         format!("if a; then W={o}; fi; git -C \"$W\" commit -m x"),
+        format!("W={o}; eval W={t}; git -C \"$W\" commit -m x"),
+        format!("W={o}; printf -v W %s {t}; git -C \"$W\" commit -m x"),
+        format!("W={o}; case $1 in a) echo $(date); W={t} ;; esac; git -C \"$W\" commit -m x"),
+        // a worktree the command makes is not there when it is read
+        format!("W={o}-new; git worktree add $W side2 && git -C $W commit -m x"),
+        format!("git worktree add {o}-new side2 && git -C \"{o}-new\" commit -m x"),
     ] {
         assert!(!message_seen(&repo, &command).0.is_empty(), "{command}");
     }

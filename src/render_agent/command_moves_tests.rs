@@ -187,3 +187,43 @@ fn a_variable_set_on_one_way_only_is_read_with_each_value_it_may_have() {
     let bad = wrong(&repo, certain, |o| !refused(o));
     assert!(bad.is_empty(), "a value it cannot have was read: {bad:#?}");
 }
+
+#[test]
+fn a_case_after_a_substitution_and_a_block_with_a_redirect_keep_what_they_may_have_moved() {
+    let (repo, tree) = clone_and_tree(IMPL, TOPIC);
+    let t = tree.display();
+    let all = vec![
+        format!("case $x in a) d=$(date); cd {t};; esac; rm {L}"),
+        format!("W=/tmp; case $x in a) d=$(date); W={t};; esac; rm $W/{L}"),
+        format!("case a in (a) cd {t};; esac; rm {L}"),
+        format!("if a; then W=/tmp; else W={t}; fi; {{ echo x; rm /tmp/y; }} > $W/{L}"),
+        format!("if a; then W=/tmp; else W={t}; fi; for i in $W/{L}; do rm $i; done"),
+        // each value of one with each of the other
+        format!("if a; then W=/tmp; else W={t}; fi; F=agent/a.md; if b; then F=crates/x/src/lib.rs; fi; rm $W/mock/$F"),
+        format!("if a; then W={t}; else W=/tmp; fi; echo $W/{L} | xargs rm"),
+        // more values than are read one by one
+        format!(
+            "case $x in {} z) D={t};; esac; E=1; [ a ] && E=2; [ b ] && E=3; [ c ] && E=4; rm $E $D/{L}",
+            (0 .. 12).map(|n| format!("{n}) D=/{n};;")).collect::<Vec<_>>().join(" ")
+        ),
+        // bash goes past both where they stand
+        format!("return; cd {t}; rm {L}"),
+        format!("[ a ] && break; cd {t}; rm {L}"),
+    ];
+    let bad = wrong(&repo, all, |o| refused(o));
+    assert!(bad.is_empty(), "a place it may have moved to was dropped: {bad:#?}");
+}
+
+#[test]
+fn a_copy_is_placed_from_every_directory_it_may_run_in() {
+    let (repo, tree) = clone_and_tree(IMPL, TOPIC);
+    let t = tree.display();
+    let all = vec![
+        format!("if a; then cd /tmp; else cd {t}/mock; fi; cp /tmp/a crates/x/src/lib.rs"),
+        format!("if a; then cd /tmp; else cd {t}/mock; fi; mv /tmp/a crates/x/src/lib.rs"),
+        format!("if a; then cd /tmp; else cd {t}/mock; fi; install /tmp/a.rs crates/x/src/"),
+        format!("if a; then cd /tmp; else cd {t}/mock; fi; for f in crates/x/src/*.rs; do rm $f; done"),
+    ];
+    let bad = wrong(&repo, all, |o| refused(o) && o.contains("Phase: TOPIC"));
+    assert!(bad.is_empty(), "placed from the first alone: {bad:#?}");
+}

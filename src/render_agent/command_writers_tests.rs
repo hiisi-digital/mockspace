@@ -40,6 +40,9 @@ fn every_way_to_write_a_file_is_seen() {
         format!("> {L}"),
         format!(">{L} cat /tmp/x"),
         format!("A=1 > {L}"),
+        format!("echo x 3<>{L}"),
+        format!("cd > {L}"),
+        format!("popd > {L}"),
         format!("(cat /tmp/a; cat /tmp/b) > {L}"),
         format!("{{ cat /tmp/a; }} > {L}"),
         // the other programs that write a path they are given
@@ -183,6 +186,11 @@ fn a_topic_of_an_archived_round_is_copied_out_to_be_filed_again() {
         format!("mv {old} {new}"),
         format!("mv {old} mock/design_rounds/"),
         format!("cp {ROUND}/202608010101_changelist.doc.lock.md mock/design_rounds/"),
+        // filing one beside it lets nothing else by
+        format!("cp /tmp/a_topic.b.md mock/design_rounds/; rm -r mock/design_rounds/"),
+        "cp /tmp/a_topic.b.md mock/design_rounds/ && rm mock/design_rounds/*".to_string(),
+        "rm mock/design_rounds/*.md".to_string(),
+        "rm -r mock".to_string(),
     ];
     let bad = wrong(&repo, kept, refused);
     assert!(bad.is_empty(), "let through: {bad:#?}");

@@ -66,9 +66,11 @@ _command_steps() {
         }
         function is_there(path) { gsub(/\047/, "\047\\\047\047", path); return system("[ -d \047" path "\047 ]") == 0 }
         # A `cd` moves nothing where the command before it decides whether it runs, or where its directory is not there. One the command makes first is not there yet either, so both places stay.
-        function may_stay(before,    first) {
-            first = dir; sub(OR ".*", "", first)
-            if (joined || (!strict && !unknown(first) && !is_there(first))) doubt = union(doubt, before)
+        function may_stay(before,    parts, n, i) {
+            if (joined) doubt = union(doubt, before)
+            if (joined || strict) return
+            n = split(dir, parts, OR)
+            for (i = 1; i <= n; i++) if (!unknown(parts[i]) && !is_there(parts[i])) { doubt = union(doubt, before); return }
         }
         function word_done() {
             if (has) { words[++count] = word; spelt[count] = raw }
@@ -127,9 +129,10 @@ _command_steps() {
         # A `return` ends a function where the shell stands, and a `break` or `continue` ends a turn of a loop there.
         function ends_at(kind,    b, name) {
             for (b = blocks; b && b_kind[b] != "frame" && b_kind[b] != kind; b--) { }
-            if (!b || b_kind[b] != kind) return
+            if (!b || b_kind[b] != kind) return 0
             b_ends[b] = union(b_ends[b], dir)
             for (name in vars) b_after[b, name] = union(b_after[b, name], vars[name])
+            return 1
         }
         function close_block(kind,    from, gone, name) {
             if (!blocks || b_kind[blocks] !~ kind) return
@@ -159,31 +162,31 @@ _command_steps() {
             else if (blocks && word == "else") { branch_done(b_else[blocks]); b_else[blocks] = "" }
         }
         # A command with a variable of several values is one command for each of them.
-        function command_done(    n, j, most, name, was_words, was_spelt, was_count) {
+        function command_done(    n, j, most, name, read, was_words, was_spelt, was_count) {
             word_done()
             if (!count) return
-            most = 1
+            most = 1; read = 0
             for (j = 1; j <= count; j++) {
                 was_words[j] = words[j]; was_spelt[j] = spelt[j]
-                if (words[j] ~ MANY) for (name in vars) if (index(words[j], MARK name MARK) || index(words[j], SPLIT name SPLIT)) { n = gsub(OR, OR, vars[name]) + 1; if (n > most) most = n }
+                if (words[j] ~ MANY) for (name in vars) if (!(name in pick) && (index(words[j], MARK name MARK) || index(words[j], SPLIT name SPLIT))) { pick[name] = gsub(OR, OR, vars[name]) + 1; most *= pick[name]; read = 1 }
             }
             was_count = count
-            for (n = 1; n <= most && n <= 8; n++) {
-                if (most > 1) {
+            for (n = 0; n < most && n <= 32; n++) {
+                if (read) {
                     count = 0
                     for (j = 1; j <= was_count; j++) put_words(was_words[j], was_spelt[j], n)
                 }
-                if (count) run_command(n > 1)
+                if (count) run_command(n > 0)
             }
-            count = 0
+            count = 0; split("", pick)
         }
-        # The word with the nth value of each variable in it, or the last where it has fewer; one out of quotes is split as the shell splits it.
-        function put_words(word, spelling, n,    parts, name, i, pick, values, splits, total) {
-            splits = index(word, SPLIT)
-            for (name in vars) if (index(word, name)) {
-                total = split(vars[name], values, OR); pick = values[n > total ? total : n]
-                if (pick == RAW) pick = "$" name
-                word = swapped(swapped(word, MARK name MARK, pick), SPLIT name SPLIT, pick)
+        # The word with one value of each variable in it, by the nth of the ways to choose them; past the last way that is tried only the shell has them. One out of quotes is split as the shell splits it.
+        function put_words(word, spelling, n,    parts, name, i, value, values, splits, total) {
+            splits = index(word, SPLIT); i = n
+            for (name in pick) {
+                split(vars[name], values, OR); value = (n < 32) ? values[i % pick[name] + 1] : RAW; i = int(i / pick[name])
+                if (value == RAW) value = "$" name
+                word = swapped(swapped(word, MARK name MARK, value), SPLIT name SPLIT, value)
             }
             if (!splits || word !~ / /) { words[++count] = word; spelt[count] = spelling; return }
             total = split(word, parts, " ")
@@ -219,6 +222,7 @@ _command_steps() {
             # What a block is given is opened where the block starts.
             if (blocks && verb ~ /^([}]|fi|done|esac)$/) at = b_dir[blocks]
             if (fed && !again) print "P"
+            if (again) print "O"
             print "D\t" at
             for (j = 1; j < k && j <= count; j++) {
                 if (words[j] ~ /^[<>]$/) { said(words[j], j + 1); j++; continue }
@@ -227,22 +231,7 @@ _command_steps() {
                 if (k > count && bare) assign(words[j], again)
             }
             if (k <= count) {
-                if (again && verb ~ /^([}]|fi|done|esac|case|for|select|exit|return|break|continue|popd)$/) return
-                if (verb == "}") close_block("^([{]|fn)$")
-                if (verb == "fi") close_block("^if$")
-                if (verb == "done") close_block("^loop$")
-                if (verb == "case") { cases[depth]++; open_block("case") }
-                if (verb == "esac" && cases[depth]) { cases[depth]--; close_block("^case$") }
-                if (verb ~ /^(exit|return|break|continue)$/ && !fed) {
-                    if (verb == "return") ends_at("fn"); else if (verb != "exit") ends_at("loop")
-                    quits = 1; dies = (verb ~ /^(exit|return)$/)
-                }
-                if (verb == "set" && words[k + 1] ~ /^-[a-z]*e/) strict = 1
-                if (verb == "for" || verb == "select") set_var(words[k + 1], RAW)
-                if (verb ~ /^(read|unset|mapfile|readarray|getopts)$/) for (j = k + 1; j <= count; j++) if (words[j] ~ /^[A-Za-z_][A-Za-z0-9_]*$/) set_var(words[j], RAW)
-                # A loop over one item is that item.
-                if (verb == "for" && count == k + 3 && words[k + 3] !~ /[$`*?\[]/) vars[words[k + 1]] = words[k + 3]
-                if (verb == "for" || verb == "select") open_block("loop")
+                if (!again) change_shell(k, verb, fed)
                 if (verb == "cd" || verb == "pushd") {
                     j = k + 1; at = dir
                     while (j <= count && words[j] ~ /^-./) j++
@@ -252,12 +241,15 @@ _command_steps() {
                         print "N\t" words[j] "\t" spelt[j]
                         if (words[j] == "-") move(was == "" ? "?" : was)
                         else move(join_dir(dir, words[j]))
-                        for (j++; j <= count; j++) if (words[j] ~ /^[<>]$/) said(words[j], ++j)
                     }
                     may_stay(at)
                     if (again) dir = union(moved, dir); moved = dir
+                    for (; j <= count; j++) if (words[j] ~ /^[<>]$/) said(words[j], ++j)
                 }
-                else if (verb == "popd") { at = dir; move(pushes ? pushed[pushes--] : "?"); may_stay(at) }
+                else if (verb == "popd") {
+                    if (!again) { at = dir; move(pushes ? pushed[pushes--] : "?"); may_stay(at) }
+                    for (j = k + 1; j <= count; j++) if (words[j] ~ /^[<>]$/) said(words[j], ++j)
+                }
                 else {
                     if (verb == "git") {
                         for (j = k + 1; j <= count && words[j] ~ /^-/; j++) {
@@ -270,6 +262,27 @@ _command_steps() {
                     for (j = k; j <= count; j++) if (words[j] ~ /^[<>]$/) said(words[j], ++j); else print "W\t" words[j] "\t" spelt[j]
                 }
             }
+        }
+        # What a command does to the blocks, the variables and the list it stands in.
+        function change_shell(k, verb, fed,    j, name) {
+            if (verb == "}") close_block("^([{]|fn)$")
+            if (verb == "fi") close_block("^if$")
+            if (verb == "done") close_block("^loop$")
+            if (verb == "case") { cases[depth]++; open_block("case") }
+            if (verb == "esac" && cases[depth]) { cases[depth]--; close_block("^case$") }
+            # The shell goes past a `return` outside a function and a `break` outside a loop.
+            if (!fed && (verb == "exit" || (verb == "return" && ends_at("fn")) || (verb ~ /^(break|continue)$/ && ends_at("loop")))) {
+                quits = 1; dies = (verb ~ /^(exit|return)$/)
+            }
+            if (verb == "set" && words[k + 1] ~ /^-[a-z]*e/) strict = 1
+            if (verb == "for" || verb == "select") set_var(words[k + 1], RAW)
+            if (verb ~ /^(read|unset|mapfile|readarray|getopts)$/) for (j = k + 1; j <= count; j++) if (words[j] ~ /^[A-Za-z_][A-Za-z0-9_]*$/) set_var(words[j], RAW)
+            # A loop over one item is that item.
+            if (verb == "for" && count == k + 3 && words[k + 3] !~ /[$`*?\[]/) vars[words[k + 1]] = words[k + 3]
+            if (verb == "for" || verb == "select") open_block("loop")
+            # What another file or a text says is run here, and may set any variable.
+            if (verb ~ /^(eval|source|[.])$/) for (name in vars) vars[name] = union(vars[name], RAW)
+            if (verb == "printf" && words[k + 1] == "-v") set_var(words[k + 2], RAW)
         }
         # One into a substitution names no file.
         function said(sign, j) { if (j <= count && words[j] !~ /^[<>]$/) print "R\t" sign "\t" words[j] "\t" spelt[j] }
@@ -390,7 +403,7 @@ _command_steps() {
             command_done(); naming = 1; i += RLENGTH - 1
             return 1
         }
-        BEGIN { OR = "\034"; RAW = "\002"; SPLIT = "\003"; MARK = "\004"; MANY = "[" SPLIT MARK "]" }
+        BEGIN { depth = 0; blocks = 0; OR = "\034"; RAW = "\002"; SPLIT = "\003"; MARK = "\004"; MANY = "[" SPLIT MARK "]" }
         { text = text $0 "\n" }
         END {
             size = length(text); dir = ENVIRON["__FROM"]; fresh_list()
@@ -440,7 +453,8 @@ _command_steps() {
                     # A descriptor joined to another names no file.
                     if (match(substr(text, i + 1, 9), /^&[0-9-]+/)) { i += RLENGTH; continue }
                     words[++count] = c; spelt[count] = c
-                    while (substr(text, i + 1, 1) ~ /[<>&|]/) i++
+                    # One that opens a file both ways may write it.
+                    while (substr(text, i + 1, 1) ~ /[<>&|]/) { i++; if (substr(text, i, 1) == ">") { words[count] = ">"; spelt[count] = ">" } }
                 }
                 else add(c)
             }
