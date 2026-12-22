@@ -124,7 +124,8 @@ mod tests {
         std::fs::create_dir(dir.path().join("plain")).unwrap();
         std::fs::write(dir.path().join("plain/file"), "").unwrap();
         std::os::unix::fs::symlink(outside.path(), dir.path().join("linked")).unwrap();
-        std::os::unix::fs::symlink(outside.path().join("f"), dir.path().join("plain/link")).unwrap();
+        std::os::unix::fs::symlink(outside.path().join("f"), dir.path().join("plain/link"))
+            .unwrap();
         let paths = ["plain/file", "linked/a", "linked/b/c", "plain/link", "nowhere/x"];
         assert_eq!(symlinks_on(dir.path(), &paths), ["linked", "plain/link"]);
     }

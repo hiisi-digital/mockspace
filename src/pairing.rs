@@ -182,7 +182,9 @@ impl Trailer {
     /// `Mock-Ref: <name> unborn`.
     pub fn render(&self) -> String {
         match &self.against {
-            Against::Commit(pairing) => format!("{TRAILER_KEY}: {} {}", self.name, pairing.render()),
+            Against::Commit(pairing) => {
+                format!("{TRAILER_KEY}: {} {}", self.name, pairing.render())
+            },
             Against::Unborn => format!("{TRAILER_KEY}: {} {UNBORN}", self.name),
         }
     }

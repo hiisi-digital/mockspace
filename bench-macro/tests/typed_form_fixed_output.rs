@@ -31,7 +31,11 @@ fn the_output_size_is_not_the_input_size() {
 #[test]
 fn an_undeclared_size_has_no_output_size() {
     for n in [0, 4, 32, 128, usize::MAX] {
-        assert_eq!(bench_output_size(n), 0, "n={n} is not in sizes = [8, 16, 64]");
+        assert_eq!(
+            bench_output_size(n),
+            0,
+            "n={n} is not in sizes = [8, 16, 64]"
+        );
     }
 }
 

@@ -21,12 +21,23 @@ const WRITTEN: &str = "# written by the check\n";
 
 fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
-        .args(["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"])
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "commit.gpgsign=false",
+        ])
         .args(args)
         .current_dir(dir)
         .output()
         .expect("git runs");
-    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
@@ -39,7 +50,11 @@ fn repository() -> TempDir {
     std::fs::write(root.join("deny.toml"), "[licenses]\n").unwrap();
     git(root, &["add", "Cargo.toml", "deny.toml"]);
     git(root, &["commit", "-q", "-m", "chore: start"]);
-    assert_eq!(git(root, &["status", "--porcelain"]), "", "the repository starts clean");
+    assert_eq!(
+        git(root, &["status", "--porcelain"]),
+        "",
+        "the repository starts clean"
+    );
     tmp
 }
 
@@ -49,7 +64,8 @@ fn repository() -> TempDir {
 fn stand_in(code: i32) -> (TempDir, PathBuf) {
     let tools = tempdir().unwrap();
     let path = tools.path().join("stand-in-cargo");
-    let script = format!("#!/usr/bin/env bash\nprintf '%s' '{WRITTEN}' > Cargo.lock\nexit {code}\n");
+    let script =
+        format!("#!/usr/bin/env bash\nprintf '%s' '{WRITTEN}' > Cargo.lock\nexit {code}\n");
     crate::test_exec::write_executable(&path, script.as_bytes());
     (tools, path)
 }
@@ -79,7 +95,10 @@ fn a_lockfile_a_failed_check_created_is_removed() {
 
     let err = run(repo.path(), &cargo).expect_err("a non-zero exit is a failed check");
 
-    assert!(err.contains("exited with status 4"), "the failure lost its words: {err}");
+    assert!(
+        err.contains("exited with status 4"),
+        "the failure lost its words: {err}"
+    );
     assert_eq!(
         git(repo.path(), &["status", "--porcelain"]),
         "",

@@ -34,8 +34,14 @@ fn a_method_spelled_like_a_const_parameter_keeps_its_name() {
 
 #[test]
 fn an_associated_constant_or_type_spelled_like_a_parameter_keeps_its_name() {
-    agree("pub trait Q<N> { const N: u8; }", "pub trait Q<M> { const N: u8; }");
-    differ("pub trait Q<N> { const N: u8; }", "pub trait Q<N> { const M: u8; }");
+    agree(
+        "pub trait Q<N> { const N: u8; }",
+        "pub trait Q<M> { const N: u8; }",
+    );
+    differ(
+        "pub trait Q<N> { const N: u8; }",
+        "pub trait Q<N> { const M: u8; }",
+    );
     agree("pub trait Q<T> { type T; }", "pub trait Q<U> { type T; }");
     differ("pub trait Q<T> { type T; }", "pub trait Q<T> { type U; }");
 }
@@ -43,6 +49,12 @@ fn an_associated_constant_or_type_spelled_like_a_parameter_keeps_its_name() {
 #[test]
 fn the_parameter_itself_and_its_uses_are_still_read_by_place() {
     agree("pub struct S<T> { a: T }", "pub struct S<U> { a: U }");
-    agree("pub trait Q<T> { type T; fn f(&self) -> T; }", "pub trait Q<U> { type T; fn f(&self) -> U; }");
-    differ("pub trait Q<T> { type T; fn f(&self) -> T; }", "pub trait Q<U> { type T; fn f(&self) -> Self::T; }");
+    agree(
+        "pub trait Q<T> { type T; fn f(&self) -> T; }",
+        "pub trait Q<U> { type T; fn f(&self) -> U; }",
+    );
+    differ(
+        "pub trait Q<T> { type T; fn f(&self) -> T; }",
+        "pub trait Q<U> { type T; fn f(&self) -> Self::T; }",
+    );
 }

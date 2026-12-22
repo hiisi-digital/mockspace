@@ -78,12 +78,20 @@ pub(crate) enum Pinned {
     Untouched,
     /// Resolved from the remote just now, or from a resolution younger than
     /// [`TIP_TTL`].
-    Current { rev: String },
+    Current {
+        rev: String,
+    },
     /// The remote did not answer, so an older resolution stands in.
-    Stale { rev: String, age: Duration, why: String },
+    Stale {
+        rev: String,
+        age: Duration,
+        why: String,
+    },
     /// The remote did not answer and nothing was ever resolved, so cargo gets
     /// the branch and the lockfile decides.
-    Unresolved { why: String },
+    Unresolved {
+        why: String,
+    },
 }
 
 /// The branch pin a spec carries, if it carries one and nothing fixed beside it.
@@ -131,20 +139,32 @@ pub(crate) fn pin(
         && *at <= unix(now)
         && age(*at, now) <= TIP_TTL
     {
-        return Pinned::Current { rev: rev.clone() };
+        return Pinned::Current {
+            rev: rev.clone(),
+        };
     }
     match resolve(&p.git, &p.branch) {
         Ok(rev) => {
             write_resolution(&file, now, &rev);
-            Pinned::Current { rev }
-        }
-        Err(why) => match held {
-            Some((at, rev)) => Pinned::Stale {
+            Pinned::Current {
                 rev,
-                age: age(at, now),
-                why,
-            },
-            None => Pinned::Unresolved { why },
+            }
+        },
+        Err(why) => {
+            match held {
+                Some((at, rev)) => {
+                    Pinned::Stale {
+                        rev,
+                        age: age(at, now),
+                        why,
+                    }
+                },
+                None => {
+                    Pinned::Unresolved {
+                        why,
+                    }
+                },
+            }
         },
     }
 }
@@ -162,10 +182,17 @@ pub(crate) fn spec_for_cargo(
         eprintln!("{note}");
     }
     match pinned {
-        Pinned::Untouched | Pinned::Unresolved { .. } => spec.to_string(),
-        Pinned::Current { rev } | Pinned::Stale { rev, .. } => {
-            with_rev(spec, &rev).unwrap_or_else(|| spec.to_string())
+        Pinned::Untouched
+        | Pinned::Unresolved {
+            ..
+        } => spec.to_string(),
+        Pinned::Current {
+            rev,
         }
+        | Pinned::Stale {
+            rev,
+            ..
+        } => with_rev(spec, &rev).unwrap_or_else(|| spec.to_string()),
     }
 }
 
@@ -175,16 +202,29 @@ pub(crate) fn spec_for_cargo(
 /// a lint pack, or the mockspace a generated bench driver builds against.
 pub(crate) fn fallback_note(name: &str, pinned: &Pinned) -> Option<String> {
     match pinned {
-        Pinned::Untouched | Pinned::Current { .. } => None,
-        Pinned::Stale { rev, age, why } => Some(format!(
-            "mock: {name}: the branch tip could not be read ({why}), so it is built \
+        Pinned::Untouched
+        | Pinned::Current {
+            ..
+        } => None,
+        Pinned::Stale {
+            rev,
+            age,
+            why,
+        } => {
+            Some(format!(
+                "mock: {name}: the branch tip could not be read ({why}), so it is built \
              at {rev}, resolved {} minutes ago",
-            age.as_secs() / 60
-        )),
-        Pinned::Unresolved { why } => Some(format!(
-            "mock: {name}: the branch tip could not be read ({why}) and was never \
+                age.as_secs() / 60
+            ))
+        },
+        Pinned::Unresolved {
+            why,
+        } => {
+            Some(format!(
+                "mock: {name}: the branch tip could not be read ({why}) and was never \
              resolved here, so it is built at whatever the lockfile holds"
-        )),
+            ))
+        },
     }
 }
 
@@ -250,8 +290,14 @@ pub(crate) fn ls_remote_command(
     deadline: Duration,
 ) -> Command {
     let mut git = Command::new("git");
-    git.args(["-c", "credential.interactive=never", "ls-remote", url, &format!("refs/heads/{branch}")])
-        .env("GIT_TERMINAL_PROMPT", "0");
+    git.args([
+        "-c",
+        "credential.interactive=never",
+        "ls-remote",
+        url,
+        &format!("refs/heads/{branch}"),
+    ])
+    .env("GIT_TERMINAL_PROMPT", "0");
     let unconfigured = sources.ssh_command().is_none()
         && sources.ssh().is_none()
         && sources.core_ssh_command(deadline).is_none();
@@ -262,7 +308,12 @@ pub(crate) fn ls_remote_command(
 }
 
 /// Run a listing `git` and read the tip of `branch` out of it, within `deadline`.
-pub(crate) fn remote_head(git: Command, url: &str, branch: &str, deadline: Duration) -> Result<String, String> {
+pub(crate) fn remote_head(
+    git: Command,
+    url: &str,
+    branch: &str,
+    deadline: Duration,
+) -> Result<String, String> {
     let what = format!("git ls-remote {url} refs/heads/{branch}");
     let out = run_within(git, deadline, &what)?;
     if !out.status.success() {
@@ -313,7 +364,11 @@ fn is_object_name(rev: &str) -> bool {
 /// because the standard library has no way to signal a process group, and a
 /// drain still reading a pipe that is held open is left running too, ending
 /// when whatever holds the pipe lets go of it.
-pub(crate) fn run_within(mut cmd: Command, deadline: Duration, what: &str) -> Result<Output, String> {
+pub(crate) fn run_within(
+    mut cmd: Command,
+    deadline: Duration,
+    what: &str,
+) -> Result<Output, String> {
     let started = Instant::now();
     let mut child = cmd
         .stdin(Stdio::null())
@@ -321,7 +376,12 @@ pub(crate) fn run_within(mut cmd: Command, deadline: Duration, what: &str) -> Re
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("could not run {what}: {e}"))?;
-    let late = || format!("{what} did not answer within {} seconds", deadline.as_secs_f32());
+    let late = || {
+        format!(
+            "{what} did not answer within {} seconds",
+            deadline.as_secs_f32()
+        )
+    };
     let (tx, rx) = std::sync::mpsc::channel();
     let drain = |which: usize, pipe: Option<Box<dyn Read + Send>>| {
         let tx = tx.clone();
@@ -333,8 +393,20 @@ pub(crate) fn run_within(mut cmd: Command, deadline: Duration, what: &str) -> Re
             let _ = tx.send((which, buf));
         });
     };
-    drain(0, child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
-    drain(1, child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
+    drain(
+        0,
+        child
+            .stdout
+            .take()
+            .map(|p| Box::new(p) as Box<dyn Read + Send>),
+    );
+    drain(
+        1,
+        child
+            .stderr
+            .take()
+            .map(|p| Box::new(p) as Box<dyn Read + Send>),
+    );
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
@@ -342,20 +414,24 @@ pub(crate) fn run_within(mut cmd: Command, deadline: Duration, what: &str) -> Re
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err(late());
-            }
+            },
             Ok(None) => std::thread::sleep(Duration::from_millis(20)),
             Err(e) => return Err(format!("could not wait for {what}: {e}")),
         }
     };
     let mut streams: [Vec<u8>; 2] = [Vec::new(), Vec::new()];
-    for _ in 0..2 {
+    for _ in 0 .. 2 {
         let (which, buf) = rx
             .recv_timeout(deadline.saturating_sub(started.elapsed()))
             .map_err(|_| late())?;
         streams[which] = buf;
     }
     let [stdout, stderr] = streams;
-    Ok(Output { status, stdout, stderr })
+    Ok(Output {
+        status,
+        stdout,
+        stderr,
+    })
 }
 
 fn inline_table(spec: &str) -> Option<InlineTable> {
@@ -368,15 +444,18 @@ pub(crate) fn cache_file(cache: &Path, p: &BranchPin) -> PathBuf {
     // `a`+`bc` and `ab`+`c` are two files. FNV-1a rather than std's hasher,
     // whose output is allowed to change between releases: a toolchain bump
     // would rename every file and lose the offline fallback with it.
-    cache.join(format!("{:016x}", fnv1a(format!("{}\n{}", p.git, p.branch).as_bytes())))
+    cache.join(format!(
+        "{:016x}",
+        fnv1a(format!("{}\n{}", p.git, p.branch).as_bytes())
+    ))
 }
 
 pub(crate) const fn fnv1a(bytes: &[u8]) -> u64 {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut h: u64 = 0xCBF2_9CE4_8422_2325;
     let mut i = 0;
     while i < bytes.len() {
         h ^= bytes[i] as u64;
-        h = h.wrapping_mul(0x0100_0000_01b3);
+        h = h.wrapping_mul(0x0100_0000_01B3);
         i += 1;
     }
     h

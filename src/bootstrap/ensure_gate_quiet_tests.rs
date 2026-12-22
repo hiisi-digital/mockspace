@@ -14,8 +14,8 @@ use std::collections::BTreeMap;
 use std::process::Command;
 use std::time::SystemTime;
 
-use super::*;
 use super::shook::test_shook_dir;
+use super::*;
 
 /// What stands at a path: a file's length, modification time and bytes, a directory's modification
 /// time (which moves where an entry is made in it or taken out), a link's target.
@@ -42,7 +42,14 @@ fn snapshot(dir: &Path) -> Snapshot {
             } else if meta.is_symlink() {
                 out.insert(name, Entry::Link(fs::read_link(&path).unwrap()));
             } else if meta.is_file() {
-                out.insert(name, Entry::File(meta.len(), meta.modified().unwrap(), fs::read(&path).unwrap()));
+                out.insert(
+                    name,
+                    Entry::File(
+                        meta.len(),
+                        meta.modified().unwrap(),
+                        fs::read(&path).unwrap(),
+                    ),
+                );
             }
         }
     }
@@ -73,7 +80,11 @@ fn the_snapshot_sees_a_directory_and_a_link_a_run_makes() {
 fn clone() -> (tempfile::TempDir, PathBuf, tempfile::TempDir) {
     let guard = mockspace_manifest::scratch::tempdir().unwrap();
     let root = guard.path().to_path_buf();
-    let out = Command::new("git").args(["init", "-q"]).current_dir(&root).output().unwrap();
+    let out = Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&root)
+        .output()
+        .unwrap();
     assert!(out.status.success(), "{out:?}");
     fs::create_dir_all(root.join("mock/crates")).unwrap();
     fs::write(root.join("mockspace.toml"), "").unwrap();
@@ -106,8 +117,16 @@ fn the_second_run(root: &Path, on_path: Option<&Path>) -> (Vec<String>, Vec<Stri
     let first = gate(root, on_path);
     let (repo_before, home_before) = (snapshot(root), snapshot(&durable()));
     let second = gate(root, on_path);
-    assert_eq!(repo_before, snapshot(root), "the second run wrote into the repository");
-    assert_eq!(home_before, snapshot(&durable()), "the second run wrote into the durable directory");
+    assert_eq!(
+        repo_before,
+        snapshot(root),
+        "the second run wrote into the repository"
+    );
+    assert_eq!(
+        home_before,
+        snapshot(&durable()),
+        "the second run wrote into the durable directory"
+    );
     (first, second)
 }
 
@@ -154,11 +173,17 @@ fn a_run_that_finds_the_hooks_current_writes_nothing_and_says_nothing_where_git_
         let (first, second) = the_second_run(&root, Some(&shook));
 
         assert!(
-            first.iter().any(|l| l.contains("registered with git-shook, which took core.hooksPath")),
+            first
+                .iter()
+                .any(|l| l.contains("registered with git-shook, which took core.hooksPath")),
             "control: the first run registers the gate with {} and says so: {first:?}",
             shook.display()
         );
-        assert!(second.is_empty(), "the second run says nothing with {}: {second:?}", shook.display());
+        assert!(
+            second.is_empty(),
+            "the second run says nothing with {}: {second:?}",
+            shook.display()
+        );
     }
 }
 
@@ -170,7 +195,9 @@ fn a_run_that_finds_the_hooks_current_writes_nothing_and_says_nothing_where_it_d
     let (first, second) = the_second_run(&root, Some(bin.path()));
 
     assert!(
-        first.iter().any(|l| l.contains("git shook does not run here")),
+        first
+            .iter()
+            .any(|l| l.contains("git shook does not run here")),
         "control: the first run takes the key itself and says why: {first:?}"
     );
     assert!(second.is_empty(), "the second run says nothing: {second:?}");
@@ -186,7 +213,10 @@ fn a_hook_file_that_is_not_the_engines_is_said_on_every_run_and_left_as_it_is() 
     for run in ["first", "second"] {
         let said = gate(&root, Some(bin.path()));
 
-        let lines: Vec<_> = said.iter().filter(|l| l.contains("pre-commit") && l.contains("left as it is")).collect();
+        let lines: Vec<_> = said
+            .iter()
+            .filter(|l| l.contains("pre-commit") && l.contains("left as it is"))
+            .collect();
         assert_eq!(lines.len(), 1, "the {run} run says it once: {said:?}");
         assert_eq!(
             fs::read_to_string(&own).unwrap(),

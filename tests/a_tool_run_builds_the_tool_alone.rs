@@ -41,7 +41,12 @@ fn this_target() -> PathBuf {
 }
 
 fn git(dir: &Path, args: &[&str]) {
-    let ok = Command::new("git").args(args).current_dir(dir).status().unwrap().success();
+    let ok = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .status()
+        .unwrap()
+        .success();
     assert!(ok, "git {args:?}");
 }
 
@@ -51,7 +56,12 @@ fn fixture(root: &Path) -> PathBuf {
     fs::create_dir_all(tool.join("src")).unwrap();
     fs::create_dir_all(mock.join("lints")).unwrap();
     git(root, &["init", "-q"]);
-    git(root, &["remote", "add", "origin", "ssh://git@example.invalid/o/a-tool-run-builds-the-tool-alone.git"]);
+    git(root, &[
+        "remote",
+        "add",
+        "origin",
+        "ssh://git@example.invalid/o/a-tool-run-builds-the-tool-alone.git",
+    ]);
     fs::write(mock.join("mockspace.toml"), "project_name = \"probe\"\n").unwrap();
     fs::write(
         tool.join("Cargo.toml"),
@@ -81,7 +91,11 @@ mockspace::lint_pack! {
 "#,
     )
     .unwrap();
-    fs::write(mock.join("lints").join("broken.rs"), "this lint does not compile\n").unwrap();
+    fs::write(
+        mock.join("lints").join("broken.rs"),
+        "this lint does not compile\n",
+    )
+    .unwrap();
     mock
 }
 
@@ -93,7 +107,10 @@ fn engine(mock: &Path, args: &[&str]) -> Output {
         .args(&all)
         .env("CARGO_TARGET_DIR", this_target())
         .env_remove("CARGO_BUILD_TARGET_DIR")
-        .env("GIT_CEILING_DIRECTORIES", mock.parent().and_then(Path::parent).unwrap_or(mock))
+        .env(
+            "GIT_CEILING_DIRECTORIES",
+            mock.parent().and_then(Path::parent).unwrap_or(mock),
+        )
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE")
         .env_remove("GIT_INDEX_FILE")
@@ -108,8 +125,16 @@ fn a_tool_runs_in_a_tree_whose_lint_does_not_compile() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     let mock = fixture(tmp.path());
     let out = engine(&mock, &["greet"]);
-    let err = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-    assert_eq!(out.status.code(), Some(0), "the tool must run without building the lint:\n{err}");
+    let err = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "the tool must run without building the lint:\n{err}"
+    );
     assert!(err.contains("the tool ran"), "{err}");
 }
 
@@ -120,6 +145,10 @@ fn the_control_a_whole_load_fails_on_the_same_lint() {
     let mock = fixture(tmp.path());
     let out = engine(&mock, &["lints"]);
     let err = String::from_utf8_lossy(&out.stderr);
-    assert_ne!(out.status.code(), Some(0), "the lint must be broken, or the case above proves nothing:\n{err}");
+    assert_ne!(
+        out.status.code(),
+        Some(0),
+        "the lint must be broken, or the case above proves nothing:\n{err}"
+    );
     assert!(err.contains("BLOCKED"), "{err}");
 }

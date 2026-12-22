@@ -134,18 +134,27 @@ pub fn parse_summary(text: &str) -> Result<Vec<SummaryRow>, String> {
         if f.len() != 16 {
             return Err(bad("not sixteen fields"));
         }
-        let num = |k: usize| f[k].parse::<f64>().map_err(|_| bad("a value is not a number"));
+        let num = |k: usize| {
+            f[k].parse::<f64>()
+                .map_err(|_| bad("a value is not a number"))
+        };
         out.push(SummaryRow {
-            timestamp:  f[0].parse().map_err(|_| bad("the timestamp is not a number"))?,
+            timestamp:  f[0]
+                .parse()
+                .map_err(|_| bad("the timestamp is not a number"))?,
             git_commit: f[1].to_string(),
             benchmark:  f[2].to_string(),
             variant:    f[3].to_string(),
             n:          f[4].parse().map_err(|_| bad("the point is not a number"))?,
             measure:    f[5].to_string(),
             unit:       f[6].to_string(),
-            depends:    Depends::from_word(f[7]).ok_or_else(|| bad("`depends` is not machine or seed"))?,
-            better:     Better::from_word(f[8]).ok_or_else(|| bad("`better` is not lower, higher or neither"))?,
-            seeds:      f[9].parse().map_err(|_| bad("the seed count is not a number"))?,
+            depends:    Depends::from_word(f[7])
+                .ok_or_else(|| bad("`depends` is not machine or seed"))?,
+            better:     Better::from_word(f[8])
+                .ok_or_else(|| bad("`better` is not lower, higher or neither"))?,
+            seeds:      f[9]
+                .parse()
+                .map_err(|_| bad("the seed count is not a number"))?,
             median:     num(10)?,
             lo:         num(11)?,
             hi:         num(12)?,
@@ -171,8 +180,12 @@ pub fn load_cell(
         .into_iter()
         .filter(|r| r.bench == bench && &r.cell == cell)
         .flat_map(|r| {
-            let text = std::fs::read_to_string(r.dir.join(mockspace_bench_layout::MEASURE_SUMMARY_FILE)).ok();
-            let rows = text.and_then(|t| parse_summary(&t).ok()).unwrap_or_default();
+            let text =
+                std::fs::read_to_string(r.dir.join(mockspace_bench_layout::MEASURE_SUMMARY_FILE))
+                    .ok();
+            let rows = text
+                .and_then(|t| parse_summary(&t).ok())
+                .unwrap_or_default();
             rows.into_iter()
                 .filter(move |row| row.depends == Depends::Seed || r.machine == machine)
         })
@@ -198,7 +211,10 @@ impl Moved {
     /// The operator's line.
     #[must_use]
     pub fn render(&self, bench: &str) -> String {
-        format!("{bench} {} {} {:+.1}% vs history", self.variant, self.measure, self.pct_change)
+        format!(
+            "{bench} {} {} {:+.1}% vs history",
+            self.variant, self.measure, self.pct_change
+        )
     }
 }
 
@@ -214,7 +230,11 @@ impl Moved {
 /// upper bound below the median of the past lower bounds. A row with no history
 /// gives no line.
 #[must_use]
-pub fn detect_moves(current: &[SummaryRow], historical: &[SummaryRow], window: usize) -> Vec<Moved> {
+pub fn detect_moves(
+    current: &[SummaryRow],
+    historical: &[SummaryRow],
+    window: usize,
+) -> Vec<Moved> {
     let mut out = Vec::new();
     for c in current {
         let mut past: Vec<&SummaryRow> = historical

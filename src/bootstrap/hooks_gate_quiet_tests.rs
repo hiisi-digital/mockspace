@@ -41,13 +41,23 @@ fn run(env: &[(&str, &str)]) -> (Output, Vec<String>) {
     fs::create_dir_all(&bin).unwrap();
     fs::create_dir_all(&scratch).unwrap();
     write_stub(&bin.join("cargo"));
-    let script = format!("{}\nms_gate pre-commit --lint-only --commit\n", gate_shell());
+    let script = format!(
+        "{}\nms_gate pre-commit --lint-only --commit\n",
+        gate_shell()
+    );
     let mut cmd = Command::new("bash");
     cmd.arg("-c")
         .arg(script)
         .env_remove("MOCKSPACE_VERBOSE")
         .env("TMPDIR", &scratch)
-        .env("PATH", format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default()));
+        .env(
+            "PATH",
+            format!(
+                "{}:{}",
+                bin.display(),
+                std::env::var("PATH").unwrap_or_default()
+            ),
+        );
     for (k, v) in env {
         cmd.env(k, v);
     }
@@ -90,7 +100,10 @@ fn a_report_that_fails_still_blocks_and_shows_the_raw_output() {
     let (out, left) = run(&[("STUB_RED", "1"), ("STUB_REPORT_FAILS", "1")]);
     assert_eq!(out.status.code(), Some(1), "{out:?}");
     let err = String::from_utf8_lossy(&out.stderr);
-    assert!(err.contains("Compiling noise") && err.contains("progress line"), "{err}");
+    assert!(
+        err.contains("Compiling noise") && err.contains("progress line"),
+        "{err}"
+    );
     assert!(err.ends_with("blocked: pre-commit\n"), "{err}");
     assert!(left.is_empty(), "left behind: {left:?}");
 }

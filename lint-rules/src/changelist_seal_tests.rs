@@ -62,7 +62,7 @@ fn check_in(mock: &Path, root: &Path) -> Vec<LintError> {
         invocation:  None,
         canon_paths: &[],
         open_panels: &[],
-        ref_files: &crate::src_layout::NO_REF_FILES,
+        ref_files:   &crate::src_layout::NO_REF_FILES,
         registry:    &Default::default(),
     })
 }
@@ -375,7 +375,10 @@ fn the_messages_name_a_verb_that_exists() {
     let dir = repo();
     put(dir.path(), "202609181236_changelist.doc.lock.md", TEMPLATE);
     put(dir.path(), "202609181236_changelist.doc.md", TEXT);
-    let findings = active_round_findings(&crate::Reading::new(dir.path()).view(), &dir.path().join("design_rounds"));
+    let findings = active_round_findings(
+        &crate::Reading::new(dir.path()).view(),
+        &dir.path().join("design_rounds"),
+    );
     assert_eq!(findings.len(), 2, "{findings:?}");
     for finding in findings {
         assert!(finding.contains("`cargo mock unlock`"), "{finding}");
@@ -427,9 +430,15 @@ fn only_a_bare_title_says_nothing() {
 #[test]
 fn a_file_that_cannot_be_read_is_not_called_empty() {
     let dir = mockspace_manifest::scratch::tempdir().unwrap();
-    assert!(!says_nothing(&crate::Reading::new(dir.path()).view(), &dir.path().join("absent.md")));
+    assert!(!says_nothing(
+        &crate::Reading::new(dir.path()).view(),
+        &dir.path().join("absent.md")
+    ));
     std::fs::write(dir.path().join("empty.md"), "").unwrap();
-    assert!(says_nothing(&crate::Reading::new(dir.path()).view(), &dir.path().join("empty.md")));
+    assert!(says_nothing(
+        &crate::Reading::new(dir.path()).view(),
+        &dir.path().join("empty.md")
+    ));
 }
 
 #[test]
@@ -468,14 +477,26 @@ fn a_changelist_recombined_in_a_merge_is_judged_on_what_it_holds() {
     let dir = repo();
     let root = dir.path();
     let cl = "202609181236_changelist.src.md";
-    put(root, cl, "# src changelist\n\n## CHANGE: one\n\n## CHANGE: two\n");
+    put(
+        root,
+        cl,
+        "# src changelist\n\n## CHANGE: one\n\n## CHANGE: two\n",
+    );
     commit_all(root);
     git(root, &["branch", "-M", "trunk"]);
     git(root, &["switch", "-q", "-c", "feature"]);
-    put(root, cl, "# src changelist\n\n## CHANGE: one\n\n## CHANGE: BRANCH\n");
+    put(
+        root,
+        cl,
+        "# src changelist\n\n## CHANGE: one\n\n## CHANGE: BRANCH\n",
+    );
     git(root, &["commit", "-q", "-am", "branch", "--no-gpg-sign"]);
     git(root, &["switch", "-q", "trunk"]);
-    put(root, cl, "# src changelist\n\n## CHANGE: one\n\n## CHANGE: TRUNK\n");
+    put(
+        root,
+        cl,
+        "# src changelist\n\n## CHANGE: one\n\n## CHANGE: TRUNK\n",
+    );
     git(root, &["commit", "-q", "-am", "trunk", "--no-gpg-sign"]);
     git(root, &["switch", "-q", "feature"]);
     let merged = Command::new("git")
@@ -483,7 +504,10 @@ fn a_changelist_recombined_in_a_merge_is_judged_on_what_it_holds() {
         .current_dir(root)
         .output()
         .unwrap();
-    assert!(!merged.status.success(), "the fixture was meant to conflict");
+    assert!(
+        !merged.status.success(),
+        "the fixture was meant to conflict"
+    );
 
     put(
         root,

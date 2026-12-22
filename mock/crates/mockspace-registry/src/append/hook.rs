@@ -65,7 +65,10 @@ pub(crate) fn run(
             Err(format!(
                 "{} failed ({}){}{}",
                 hook.display(),
-                code.map_or_else(|| "killed by a signal".to_string(), |c| format!("status {c}")),
+                code.map_or_else(
+                    || "killed by a signal".to_string(),
+                    |c| format!("status {c}")
+                ),
                 if said.is_empty() { "" } else { ": " },
                 said
             ))

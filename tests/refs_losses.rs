@@ -8,8 +8,8 @@ mod ambient;
 mod exec;
 mod refs_e2e;
 
-use refs_e2e::{World, fixture};
 use fixture::{NOTES, dirty_instance_and_an_old_branch};
+use refs_e2e::{World, fixture};
 
 // Mutation: a pattern with a `*` writes only the file line of the sparse block, so a directory
 // below it that the branch tracks is skip-worktree.
@@ -26,10 +26,19 @@ fn a_star_pattern_does_not_hide_a_branch_file_in_a_subdirectory() {
     a.git(&["checkout", "-q", "-b", "x"]);
     a.git(&["checkout", "-q", "dev"]);
     let v = a.git(&["ls-files", "-v", "--", "mock/research/notes/sub/keep.md"]);
-    a.write("mock/research/notes/sub/keep.md", b"an edit to a branch file\n");
+    a.write(
+        "mock/research/notes/sub/keep.md",
+        b"an edit to a branch file\n",
+    );
     let st = a.git(&["status", "--porcelain", "--", "mock/research/notes/sub/keep.md"]);
-    assert!(v.starts_with("H "), "the branch file is skip-worktree: {v:?}");
-    assert!(st.contains("keep.md"), "git does not see the edit to a branch file: {st:?}");
+    assert!(
+        v.starts_with("H "),
+        "the branch file is skip-worktree: {v:?}"
+    );
+    assert!(
+        st.contains("keep.md"),
+        "git does not see the edit to a branch file: {st:?}"
+    );
 }
 
 // ---- what the engine keeps of an edit, so git writing over it loses nothing ----
@@ -56,7 +65,11 @@ fn a_merge_overwrites_the_file_and_the_edit_is_in_the_backup_ref() {
     let w = World::new();
     let a = dirty_instance_and_an_old_branch(&w);
     let _ = a.git_out(&["merge", "--no-edit", "feat"]);
-    assert!(backup_holds(&a, "DIRTY instance edit\n"), "the backup ref holds the edit: {:?}", backup_of(&a));
+    assert!(
+        backup_holds(&a, "DIRTY instance edit\n"),
+        "the backup ref holds the edit: {:?}",
+        backup_of(&a)
+    );
 }
 
 // Mutation: leave the `post-checkout` hook out. The old branch tracks the file, and with
@@ -68,9 +81,17 @@ fn a_rebase_of_an_old_branch_over_a_dirty_instance_keeps_the_edit_in_the_backup_
     let w = World::new();
     let a = dirty_instance_and_an_old_branch(&w);
     a.git(&["checkout", "-q", "feat"]);
-    assert_eq!(a.read(NOTES), b"DIRTY instance edit\n", "the checkout of the old branch left the edit");
+    assert_eq!(
+        a.read(NOTES),
+        b"DIRTY instance edit\n",
+        "the checkout of the old branch left the edit"
+    );
     let _ = a.git_out(&["rebase", "dev"]);
-    assert!(backup_holds(&a, "DIRTY instance edit\n"), "the backup ref holds the edit: {:?}", backup_of(&a));
+    assert!(
+        backup_holds(&a, "DIRTY instance edit\n"),
+        "the backup ref holds the edit: {:?}",
+        backup_of(&a)
+    );
 }
 
 // Mutation: leave the edit nowhere when an autostashed rebase writes the branch's bytes: it is in the
@@ -83,12 +104,20 @@ fn an_autostashed_rebase_of_an_old_branch_leaves_the_edit_somewhere() {
     let _ = a.git_out(&["rebase", "--autostash", "dev"]);
     let on_disk = a.exists(NOTES) && a.read(NOTES) == b"DIRTY instance edit\n";
     // a rebase that stops keeps its autostash as a commit its own state file names
-    let state = a.git(&["rev-parse", "--path-format=absolute", "--git-path", "rebase-merge/autostash"]);
+    let state =
+        a.git(&["rev-parse", "--path-format=absolute", "--git-path", "rebase-merge/autostash"]);
     let stashed = std::fs::read_to_string(state.trim())
-        .map(|id| a.git_out(&["show", id.trim()]).stdout.contains("DIRTY instance edit"))
+        .map(|id| {
+            a.git_out(&["show", id.trim()])
+                .stdout
+                .contains("DIRTY instance edit")
+        })
         .unwrap_or(false);
     let backed_up = backup_holds(&a, "DIRTY instance edit\n");
-    assert!(on_disk || stashed || backed_up, "the edit is in the file, the stash and the backup ref: nowhere");
+    assert!(
+        on_disk || stashed || backed_up,
+        "the edit is in the file, the stash and the backup ref: nowhere"
+    );
 }
 
 // Mutation: none; this pins the window that remains. `git cherry-pick` writes the file before it
@@ -99,8 +128,17 @@ fn a_cherry_pick_straight_after_an_edit_is_the_window_no_hook_covers() {
     let w = World::new();
     let a = dirty_instance_and_an_old_branch(&w);
     let o = a.git_out(&["cherry-pick", "feat"]);
-    assert_ne!(a.read(NOTES), b"DIRTY instance edit\n", "the cherry-pick no longer overwrites ({})", o.all());
-    assert_eq!(backup_of(&a), Vec::<String>::new(), "a copy exists now: the window is closed, so remove this test");
+    assert_ne!(
+        a.read(NOTES),
+        b"DIRTY instance edit\n",
+        "the cherry-pick no longer overwrites ({})",
+        o.all()
+    );
+    assert_eq!(
+        backup_of(&a),
+        Vec::<String>::new(),
+        "a copy exists now: the window is closed, so remove this test"
+    );
 }
 
 // Mutation: snapshot only from the hook; an engine run between the edit and the cherry-pick would
@@ -112,7 +150,11 @@ fn an_engine_run_between_the_edit_and_the_cherry_pick_closes_that_window() {
     let s = a.ok(&["data-refs", "status", "research"]);
     assert!(s.stdout.ends_with("changed\n"), "{}", s.all());
     let _ = a.git_out(&["cherry-pick", "feat"]);
-    assert!(backup_holds(&a, "DIRTY instance edit\n"), "{:?}", backup_of(&a));
+    assert!(
+        backup_holds(&a, "DIRTY instance edit\n"),
+        "{:?}",
+        backup_of(&a)
+    );
 }
 
 // Mutation: write a new backup commit on every run; a gated run on every command would then fill
@@ -121,13 +163,22 @@ fn an_engine_run_between_the_edit_and_the_cherry_pick_closes_that_window() {
 fn an_unchanged_edit_is_backed_up_once() {
     let w = World::new();
     let a = dirty_instance_and_an_old_branch(&w);
-    for _ in 0..3 {
+    for _ in 0 .. 3 {
         a.ok(&["data-refs", "status", "research"]);
     }
-    assert_eq!(a.git(&["rev-list", "--count", "refs/mock-backup/research"]).trim(), "1");
+    assert_eq!(
+        a.git(&["rev-list", "--count", "refs/mock-backup/research"])
+            .trim(),
+        "1"
+    );
     a.write(NOTES, b"a second edit\n");
     a.ok(&["data-refs", "status", "research"]);
-    assert_eq!(a.git(&["rev-list", "--count", "refs/mock-backup/research"]).trim(), "2", "a new state is a new copy");
+    assert_eq!(
+        a.git(&["rev-list", "--count", "refs/mock-backup/research"])
+            .trim(),
+        "2",
+        "a new state is a new copy"
+    );
 }
 
 // Mutation: make the backup ref even where nothing is edited.
@@ -136,7 +187,10 @@ fn a_clean_instance_makes_no_backup() {
     let w = fixture::migrated_remote();
     let a = fixture::seat(&w, "a");
     a.ok(&["data-refs", "status"]);
-    assert!(!a.git_out(&["rev-parse", "--verify", "-q", "refs/mock-backup/research"]).ok);
+    assert!(
+        !a.git_out(&["rev-parse", "--verify", "-q", "refs/mock-backup/research"])
+            .ok
+    );
 }
 
 /// The repository's own `reference-transaction` hook, which git runs directly or through the gate's.
@@ -154,7 +208,11 @@ fn verify_names_a_worktree_with_no_backup_hook_and_instantiate_repairs_it() {
     let hook = own_hook(&a);
     std::fs::remove_file(&hook).unwrap();
     let o = a.fails(&["data-refs", "verify"]);
-    assert!(o.all().contains("reference-transaction") && o.all().contains("instantiate"), "{}", o.all());
+    assert!(
+        o.all().contains("reference-transaction") && o.all().contains("instantiate"),
+        "{}",
+        o.all()
+    );
     let _ = a.run(&["data-refs", "instantiate"]);
     a.ok(&["data-refs", "verify"]);
 }
@@ -168,11 +226,19 @@ fn a_reference_transaction_hook_of_the_persons_own_is_chained_and_kept() {
     let hook = own_hook(&a);
     std::fs::write(&hook, "#!/bin/sh\n# my own\nexit 0\n").unwrap();
     let v = a.fails(&["data-refs", "verify"]);
-    assert!(v.all().contains("reference-transaction") && v.all().contains("instantiate"), "{}", v.all());
+    assert!(
+        v.all().contains("reference-transaction") && v.all().contains("instantiate"),
+        "{}",
+        v.all()
+    );
     // the instances are there already, which `instantiate` says, and it writes the hooks whatever
     let _ = a.run(&["data-refs", "instantiate"]);
     let chained = hook.with_file_name("reference-transaction.chained");
-    assert_eq!(std::fs::read_to_string(&chained).unwrap(), "#!/bin/sh\n# my own\nexit 0\n", "the hook is kept whole");
+    assert_eq!(
+        std::fs::read_to_string(&chained).unwrap(),
+        "#!/bin/sh\n# my own\nexit 0\n",
+        "the hook is kept whole"
+    );
     a.ok(&["data-refs", "verify"]);
 }
 
@@ -184,18 +250,32 @@ fn a_reference_transaction_hook_of_the_persons_own_is_chained_and_kept() {
 fn a_removed_declaration_leaves_no_block_behind() {
     let w = fixture::migrated_remote();
     let a = fixture::seat(&w, "a");
-    a.write("mock/mockspace.toml", b"project_name = \"fixture\"\ncrate_prefix = \"fixture\"\n");
+    a.write(
+        "mock/mockspace.toml",
+        b"project_name = \"fixture\"\ncrate_prefix = \"fixture\"\n",
+    );
     let v = a.fails(&["data-refs", "verify"]);
-    assert!(v.all().contains("instantiate"), "verify names the stale block: {}", v.all());
+    assert!(
+        v.all().contains("instantiate"),
+        "verify names the stale block: {}",
+        v.all()
+    );
     a.ok(&["data-refs", "instantiate"]);
-    let file = a.git(&["rev-parse", "--path-format=absolute", "--git-path", "info/sparse-checkout"]);
+    let file =
+        a.git(&["rev-parse", "--path-format=absolute", "--git-path", "info/sparse-checkout"]);
     let text = std::fs::read_to_string(file.trim()).unwrap_or_default();
-    assert!(!text.contains("mockspace data refs"), "the block is still there: {text}");
+    assert!(
+        !text.contains("mockspace data refs"),
+        "the block is still there: {text}"
+    );
     a.ok(&["data-refs", "verify"]);
 }
 
 fn sparse_file(c: &refs_e2e::Clone) -> std::path::PathBuf {
-    std::path::PathBuf::from(c.git(&["rev-parse", "--path-format=absolute", "--git-path", "info/sparse-checkout"]).trim())
+    std::path::PathBuf::from(
+        c.git(&["rev-parse", "--path-format=absolute", "--git-path", "info/sparse-checkout"])
+            .trim(),
+    )
 }
 
 // Mutation: keep the lines a sparse checkout that is off left in its file; turning it on then reads
@@ -208,7 +288,10 @@ fn the_lines_of_a_sparse_checkout_that_was_off_are_not_revived() {
     std::fs::write(sparse_file(&a), "/mock/\n").unwrap();
     a.ok(&["data-refs", "commit"]);
     let text = std::fs::read_to_string(sparse_file(&a)).unwrap();
-    assert!(text.starts_with("/*\n") && !text.lines().any(|l| l == "/mock/"), "a stale line came back: {text}");
+    assert!(
+        text.starts_with("/*\n") && !text.lines().any(|l| l == "/mock/"),
+        "a stale line came back: {text}"
+    );
     a.git(&["sparse-checkout", "reapply"]);
     assert!(a.exists("README.md"), "the branch's own file is gone");
 }
@@ -222,9 +305,17 @@ fn switching_a_sparse_checkout_out_of_cone_mode_is_said() {
     a.git(&["config", "--worktree", "core.sparseCheckoutCone", "true"]);
     let o = a.ok(&["data-refs", "commit"]);
     assert!(o.stderr.contains("cone mode"), "{}", o.all());
-    assert_eq!(a.git(&["config", "--worktree", "--get", "core.sparseCheckoutCone"]).trim(), "false");
+    assert_eq!(
+        a.git(&["config", "--worktree", "--get", "core.sparseCheckoutCone"])
+            .trim(),
+        "false"
+    );
     let o = a.ok(&["data-refs", "commit"]);
-    assert!(!o.stderr.contains("cone mode"), "said again with nothing switched: {}", o.all());
+    assert!(
+        !o.stderr.contains("cone mode"),
+        "said again with nothing switched: {}",
+        o.all()
+    );
 }
 
 // Mutation: write the unescaped directory into the block, so `[1]` is a class and matches `1`.
@@ -253,13 +344,22 @@ fn a_cache_directory_is_not_data_though_no_gitignore_names_it() {
     let a = fixture::seat(&w, "a");
     a.write(".gitignore", b"");
     a.commit_all("chore: no ignores");
-    a.write("mock/research/sketches/probe/build/CACHEDIR.TAG", fixture::CACHE_TAG);
-    a.write("mock/research/sketches/probe/build/debug/x", &fixture::bytes(6, 512));
+    a.write(
+        "mock/research/sketches/probe/build/CACHEDIR.TAG",
+        fixture::CACHE_TAG,
+    );
+    a.write(
+        "mock/research/sketches/probe/build/debug/x",
+        &fixture::bytes(6, 512),
+    );
     let s = a.ok(&["data-refs", "status", "research"]);
     assert!(s.stdout.trim_end().ends_with("clean"), "{}", s.all());
     a.ok(&["data-refs", "commit", "research"]);
     let listing = w.remote_git(&["ls-tree", "-r", "--name-only", "refs/heads/mock/research"]);
-    assert!(!listing.contains("probe/build"), "build output reached the ref: {listing}");
+    assert!(
+        !listing.contains("probe/build"),
+        "build output reached the ref: {listing}"
+    );
 }
 
 // Mutation: skip every directory named `target` without a word; a directory of data that happens to
@@ -271,13 +371,23 @@ fn a_directory_named_target_with_no_cache_tag_is_named_as_ignored() {
     let a = fixture::seat(&w, "a");
     a.write("mock/research/target/keep.md", b"findings about a target\n");
     let s = a.ok(&["data-refs", "status", "research"]);
-    assert!(s.stdout.contains("research: ignored, not held: target/\n"), "{}", s.all());
+    assert!(
+        s.stdout.contains("research: ignored, not held: target/\n"),
+        "{}",
+        s.all()
+    );
     // the control: a cache directory beside it is a build's, and is not named
-    a.write("mock/research/sketch/target/CACHEDIR.TAG", fixture::CACHE_TAG);
+    a.write(
+        "mock/research/sketch/target/CACHEDIR.TAG",
+        fixture::CACHE_TAG,
+    );
     a.write("mock/research/sketch/target/debug/x", b"x\n");
     let s = a.ok(&["data-refs", "status", "research"]);
     assert!(!s.stdout.contains("sketch/target"), "{}", s.all());
-    assert_eq!(a.read("mock/research/target/keep.md"), b"findings about a target\n");
+    assert_eq!(
+        a.read("mock/research/target/keep.md"),
+        b"findings about a target\n"
+    );
 }
 
 // ---- modes ----
@@ -304,11 +414,18 @@ fn core_filemode_false_reads_no_file_as_changed_for_its_mode() {
     a.git(&["config", "core.fileMode", "false"]);
     make_all_executable(&a.path("mock/research"));
     let s = a.ok(&["data-refs", "status", "research"]);
-    assert!(s.stdout.trim_end().ends_with("clean"), "a mode alone is a change: {}", s.all());
+    assert!(
+        s.stdout.trim_end().ends_with("clean"),
+        "a mode alone is a change: {}",
+        s.all()
+    );
     a.write(NOTES, b"one real edit\n");
     a.ok(&["data-refs", "commit", "research"]);
     let tree = w.remote_git(&["ls-tree", "-r", "refs/heads/mock/research"]);
-    assert!(!tree.contains("100755"), "a commit set the executable bit: {tree}");
+    assert!(
+        !tree.contains("100755"),
+        "a commit set the executable bit: {tree}"
+    );
     assert!(tree.contains("100644"), "{tree}");
 }
 
@@ -338,13 +455,26 @@ fn a_copy_that_cannot_be_made_stops_the_write_and_leaves_the_work_tree_as_it_was
     std::fs::write(w.kept_dir(), b"not a directory\n").unwrap();
     let before = refs_e2e::whole::capture(&a);
     let o = a.fails(&["data-refs", "update", "research"]);
-    assert!(o.all().contains("keeping a copy"), "the refusal names the copy: {}", o.all());
+    assert!(
+        o.all().contains("keeping a copy"),
+        "the refusal names the copy: {}",
+        o.all()
+    );
     assert_eq!(a.read(NOTES), was, "the file is as it was");
-    refs_e2e::whole::kept(&a, &before, &refs_e2e::whole::capture(&a), &refs_e2e::whole::Allowed::default()).unwrap();
+    refs_e2e::whole::kept(
+        &a,
+        &before,
+        &refs_e2e::whole::capture(&a),
+        &refs_e2e::whole::Allowed::default(),
+    )
+    .unwrap();
     // the control: with the directory back, the same call writes the tip and keeps what stood there
     std::fs::remove_file(w.kept_dir()).unwrap();
     a.ok(&["data-refs", "update", "research"]);
     assert_eq!(a.read(NOTES), b"b: the ref moves on\n");
     let copies = w.kept_copies_of(&a.path(NOTES));
-    assert!(copies.iter().any(|c| std::fs::read(c).unwrap() == was), "the bytes from before are kept: {copies:?}");
+    assert!(
+        copies.iter().any(|c| std::fs::read(c).unwrap() == was),
+        "the bytes from before are kept: {copies:?}"
+    );
 }

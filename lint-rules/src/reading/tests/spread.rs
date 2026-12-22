@@ -109,9 +109,12 @@ impl RepoLint for Split {
                 c.enter();
                 c.items.fetch_add(1, Ordering::SeqCst);
                 until(|| c.small_left.load(Ordering::SeqCst) == 0);
-                until(|| c.released.load(Ordering::SeqCst) || c.items.load(Ordering::SeqCst) >= c.threads);
+                until(|| {
+                    c.released.load(Ordering::SeqCst) || c.items.load(Ordering::SeqCst) >= c.threads
+                });
                 c.released.store(true, Ordering::SeqCst);
-                c.most_after.fetch_max(c.items.load(Ordering::SeqCst), Ordering::SeqCst);
+                c.most_after
+                    .fetch_max(c.items.load(Ordering::SeqCst), Ordering::SeqCst);
                 c.items.fetch_sub(1, Ordering::SeqCst);
                 c.leave();
                 vec![LintError::error("workspace".into(), 1, "split", item.clone())]
@@ -141,7 +144,11 @@ fn run_spread(crates: usize, items: usize, threads: usize) -> (Arc<Counts>, Vec<
     };
     let reading = Reading::new(&w.dir.0).with_threads(threads);
     let found = w.run_with(&reading, None, None, Some(&pack));
-    let split = found.iter().filter(|e| e.lint_name == "split").map(|e| e.message.clone()).collect();
+    let split = found
+        .iter()
+        .filter(|e| e.lint_name == "split")
+        .map(|e| e.message.clone())
+        .collect();
     (counts, split)
 }
 
@@ -153,7 +160,13 @@ fn idle_threads_take_the_items_of_a_unit_already_splitting() {
     let want: Vec<String> = (0 .. 64).map(|i| format!("item-{i:03}")).collect();
     assert_eq!(split, want, "the findings come back in the items' order");
     let most = counts.most.load(Ordering::SeqCst);
-    assert!(most <= 4, "{most} threads were at work at once on a run of four");
+    assert!(
+        most <= 4,
+        "{most} threads were at work at once on a run of four"
+    );
     let after = counts.most_after.load(Ordering::SeqCst);
-    assert_eq!(after, 4, "once the small units were done, only {after} of four threads judged items");
+    assert_eq!(
+        after, 4,
+        "once the small units were done, only {after} of four threads judged items"
+    );
 }

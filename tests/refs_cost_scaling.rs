@@ -14,9 +14,9 @@
 mod ambient;
 mod refs_e2e;
 
+use refs_e2e::Clone;
 use refs_e2e::consumer::{self, Shape};
 use refs_e2e::spy::{self, Spy, loose_objects};
-use refs_e2e::Clone;
 
 const SMALL: usize = 400;
 const LARGE: usize = 2000;
@@ -25,7 +25,12 @@ const TEMPLATE: &str = "mock/crates/alpha/docs/gen/t00000.md.tmpl";
 
 /// A consumer of `bulk` research files, and a template and a row file for every four of them.
 fn shape(bulk: usize) -> Shape {
-    Shape { name: "scaling", bulk, cites: bulk / 4, ..consumer::LARGE }
+    Shape {
+        name: "scaling",
+        bulk,
+        cites: bulk / 4,
+        ..consumer::LARGE
+    }
 }
 
 /// What one command cost.
@@ -45,7 +50,12 @@ fn measure(c: &Clone, spy: &Spy, args: &[&str]) -> Cost {
     c.ok(args);
     let mut largest = spy.handed_by_call();
     largest.truncate(3);
-    Cost { spawns: spy.spawns(), handed: spy.handed(), objects: loose_objects(&git_dir).saturating_sub(before), largest }
+    Cost {
+        spawns: spy.spawns(),
+        handed: spy.handed(),
+        objects: loose_objects(&git_dir).saturating_sub(before),
+        largest,
+    }
 }
 
 fn strs(a: &[String]) -> Vec<&str> {
@@ -72,26 +82,56 @@ fn daily_costs(bulk: usize) -> Vec<(&'static str, Cost)> {
     let spy = spy::install(&w);
     spy.measure_input();
     let mut out = Vec::new();
-    out.push(("status, nothing edited", measure(&a, &spy, &["data-refs", "status", "research"])));
+    out.push((
+        "status, nothing edited",
+        measure(&a, &spy, &["data-refs", "status", "research"]),
+    ));
     a.write(NOTES, b"one file edited\n");
     // past the two seconds, so whether the edit's stamp is trusted does not hang on the clock
     std::thread::sleep(std::time::Duration::from_secs(3));
-    out.push(("status, one file edited", measure(&a, &spy, &["data-refs", "status", "research"])));
-    out.push(("the hook's copy, one file edited", measure(&a, &spy, &["data-refs", "snapshot"])));
-    out.push(("commit, one file edited", measure(&a, &spy, &["data-refs", "commit", "research"])));
-    out.push(("update, one file from another clone", measure(&b, &spy, &["data-refs", "update", "research"])));
+    out.push((
+        "status, one file edited",
+        measure(&a, &spy, &["data-refs", "status", "research"]),
+    ));
+    out.push((
+        "the hook's copy, one file edited",
+        measure(&a, &spy, &["data-refs", "snapshot"]),
+    ));
+    out.push((
+        "commit, one file edited",
+        measure(&a, &spy, &["data-refs", "commit", "research"]),
+    ));
+    out.push((
+        "update, one file from another clone",
+        measure(&b, &spy, &["data-refs", "update", "research"]),
+    ));
     // the ref by pattern, whose instance is the crates directory and holds its templates alone
     a.write(TEMPLATE, b"one template edited\n");
     std::thread::sleep(std::time::Duration::from_secs(3));
-    out.push(("status of the ref by pattern, one template edited", measure(&a, &spy, &["data-refs", "status", "templates"])));
-    out.push(("commit of the ref by pattern, one template edited", measure(&a, &spy, &["data-refs", "commit", "templates"])));
-    out.push(("verify, nothing edited", measure(&a, &spy, &["data-refs", "verify"])));
+    out.push((
+        "status of the ref by pattern, one template edited",
+        measure(&a, &spy, &["data-refs", "status", "templates"]),
+    ));
+    out.push((
+        "commit of the ref by pattern, one template edited",
+        measure(&a, &spy, &["data-refs", "commit", "templates"]),
+    ));
+    out.push((
+        "verify, nothing edited",
+        measure(&a, &spy, &["data-refs", "verify"]),
+    ));
     a.remove(NOTES);
-    out.push(("restore, one file taken off", measure(&a, &spy, &["data-refs", "restore", "research"])));
+    out.push((
+        "restore, one file taken off",
+        measure(&a, &spy, &["data-refs", "restore", "research"]),
+    ));
     // the gates are told the files the refs hold and which of them changed, on every lint run
     a.write(NOTES, b"one file edited for the gates\n");
     std::thread::sleep(std::time::Duration::from_secs(3));
-    out.push(("the gates' lists of the held files, one file edited", measure(&a, &spy, &["--lint-only", "--scope", "infra"])));
+    out.push((
+        "the gates' lists of the held files, one file edited",
+        measure(&a, &spy, &["--lint-only", "--scope", "infra"]),
+    ));
     out
 }
 
@@ -106,9 +146,15 @@ fn whole_instance_costs(bulk: usize) -> Vec<(&'static str, Cost)> {
     let spy = spy::install(&w);
     spy.measure_input();
     let mut out = Vec::new();
-    out.push(("instantiate, every ref", measure(&a, &spy, &["data-refs", "instantiate"])));
+    out.push((
+        "instantiate, every ref",
+        measure(&a, &spy, &["data-refs", "instantiate"]),
+    ));
     std::fs::remove_dir_all(a.path("mock/research")).unwrap();
-    out.push(("restore, every file of research", measure(&a, &spy, &["data-refs", "restore", "research"])));
+    out.push((
+        "restore, every file of research",
+        measure(&a, &spy, &["data-refs", "restore", "research"]),
+    ));
     out
 }
 
@@ -122,10 +168,17 @@ fn migration_costs(bulk: usize) -> (Vec<(String, Cost)>, usize) {
     let _ = c.run(&["status"]);
     let spy = spy::install(&w);
     spy.measure_input();
-    let dirs = 1 + c.git(&["ls-tree", "-r", "-d", "--name-only", "HEAD", "--", "mock/research"]).lines().count();
+    let dirs = 1 + c
+        .git(&["ls-tree", "-r", "-d", "--name-only", "HEAD", "--", "mock/research"])
+        .lines()
+        .count();
     let mut out = Vec::new();
     for args in s.calls() {
-        let what = if args[1] == "directory-to-ref" { format!("directory-to-ref {}", args[3]) } else { args[1].clone() };
+        let what = if args[1] == "directory-to-ref" {
+            format!("directory-to-ref {}", args[3])
+        } else {
+            args[1].clone()
+        };
         out.push((what, measure(&c, &spy, &strs(&args))));
         c.commit_all("chore: a migration");
     }
@@ -156,15 +209,30 @@ fn a_command_on_one_edited_file_costs_the_same_on_a_tree_five_times_larger() {
     let shown = table(&small, &large);
     eprintln!("{shown}");
     for ((what, s), (_, l)) in small.iter().zip(&large) {
-        assert_eq!(s.spawns, l.spawns, "{what}: git processes grow with the tree\n{shown}");
-        assert_eq!(s.handed, l.handed, "{what}: what git is handed grows with the tree\n{shown}");
-        assert_eq!(s.objects, l.objects, "{what}: objects written grow with the tree\n{shown}");
+        assert_eq!(
+            s.spawns, l.spawns,
+            "{what}: git processes grow with the tree\n{shown}"
+        );
+        assert_eq!(
+            s.handed, l.handed,
+            "{what}: what git is handed grows with the tree\n{shown}"
+        );
+        assert_eq!(
+            s.objects, l.objects,
+            "{what}: objects written grow with the tree\n{shown}"
+        );
     }
     let (status, commit) = (&large[1].1, &large[3].1);
     // the copy: the blob, the trees of its directory, of `edit`, of the worktree and of the root,
     // and the commit
-    assert!(status.objects <= 6, "a look at one edited file writes no more than its copy\n{shown}");
-    assert!(commit.objects <= 8, "a commit of one file writes its blob, trees and commit, and the copy's\n{shown}");
+    assert!(
+        status.objects <= 6,
+        "a look at one edited file writes no more than its copy\n{shown}"
+    );
+    assert!(
+        commit.objects <= 8,
+        "a commit of one file writes its blob, trees and commit, and the copy's\n{shown}"
+    );
 }
 
 /// Files the engine hands one git process at a time, where it hashes or writes many.
@@ -184,14 +252,24 @@ fn a_migration_starts_no_more_git_processes_on_a_tree_five_times_larger() {
     let extra = (LARGE - SMALL) + 2 * (shape(LARGE).cites - shape(SMALL).cites);
     let batches = extra.div_ceil(BATCH);
     for ((what, s), (_, l)) in small.iter().zip(&large) {
-        assert!(l.spawns <= s.spawns + batches, "{what}: git processes grow with each file\n{shown}");
+        assert!(
+            l.spawns <= s.spawns + batches,
+            "{what}: git processes grow with each file\n{shown}"
+        );
     }
     // the move of `research` writes nothing the branch has: one tree for each directory of it,
     // as the ref holds it at its root, and the ref's commit; every blob it puts there is the
     // branch's already
-    let research = &large.iter().find(|(w, _)| w == "directory-to-ref research").unwrap().1;
+    let research = &large
+        .iter()
+        .find(|(w, _)| w == "directory-to-ref research")
+        .unwrap()
+        .1;
     let bound = dirs + 1;
-    assert!(research.objects <= bound, "the move writes {dirs} trees and a commit, not blobs the branch has\n{shown}");
+    assert!(
+        research.objects <= bound,
+        "the move writes {dirs} trees and a commit, not blobs the branch has\n{shown}"
+    );
 }
 
 // Mutation: write each file of an instance with a git call of its own, or read each blob with one;
@@ -204,8 +282,14 @@ fn a_command_that_writes_every_file_starts_no_more_git_processes_on_a_tree_five_
     let extra = (LARGE - SMALL) + (shape(LARGE).cites - shape(SMALL).cites);
     let batches = extra.div_ceil(BATCH);
     for ((what, s), (_, l)) in small.iter().zip(&large) {
-        assert!(l.spawns <= s.spawns + batches, "{what}: git processes grow with each file\n{shown}");
-        assert_eq!(s.objects, l.objects, "{what}: objects written grow with the tree\n{shown}");
+        assert!(
+            l.spawns <= s.spawns + batches,
+            "{what}: git processes grow with each file\n{shown}"
+        );
+        assert_eq!(
+            s.objects, l.objects,
+            "{what}: objects written grow with the tree\n{shown}"
+        );
     }
 }
 
@@ -224,5 +308,8 @@ fn the_spy_counts_the_process_id_as_one_byte_only_where_it_is_a_token_of_its_own
         .output()
         .unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-    assert_eq!(String::from_utf8(o.stdout).unwrap(), format!("refs/mockspace-store/probe-P-3 {oid} 1{pid} x{pid}"));
+    assert_eq!(
+        String::from_utf8(o.stdout).unwrap(),
+        format!("refs/mockspace-store/probe-P-3 {oid} 1{pid} x{pid}")
+    );
 }

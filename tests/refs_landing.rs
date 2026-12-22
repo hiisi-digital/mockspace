@@ -5,9 +5,8 @@
 mod ambient;
 mod refs_e2e;
 
-use refs_e2e::{Held, check, fixture, held_on_remote, instance_matches, tip};
-
 use refs_e2e::fixture::NOTES;
+use refs_e2e::{Held, check, fixture, held_on_remote, instance_matches, tip};
 const NAMESPACES: [&str; 4] = ["research", "benches", "rounds", "templates"];
 
 fn land(c: &refs_e2e::Clone, trailers: &str) {
@@ -27,7 +26,11 @@ fn trailers_name_every_declared_ref_at_the_commit_its_instance_is_at() {
     for (line, ns) in lines.iter().zip(NAMESPACES) {
         let want = format!("Mock-Ref: {ns} {} ", tip(&w, ns));
         assert!(line.starts_with(&want), "{line} vs {want}");
-        assert_eq!(line.split(' ').count(), 5, "hash, author time and digest follow: {line}");
+        assert_eq!(
+            line.split(' ').count(),
+            5,
+            "hash, author time and digest follow: {line}"
+        );
     }
 }
 
@@ -39,7 +42,11 @@ fn trailers_refuse_over_an_instance_with_changes_the_ref_does_not_hold() {
     let a = fixture::seat(&w, "a");
     a.write(NOTES, b"not committed\n");
     let o = a.fails(&["data-refs", "trailers"]);
-    assert!(o.stdout.is_empty(), "nothing is printed on a refusal: {}", o.stdout);
+    assert!(
+        o.stdout.is_empty(),
+        "nothing is printed on a refusal: {}",
+        o.stdout
+    );
     assert!(o.all().contains("research"), "{}", o.all());
 }
 
@@ -52,13 +59,26 @@ fn paired_passes_for_a_landing_with_every_line_and_fails_for_the_ones_that_miss(
     land(&a, &trailers);
     a.ok(&["data-refs", "paired", "HEAD"]);
     // a line missing
-    let fewer: String = trailers.lines().filter(|l| !l.contains(" benches ")).map(|l| format!("{l}\n")).collect();
+    let fewer: String = trailers
+        .lines()
+        .filter(|l| !l.contains(" benches "))
+        .map(|l| format!("{l}\n"))
+        .collect();
     land(&a, &fewer);
     let o = a.fails(&["data-refs", "paired", "HEAD"]);
     assert!(o.all().contains("benches"), "{}", o.all());
     // a hash that is no commit of the ref, with a digest no commit of it gives
-    let digest = trailers.lines().find(|l| l.contains(" research ")).unwrap().split(' ').nth(4).unwrap().to_string();
-    let wrong = trailers.replace(&tip(&w, "research"), &"0".repeat(40)).replace(&digest, &"f".repeat(64));
+    let digest = trailers
+        .lines()
+        .find(|l| l.contains(" research "))
+        .unwrap()
+        .split(' ')
+        .nth(4)
+        .unwrap()
+        .to_string();
+    let wrong = trailers
+        .replace(&tip(&w, "research"), &"0".repeat(40))
+        .replace(&digest, &"f".repeat(64));
     land(&a, &wrong);
     let o = a.fails(&["data-refs", "paired", "HEAD"]);
     assert!(o.all().contains("research"), "{}", o.all());
@@ -80,7 +100,10 @@ fn paired_finds_a_ref_made_again_with_the_same_files_by_its_time_and_digest() {
     let old = tip(&w, "research");
     let line = trailers.lines().find(|l| l.contains(" research ")).unwrap();
     let time = line.split(' ').nth(3).unwrap().to_string();
-    let tree = w.remote_git(&["rev-parse", &format!("{old}^{{tree}}")]).trim().to_string();
+    let tree = w
+        .remote_git(&["rev-parse", &format!("{old}^{{tree}}")])
+        .trim()
+        .to_string();
     let out = w
         .command("git", &w.remote)
         .args(["commit-tree", &tree, "-m", "mockspace data: research"])
@@ -98,7 +121,10 @@ fn paired_finds_a_ref_made_again_with_the_same_files_by_its_time_and_digest() {
     fresh.git(&["merge", "-q", "--ff-only", "origin/dev"]);
     fresh.ok(&["data-refs", "paired", "HEAD"]);
     // the control: the same new commit with a different tree is no pair
-    let other = w.remote_git(&["rev-parse", &format!("{}^{{tree}}", tip(&w, "benches"))]).trim().to_string();
+    let other = w
+        .remote_git(&["rev-parse", &format!("{}^{{tree}}", tip(&w, "benches"))])
+        .trim()
+        .to_string();
     let out = w
         .command("git", &w.remote)
         .args(["commit-tree", &other, "-m", "mockspace data: research"])
@@ -124,13 +150,25 @@ fn a_push_race_refuses_the_late_clone_keeps_its_edit_and_lands_both_after_an_upd
     let o = a.fails(&["data-refs", "commit", "research"]);
     assert!(o.all().contains("another writer"), "{}", o.all());
     assert_eq!(tip(&w, "research"), winner, "the winner's tip stands");
-    assert_eq!(a.read(NOTES), b"a's edit\n", "the late clone keeps its edit");
+    assert_eq!(
+        a.read(NOTES),
+        b"a's edit\n",
+        "the late clone keeps its edit"
+    );
     a.ok(&["data-refs", "update", "research"]);
     a.ok(&["data-refs", "commit", "research"]);
     let c = fixture::seat(&w, "c");
     assert_eq!(c.read(NOTES), b"a's edit\n");
     assert_eq!(c.read("mock/research/from-b.md"), b"b\n");
-    instance_matches(&c, &held_on_remote(&w, &[Held { ns: "research", path: "research" }]), false).unwrap();
+    instance_matches(
+        &c,
+        &held_on_remote(&w, &[Held {
+            ns:   "research",
+            path: "research",
+        }]),
+        false,
+    )
+    .unwrap();
 }
 
 // Mutation: let `commit` take the late clone's file over the winner's when both changed one.
@@ -143,7 +181,11 @@ fn a_race_on_one_file_loses_neither_edit() {
     b.ok(&["data-refs", "commit", "research"]);
     a.fails(&["data-refs", "commit", "research"]);
     let o = a.run(&["data-refs", "update", "research"]);
-    assert!(!o.ok, "a file changed on both sides is refused: {}", o.all());
+    assert!(
+        !o.ok,
+        "a file changed on both sides is refused: {}",
+        o.all()
+    );
     assert_eq!(a.read(NOTES), b"a's edit\n");
     let on_ref = w.remote_git(&["show", "refs/heads/mock/research:20261001_alpha/NOTES.md"]);
     assert_eq!(on_ref, "b's edit\n");
@@ -164,11 +206,18 @@ fn an_unreachable_remote_refuses_commit_and_loses_nothing() {
     assert_eq!(a.read(NOTES), b"offline edit\n");
     assert_eq!(tip(&w, "research"), t);
     // `status` reads what the clone last saw and does not ask the remote
-    assert!(a.ok(&["data-refs", "status", "research"]).stdout.contains("changed"));
+    assert!(
+        a.ok(&["data-refs", "status", "research"])
+            .stdout
+            .contains("changed")
+    );
     // and once the remote is back the edit goes through
     a.git(&["remote", "set-url", "origin", w.remote.to_str().unwrap()]);
     a.ok(&["data-refs", "commit", "research"]);
-    let held = held_on_remote(&w, &[Held { ns: "research", path: "research" }]);
+    let held = held_on_remote(&w, &[Held {
+        ns:   "research",
+        path: "research",
+    }]);
     assert_eq!(check::blob_id(&a, NOTES), held[NOTES].1);
 }
 
@@ -183,7 +232,10 @@ fn paired_survives_a_rehouse_in_the_clone_that_held_the_old_hash() {
     let old = tip(&w, "research");
     let line = trailers.lines().find(|l| l.contains(" research ")).unwrap();
     let time = line.split(' ').nth(3).unwrap().to_string();
-    let tree = w.remote_git(&["rev-parse", &format!("{old}^{{tree}}")]).trim().to_string();
+    let tree = w
+        .remote_git(&["rev-parse", &format!("{old}^{{tree}}")])
+        .trim()
+        .to_string();
     let out = w
         .command("git", &w.remote)
         .args(["commit-tree", &tree, "-m", "mockspace data: research"])
@@ -208,7 +260,10 @@ fn a_ref_not_born_yet_has_a_line_that_says_so_and_pairing_takes_it() {
     let early = a.ok(&["data-refs", "trailers"]).stdout;
     land(&a, &early);
     let cfg = String::from_utf8(a.read("mock/mockspace.toml")).unwrap();
-    a.write("mock/mockspace.toml", format!("{cfg}\n[[data_ref]]\nnamespace = \"extra\"\npath = \"extra\"\n").as_bytes());
+    a.write(
+        "mock/mockspace.toml",
+        format!("{cfg}\n[[data_ref]]\nnamespace = \"extra\"\npath = \"extra\"\n").as_bytes(),
+    );
     a.git(&["add", "-f", "--", "mock/mockspace.toml"]);
     a.commit_all("chore: declare `extra`");
     a.push();
@@ -216,11 +271,19 @@ fn a_ref_not_born_yet_has_a_line_that_says_so_and_pairing_takes_it() {
     let o = a.ok(&["data-refs", "trailers"]);
     let lines: Vec<&str> = o.stdout.lines().collect();
     assert_eq!(lines.len(), 2, "a line for each ref: {}", o.all());
-    assert!(lines[0].starts_with(&format!("Mock-Ref: research {} ", tip(&w, "research"))), "{}", lines[0]);
+    assert!(
+        lines[0].starts_with(&format!("Mock-Ref: research {} ", tip(&w, "research"))),
+        "{}",
+        lines[0]
+    );
     assert_eq!(lines[1], "Mock-Ref: extra unborn");
     land(&a, &o.stdout);
     let p = a.ok(&["data-refs", "paired", "HEAD"]);
-    assert!(p.all().contains("extra") && p.all().contains("not born"), "the skip is said: {}", p.all());
+    assert!(
+        p.all().contains("extra") && p.all().contains("not born"),
+        "the skip is said: {}",
+        p.all()
+    );
     // once the ref is born, a landing made after it carries its commit and is held to it
     a.write("mock/extra/first.md", b"first\n");
     a.ok(&["data-refs", "commit", "extra"]);
@@ -229,7 +292,11 @@ fn a_ref_not_born_yet_has_a_line_that_says_so_and_pairing_takes_it() {
     assert!(!born.contains("unborn"), "{born}");
     land(&a, "");
     let o = a.fails(&["data-refs", "paired", "HEAD"]);
-    assert!(o.all().contains("extra"), "a landing after the birth with no line passed: {}", o.all());
+    assert!(
+        o.all().contains("extra"),
+        "a landing after the birth with no line passed: {}",
+        o.all()
+    );
     // and the landing gated before the birth still pairs, though the ref has commits now
     a.ok(&["data-refs", "paired", "HEAD~1"]);
     // a landing from before the ref was declared needs no line for it: its own tree does not
@@ -248,7 +315,10 @@ fn a_landing_with_no_line_for_a_born_ref_is_refused_whatever_its_clock_says() {
     fixture::build_tracked(&a);
     fixture::migrate_one(&a, "research", "research", &[]);
     let cfg = String::from_utf8(a.read("mock/mockspace.toml")).unwrap();
-    a.write("mock/mockspace.toml", format!("{cfg}\n[[data_ref]]\nnamespace = \"extra\"\npath = \"extra\"\n").as_bytes());
+    a.write(
+        "mock/mockspace.toml",
+        format!("{cfg}\n[[data_ref]]\nnamespace = \"extra\"\npath = \"extra\"\n").as_bytes(),
+    );
     a.git(&["add", "-f", "--", "mock/mockspace.toml"]);
     a.commit_all("chore: declare `extra`");
     a.push();
@@ -267,7 +337,14 @@ fn a_landing_with_no_line_for_a_born_ref_is_refused_whatever_its_clock_says() {
         .unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let first = w.remote_git(&["log", "--format=%at", "refs/heads/mock/extra"]);
-    assert!(first.trim().parse::<i64>().unwrap() > 1_760_000_000, "the control: the landing's clock is behind the ref's");
+    assert!(
+        first.trim().parse::<i64>().unwrap() > 1_760_000_000,
+        "the control: the landing's clock is behind the ref's"
+    );
     let p = a.fails(&["data-refs", "paired", "HEAD"]);
-    assert!(p.all().contains("extra") && p.all().contains("no `Mock-Ref` line"), "{}", p.all());
+    assert!(
+        p.all().contains("extra") && p.all().contains("no `Mock-Ref` line"),
+        "{}",
+        p.all()
+    );
 }

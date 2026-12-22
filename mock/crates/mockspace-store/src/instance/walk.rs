@@ -54,9 +54,11 @@ impl Instance<'_> {
     pub(super) fn walk_all(&self) -> Result<Walk, StoreError> {
         let known: BTreeSet<String> = match self.base()? {
             Some(base) => self.ids_of(&base)?.into_keys().collect(),
-            None => match self.store.local_oid()? {
-                Some(tip) => self.store.tree_ids(&tip)?.into_keys().collect(),
-                None => BTreeSet::new(),
+            None => {
+                match self.store.local_oid()? {
+                    Some(tip) => self.store.tree_ids(&tip)?.into_keys().collect(),
+                    None => BTreeSet::new(),
+                }
             },
         };
         let ignores = self.ignores()?;
@@ -71,7 +73,16 @@ impl Instance<'_> {
     /// What git ignores under the directory by the `.gitignore` files of the work tree alone.
     fn ignores(&self) -> Result<Ignores, StoreError> {
         let git = self.store.git.in_dir(self.dir.clone());
-        let args = ["ls-files", "-z", "--others", "--ignored", "--exclude-per-directory=.gitignore", "--directory", "--", "."];
+        let args = [
+            "ls-files",
+            "-z",
+            "--others",
+            "--ignored",
+            "--exclude-per-directory=.gitignore",
+            "--directory",
+            "--",
+            ".",
+        ];
         let out = git.run(&args, &[], None)?;
         if out.code == Some(128) && out.stderr.contains("not a git repository") {
             return Ok(Ignores {
@@ -87,7 +98,12 @@ impl Instance<'_> {
         }
         // by the bytes of each name, as git matched them: two names that read as one lossy text
         // get each its own verdict
-        let listed: BTreeSet<Vec<u8>> = out.stdout.split(|b| *b == 0).filter(|e| !e.is_empty()).map(<[u8]>::to_vec).collect();
+        let listed: BTreeSet<Vec<u8>> = out
+            .stdout
+            .split(|b| *b == 0)
+            .filter(|e| !e.is_empty())
+            .map(<[u8]>::to_vec)
+            .collect();
         // With `--directory` git lists a directory that only holds ignored files and the files in it
         // as well; a directory it ignores whole is listed with nothing under it. Sorted, what is
         // under a directory comes right after it.
@@ -95,7 +111,9 @@ impl Instance<'_> {
         let dirs = sorted
             .iter()
             .enumerate()
-            .filter(|(i, e)| e.ends_with(b"/") && !sorted.get(i + 1).is_some_and(|n| n.starts_with(e)))
+            .filter(|(i, e)| {
+                e.ends_with(b"/") && !sorted.get(i + 1).is_some_and(|n| n.starts_with(e))
+            })
             .map(|(_, e)| (*e).clone())
             .collect();
         let files = listed.into_iter().filter(|e| !e.ends_with(b"/")).collect();
@@ -111,7 +129,10 @@ impl Instance<'_> {
         use std::io::Read;
         const SIGNATURE: &[u8] = b"Signature: 8a477f597d28d172789f06886806bc55";
         let mut head = [0u8; SIGNATURE.len()];
-        std::fs::File::open(at.join("CACHEDIR.TAG")).and_then(|mut f| f.read_exact(&mut head)).is_ok() && head == *SIGNATURE
+        std::fs::File::open(at.join("CACHEDIR.TAG"))
+            .and_then(|mut f| f.read_exact(&mut head))
+            .is_ok()
+            && head == *SIGNATURE
     }
 
     /// `text` says whether `prefix` is the path as it is on disk, and `raw_prefix` is its bytes. A
@@ -140,13 +161,22 @@ impl Instance<'_> {
             let raw = entry.file_name();
             let text = text && raw.to_str().is_some();
             let name = raw.to_string_lossy();
-            let rel = if prefix.is_empty() { name.into_owned() } else { format!("{prefix}/{name}") };
-            let raw_rel = if raw_prefix.is_empty() { raw.as_bytes().to_vec() } else { [raw_prefix, b"/", raw.as_bytes()].concat() };
+            let rel =
+                if prefix.is_empty() { name.into_owned() } else { format!("{prefix}/{name}") };
+            let raw_rel = if raw_prefix.is_empty() {
+                raw.as_bytes().to_vec()
+            } else {
+                [raw_prefix, b"/", raw.as_bytes()].concat()
+            };
             let kind = entry.file_type().map_err(|e| self.io("reading", e))?;
             if kind.is_dir() {
                 let below = format!("{rel}/");
-                let holds_some = known.range(below.clone() ..).next().is_some_and(|k| k.starts_with(&below));
-                let ignored = under_ignored || ignores.dirs.contains(&[raw_rel.as_slice(), b"/"].concat());
+                let holds_some = known
+                    .range(below.clone() ..)
+                    .next()
+                    .is_some_and(|k| k.starts_with(&below));
+                let ignored =
+                    under_ignored || ignores.dirs.contains(&[raw_rel.as_slice(), b"/"].concat());
                 if self.held.as_ref().is_some_and(|h| !h.may_hold_under(&rel)) {
                     // nothing of the patterns can be in there
                 } else if !holds_some && Self::is_cache_dir(&entry.path()) {
@@ -156,14 +186,26 @@ impl Instance<'_> {
                     // files of the ref, and is not named by it, so it is named here
                     out.ignored.push(below);
                 } else {
-                    self.walk_into(&entry.path(), &rel, &raw_rel, text, ignored, known, ignores, out)?;
+                    self.walk_into(
+                        &entry.path(),
+                        &rel,
+                        &raw_rel,
+                        text,
+                        ignored,
+                        known,
+                        ignores,
+                        out,
+                    )?;
                 }
             } else if !self.holds(&rel) {
                 // the branch's own: not this instance's to read or to refuse
             } else if (under_ignored || ignores.files.contains(&raw_rel)) && !known.contains(&rel) {
                 out.ignored.push(rel);
             } else if !text {
-                return Err(self.fail("holds a file name that is not text, which a ref cannot hold; rename it", vec![rel]));
+                return Err(self.fail(
+                    "holds a file name that is not text, which a ref cannot hold; rename it",
+                    vec![rel],
+                ));
             } else if kind.is_symlink() {
                 return Err(self.fail("holds a symlink", vec![rel]));
             } else if kind.is_file() {

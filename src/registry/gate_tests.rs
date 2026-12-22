@@ -265,10 +265,9 @@ fn the_committed_results_are_read_into_the_run_the_gate_judges() {
         .find(|r| r.name == "20261211T135338Z-28f5016a")
         .expect("the committed run is read");
     assert!(!run.dirty);
-    assert_eq!(
-        run.points.keys().copied().collect::<Vec<_>>(),
-        [100, 1000, 3000, 10000, 30000]
-    );
+    assert_eq!(run.points.keys().copied().collect::<Vec<_>>(), [
+        100, 1000, 3000, 10000, 30000
+    ]);
     let arms = [
         "cold_part_check",
         "cold_part_close",

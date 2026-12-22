@@ -175,10 +175,12 @@ fn without_the_variable_the_artifact_lands_under_the_shared_generated_crate() {
     // and the build tree it just made is out of the desktop index, without the
     // project having had to know the indexer exists. two throwaway trees with
     // no marker put four mdworkers and mds on the cpu at once.
-    let marked = fs::read_dir(&base)
-        .unwrap()
-        .flatten()
-        .any(|e| e.path().join("target").join(".metadata_never_index").is_file());
+    let marked = fs::read_dir(&base).unwrap().flatten().any(|e| {
+        e.path()
+            .join("target")
+            .join(".metadata_never_index")
+            .is_file()
+    });
     assert!(marked, "the engine marks the build tree it creates");
 }
 

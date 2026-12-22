@@ -9,9 +9,8 @@ mod refs_e2e;
 
 use std::path::{Path, PathBuf};
 
-use refs_e2e::{Clone, Out, World, fixture};
-
 use refs_e2e::fixture::NOTES;
+use refs_e2e::{Clone, Out, World, fixture};
 
 /// A seat on the migrated remote whose instance holds an edit no commit has, with a branch `side`
 /// that merges cleanly (it changes a file of the branch only) and a branch `behind` cut before the
@@ -20,8 +19,15 @@ use refs_e2e::fixture::NOTES;
 fn seat_with_branches(w: &World) -> Clone<'_> {
     let a = w.clone_of("a");
     let engine = engine_of(w);
-    mockspace_manifest::write_executable(&engine, std::fs::read(refs_e2e::world::BIN).unwrap()).unwrap();
-    let o = w.command(engine.to_str().unwrap(), &a.root).arg("--dir").arg(a.mock()).args(["data-refs", "instantiate"]).output().unwrap();
+    mockspace_manifest::write_executable(&engine, std::fs::read(refs_e2e::world::BIN).unwrap())
+        .unwrap();
+    let o = w
+        .command(engine.to_str().unwrap(), &a.root)
+        .arg("--dir")
+        .arg(a.mock())
+        .args(["data-refs", "instantiate"])
+        .output()
+        .unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     a.git(&["checkout", "-q", "-b", "behind"]);
     a.write("BEHIND.md", b"behind\n");
@@ -49,10 +55,15 @@ fn git(c: &Clone, args: &[&str]) -> Out {
 /// engine does, and none at all, as after a clean of the cache.
 fn broken_engines() -> Vec<(&'static str, Option<&'static str>)> {
     vec![
-        ("an engine that fails", Some("echo 'the engine broke' >&2\nexit 3")),
+        (
+            "an engine that fails",
+            Some("echo 'the engine broke' >&2\nexit 3"),
+        ),
         (
             "an engine with no `snapshot`",
-            Some("echo 'data-refs: `snapshot` is none of status, verify, instantiate, update, restore, commit, trailers or paired' >&2\nexit 1"),
+            Some(
+                "echo 'data-refs: `snapshot` is none of status, verify, instantiate, update, restore, commit, trailers or paired' >&2\nexit 1",
+            ),
         ),
         ("an engine that is gone", None),
     ]
@@ -78,10 +89,22 @@ fn a_merge_goes_through_whatever_the_engine_does() {
         let before = a.git(&["rev-parse", "HEAD"]);
         let o = git(&a, &["merge", "--no-edit", "side"]);
         assert!(o.ok, "{what}: the merge was stopped: {}", o.all());
-        assert_eq!(a.git(&["rev-parse", "HEAD"]), a.git(&["rev-parse", "side"]), "{what}: the merge did not land");
-        assert!(o.stderr.contains("mockspace"), "{what}: the failure is said on stderr: {}", o.all());
+        assert_eq!(
+            a.git(&["rev-parse", "HEAD"]),
+            a.git(&["rev-parse", "side"]),
+            "{what}: the merge did not land"
+        );
+        assert!(
+            o.stderr.contains("mockspace"),
+            "{what}: the failure is said on stderr: {}",
+            o.all()
+        );
         a.git(&["reset", "-q", "--keep", before.trim()]);
-        assert_eq!(a.read(NOTES), b"an edit no commit holds\n", "{what}: the edit is on disk");
+        assert_eq!(
+            a.read(NOTES),
+            b"an edit no commit holds\n",
+            "{what}: the edit is on disk"
+        );
     }
 }
 
@@ -97,8 +120,16 @@ fn a_rebase_goes_through_whatever_the_engine_does() {
         let o = git(&a, &["rebase", "dev"]);
         assert!(o.ok, "{what}: the rebase was stopped: {}", o.all());
         let base = a.git(&["merge-base", "HEAD", "dev"]);
-        assert_eq!(base, a.git(&["rev-parse", "dev"]), "{what}: the rebase did not land");
-        assert!(o.stderr.contains("mockspace"), "{what}: the failure is said on stderr: {}", o.all());
+        assert_eq!(
+            base,
+            a.git(&["rev-parse", "dev"]),
+            "{what}: the rebase did not land"
+        );
+        assert!(
+            o.stderr.contains("mockspace"),
+            "{what}: the failure is said on stderr: {}",
+            o.all()
+        );
         a.git(&["checkout", "-q", "dev"]);
     }
 }
@@ -120,9 +151,14 @@ fn backup_holds_the_edit(c: &Clone) -> bool {
     if !tree.ok {
         return false;
     }
-    tree.stdout.lines().filter(|p| p.ends_with("20261001_alpha/NOTES.md")).any(|p| {
-        c.git_out(&["show", &format!("refs/mock-backup/research:{p}")]).stdout == "an edit no commit holds\n"
-    })
+    tree.stdout
+        .lines()
+        .filter(|p| p.ends_with("20261001_alpha/NOTES.md"))
+        .any(|p| {
+            c.git_out(&["show", &format!("refs/mock-backup/research:{p}")])
+                .stdout
+                == "an edit no commit holds\n"
+        })
 }
 
 /// A merge of `feat`, a branch cut before the migration that edits the notes, which git answers by
@@ -139,16 +175,30 @@ fn merge_the_old_branch(c: &Clone) {
 fn in_an_activated_repository_the_hook_is_the_repositorys_own_and_git_runs_it() {
     let w = World::new();
     let a = fixture::migrated_with_an_old_branch_editing_the_notes(&w);
-    let key = hooks_path(&a).expect("the fixture is activated: the engine points `core.hooksPath` at the gate");
+    let key = hooks_path(&a)
+        .expect("the fixture is activated: the engine points `core.hooksPath` at the gate");
     let shared = Path::new(&key).join("reference-transaction");
     let text = std::fs::read_to_string(&shared).unwrap_or_default();
-    assert!(!text.contains("data-refs snapshot"), "the shared directory carries the data-ref hook: {text}");
-    assert!(!text.contains(a.root.to_str().unwrap()), "the shared directory names this repository: {text}");
-    let own = std::fs::read_to_string(own_hooks(&a).join("reference-transaction")).unwrap_or_default();
-    assert!(own.contains("data-refs snapshot"), "the repository's own hook is not there: {own}");
+    assert!(
+        !text.contains("data-refs snapshot"),
+        "the shared directory carries the data-ref hook: {text}"
+    );
+    assert!(
+        !text.contains(a.root.to_str().unwrap()),
+        "the shared directory names this repository: {text}"
+    );
+    let own =
+        std::fs::read_to_string(own_hooks(&a).join("reference-transaction")).unwrap_or_default();
+    assert!(
+        own.contains("data-refs snapshot"),
+        "the repository's own hook is not there: {own}"
+    );
     a.write(NOTES, b"an edit no commit holds\n");
     merge_the_old_branch(&a);
-    assert!(backup_holds_the_edit(&a), "git did not run the hook through the gate's directory");
+    assert!(
+        backup_holds_the_edit(&a),
+        "git did not run the hook through the gate's directory"
+    );
 }
 
 // Mutation: keep the hook only in a directory a version bump or `cargo clean` replaces; the copy of
@@ -165,7 +215,10 @@ fn the_hook_survives_the_gate_directory_made_again_and_a_clean_of_the_build() {
     a.ok(&["data-refs", "verify"]);
     a.write(NOTES, b"an edit no commit holds\n");
     merge_the_old_branch(&a);
-    assert!(backup_holds_the_edit(&a), "the copy stopped after the gate directory was made again");
+    assert!(
+        backup_holds_the_edit(&a),
+        "the copy stopped after the gate directory was made again"
+    );
 }
 
 // Mutation: turn on `extensions.worktreeConfig` with `core.bare = true` left in the common config;
@@ -174,13 +227,33 @@ fn the_hook_survives_the_gate_directory_made_again_and_a_clean_of_the_build() {
 fn a_bare_clone_and_its_linked_worktrees_keep_working() {
     let w = fixture::migrated_remote();
     let bare = w.base().join("bare.git");
-    assert!(w.sh(&w.base(), "git", &["clone", "-q", "--bare", w.remote.to_str().unwrap(), bare.to_str().unwrap()]).ok);
+    assert!(
+        w.sh(&w.base(), "git", &[
+            "clone",
+            "-q",
+            "--bare",
+            w.remote.to_str().unwrap(),
+            bare.to_str().unwrap()
+        ])
+        .ok
+    );
     let (one, two) = (w.base().join("one"), w.base().join("two"));
     for (dir, branch) in [(&one, "first"), (&two, "second")] {
-        let o = w.sh(&bare, "git", &["worktree", "add", "-q", "-b", branch, dir.to_str().unwrap(), "dev"]);
+        let o = w.sh(&bare, "git", &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            branch,
+            dir.to_str().unwrap(),
+            "dev",
+        ]);
         assert!(o.ok, "{}", o.all());
     }
-    let c = Clone { w: &w, root: one.clone() };
+    let c = Clone {
+        w:    &w,
+        root: one.clone(),
+    };
     for kv in [["user.name", "tester"], ["user.email", "tester@example.com"]] {
         c.git(&["config", kv[0], kv[1]]);
     }
@@ -189,10 +262,21 @@ fn a_bare_clone_and_its_linked_worktrees_keep_working() {
         let o = w.sh(dir, "git", &["status", "--porcelain"]);
         assert!(o.ok, "git status in {}: {}", dir.display(), o.all());
         let o = w.sh(dir, "git", &["rev-parse", "--is-bare-repository"]);
-        assert_eq!(o.stdout.trim(), "false", "{} reads itself as bare: {}", dir.display(), o.all());
+        assert_eq!(
+            o.stdout.trim(),
+            "false",
+            "{} reads itself as bare: {}",
+            dir.display(),
+            o.all()
+        );
     }
     let o = w.sh(&bare, "git", &["rev-parse", "--is-bare-repository"]);
-    assert_eq!(o.stdout.trim(), "true", "the bare clone is no longer bare: {}", o.all());
+    assert_eq!(
+        o.stdout.trim(),
+        "true",
+        "the bare clone is no longer bare: {}",
+        o.all()
+    );
     c.ok(&["data-refs", "verify"]);
 }
 
@@ -207,7 +291,10 @@ fn in_a_linked_worktree_of_an_activated_repository_git_runs_the_hook() {
     wt.ok(&["data-refs", "instantiate"]);
     wt.write(NOTES, b"an edit no commit holds\n");
     merge_the_old_branch(&wt);
-    assert!(backup_holds_the_edit(&wt), "git did not run the hook from the linked worktree");
+    assert!(
+        backup_holds_the_edit(&wt),
+        "git did not run the hook from the linked worktree"
+    );
 }
 
 // Mutation: none; this pins the order of git the hook rests on. A merge moves `ORIG_HEAD` before it
@@ -217,11 +304,19 @@ fn in_a_linked_worktree_of_an_activated_repository_git_runs_the_hook() {
 #[test]
 fn git_moves_orig_head_before_it_writes_in_a_merge_and_after_in_a_reset_and_a_rebase() {
     let w = World::new();
-    for (args, before) in [(&["merge", "-q", "--no-edit", "dev"][..], true), (&["reset", "-q", "--hard", "dev"], false), (&["rebase", "-q", "dev"], false)] {
+    for (args, before) in [
+        (&["merge", "-q", "--no-edit", "dev"][..], true),
+        (&["reset", "-q", "--hard", "dev"], false),
+        (&["rebase", "-q", "dev"], false),
+    ] {
         let dir = w.base().join(format!("order-{}", args[0]));
         let git = |a: &[&str]| {
             let o = w.command("git", &dir).args(a).output().unwrap();
-            assert!(o.status.success(), "{a:?}: {}", String::from_utf8_lossy(&o.stderr));
+            assert!(
+                o.status.success(),
+                "{a:?}: {}",
+                String::from_utf8_lossy(&o.stderr)
+            );
             String::from_utf8_lossy(&o.stderr).into_owned()
         };
         std::fs::create_dir_all(&dir).unwrap();

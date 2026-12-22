@@ -38,13 +38,8 @@ pub type MeasuresFn = extern "C" fn() -> MeasureList;
 /// What an arm exports as `bench_measure`: one value per declared measure for
 /// one seed, written to `values`. `input` and `input_len` are the bytes the
 /// bench's routine built from `seed`, and `n` the point.
-pub type MeasureFn = unsafe extern "C" fn(
-    seed: u64,
-    input: *const u8,
-    input_len: usize,
-    n: usize,
-    values: *mut f64,
-);
+pub type MeasureFn =
+    unsafe extern "C" fn(seed: u64, input: *const u8, input_len: usize, n: usize, values: *mut f64);
 
 /// Ties a report function's values to the list it reports: one value per
 /// declared measure, in its order, as the types say. Used by

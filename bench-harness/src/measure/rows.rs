@@ -29,7 +29,10 @@ pub struct Row {
 pub fn to_csv(rows: &[Row]) -> String {
     let mut out = format!("{MEASURES_HEADER}\n");
     for r in rows {
-        out.push_str(&format!("{},{},{},{},{}\n", r.arm, r.measure, r.index, r.seed, r.value));
+        out.push_str(&format!(
+            "{},{},{},{},{}\n",
+            r.arm, r.measure, r.index, r.seed, r.value
+        ));
     }
     out
 }
@@ -42,7 +45,11 @@ pub fn parse_csv(text: &str) -> Result<Vec<Row>, String> {
     let mut lines = text.lines().enumerate();
     match lines.next() {
         Some((_, h)) if h == MEASURES_HEADER => {},
-        Some((_, h)) => return Err(format!("line 1 is `{h}`, not the header `{MEASURES_HEADER}`")),
+        Some((_, h)) => {
+            return Err(format!(
+                "line 1 is `{h}`, not the header `{MEASURES_HEADER}`"
+            ));
+        },
         None => return Err("the file is empty, with no header".into()),
     }
     let mut rows = Vec::new();
@@ -62,7 +69,9 @@ pub fn parse_csv(text: &str) -> Result<Vec<Row>, String> {
         rows.push(Row {
             arm: f[0].to_string(),
             measure: f[1].to_string(),
-            index: f[2].parse().map_err(|_| bad("the seed index is not a number"))?,
+            index: f[2]
+                .parse()
+                .map_err(|_| bad("the seed index is not a number"))?,
             seed: f[3].parse().map_err(|_| bad("the seed is not a number"))?,
             value,
         });

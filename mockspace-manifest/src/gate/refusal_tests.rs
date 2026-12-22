@@ -22,8 +22,16 @@ fn hooks_that_discover() -> impl Iterator<Item = &'static str> {
 }
 
 fn git_in(dir: &Path, args: &[&str]) {
-    let out = std::process::Command::new("git").args(args).current_dir(dir).output().unwrap();
-    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    let out = std::process::Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 /// The durable `name` run with `dir` as its working directory, and `root` as `MOCK_ROOT` where given.
@@ -62,18 +70,29 @@ fn refused_by_name(name: &str, out: &Output, words: &str) {
     assert_eq!(out.status.code(), Some(1), "{name} refuses: {}", said(out));
     let err = said(out);
     let lines: Vec<&str> = err.lines().collect();
-    let refusal = lines.iter().position(|l| l.contains(words)).unwrap_or(usize::MAX);
+    let refusal = lines
+        .iter()
+        .position(|l| l.contains(words))
+        .unwrap_or(usize::MAX);
     assert!(refusal != usize::MAX, "its own words stay: {err}");
     if FOLLOW_UP_HOOKS.contains(&name) {
         assert!(
-            !lines.iter().any(|l| l.to_lowercase().starts_with("blocked:")),
+            !lines
+                .iter()
+                .any(|l| l.to_lowercase().starts_with("blocked:")),
             "{name} blocks nothing and says no `blocked:` line: {err}"
         );
         return;
     }
-    let blocked = lines.iter().position(|l| *l == format!("blocked: {name}")).unwrap_or(usize::MAX);
+    let blocked = lines
+        .iter()
+        .position(|l| *l == format!("blocked: {name}"))
+        .unwrap_or(usize::MAX);
     assert!(blocked != usize::MAX, "{name} names itself: {err}");
-    assert!(blocked < refusal, "{name} names itself before it says why: {err}");
+    assert!(
+        blocked < refusal,
+        "{name} names itself before it says why: {err}"
+    );
 }
 
 // Mutation: drop the `blocked:` line before the uninitialised block.
@@ -82,7 +101,11 @@ fn an_uninitialised_block_names_its_hook() {
     for name in HOOK_NAMES {
         let (_tmp, work) = work();
         git_in(&work, &["init", "-q"]);
-        std::fs::write(work.join("mockspace.toml"), "uninitialised_blocks = \"all\"\n").unwrap();
+        std::fs::write(
+            work.join("mockspace.toml"),
+            "uninitialised_blocks = \"all\"\n",
+        )
+        .unwrap();
         std::fs::create_dir_all(work.join("mock")).unwrap();
         std::fs::write(work.join("mock/design.md"), "one\n").unwrap();
         git_in(&work, &["add", "mock/design.md"]);
@@ -145,6 +168,10 @@ fn a_pass_prints_no_blocked_line() {
         let out = run(name, &work, None);
 
         assert_eq!(out.status.code(), Some(0), "{name} passes: {}", said(&out));
-        assert!(!said(&out).to_lowercase().contains("blocked"), "{name} says nothing of a block: {}", said(&out));
+        assert!(
+            !said(&out).to_lowercase().contains("blocked"),
+            "{name} says nothing of a block: {}",
+            said(&out)
+        );
     }
 }

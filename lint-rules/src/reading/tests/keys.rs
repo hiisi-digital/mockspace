@@ -40,7 +40,12 @@ impl CrateLint for Param {
     fn check(&self, ctx: &LintContext) -> Vec<LintError> {
         self.judged.fetch_add(1, Ordering::SeqCst);
         let at = ctx.source_path().display().to_string();
-        vec![LintError::error(ctx.crate_name.to_string(), 1, self.name, format!("{}@{at}", self.value))]
+        vec![LintError::error(
+            ctx.crate_name.to_string(),
+            1,
+            self.name,
+            format!("{}@{at}", self.value),
+        )]
     }
 }
 
@@ -58,7 +63,10 @@ fn param(name: &'static str) -> (LintPack, Arc<AtomicUsize>) {
 }
 
 fn workspace() -> Workspace {
-    Workspace::new("keys", &[("alpha", &[("src/lib.rs", "pub mod m;\n"), ("src/m.rs", "pub fn f() { todo!() }\n")])])
+    Workspace::new("keys", &[("alpha", &[
+        ("src/lib.rs", "pub mod m;\n"),
+        ("src/m.rs", "pub fn f() { todo!() }\n"),
+    ])])
 }
 
 fn of(name: &str, found: &[LintError]) -> Vec<String> {
@@ -71,8 +79,10 @@ fn of(name: &str, found: &[LintError]) -> Vec<String> {
 
 fn with_param(value: &str) -> LintConfig {
     let mut cfg = LintConfig::empty();
-    cfg.params
-        .insert("param".into(), HashMap::from([("value".to_string(), value.to_string())]));
+    cfg.params.insert(
+        "param".into(),
+        HashMap::from([("value".to_string(), value.to_string())]),
+    );
     cfg
 }
 
@@ -87,14 +97,24 @@ fn a_parameter_is_part_of_the_key() {
     // The engine configures a pack once while it owns it, as here.
     pack.configure_from(&one);
     let first = w.run(Some(&cache), Some(&one), Some(&pack));
-    assert!(of("param", &first).iter().all(|m| m.starts_with("one@")), "{first:?}");
+    assert!(
+        of("param", &first).iter().all(|m| m.starts_with("one@")),
+        "{first:?}"
+    );
     let n = judged.load(Ordering::SeqCst);
     let _ = w.run(Some(&cache), Some(&one), Some(&pack));
-    assert_eq!(judged.load(Ordering::SeqCst), n, "the same parameter replays");
+    assert_eq!(
+        judged.load(Ordering::SeqCst),
+        n,
+        "the same parameter replays"
+    );
 
     pack.configure_from(&two);
     let second = w.run(Some(&cache), Some(&two), Some(&pack));
-    assert!(of("param", &second).iter().all(|m| m.starts_with("two@")), "{second:?}");
+    assert!(
+        of("param", &second).iter().all(|m| m.starts_with("two@")),
+        "{second:?}"
+    );
     assert_eq!(judged.load(Ordering::SeqCst), 2 * n);
 }
 
@@ -116,7 +136,11 @@ fn a_configured_severity_is_applied_to_replayed_findings() {
     let reading = Reading::new(&w.dir.0);
     let replayed = level(&w.run_with(&reading, Some(&cache), Some(&warn), None));
     assert_eq!(replayed, judged);
-    assert_eq!(reading.counts().parses, 0, "the control: the second run was a replay");
+    assert_eq!(
+        reading.counts().parses,
+        0,
+        "the control: the second run was a replay"
+    );
 }
 
 #[test]
@@ -125,15 +149,26 @@ fn a_pack_lint_with_a_built_in_name_saves_apart_from_it() {
     let cache = Mem::default();
     let (pack, judged) = param("no-todo");
     let full = shown(&w.run(None, None, Some(&pack)));
-    assert_eq!(of("no-todo", &w.run(None, None, Some(&pack))).len(), 3, "the built-in finds one, the pack lint two");
+    assert_eq!(
+        of("no-todo", &w.run(None, None, Some(&pack))).len(),
+        3,
+        "the built-in finds one, the pack lint two"
+    );
     let n = judged.load(Ordering::SeqCst);
     let per_run = n / 2;
 
     let cold = shown(&w.run(Some(&cache), None, Some(&pack)));
     let warm = shown(&w.run(Some(&cache), None, Some(&pack)));
     assert_eq!(cold, full);
-    assert_eq!(warm, full, "each replays its own findings and not the other's");
-    assert_eq!(judged.load(Ordering::SeqCst), n + per_run, "the pack lint was judged cold and replayed warm");
+    assert_eq!(
+        warm, full,
+        "each replays its own findings and not the other's"
+    );
+    assert_eq!(
+        judged.load(Ordering::SeqCst),
+        n + per_run,
+        "the pack lint was judged cold and replayed warm"
+    );
 }
 
 #[test]
@@ -146,10 +181,19 @@ fn a_path_filter_changing_reruns_the_lint() {
         exclude: vec![],
     });
     let all = shown(&w.run(Some(&cache), None, None));
-    assert!(all.contains("no-todo"), "the control: unfiltered, the module's todo is found");
+    assert!(
+        all.contains("no-todo"),
+        "the control: unfiltered, the module's todo is found"
+    );
     let filtered = w.run(Some(&cache), Some(&only_root), None);
-    assert_eq!(shown(&filtered), shown(&w.run(None, Some(&only_root), None)));
-    assert!(of("no-todo", &filtered).is_empty(), "the filtered run judged again: {filtered:?}");
+    assert_eq!(
+        shown(&filtered),
+        shown(&w.run(None, Some(&only_root), None))
+    );
+    assert!(
+        of("no-todo", &filtered).is_empty(),
+        "the filtered run judged again: {filtered:?}"
+    );
 }
 
 /// A crate-scoped lint naming the one file it was shown, which a path filter picks.
@@ -180,7 +224,10 @@ impl CrateLint for First {
 /// file sorting ahead of it reruns the lint, though the lint read nothing but that one file.
 #[test]
 fn a_file_sorting_first_under_a_filter_reruns_the_lint() {
-    let w = Workspace::new("keys-first", &[("alpha", &[("src/lib.rs", "pub mod mz;\n"), ("src/mz.rs", "z\n")])]);
+    let w = Workspace::new("keys-first", &[("alpha", &[
+        ("src/lib.rs", "pub mod mz;\n"),
+        ("src/mz.rs", "z\n"),
+    ])]);
     let cache = Mem::default();
     let pack = LintPack {
         crate_lints: vec![Box::new(First)],
@@ -191,7 +238,10 @@ fn a_file_sorting_first_under_a_filter_reruns_the_lint() {
         include: vec!["src/m*.rs".into()],
         exclude: vec![],
     });
-    assert_eq!(of("first", &w.run(Some(&cache), Some(&filtered), Some(&pack))), ["src/mz.rs=z:None"]);
+    assert_eq!(
+        of("first", &w.run(Some(&cache), Some(&filtered), Some(&pack))),
+        ["src/mz.rs=z:None"]
+    );
     w.write("alpha", "src/ma.rs", "a\n");
     assert_eq!(
         of("first", &w.run(Some(&cache), Some(&filtered), Some(&pack))),
@@ -204,7 +254,10 @@ fn a_file_sorting_first_under_a_filter_reruns_the_lint() {
 /// lint is shown, so its turning readable changes which file is first and reruns the lint.
 #[test]
 fn a_file_turning_readable_under_a_filter_reruns_the_lint() {
-    let w = Workspace::new("keys-readable", &[("alpha", &[("src/lib.rs", "pub mod mz;\n"), ("src/mz.rs", "z\n")])]);
+    let w = Workspace::new("keys-readable", &[("alpha", &[
+        ("src/lib.rs", "pub mod mz;\n"),
+        ("src/mz.rs", "z\n"),
+    ])]);
     let cache = Mem::default();
     let pack = LintPack {
         crate_lints: vec![Box::new(First)],
@@ -215,7 +268,7 @@ fn a_file_turning_readable_under_a_filter_reruns_the_lint() {
         include: vec!["src/m*.rs".into()],
         exclude: vec![],
     });
-    std::fs::write(w.dir.0.join("crates/alpha/src/ma.rs"), [0xff, 0xfe, b'\n']).unwrap();
+    std::fs::write(w.dir.0.join("crates/alpha/src/ma.rs"), [0xFF, 0xFE, b'\n']).unwrap();
     assert_eq!(
         of("first", &w.run(Some(&cache), Some(&filtered), Some(&pack))),
         ["src/mz.rs=z:None"],
@@ -292,10 +345,18 @@ fn a_unit_handed_an_absolute_path_replays_only_under_its_own_root() {
     let at_two = two.run(Some(&cache), None, Some(&pack));
     let dir = |w: &Workspace| w.dir.0.join("crates/alpha").display().to_string();
     assert_eq!(of("where-abs", &at_one), [format!("{}:None", dir(&one))]);
-    assert_eq!(of("where-abs", &at_two), [format!("{}:None", dir(&two))], "named the checkout it ran in");
+    assert_eq!(
+        of("where-abs", &at_two),
+        [format!("{}:None", dir(&two))],
+        "named the checkout it ran in"
+    );
     assert_eq!(abs.load(Ordering::SeqCst), 2);
     assert_eq!(of("where-rel", &at_two), of("where-rel", &at_one));
-    assert_eq!(rel.load(Ordering::SeqCst), 1, "the control: a unit that read only files replays in the other checkout");
+    assert_eq!(
+        rel.load(Ordering::SeqCst),
+        1,
+        "the control: a unit that read only files replays in the other checkout"
+    );
 }
 
 /// A crate lint naming the directory a program it starts finds itself in, asked by a path relative
@@ -318,7 +379,9 @@ impl Lint for Pwd {
 
 impl CrateLint for Pwd {
     fn check(&self, ctx: &LintContext) -> Vec<LintError> {
-        let out = ctx.view().run("pwd", &[], std::path::Path::new("crates"), &[]);
+        let out = ctx
+            .view()
+            .run("pwd", &[], std::path::Path::new("crates"), &[]);
         let shown = out.text().unwrap_or_default().trim().to_string();
         vec![LintError::error(ctx.crate_name.to_string(), 1, "pwd", shown)]
     }
@@ -342,6 +405,12 @@ fn a_unit_that_started_a_program_replays_only_under_its_own_root() {
     };
     let at_one = of("pwd", &one.run(Some(&cache), None, Some(&pack)));
     let at_two = of("pwd", &two.run(Some(&cache), None, Some(&pack)));
-    assert!(dir(&one).iter().any(|d| at_one == [format!("{d}:None")]), "the control: {at_one:?}");
-    assert!(dir(&two).iter().any(|d| at_two == [format!("{d}:None")]), "named the checkout it ran in: {at_two:?}");
+    assert!(
+        dir(&one).iter().any(|d| at_one == [format!("{d}:None")]),
+        "the control: {at_one:?}"
+    );
+    assert!(
+        dir(&two).iter().any(|d| at_two == [format!("{d}:None")]),
+        "named the checkout it ran in: {at_two:?}"
+    );
 }

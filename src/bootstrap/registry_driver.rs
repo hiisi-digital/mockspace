@@ -25,11 +25,12 @@
 //! have done with no driver.
 
 use super::*;
-
 /// The driver's name, the note above its line and the line itself are the registry's own, so a
 /// tool that keeps a registry without this engine writes the same ones.
 pub(crate) use crate::registry::merge::{
-    ATTRIBUTES_NOTE as REGISTRY_NOTE, DRIVER as REGISTRY_DRIVER, attributes_line as registry_attributes_line,
+    ATTRIBUTES_NOTE as REGISTRY_NOTE,
+    DRIVER as REGISTRY_DRIVER,
+    attributes_line as registry_attributes_line,
 };
 
 /// What git runs for a conflicting registry file, with `launcher` the command

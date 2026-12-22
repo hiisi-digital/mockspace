@@ -50,7 +50,13 @@ impl Lint for CanonNotWhilePanelOpen {
 /// Finnish-named project is most likely to have. `-z` emits the raw bytes with
 /// a NUL terminator and no quoting at all.
 pub fn staged_paths(view: &crate::View<'_>, repo_root: &Path) -> Option<Vec<String>> {
-    let out = view.git_in(repo_root, &["diff", "--cached", "--name-only", "--no-renames", "-z"]);
+    let out = view.git_in(repo_root, &[
+        "diff",
+        "--cached",
+        "--name-only",
+        "--no-renames",
+        "-z",
+    ]);
     if !out.ok() {
         return None;
     }
@@ -207,11 +213,9 @@ mod tests {
     }
 
     fn findings(root: &Path) -> Vec<LintError> {
-        let (crates, canon, panels) = (
-            BTreeSet::new(),
-            vec!["mock/canon/**".to_string()],
-            vec!["a-panel".to_string()],
-        );
+        let (crates, canon, panels) = (BTreeSet::new(), vec!["mock/canon/**".to_string()], vec![
+            "a-panel".to_string(),
+        ]);
         crate::testkit::check_repo(&CanonNotWhilePanelOpen, crate::RepoInput {
             mock_dir:    &root.join("mock"),
             repo_root:   root,
@@ -220,7 +224,7 @@ mod tests {
             invocation:  None,
             canon_paths: &canon,
             open_panels: &panels,
-            ref_files: &crate::src_layout::NO_REF_FILES,
+            ref_files:   &crate::src_layout::NO_REF_FILES,
             registry:    &Default::default(),
         })
     }
@@ -282,7 +286,10 @@ mod tests {
         std::fs::create_dir_all(root.join("docs")).unwrap();
         must(root, &["mv", CANON, "docs/a.md"]);
         let staged = staged_paths(&crate::Reading::new(root).view(), root).unwrap();
-        assert!(staged.contains(&CANON.to_string()), "the source is a deletion: {staged:?}");
+        assert!(
+            staged.contains(&CANON.to_string()),
+            "the source is a deletion: {staged:?}"
+        );
         assert!(!findings(root).is_empty(), "the move changed the canon");
     }
 

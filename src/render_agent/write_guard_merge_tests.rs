@@ -137,12 +137,22 @@ fn a_directory_holding_a_conflict_is_not_opened_whole() {
     let krate = d.join("mock/crates/x");
     let with_slash = format!("{}/", krate.display());
     let during = run_from(&d, &guard, &write_payload(&krate));
-    let during2 = run_from(&d, &guard, &write_payload(std::path::Path::new(&with_slash)));
+    let during2 = run_from(
+        &d,
+        &guard,
+        &write_payload(std::path::Path::new(&with_slash)),
+    );
     end_merge_keeping_conflicts(&d);
     let after = run_from(&d, &guard, &write_payload(&krate));
     assert!(refused(&after), "control: no merge refuses");
-    assert!(refused(&during), "a merge opened the whole crate directory: {during}");
-    assert!(refused(&during2), "a merge opened the whole crate directory: {during2}");
+    assert!(
+        refused(&during),
+        "a merge opened the whole crate directory: {during}"
+    );
+    assert!(
+        refused(&during2),
+        "a merge opened the whole crate directory: {during2}"
+    );
 }
 
 #[test]
@@ -150,22 +160,49 @@ fn a_command_naming_a_conflicted_file_is_not_opened() {
     // Write and Edit carry one path and can be matched exactly; a command's targets are not parsed.
     let d = merging();
     let guard = guard_for(&d);
-    let cmd = format!("sed -i s/a/b/ {}", d.join("mock/crates/x/DESIGN.md.tmpl").display());
+    let cmd = format!(
+        "sed -i s/a/b/ {}",
+        d.join("mock/crates/x/DESIGN.md.tmpl").display()
+    );
     let during = run_from(&d, &guard, &bash_payload(&cmd));
-    assert!(refused(&during), "a command write was let through by the merge exception: {during}");
+    assert!(
+        refused(&during),
+        "a command write was let through by the merge exception: {during}"
+    );
 }
 
 #[test]
 fn an_edit_of_a_file_in_conflict_is_let_through_and_of_another_is_not() {
     let d = merging();
     let guard = guard_for(&d);
-    let conflicted = run_from(&d, &guard, &edit_payload(&d.join("mock/crates/x/DESIGN.md.tmpl")));
-    assert!(!refused(&conflicted), "the conflicted template was refused to an Edit: {conflicted}");
-    let other = run_from(&d, &guard, &edit_payload(&d.join("mock/crates/x/README.md.tmpl")));
-    assert!(refused(&other), "an unconflicted template was open to an Edit: {other}");
+    let conflicted = run_from(
+        &d,
+        &guard,
+        &edit_payload(&d.join("mock/crates/x/DESIGN.md.tmpl")),
+    );
+    assert!(
+        !refused(&conflicted),
+        "the conflicted template was refused to an Edit: {conflicted}"
+    );
+    let other = run_from(
+        &d,
+        &guard,
+        &edit_payload(&d.join("mock/crates/x/README.md.tmpl")),
+    );
+    assert!(
+        refused(&other),
+        "an unconflicted template was open to an Edit: {other}"
+    );
     end_merge_keeping_conflicts(&d);
-    let after = run_from(&d, &guard, &edit_payload(&d.join("mock/crates/x/DESIGN.md.tmpl")));
-    assert!(refused(&after), "control: no merge refuses an Edit: {after}");
+    let after = run_from(
+        &d,
+        &guard,
+        &edit_payload(&d.join("mock/crates/x/DESIGN.md.tmpl")),
+    );
+    assert!(
+        refused(&after),
+        "control: no merge refuses an Edit: {after}"
+    );
 }
 
 #[test]
@@ -173,10 +210,16 @@ fn a_conflicted_source_file_is_open_in_the_doc_phase() {
     // DOC gates source; the exception holds there as in TOPIC, and only while merging.
     let d = merging_in("merge-doc", "202609062251_changelist.doc.md");
     let out = edit(&d, "mock/crates/x/src/lib.rs");
-    assert!(!refused(&out), "the conflicted source was refused in DOC: {out}");
+    assert!(
+        !refused(&out),
+        "the conflicted source was refused in DOC: {out}"
+    );
     end_merge_keeping_conflicts(&d);
     let after = edit(&d, "mock/crates/x/src/lib.rs");
-    assert!(refused(&after), "control: source is gated in DOC without a merge: {after}");
+    assert!(
+        refused(&after),
+        "control: source is gated in DOC without a merge: {after}"
+    );
 }
 
 #[test]
@@ -184,10 +227,16 @@ fn a_conflicted_template_is_open_in_the_impl_phase() {
     // IMPL gates the design templates; the exception holds there as in TOPIC, and only while merging.
     let d = merging_in("merge-impl", "202609062251_changelist.src.md");
     let out = edit(&d, "mock/crates/x/DESIGN.md.tmpl");
-    assert!(!refused(&out), "the conflicted template was refused in IMPL: {out}");
+    assert!(
+        !refused(&out),
+        "the conflicted template was refused in IMPL: {out}"
+    );
     end_merge_keeping_conflicts(&d);
     let after = edit(&d, "mock/crates/x/DESIGN.md.tmpl");
-    assert!(refused(&after), "control: a template is gated in IMPL without a merge: {after}");
+    assert!(
+        refused(&after),
+        "control: a template is gated in IMPL without a merge: {after}"
+    );
 }
 
 #[test]
@@ -204,6 +253,9 @@ fn a_conflicted_file_is_open_once_the_round_is_sealed_or_closed() {
         }
         end_merge_keeping_conflicts(&d);
         let after = edit(&d, "mock/crates/x/DESIGN.md.tmpl");
-        assert!(refused(&after), "control: a template is gated in {tag} without a merge: {after}");
+        assert!(
+            refused(&after),
+            "control: a template is gated in {tag} without a merge: {after}"
+        );
     }
 }

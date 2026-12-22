@@ -56,7 +56,10 @@ fn latest_runs(bench_dir: &Path) -> Vec<(String, String, String, Vec<HistoryEntr
         if rows.is_empty() {
             continue;
         }
-        latest.insert((format!("{}/{}", r.bench, r.cell.name()), r.machine), (r.run, rows));
+        latest.insert(
+            (format!("{}/{}", r.bench, r.cell.name()), r.machine),
+            (r.run, rows),
+        );
     }
     latest
         .into_iter()
@@ -213,7 +216,10 @@ mod tests {
     fn each_cell_shows_its_latest_summarised_run_per_machine_class() {
         let dir = mockspace_manifest::scratch::tempdir().unwrap();
         let results = dir.path().join(layout::RESULTS_DIR);
-        let cell = layout::Cell { sweep: "width-l1".into(), n: 80003 };
+        let cell = layout::Cell {
+            sweep: "width-l1".into(),
+            n:     80003,
+        };
         let put = |machine: &str, run: &str, median: f64, summary: bool| {
             let d = results.join(layout::run_rel("warm", &cell, machine, run));
             fs::create_dir_all(&d).unwrap();
@@ -229,7 +235,11 @@ mod tests {
                     ci_lo_ns:   median,
                     ci_hi_ns:   median,
                 };
-                fs::write(d.join(layout::SUMMARY_FILE), mockspace_bench_harness::render_summary(&[e])).unwrap();
+                fs::write(
+                    d.join(layout::SUMMARY_FILE),
+                    mockspace_bench_harness::render_summary(&[e]),
+                )
+                .unwrap();
             }
         };
         let linux = "linux-x86_64-c4-bare-amd";
@@ -243,8 +253,18 @@ mod tests {
             .map(|(c, m, r, rows)| (c, m, r, rows[0].median_ns))
             .collect();
         assert_eq!(got, vec![
-            ("warm/width-l1_n80003".into(), linux.into(), "20261115T000000Z-b".into(), 11.0),
-            ("warm/width-l1_n80003".into(), mac.into(), "20261101T000000Z-z".into(), 5.0),
+            (
+                "warm/width-l1_n80003".into(),
+                linux.into(),
+                "20261115T000000Z-b".into(),
+                11.0
+            ),
+            (
+                "warm/width-l1_n80003".into(),
+                mac.into(),
+                "20261101T000000Z-z".into(),
+                5.0
+            ),
         ]);
     }
 }

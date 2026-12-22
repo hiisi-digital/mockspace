@@ -107,9 +107,17 @@ impl<'r> View<'r> {
         let place = std::panic::Location::caller();
         let call = {
             let mut calls = self.calls.lock().unwrap_or_else(PoisonError::into_inner);
-            let n = calls.entry((place.file(), place.line(), place.column())).or_insert(0);
+            let n = calls
+                .entry((place.file(), place.line(), place.column()))
+                .or_insert(0);
             *n += 1;
-            format!("{}:{}:{}#{}", place.file(), place.line(), place.column(), *n - 1)
+            format!(
+                "{}:{}:{}#{}",
+                place.file(),
+                place.line(),
+                place.column(),
+                *n - 1
+            )
         };
         // An `each` asked of this view while another is judging items is a question the outer
         // items do not hold, as any other question to this view then is. The count is taken
@@ -125,9 +133,12 @@ impl<'r> View<'r> {
         let judged: Vec<Judged> = pool::each_index(reading.pool(), items.len(), |i| {
             let item = &items[i];
             let unit = self.unit.as_ref().map(|u| {
-                let key = u
-                    .store
-                    .unit_key(&[u.key.as_bytes(), b"item", call.as_bytes(), item.key().as_bytes()]);
+                let key = u.store.unit_key(&[
+                    u.key.as_bytes(),
+                    b"item",
+                    call.as_bytes(),
+                    item.key().as_bytes(),
+                ]);
                 UnitKey {
                     store: u.store,
                     key,
@@ -164,11 +175,13 @@ impl<'r> View<'r> {
         // A mark made while the items were judged, on this view or from inside an item, keeps
         // all of them from being saved; items saved by a call that ended before the mark stay
         // saved, since nothing they were judged on was read past the trace.
-        let stray = self.stray.load(Ordering::Acquire) != strays || self.untraced_reason().is_some();
+        let stray =
+            self.stray.load(Ordering::Acquire) != strays || self.untraced_reason().is_some();
         let mut out = Vec::with_capacity(judged.len());
         for j in judged {
             if let (false, Some((key, prior, took)), Some(u)) = (stray, &j.save, &self.unit) {
-                u.store.save(key, prior.clone(), &j.trace, &j.findings, *took);
+                u.store
+                    .save(key, prior.clone(), &j.trace, &j.findings, *took);
             }
             self.absorb(&j.trace);
             out.push(j.findings);

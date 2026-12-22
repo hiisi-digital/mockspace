@@ -17,7 +17,9 @@ pub struct Oid(String);
 impl Oid {
     /// `text` as an object id, refused where it is anything but the hex of one.
     pub fn parse(text: &str) -> Result<Self, StoreError> {
-        let hex = text.bytes().all(|b| b.is_ascii_digit() || (b'a' ..= b'f').contains(&b));
+        let hex = text
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a' ..= b'f').contains(&b));
         if matches!(text.len(), 40 | 64) && hex {
             Ok(Self(text.to_owned()))
         } else {
@@ -128,7 +130,11 @@ impl Base {
 
     /// The base a record's text names, where it names one.
     pub(crate) fn from_record(text: &str) -> Option<Self> {
-        if text == UNBORN_RECORD { Some(Self::Unborn) } else { Oid::parse(text).ok().map(Self::At) }
+        if text == UNBORN_RECORD {
+            Some(Self::Unborn)
+        } else {
+            Oid::parse(text).ok().map(Self::At)
+        }
     }
 }
 

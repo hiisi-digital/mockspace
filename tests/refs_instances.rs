@@ -5,14 +5,25 @@
 mod ambient;
 mod refs_e2e;
 
-use refs_e2e::{Held, check, fixture, held_on_remote, instance_matches, status_of};
-
 use refs_e2e::fixture::NOTES;
+use refs_e2e::{Held, check, fixture, held_on_remote, instance_matches, status_of};
 const ALL: [Held; 4] = [
-    Held { ns: "research", path: "research" },
-    Held { ns: "benches", path: "benches" },
-    Held { ns: "rounds", path: "design_rounds" },
-    Held { ns: "templates", path: "crates" },
+    Held {
+        ns:   "research",
+        path: "research",
+    },
+    Held {
+        ns:   "benches",
+        path: "benches",
+    },
+    Held {
+        ns:   "rounds",
+        path: "design_rounds",
+    },
+    Held {
+        ns:   "templates",
+        path: "crates",
+    },
 ];
 
 // Mutation: make `instantiate` write into the clone's own directory instead of the worktree it is
@@ -39,11 +50,23 @@ fn a_worktree_gets_its_own_instance_and_a_removed_one_made_again_is_restored() {
     let wt = a.at(again);
     assert!(!wt.exists(NOTES));
     let s = wt.run(&["data-refs", "status", "research"]);
-    assert!(s.all().contains("none of its") && s.all().contains("restore"), "{}", s.all());
+    assert!(
+        s.all().contains("none of its") && s.all().contains("restore"),
+        "{}",
+        s.all()
+    );
     let blocked = wt.fails(&["--generate-only"]);
-    assert!(blocked.all().contains("restore"), "the refusal names the way out: {}", blocked.all());
+    assert!(
+        blocked.all().contains("restore"),
+        "the refusal names the way out: {}",
+        blocked.all()
+    );
     wt.ok(&["data-refs", "restore"]);
-    assert_eq!(wt.read(NOTES), b"edited in the worktree\n", "restored from the commit the instance was at");
+    assert_eq!(
+        wt.read(NOTES),
+        b"edited in the worktree\n",
+        "restored from the commit the instance was at"
+    );
     let held = held_on_remote(&w, &ALL);
     instance_matches(&wt, &held, false).unwrap();
     // the original clone is unaffected throughout
@@ -56,7 +79,11 @@ fn a_worktree_gets_its_own_instance_and_a_removed_one_made_again_is_restored() {
 fn restore_writes_back_what_vanished_and_leaves_what_is_there_alone() {
     let w = fixture::migrated_remote();
     let a = fixture::seat(&w, "a");
-    let gone = ["mock/research/empty.txt", "mock/research/notes with spaces.md", "mock/research/large.bin"];
+    let gone = [
+        "mock/research/empty.txt",
+        "mock/research/notes with spaces.md",
+        "mock/research/large.bin",
+    ];
     for g in gone {
         a.remove(g);
     }
@@ -81,7 +108,10 @@ fn the_whole_directory_gone_blocks_every_other_command_until_it_is_restored() {
     a.remove("mock/research");
     let o = a.fails(&["--generate-only"]);
     assert!(o.all().contains("restore"), "{}", o.all());
-    assert!(!a.exists("mock/research"), "a refused command does not make the directory");
+    assert!(
+        !a.exists("mock/research"),
+        "a refused command does not make the directory"
+    );
     a.ok(&["data-refs", "restore", "research"]);
     a.ok(&["--generate-only"]);
     instance_matches(&a, &held_on_remote(&w, &ALL), false).unwrap();
@@ -92,9 +122,18 @@ fn the_whole_directory_gone_blocks_every_other_command_until_it_is_restored() {
 fn a_clone_with_no_instance_runs_the_recovery_verbs_and_is_stopped_for_the_rest() {
     let w = fixture::migrated_remote();
     let b = w.clone_of("b");
-    for args in [&["--generate-only"][..], &["--lint-only", "--scope", "infra"], &["data-refs", "commit"], &["data-refs", "trailers"]] {
+    for args in [
+        &["--generate-only"][..],
+        &["--lint-only", "--scope", "infra"],
+        &["data-refs", "commit"],
+        &["data-refs", "trailers"],
+    ] {
         let o = b.fails(args);
-        assert!(o.all().contains("instantiate") || o.all().contains("instance"), "{args:?}: {}", o.all());
+        assert!(
+            o.all().contains("instantiate") || o.all().contains("instance"),
+            "{args:?}: {}",
+            o.all()
+        );
     }
     let s = b.run(&["status"]);
     assert!(s.ok, "`status` is a recovery verb and runs: {}", s.all());
@@ -104,7 +143,10 @@ fn a_clone_with_no_instance_runs_the_recovery_verbs_and_is_stopped_for_the_rest(
         "`data-refs status` names the ref and the way on: {}",
         d.all()
     );
-    assert!(!b.exists("mock/research") && !b.exists("mock/benches"), "nothing was made while stopped");
+    assert!(
+        !b.exists("mock/research") && !b.exists("mock/benches"),
+        "nothing was made while stopped"
+    );
     b.ok(&["data-refs", "instantiate"]);
     b.ok(&["--generate-only"]);
 }
@@ -121,11 +163,13 @@ fn a_branch_switch_and_back_leaves_the_instance_and_its_edits_alone() {
     a.commit_all("feat: a source change on the other branch");
     a.git(&["checkout", "-q", "dev"]);
     assert_eq!(a.read(NOTES), b"edited, not committed\n");
-    assert_eq!(a.read("mock/crates/alpha/src/lib.rs"), b"pub fn alpha() {}\n");
+    assert_eq!(
+        a.read("mock/crates/alpha/src/lib.rs"),
+        b"pub fn alpha() {}\n"
+    );
     assert!(status_of(&a, "research").ends_with("changed"));
     assert!(!a.tracked().iter().any(|p| p.starts_with("mock/research/")));
 }
-
 
 // Mutation: have the migration's removal commit also remove the files from disk; a rebase over
 // it would then lose the instance.
@@ -142,7 +186,10 @@ fn a_rebase_onto_a_moved_dev_keeps_the_instance() {
     a.write(NOTES, b"edited, not committed\n");
     a.git(&["fetch", "-q", "origin", "dev"]);
     a.git(&["rebase", "-q", "origin/dev"]);
-    assert_eq!(a.read("mock/crates/beta/src/lib.rs"), b"pub fn beta2() {}\n");
+    assert_eq!(
+        a.read("mock/crates/beta/src/lib.rs"),
+        b"pub fn beta2() {}\n"
+    );
     assert_eq!(a.read(NOTES), b"edited, not committed\n");
     a.ok(&["--generate-only"]);
     let held = held_on_remote(&w, &ALL);
@@ -164,7 +211,11 @@ fn a_git_clean_that_wipes_the_instance_is_recovered_to_the_committed_state() {
     assert!(o.all().contains("restore"), "{}", o.all());
     a.ok(&["data-refs", "restore"]);
     instance_matches(&a, &held_on_remote(&w, &ALL), false).unwrap();
-    assert_eq!(check::branch(&a), before, "the branch is what it was before the clean and the restore");
+    assert_eq!(
+        check::branch(&a),
+        before,
+        "the branch is what it was before the clean and the restore"
+    );
 }
 
 // Mutation: let `update` fail for some other reason than the missing instance (a config error, a
@@ -174,6 +225,11 @@ fn an_update_without_an_instance_says_to_instantiate() {
     let w = fixture::migrated_remote();
     let b = w.clone_of("b");
     let o = b.fails(&["data-refs", "update", "research"]);
-    assert!(o.all().contains("research: has no instance, so `instantiate` it"), "{}", o.all());
+    assert!(
+        o.all()
+            .contains("research: has no instance, so `instantiate` it"),
+        "{}",
+        o.all()
+    );
     assert!(!b.exists("mock/research"), "nothing was made while stopped");
 }

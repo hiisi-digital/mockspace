@@ -64,7 +64,11 @@ pub struct Store<'r> {
 }
 
 impl<'r> Store<'r> {
-    pub(crate) fn new(reading: &'r Reading, cache: &'r dyn VerdictCache, values: &'r dyn Values) -> Self {
+    pub(crate) fn new(
+        reading: &'r Reading,
+        cache: &'r dyn VerdictCache,
+        values: &'r dyn Values,
+    ) -> Self {
         let table = Table::load(cache, &super::names::text_of(reading.root().as_os_str()));
         Self {
             reading,
@@ -107,9 +111,11 @@ impl<'r> Store<'r> {
         let r = self.reading;
         Some(match q {
             Question::File(key) => self.file_digest(key),
-            Question::List(key) => match r.listing(&r.path_of(key)) {
-                Some(l) => self.digest(&[b"list", &l.material()]),
-                None => self.digest(&[b"list", b"\x01absent"]),
+            Question::List(key) => {
+                match r.listing(&r.path_of(key)) {
+                    Some(l) => self.digest(&[b"list", &l.material()]),
+                    None => self.digest(&[b"list", b"\x01absent"]),
+                }
             },
             Question::Kind(key) => {
                 let letter: &[u8] = r.kind(&r.path_of(key)).map_or(b"\x01absent", Kind::letter);
@@ -126,14 +132,17 @@ impl<'r> Store<'r> {
                 stdin,
                 inputs,
             } => {
-                let mut held: Vec<String> = vec![program.clone(), cwd.clone(), stdin.clone().unwrap_or_default()];
+                let mut held: Vec<String> =
+                    vec![program.clone(), cwd.clone(), stdin.clone().unwrap_or_default()];
                 held.push(args.len().to_string());
                 held.extend(args.iter().cloned());
                 for input in inputs {
                     held.push(input.clone());
                     held.push(self.file_digest(input));
                 }
-                let parts: Vec<&[u8]> = std::iter::once(&b"run"[..]).chain(held.iter().map(|s| s.as_bytes())).collect();
+                let parts: Vec<&[u8]> = std::iter::once(&b"run"[..])
+                    .chain(held.iter().map(|s| s.as_bytes()))
+                    .collect();
                 self.digest(&parts)
             },
             Question::Value(key) => {
@@ -158,7 +167,9 @@ impl<'r> Store<'r> {
         }
         match r.stat(&abs) {
             None => return self.digest(&[b"file", b"\x01absent"]),
-            Some(s) if s.kind != Kind::File => return self.digest(&[b"file", b"\x01kind", s.kind.letter()]),
+            Some(s) if s.kind != Kind::File => {
+                return self.digest(&[b"file", b"\x01kind", s.kind.letter()]);
+            },
             Some(s) => {
                 if let Some(d) = self.table.trusted(key, s) {
                     return d;
@@ -179,7 +190,12 @@ impl<'r> Store<'r> {
 
     /// The unit saved under `key`, replayed when one of its traces still holds.
     pub(crate) fn lookup(&self, key: &str) -> Lookup {
-        let prior = self.cache.replay(key).as_deref().map(decode).unwrap_or_default();
+        let prior = self
+            .cache
+            .replay(key)
+            .as_deref()
+            .map(decode)
+            .unwrap_or_default();
         let last = prior.first().map(|a| a.took);
         let hit = prior.iter().find(|alt| self.holds(alt)).map(|alt| {
             let trace = Trace {
@@ -196,13 +212,22 @@ impl<'r> Store<'r> {
     }
 
     fn holds(&self, alt: &Alt) -> bool {
-        alt.answers.iter().all(|(q, d)| self.digest_of(q).as_deref() == Some(d.as_str()))
+        alt.answers
+            .iter()
+            .all(|(q, d)| self.digest_of(q).as_deref() == Some(d.as_str()))
     }
 
     /// Save what a unit found under the trace it was judged by, ahead of the traces kept before.
     /// Nothing is saved over an overlaid reading, for an untraced unit, or for a trace holding a
     /// question the run cannot answer.
-    pub(crate) fn save(&self, key: &str, prior: Vec<Alt>, trace: &Trace, findings: &[LintError], took: Duration) {
+    pub(crate) fn save(
+        &self,
+        key: &str,
+        prior: Vec<Alt>,
+        trace: &Trace,
+        findings: &[LintError],
+        took: Duration,
+    ) {
         if self.reading.is_overlaid() || trace.untraced.is_some() {
             return;
         }
@@ -213,7 +238,8 @@ impl<'r> Store<'r> {
         // is saved under its inputs; a lint that reads a failed exit as the machine's calls
         // `untraced` and is not saved.
         let failed = |q: &Question| {
-            matches!(q, Question::Run { .. }) && !self.reading.ran(q).is_some_and(|a| a.code().is_some())
+            matches!(q, Question::Run { .. })
+                && !self.reading.ran(q).is_some_and(|a| a.code().is_some())
         };
         if trace.questions.iter().any(failed) {
             return;
@@ -228,7 +254,10 @@ impl<'r> Store<'r> {
             answers,
             findings: findings.to_vec(),
         };
-        let older: Vec<Alt> = prior.into_iter().filter(|a| a.answers != fresh.answers).collect();
+        let older: Vec<Alt> = prior
+            .into_iter()
+            .filter(|a| a.answers != fresh.answers)
+            .collect();
         let mut alts = vec![fresh];
         alts.extend(older);
         alts.truncate(KEPT);
@@ -267,7 +296,9 @@ fn decode_strict(text: &str) -> Option<Vec<Alt>> {
     for _ in 0 .. n {
         let head = lines.next()?;
         let mut h = head.split(' ');
-        let (Some("alt"), Some(micros), Some(count)) = (h.next(), h.next(), h.next()) else { return None };
+        let (Some("alt"), Some(micros), Some(count)) = (h.next(), h.next(), h.next()) else {
+            return None;
+        };
         let took = Duration::from_micros(micros.parse().ok()?);
         let count: usize = count.parse().ok()?;
         let mut answers = Vec::with_capacity(count);
@@ -319,7 +350,10 @@ mod tests {
         assert_eq!(back[0].answers, alts[0].answers);
         assert_eq!(back[0].findings[0].message, "msg\twith tab");
         let cut = &text[.. text.len() - 10];
-        assert!(decode(cut).is_empty(), "a cut entry is a miss, never a partial replay");
+        assert!(
+            decode(cut).is_empty(),
+            "a cut entry is a miss, never a partial replay"
+        );
     }
 
     /// The entry `tests/an_incremental_run_equals_a_full_one_over_a_history.rs` writes over every

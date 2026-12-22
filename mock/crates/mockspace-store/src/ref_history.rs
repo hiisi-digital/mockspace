@@ -43,11 +43,9 @@ impl RefStore {
 
     /// Every commit reachable from `tip`, newest first.
     pub fn history_at(&self, tip: &str) -> Result<Vec<CommitInfo>, StoreError> {
-        let out = self.git.must(
-            &["log", "--format=%H %at", tip, "--"],
-            &[],
-            None,
-        )?;
+        let out = self
+            .git
+            .must(&["log", "--format=%H %at", tip, "--"], &[], None)?;
         let mut commits = Vec::new();
         for line in out.text().lines() {
             let parsed = line
@@ -85,7 +83,11 @@ impl RefStore {
 
     /// [`RefStore::tree_ids`] of the entries under `prefix` alone, a directory of the tree named
     /// with its trailing `/`; the paths keep the prefix.
-    pub(crate) fn tree_ids_under(&self, commit: &Oid, prefix: Option<&str>) -> Result<BTreeMap<String, FileId>, StoreError> {
+    pub(crate) fn tree_ids_under(
+        &self,
+        commit: &Oid,
+        prefix: Option<&str>,
+    ) -> Result<BTreeMap<String, FileId>, StoreError> {
         let mut args = vec!["ls-tree", "-r", "-z", commit.as_str()];
         if let Some(prefix) = prefix {
             args.extend(["--", prefix]);
@@ -120,7 +122,10 @@ impl RefStore {
                     why:  "is not a regular file (a symbolic link or a submodule)",
                 });
             };
-            ids.insert(path.to_owned(), FileId { blob: Oid::parse(id)?, mode });
+            ids.insert(path.to_owned(), FileId {
+                blob: Oid::parse(id)?,
+                mode,
+            });
         }
         Ok(ids)
     }

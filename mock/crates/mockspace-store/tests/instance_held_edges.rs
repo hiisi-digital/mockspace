@@ -38,7 +38,11 @@ fn seeded(w: &World) -> (mockspace_store::RefStore, PathBuf) {
     write(&dir, "one/DESIGN.md.tmpl", "design of one\n");
     write(&dir, "two/src/lib.rs", "pub fn two() {}\n");
     write(&dir, "two/README.md.tmpl", "readme of two\n");
-    Instance::new(&a, &dir).unwrap().holding(held(TEMPLATES)).seed("seed", &Refuse).unwrap();
+    Instance::new(&a, &dir)
+        .unwrap()
+        .holding(held(TEMPLATES))
+        .seed("seed", &Refuse)
+        .unwrap();
     (a, dir)
 }
 
@@ -51,13 +55,28 @@ fn narrowed_patterns_do_not_read_the_rest_of_the_ref_as_removed() {
     let w = World::new();
     let (a, dir) = seeded(&w);
     let tip = a.local_tip().unwrap();
-    let narrow = Instance::new(&a, &dir).unwrap().holding(held(&["one/*.md.tmpl"]));
+    let narrow = Instance::new(&a, &dir)
+        .unwrap()
+        .holding(held(&["one/*.md.tmpl"]));
     let refused = why(narrow.edit().unwrap_err());
-    assert!(refused.contains("outside its patterns") && refused.contains("two/README.md.tmpl"), "{refused}");
+    assert!(
+        refused.contains("outside its patterns") && refused.contains("two/README.md.tmpl"),
+        "{refused}"
+    );
     assert!(narrow.apply("narrowed", &Refuse).is_err());
-    assert_eq!(a.local_tip().unwrap(), tip, "the ref moved under patterns that do not cover it");
+    assert_eq!(
+        a.local_tip().unwrap(),
+        tip,
+        "the ref moved under patterns that do not cover it"
+    );
     // the control: the patterns it was made with read it as clean
-    assert!(!Instance::new(&a, &dir).unwrap().holding(held(TEMPLATES)).is_dirty().unwrap());
+    assert!(
+        !Instance::new(&a, &dir)
+            .unwrap()
+            .holding(held(TEMPLATES))
+            .is_dirty()
+            .unwrap()
+    );
 }
 
 /// What `git status` lists as untracked under the crates directory of `clone`.
@@ -71,10 +90,26 @@ fn untracked(clone: &Path) -> Vec<String> {
 #[test]
 fn the_exclude_lines_hide_the_files_held_and_no_file_of_the_branch() {
     for (patterns, hidden, shown) in [
-        (&["*"][..], &["top.md"][..], &["crates/notes/sub/branch.rs", "crates/notes/a.md"][..]),
-        (&["*/**"][..], &["closed/topic.md", "closed/deep/er.md"][..], &["crates/open.md"][..]),
-        (&["**/*.md.tmpl"][..], &["x/y/D.md.tmpl", "D.md.tmpl"][..], &["crates/x/y/lib.rs", "crates/x.rs"][..]),
-        (&["notes/*.md"][..], &["notes/a.md"][..], &["crates/notes/sub/b.md", "crates/other/a.md"][..]),
+        (
+            &["*"][..],
+            &["top.md"][..],
+            &["crates/notes/sub/branch.rs", "crates/notes/a.md"][..],
+        ),
+        (
+            &["*/**"][..],
+            &["closed/topic.md", "closed/deep/er.md"][..],
+            &["crates/open.md"][..],
+        ),
+        (
+            &["**/*.md.tmpl"][..],
+            &["x/y/D.md.tmpl", "D.md.tmpl"][..],
+            &["crates/x/y/lib.rs", "crates/x.rs"][..],
+        ),
+        (
+            &["notes/*.md"][..],
+            &["notes/a.md"][..],
+            &["crates/notes/sub/b.md", "crates/other/a.md"][..],
+        ),
     ] {
         let w = World::new();
         let a = store(&w, "a");
@@ -92,7 +127,10 @@ fn the_exclude_lines_hide_the_files_held_and_no_file_of_the_branch() {
         seen.sort();
         let mut want: Vec<String> = shown.iter().map(|s| (*s).to_owned()).collect();
         want.sort();
-        assert_eq!(seen, want, "{patterns:?}: git sees other files than the ones the instance leaves alone");
+        assert_eq!(
+            seen, want,
+            "{patterns:?}: git sees other files than the ones the instance leaves alone"
+        );
     }
 }
 
@@ -110,13 +148,25 @@ fn nothing_is_written_or_removed_through_a_symlinked_directory() {
     std::os::unix::fs::symlink(&outside, dir_b.join("one")).unwrap();
     let inst = Instance::new(&b, &dir_b).unwrap().holding(held(TEMPLATES));
     let refused = why(inst.materialize().unwrap_err());
-    assert!(refused.contains("symlink") && refused.contains("one"), "{refused}");
-    assert_eq!(std::fs::read_to_string(outside.join("DESIGN.md.tmpl")).unwrap(), "somebody else's file\n");
-    assert!(!dir_b.join("two/README.md.tmpl").exists(), "a refused instance wrote a file");
+    assert!(
+        refused.contains("symlink") && refused.contains("one"),
+        "{refused}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(outside.join("DESIGN.md.tmpl")).unwrap(),
+        "somebody else's file\n"
+    );
+    assert!(
+        !dir_b.join("two/README.md.tmpl").exists(),
+        "a refused instance wrote a file"
+    );
     // the control: with the link gone the same call makes the instance
     std::fs::remove_file(dir_b.join("one")).unwrap();
     inst.materialize().unwrap();
-    assert_eq!(std::fs::read_to_string(dir_b.join("one/DESIGN.md.tmpl")).unwrap(), "design of one\n");
+    assert_eq!(
+        std::fs::read_to_string(dir_b.join("one/DESIGN.md.tmpl")).unwrap(),
+        "design of one\n"
+    );
 }
 
 #[test]
@@ -132,16 +182,35 @@ fn an_update_a_branch_file_stands_in_the_way_of_changes_nothing() {
 
     let ia = Instance::new(&a, &dir).unwrap().holding(held(TEMPLATES));
     write(&dir, "aaa/NEW.md.tmpl", "new\n");
-    write(&dir, "zzz/X.md.tmpl", "under what is a file in the other clone\n");
+    write(
+        &dir,
+        "zzz/X.md.tmpl",
+        "under what is a file in the other clone\n",
+    );
     std::fs::remove_file(dir.join("two/README.md.tmpl")).unwrap();
     ia.apply("edit", &Refuse).unwrap();
 
     let refused = why(ib.update().unwrap_err());
-    assert!(refused.contains("in the way") && refused.contains("zzz/X.md.tmpl"), "{refused}");
-    assert!(!dir_b.join("aaa/NEW.md.tmpl").exists(), "a refused update wrote part of the tip");
-    assert!(dir_b.join("two/README.md.tmpl").exists(), "a refused update removed a file");
-    assert_eq!(ib.base().unwrap().map(|b| b.to_string()).as_deref(), Some(base.as_str()));
-    assert_eq!(std::fs::read_to_string(dir_b.join("zzz")).unwrap(), "a branch file\n");
+    assert!(
+        refused.contains("in the way") && refused.contains("zzz/X.md.tmpl"),
+        "{refused}"
+    );
+    assert!(
+        !dir_b.join("aaa/NEW.md.tmpl").exists(),
+        "a refused update wrote part of the tip"
+    );
+    assert!(
+        dir_b.join("two/README.md.tmpl").exists(),
+        "a refused update removed a file"
+    );
+    assert_eq!(
+        ib.base().unwrap().map(|b| b.to_string()).as_deref(),
+        Some(base.as_str())
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir_b.join("zzz")).unwrap(),
+        "a branch file\n"
+    );
     // the control: with the branch file out of the way the same update lands whole
     std::fs::remove_file(dir_b.join("zzz")).unwrap();
     ib.update().unwrap();
@@ -160,10 +229,15 @@ fn a_tip_with_a_file_outside_the_patterns_is_not_followed() {
     ib.materialize().unwrap();
     // a writer with wider patterns puts a source onto the ref
     write(&dir, "one/extra.rs", "pub fn extra() {}\n");
-    let wide = Instance::new(&a, &dir).unwrap().holding(held(&["**/*.md.tmpl", "one/extra.rs"]));
+    let wide = Instance::new(&a, &dir)
+        .unwrap()
+        .holding(held(&["**/*.md.tmpl", "one/extra.rs"]));
     wide.apply("wider", &Refuse).unwrap();
     let refused = why(ib.update().unwrap_err());
-    assert!(refused.contains("outside its patterns") && refused.contains("one/extra.rs"), "{refused}");
+    assert!(
+        refused.contains("outside its patterns") && refused.contains("one/extra.rs"),
+        "{refused}"
+    );
     assert!(!dir_b.join("one/extra.rs").exists());
 }
 
@@ -172,22 +246,44 @@ fn closed_rounds_are_held_and_the_open_round_stays_with_the_branch() {
     let w = World::new();
     let a = store(&w, "a");
     let dir = clone_path(&w, "a").join("design_rounds");
-    write(&dir, "202611010000/202611010000_topic.closed.md", "closed\n");
+    write(
+        &dir,
+        "202611010000/202611010000_topic.closed.md",
+        "closed\n",
+    );
     write(&dir, "202611010000/deep/er.md", "deeper\n");
     write(&dir, "202611110000_topic.open.md", "open\n");
     let ia = Instance::new(&a, &dir).unwrap().holding(held(&["*/**"]));
     ia.seed("seed", &Refuse).unwrap();
-    let on_ref = git(&clone_path(&w, "a"), &["ls-tree", "-r", "--name-only", &a.local_tip().unwrap().unwrap()]);
-    assert_eq!(on_ref.lines().collect::<Vec<_>>(), ["202611010000/202611010000_topic.closed.md", "202611010000/deep/er.md"]);
+    let on_ref = git(&clone_path(&w, "a"), &[
+        "ls-tree",
+        "-r",
+        "--name-only",
+        &a.local_tip().unwrap().unwrap(),
+    ]);
+    assert_eq!(on_ref.lines().collect::<Vec<_>>(), [
+        "202611010000/202611010000_topic.closed.md",
+        "202611010000/deep/er.md"
+    ]);
 
     let b = store(&w, "b");
     b.refresh().unwrap();
     let dir_b = clone_path(&w, "b").join("design_rounds");
-    write(&dir_b, "202611110000_topic.open.md", "open, as the branch has it\n");
+    write(
+        &dir_b,
+        "202611110000_topic.open.md",
+        "open, as the branch has it\n",
+    );
     let ib = Instance::new(&b, &dir_b).unwrap().holding(held(&["*/**"]));
     ib.materialize().unwrap();
-    assert_eq!(std::fs::read_to_string(dir_b.join("202611010000/deep/er.md")).unwrap(), "deeper\n");
-    assert!(!ib.is_dirty().unwrap(), "the open round's file reads as an edit of the ref");
+    assert_eq!(
+        std::fs::read_to_string(dir_b.join("202611010000/deep/er.md")).unwrap(),
+        "deeper\n"
+    );
+    assert!(
+        !ib.is_dirty().unwrap(),
+        "the open round's file reads as an edit of the ref"
+    );
 }
 
 #[test]
@@ -200,12 +296,18 @@ fn files_a_clean_removed_are_written_again_from_the_base() {
     std::fs::remove_file(dir.join("two/README.md.tmpl")).unwrap();
     assert_eq!(ia.present().unwrap(), (0, 2));
     assert_eq!(ia.restore().unwrap(), 2);
-    assert_eq!(std::fs::read_to_string(dir.join("two/README.md.tmpl")).unwrap(), "readme of two\n");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("two/README.md.tmpl")).unwrap(),
+        "readme of two\n"
+    );
     assert!(!ia.is_dirty().unwrap());
     // a file that is here is left as it is, changed or not
     write(&dir, "one/DESIGN.md.tmpl", "changed here\n");
     assert_eq!(ia.restore().unwrap(), 0);
-    assert_eq!(std::fs::read_to_string(dir.join("one/DESIGN.md.tmpl")).unwrap(), "changed here\n");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("one/DESIGN.md.tmpl")).unwrap(),
+        "changed here\n"
+    );
 }
 
 #[cfg(unix)]
@@ -225,16 +327,30 @@ fn an_update_does_not_write_through_a_file_that_is_a_symlink() {
     std::os::unix::fs::symlink(&outside, dir_b.join("one/DESIGN.md.tmpl")).unwrap();
 
     write(&dir, "one/DESIGN.md.tmpl", "second\n");
-    Instance::new(&a, &dir).unwrap().holding(held(TEMPLATES)).apply("edit", &Refuse).unwrap();
+    Instance::new(&a, &dir)
+        .unwrap()
+        .holding(held(TEMPLATES))
+        .apply("edit", &Refuse)
+        .unwrap();
 
     let refused = why(ib.update().unwrap_err());
-    assert!(refused.contains("symlink") && refused.contains("one/DESIGN.md.tmpl"), "{refused}");
-    assert_eq!(std::fs::read_to_string(&outside).unwrap(), "design of one\n", "the update wrote through the link");
+    assert!(
+        refused.contains("symlink") && refused.contains("one/DESIGN.md.tmpl"),
+        "{refused}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&outside).unwrap(),
+        "design of one\n",
+        "the update wrote through the link"
+    );
     // the control: a regular file there again, the same update lands
     std::fs::remove_file(dir_b.join("one/DESIGN.md.tmpl")).unwrap();
     write(&dir_b, "one/DESIGN.md.tmpl", "design of one\n");
     ib.update().unwrap();
-    assert_eq!(std::fs::read_to_string(dir_b.join("one/DESIGN.md.tmpl")).unwrap(), "second\n");
+    assert_eq!(
+        std::fs::read_to_string(dir_b.join("one/DESIGN.md.tmpl")).unwrap(),
+        "second\n"
+    );
 }
 
 #[test]
@@ -243,7 +359,10 @@ fn a_directory_a_stopped_seed_left_is_taken_as_the_instance_only_while_it_is_the
     let (a, dir) = seeded(&w);
     let i = Instance::new(&a, &dir).unwrap().holding(held(TEMPLATES));
     let tip = a.local_tip().unwrap().unwrap();
-    assert!(!i.is_the_tip().unwrap(), "the control: a recorded directory is not asked to be adopted");
+    assert!(
+        !i.is_the_tip().unwrap(),
+        "the control: a recorded directory is not asked to be adopted"
+    );
     // as a seed stopped after its push leaves it: the ref made, no record of the directory
     std::fs::remove_dir_all(clone_path(&w, "a").join(".git/mock-instances")).unwrap();
     assert_eq!(i.base().unwrap(), None);

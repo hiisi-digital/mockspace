@@ -348,9 +348,11 @@ fn refusal_over(
             .into_iter()
             .map(|cl| cl.name().file_name())
             .collect();
-    let (beside_a_lock, differing): (Vec<_>, Vec<_>) = differing
-        .iter()
-        .partition(|(file, _)| strays.iter().any(|s| file.rsplit('/').next() == Some(s.as_str())));
+    let (beside_a_lock, differing): (Vec<_>, Vec<_>) = differing.iter().partition(|(file, _)| {
+        strays
+            .iter()
+            .any(|s| file.rsplit('/').next() == Some(s.as_str()))
+    });
     for (file, how) in &beside_a_lock {
         said.push_str(&format!(
             "\n  {file} ({how}) differs from HEAD and is unlocked beside a locked changelist of its kind"

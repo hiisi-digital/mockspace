@@ -309,7 +309,11 @@ batch_count,score,input_tag,instructions,cycles,setup_ns,first_ns,digest\n\
     /// is `e2e_ns`; `algo_ns` is column 7.
     #[test]
     fn the_warm_median_is_the_algo_column_not_the_end_to_end_one() {
-        let rows = parse_csv(CSV, "results/hash/hash_n1024/linux-x86_64-c4-bare-amd/20261115T000000Z-a/samples.csv", None);
+        let rows = parse_csv(
+            CSV,
+            "results/hash/hash_n1024/linux-x86_64-c4-bare-amd/20261115T000000Z-a/samples.csv",
+            None,
+        );
         let alpha = rows.iter().find(|r| r.variant == "alpha").expect("alpha");
         assert_eq!(
             alpha.warm_median_ns, 100.0,
@@ -323,7 +327,11 @@ batch_count,score,input_tag,instructions,cycles,setup_ns,first_ns,digest\n\
     /// and the size parses out of `64.csv`.
     #[test]
     fn the_size_is_recovered_from_the_filename_the_harness_writes() {
-        let rows = parse_csv(CSV, "results/hash/hash_n1024/linux-x86_64-c4-bare-amd/20261115T000000Z-a/samples.csv", None);
+        let rows = parse_csv(
+            CSV,
+            "results/hash/hash_n1024/linux-x86_64-c4-bare-amd/20261115T000000Z-a/samples.csv",
+            None,
+        );
         assert!(!rows.is_empty(), "no rows parsed");
         for r in &rows {
             assert_eq!(r.n, 1024, "n parsed as {} from `hash_n1024.csv`", r.n);
@@ -336,7 +344,11 @@ batch_count,score,input_tag,instructions,cycles,setup_ns,first_ns,digest\n\
     /// the caller did not ask for, with nothing in the output saying so.
     #[test]
     fn the_baseline_percentages_are_against_the_named_baseline() {
-        let rows = parse_csv(CSV, "results/hash/hash_n1024/linux-x86_64-c4-bare-amd/20261115T000000Z-a/samples.csv", Some("beta"));
+        let rows = parse_csv(
+            CSV,
+            "results/hash/hash_n1024/linux-x86_64-c4-bare-amd/20261115T000000Z-a/samples.csv",
+            Some("beta"),
+        );
         let alpha = rows.iter().find(|r| r.variant == "alpha").expect("alpha");
         // alpha 100ns against baseline beta 200ns: -50%.
         assert_eq!(

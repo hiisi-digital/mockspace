@@ -34,8 +34,17 @@ const PIN: &str = "MOCKSPACE_HISTORY_PIN";
 const PACKS: &str = "MOCKSPACE_HISTORY_PACKS";
 
 fn git(dir: &Path, args: &[&str]) -> String {
-    let out = Command::new("git").arg("-C").arg(dir).args(args).output().expect("git runs");
-    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+        .expect("git runs");
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
@@ -47,7 +56,10 @@ fn replayed(text: &str) -> usize {
         .filter_map(|l| {
             let mut cols = l.split_whitespace();
             let (_ms, count, label) = (cols.next()?, cols.next()?, cols.next()?);
-            label.starts_with("hit:").then(|| count.parse::<usize>().ok()).flatten()
+            label
+                .starts_with("hit:")
+                .then(|| count.parse::<usize>().ok())
+                .flatten()
         })
         .sum()
 }
@@ -92,9 +104,14 @@ fn report(text: &str) -> String {
 
 fn run(launcher: &Path, tree: &Path, store: Option<&Path>) -> String {
     let mut cmd = Command::new(launcher);
-    cmd.current_dir(tree).args(["--lint-only", "--commit"]).env("MOCKSPACE_TIMINGS", "1");
+    cmd.current_dir(tree)
+        .args(["--lint-only", "--commit"])
+        .env("MOCKSPACE_TIMINGS", "1");
     match store {
-        Some(dir) => cmd.env("MOCKSPACE_VERDICTS_DIR", dir).env_remove("MOCKSPACE_NO_VERDICTS"),
+        Some(dir) => {
+            cmd.env("MOCKSPACE_VERDICTS_DIR", dir)
+                .env_remove("MOCKSPACE_NO_VERDICTS")
+        },
         None => cmd.env("MOCKSPACE_NO_VERDICTS", "1"),
     };
     let out = cmd.output().expect("the launcher runs");
@@ -114,10 +131,14 @@ fn repoint(tree: &Path, pin: &str, packs: &[(String, String)]) {
         let trimmed = line.trim_start();
         if trimmed.starts_with("mockspace_branch") {
             out.push(format!("mockspace_branch = \"{pin}\""));
-        } else if let Some((name, dir)) =
-            packs.iter().find(|(n, _)| trimmed.starts_with(&format!("{n} =")))
+        } else if let Some((name, dir)) = packs
+            .iter()
+            .find(|(n, _)| trimmed.starts_with(&format!("{n} =")))
         {
-            out.push(format!("{name} = {{ path = {} }}", mockspace_manifest::toml_text::basic_string(dir)));
+            out.push(format!(
+                "{name} = {{ path = {} }}",
+                mockspace_manifest::toml_text::basic_string(dir)
+            ));
         } else {
             out.push(line.to_string());
         }
@@ -132,17 +153,32 @@ fn an_incremental_run_equals_a_full_one_over_a_history() {
         panic!("{WORKTREE} names the scratch worktree to walk");
     };
     let launcher = PathBuf::from(std::env::var_os(LAUNCHER).expect("the launcher to run"));
-    let n: usize = std::env::var(COMMITS).ok().and_then(|v| v.parse().ok()).unwrap_or(8);
+    let n: usize = std::env::var(COMMITS)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(8);
     let pin = std::env::var(PIN).expect("the engine branch to pin every commit to");
     let packs: Vec<(String, String)> = std::env::var(PACKS)
         .unwrap_or_default()
         .split(',')
-        .filter_map(|p| p.split_once('=').map(|(a, b)| (a.to_string(), b.to_string())))
+        .filter_map(|p| {
+            p.split_once('=')
+                .map(|(a, b)| (a.to_string(), b.to_string()))
+        })
         .collect();
 
-    let walked = git(&tree, &["rev-list", "--first-parent", "--reverse", &format!("-{n}"), "HEAD"]);
+    let walked = git(&tree, &[
+        "rev-list",
+        "--first-parent",
+        "--reverse",
+        &format!("-{n}"),
+        "HEAD",
+    ]);
     let commits: Vec<&str> = walked.lines().collect();
-    assert!(commits.len() >= 2, "a history of one commit proves nothing about replay");
+    assert!(
+        commits.len() >= 2,
+        "a history of one commit proves nothing about replay"
+    );
     let store = mockspace_manifest::scratch::tempdir().unwrap();
 
     let mut differing = Vec::new();
@@ -162,17 +198,29 @@ fn an_incremental_run_equals_a_full_one_over_a_history() {
             "{sha}: the full run never reached the lints:\n{full}"
         );
         if full != incremental {
-            differing.push(format!("{sha}\n--- full\n{full}\n--- incremental\n{incremental}"));
+            differing.push(format!(
+                "{sha}\n--- full\n{full}\n--- incremental\n{incremental}"
+            ));
         }
     }
-    assert!(differing.is_empty(), "{} of {} commits differ:\n{}", differing.len(), commits.len(), differing.join("\n"));
+    assert!(
+        differing.is_empty(),
+        "{} of {} commits differ:\n{}",
+        differing.len(),
+        commits.len(),
+        differing.join("\n")
+    );
     // the control: a walk where nothing was ever replayed compares a full run with a cold one
-    assert!(replays > 0, "no verdict was replayed after the first commit, so the walk tested nothing");
+    assert!(
+        replays > 0,
+        "no verdict was replayed after the first commit, so the walk tested nothing"
+    );
 
     // the control that the comparison can fail: every saved unit replaced by one whose trace asks
     // nothing, so it always holds, and whose findings are wrong, must show up as a different report
     // at the last commit.
-    let planted = "unit-v1 1\nalt 0 0\nverdict-v2 1\nplanted\t1\tplanted\tEEE\t~\t~\tplanted by the test\n";
+    let planted =
+        "unit-v1 1\nalt 0 0\nverdict-v2 1\nplanted\t1\tplanted\tEEE\t~\t~\tplanted by the test\n";
     for file in stored(store.path()) {
         std::fs::write(file, planted).unwrap();
     }
@@ -181,13 +229,19 @@ fn an_incremental_run_equals_a_full_one_over_a_history() {
     repoint(&tree, &pin, &packs);
     let full = report(&run(&launcher, &tree, None));
     let wrong = report(&run(&launcher, &tree, Some(store.path())));
-    assert_ne!(full, wrong, "replaced verdicts went unnoticed, so the comparison cannot fail");
+    assert_ne!(
+        full, wrong,
+        "replaced verdicts went unnoticed, so the comparison cannot fail"
+    );
 }
 
 #[test]
 fn the_report_drops_the_timings_and_the_build_chatter_and_keeps_findings() {
     let text = "mock: building the engine\n   Compiling x v1\n--- running lints ---\n  generated 1 schema files\n  [a] f.rs:1: [error] x\n--- timings (ms) ---\n  3.0 1 lint:a\n";
-    assert_eq!(report(text), "--- running lints ---\n  [a] f.rs:1: [error] x\n");
+    assert_eq!(
+        report(text),
+        "--- running lints ---\n  [a] f.rs:1: [error] x\n"
+    );
     assert_ne!(
         report(text),
         report("--- running lints ---\n  [a] f.rs:2: [error] x\n"),
@@ -199,5 +253,9 @@ fn the_report_drops_the_timings_and_the_build_chatter_and_keeps_findings() {
 fn replays_are_counted_from_the_hit_rows_only() {
     let text = "--- running lints ---\n--- timings (ms) ---\n   0.0     86 hit:a\n   0.0      3 miss:a\n   9.0      1 lint:a\n   0.0      2 hit:b\n";
     assert_eq!(replayed(text), 88);
-    assert_eq!(replayed("--- running lints ---\n"), 0, "no table is no replays");
+    assert_eq!(
+        replayed("--- running lints ---\n"),
+        0,
+        "no table is no replays"
+    );
 }

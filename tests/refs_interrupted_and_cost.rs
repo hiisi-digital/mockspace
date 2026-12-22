@@ -8,10 +8,9 @@ mod refs_e2e;
 
 use std::time::Instant;
 
+use refs_e2e::fixture::NOTES;
 use refs_e2e::spy::{self, Spy};
 use refs_e2e::{World, fixture};
-
-use refs_e2e::fixture::NOTES;
 
 fn remote_notes(w: &World) -> String {
     w.remote_git(&["show", "refs/heads/mock/research:20261001_alpha/NOTES.md"])
@@ -30,8 +29,12 @@ const COMMIT_STEPS: [&str; 6] = [
 ];
 
 /// The calls of the copy that `commit` makes of the edit first.
-const COPY_STEPS: [&str; 4] =
-    ["write-tree mockspace-backup", "commit-tree backup of", "update-ref mock-backup", "hash-object -w --no-filters --stdin-paths idx=$"];
+const COPY_STEPS: [&str; 4] = [
+    "write-tree mockspace-backup",
+    "commit-tree backup of",
+    "update-ref mock-backup",
+    "hash-object -w --no-filters --stdin-paths idx=$",
+];
 
 /// A commit with the step `fail` failing: the step is reached, the edit is on disk after it, and
 /// the commit made again (with `update` first where the commit landed and the local ref did not
@@ -46,20 +49,44 @@ fn commit_failing_at(fail_at: &str) -> bool {
     std::fs::write(&spy.fail, format!("{fail_at}\n")).unwrap();
     let o = a.run(&["data-refs", "commit", "research"]);
     spy.stop_failing();
-    assert!(spy.calls("INJECTED ") > 0, "{fail_at}: the step was never reached, so nothing was tested: {}", o.all());
-    assert_eq!(a.read(NOTES), b"an edit that must survive\n", "{fail_at}: the edit is on disk");
-    assert_eq!(a.read("mock/research/new.md"), b"a new file\n", "{fail_at}: the new file is on disk");
+    assert!(
+        spy.calls("INJECTED ") > 0,
+        "{fail_at}: the step was never reached, so nothing was tested: {}",
+        o.all()
+    );
+    assert_eq!(
+        a.read(NOTES),
+        b"an edit that must survive\n",
+        "{fail_at}: the edit is on disk"
+    );
+    assert_eq!(
+        a.read("mock/research/new.md"),
+        b"a new file\n",
+        "{fail_at}: the new file is on disk"
+    );
     let again = a.run(&["data-refs", "commit", "research"]);
     if !again.ok {
-        assert!(again.all().contains("data-refs update"), "{fail_at}: a refusal with no way on: {}", again.all());
+        assert!(
+            again.all().contains("data-refs update"),
+            "{fail_at}: a refusal with no way on: {}",
+            again.all()
+        );
         a.ok(&["data-refs", "update", "research"]);
         a.ok(&["data-refs", "commit", "research"]);
     }
-    assert_eq!(a.read(NOTES), b"an edit that must survive\n", "{fail_at}: after the recovery");
+    assert_eq!(
+        a.read(NOTES),
+        b"an edit that must survive\n",
+        "{fail_at}: after the recovery"
+    );
     assert_eq!(remote_notes(&w), "an edit that must survive\n", "{fail_at}");
     let n = w.remote_git(&["rev-list", "--count", "refs/heads/mock/research"]);
     let was = w.remote_git(&["rev-list", "--count", &before]);
-    assert_eq!(n.trim().parse::<u32>().unwrap(), was.trim().parse::<u32>().unwrap() + 1, "{fail_at}: committed once");
+    assert_eq!(
+        n.trim().parse::<u32>().unwrap(),
+        was.trim().parse::<u32>().unwrap() + 1,
+        "{fail_at}: committed once"
+    );
     o.ok
 }
 
@@ -71,8 +98,16 @@ fn a_commit_that_fails_at_any_of_its_own_steps_keeps_the_edit_and_the_retry_comm
         // a failure of the push or of the fetch before it may be one the store takes back, so only
         // a step past the push is asked to be said
         let ok = commit_failing_at(step);
-        if matches!(step, "hash-object mockspace-store" | "write-tree mockspace-store" | "commit-tree data: research") {
-            assert!(!ok, "{step}: the commit was told to fail and said it succeeded");
+        if matches!(
+            step,
+            "hash-object mockspace-store"
+                | "write-tree mockspace-store"
+                | "commit-tree data: research"
+        ) {
+            assert!(
+                !ok,
+                "{step}: the commit was told to fail and said it succeeded"
+            );
         }
     }
 }
@@ -82,7 +117,10 @@ fn a_commit_that_fails_at_any_of_its_own_steps_keeps_the_edit_and_the_retry_comm
 #[test]
 fn a_copy_of_the_edit_that_fails_does_not_stop_the_commit() {
     for step in COPY_STEPS {
-        assert!(commit_failing_at(step), "{step}: a failed copy failed the commit");
+        assert!(
+            commit_failing_at(step),
+            "{step}: a failed copy failed the commit"
+        );
     }
 }
 
@@ -101,24 +139,43 @@ fn an_update_that_fails_while_reading_blobs_loses_no_local_edit_and_the_retry_co
     std::fs::write(&spy.fail, "cat-file\n").unwrap();
     let o = a.run(&["data-refs", "update", "research"]);
     spy.stop_failing();
-    assert!(spy.calls("INJECTED cat-file") > 0, "the read of the blobs was never reached: {}", o.all());
+    assert!(
+        spy.calls("INJECTED cat-file") > 0,
+        "the read of the blobs was never reached: {}",
+        o.all()
+    );
     assert!(!o.ok, "{}", o.all());
-    assert_eq!(a.read("mock/research/crlf.txt"), b"a's own edit\n", "a local edit survives the failure");
+    assert_eq!(
+        a.read("mock/research/crlf.txt"),
+        b"a's own edit\n",
+        "a local edit survives the failure"
+    );
     a.ok(&["data-refs", "update", "research"]);
     assert_eq!(a.read(NOTES), b"b changed the notes\n");
     assert_eq!(a.read("mock/research/from-b.md"), b"new from b\n");
     assert!(!a.exists("mock/research/empty.txt"));
-    assert_eq!(a.read("mock/research/crlf.txt"), b"a's own edit\n", "and after the retry");
+    assert_eq!(
+        a.read("mock/research/crlf.txt"),
+        b"a's own edit\n",
+        "and after the retry"
+    );
     let s = a.ok(&["data-refs", "status", "research"]);
-    assert!(s.stdout.trim_end().ends_with("changed"), "the local edit is still an edit: {}", s.all());
+    assert!(
+        s.stdout.trim_end().ends_with("changed"),
+        "the local edit is still an edit: {}",
+        s.all()
+    );
 }
 
 fn big_instance(files: usize) -> World {
     let w = World::new();
     let a = w.first_clone("seed");
     fixture::build_tracked(&a);
-    for i in 0..files {
-        a.write(&format!("mock/research/bulk/{:03}/f{i:05}.md", i % 200), format!("file number {i}\n").repeat(8).as_bytes());
+    for i in 0 .. files {
+        a.write(
+            &format!("mock/research/bulk/{:03}/f{i:05}.md", i % 200),
+            format!("file number {i}\n").repeat(8).as_bytes(),
+        );
     }
     a.commit_all("docs: bulk research");
     fixture::migrate_one(&a, "research", "research", &[]);
@@ -139,15 +196,26 @@ fn second_run_hashes_nothing(a: &refs_e2e::Clone, spy: &Spy, args: &[&str]) {
     let t0 = Instant::now();
     a.ok(args);
     let first = t0.elapsed();
-    assert!(spy.calls(HASHING) > 0, "the control: the first run hashes, or this counts the wrong call");
+    assert!(
+        spy.calls(HASHING) > 0,
+        "the control: the first run hashes, or this counts the wrong call"
+    );
     spy.clear();
     let t1 = Instant::now();
     a.ok(args);
     let second = t1.elapsed();
     eprintln!("an ad-hoc spike, test profile, {args:?}: first {first:?}, second {second:?}");
     let log_text = spy.text();
-    assert_eq!(spy.calls(HASHING), 0, "the second run hashed again: {log_text}");
-    assert_eq!(spy.calls("commit-tree"), 0, "the second run wrote a copy of an unchanged edit: {log_text}");
+    assert_eq!(
+        spy.calls(HASHING),
+        0,
+        "the second run hashed again: {log_text}"
+    );
+    assert_eq!(
+        spy.calls("commit-tree"),
+        0,
+        "the second run wrote a copy of an unchanged edit: {log_text}"
+    );
 }
 
 // Mutation: hash every file of the instance on every run, as the first version did: the second
@@ -183,14 +251,20 @@ fn an_instance_of_a_ref_not_born_yet_is_not_hashed_again() {
     fixture::build_tracked(&a);
     fixture::migrate_one(&a, "research", "research", &[]);
     let cfg = String::from_utf8(a.read("mock/mockspace.toml")).unwrap();
-    a.write("mock/mockspace.toml", format!("{cfg}\n[[data_ref]]\nnamespace = \"extra\"\npath = \"extra\"\n").as_bytes());
+    a.write(
+        "mock/mockspace.toml",
+        format!("{cfg}\n[[data_ref]]\nnamespace = \"extra\"\npath = \"extra\"\n").as_bytes(),
+    );
     a.git(&["add", "-f", "--", "mock/mockspace.toml"]);
     a.commit_all("chore: declare `extra`");
     a.push();
     let spy = spy::install(&w);
     a.ok(&["data-refs", "instantiate", "extra"]);
     for i in 0 .. 50 {
-        a.write(&format!("mock/extra/f{i}.md"), format!("file {i}\n").as_bytes());
+        a.write(
+            &format!("mock/extra/f{i}.md"),
+            format!("file {i}\n").as_bytes(),
+        );
     }
     second_run_hashes_nothing(&a, &spy, &["data-refs", "status", "extra"]);
 }
@@ -222,7 +296,12 @@ fn an_edit_of_the_same_size_with_the_old_modification_time_put_back_is_still_see
     let old = std::fs::metadata(&p).unwrap().modified().unwrap();
     let same = a.read(NOTES).len();
     a.write(NOTES, &vec![b'y'; same]);
-    std::fs::File::options().write(true).open(&p).unwrap().set_modified(old).unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&p)
+        .unwrap()
+        .set_modified(old)
+        .unwrap();
     let s = a.ok(&["data-refs", "status", "research"]);
     assert!(s.stdout.trim_end().ends_with("changed"), "{}", s.all());
 }

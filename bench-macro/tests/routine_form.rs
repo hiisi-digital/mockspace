@@ -45,7 +45,11 @@ fn the_output_size_is_the_routines_at_each_declared_size() {
 #[test]
 fn an_undeclared_size_has_no_output_size() {
     for n in [0, 2, 23, 25, 48, usize::MAX] {
-        assert_eq!(bench_output_size(n), 0, "n={n} is not in sizes = [1, 24, 40]");
+        assert_eq!(
+            bench_output_size(n),
+            0,
+            "n={n} is not in sizes = [1, 24, 40]"
+        );
     }
 }
 

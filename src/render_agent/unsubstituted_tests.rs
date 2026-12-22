@@ -19,10 +19,15 @@ fn no_builtin_rule_or_skill_ships_a_template_token() {
             && built.skills.iter().any(|s| s.dir_name == "benchmarking"),
         "control: the knobs turned the skills on"
     );
-    let files: Vec<_> =
-        built.skills.iter().flat_map(|s| s.files.iter().map(move |f| (s, f))).collect();
+    let files: Vec<_> = built
+        .skills
+        .iter()
+        .flat_map(|s| s.files.iter().map(move |f| (s, f)))
+        .collect();
     assert!(
-        files.iter().any(|(_, f)| f.rel_path == "scripts/consume-strays")
+        files
+            .iter()
+            .any(|(_, f)| f.rel_path == "scripts/consume-strays")
             && files.iter().any(|(_, f)| f.rel_path == "nut.toml"),
         "control: the skills carry their scripts and manifests"
     );
@@ -31,8 +36,18 @@ fn no_builtin_rule_or_skill_ships_a_template_token() {
         .rules
         .iter()
         .map(|r| (r.name.clone(), r.body.clone()))
-        .chain(built.skills.iter().map(|s| (s.dir_name.clone(), s.body.clone())))
-        .chain(built.skills.iter().map(|s| (s.dir_name.clone(), s.skill_description.clone())));
+        .chain(
+            built
+                .skills
+                .iter()
+                .map(|s| (s.dir_name.clone(), s.body.clone())),
+        )
+        .chain(
+            built
+                .skills
+                .iter()
+                .map(|s| (s.dir_name.clone(), s.skill_description.clone())),
+        );
     for (name, text) in texts {
         for t in tokens {
             assert!(!text.contains(t), "`{name}` ships the token {t}");

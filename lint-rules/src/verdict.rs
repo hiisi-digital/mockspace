@@ -12,13 +12,13 @@
 //! gains no dependency from the cache. The severity a project configures is not part of a key: the
 //! runner applies it to replayed findings exactly as to fresh ones.
 
-use crate::{Level, LintConfig, LintError, Severity};
-
 /// Where saved verdicts live, implemented by the engine: the one trait every check that replays
 /// shares. The engine's `tally` feeds its timing report; it is a method of the trait and not a call
 /// into the timing table because a lint pack carries its own copy of this crate, whose table the
 /// engine never prints.
 pub use mockspace_verdicts::VerdictCache;
+
+use crate::{Level, LintConfig, LintError, Severity};
 
 /// Where a lint came from, which is part of what it is: two lints of one kind can share a name when a
 /// pack declares one a built-in does, and they must not share a verdict.
@@ -44,7 +44,11 @@ impl Origin {
 /// Its parameters, and the path filter that decides which files it is shown. Not its severity
 /// (applied afterwards) and not which crates it binds (decides whether it runs, not what it finds).
 #[must_use]
-pub(crate) fn behaviour_material(lint_name: &str, origin: Origin, cfg: Option<&LintConfig>) -> String {
+pub(crate) fn behaviour_material(
+    lint_name: &str,
+    origin: Origin,
+    cfg: Option<&LintConfig>,
+) -> String {
     let mut out = format!("lint\0{}\0{lint_name}\0", origin.label());
     let Some(cfg) = cfg else { return out };
     if let Some(params) = cfg.params.get(lint_name) {

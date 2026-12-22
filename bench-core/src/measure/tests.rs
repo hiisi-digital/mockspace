@@ -60,8 +60,20 @@ fn a_word_and_a_code_read_back_as_their_value() {
         assert_eq!(from_word(""), None);
         assert_eq!(of_code(u8::MAX), None);
     }
-    check(Depends::ALL, Depends::word, Depends::from_word, Depends::code, Depends::of_code);
-    check(Better::ALL, Better::word, Better::from_word, Better::code, Better::of_code);
+    check(
+        Depends::ALL,
+        Depends::word,
+        Depends::from_word,
+        Depends::code,
+        Depends::of_code,
+    );
+    check(
+        Better::ALL,
+        Better::word,
+        Better::from_word,
+        Better::code,
+        Better::of_code,
+    );
     assert_eq!(Depends::ALL.len(), 2);
     assert_eq!(Better::ALL.len(), 3);
 }
@@ -92,7 +104,10 @@ fn a_measure_read_from_an_arm_is_checked_again() {
         ("better", bad_better),
     ] {
         // SAFETY: as above.
-        assert!(unsafe { Measure::read(&m) }.is_none(), "a bad {what} is refused");
+        assert!(
+            unsafe { Measure::read(&m) }.is_none(),
+            "a bad {what} is refused"
+        );
     }
 }
 

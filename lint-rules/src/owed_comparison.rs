@@ -44,7 +44,11 @@ pub fn owed_comparison(deprecated_text: &str) -> Option<OwedComparison> {
         section.push('\n');
     }
     let names = type_scanner::extract_backtick_names(deprecated_text);
-    let met_by_the_section = names.iter().filter(|n| section.contains(n.as_str())).cloned().collect();
+    let met_by_the_section = names
+        .iter()
+        .filter(|n| section.contains(n.as_str()))
+        .cloned()
+        .collect();
     Some(OwedComparison {
         section,
         names,
@@ -59,10 +63,16 @@ mod tests {
     use crate::deprecation_comparison::check_comparison;
 
     fn errors_for(deprecated: &str, replacement_section: &str) -> Vec<String> {
-        check_comparison("old.deprecated.md", deprecated, "new.doc.md", replacement_section, ClKind::Doc)
-            .into_iter()
-            .map(|e| e.message)
-            .collect()
+        check_comparison(
+            "old.deprecated.md",
+            deprecated,
+            "new.doc.md",
+            replacement_section,
+            ClKind::Doc,
+        )
+        .into_iter()
+        .map(|e| e.message)
+        .collect()
     }
 
     #[test]
@@ -76,7 +86,8 @@ mod tests {
         let owed = owed_comparison(deprecated).expect("a changelist with content owes one");
         let msgs = errors_for(deprecated, &owed.section);
         assert!(
-            !msgs.iter().any(|m| m.contains("is missing a `###")) && !msgs.iter().any(|m| m.contains("missing a `## Comparison")),
+            !msgs.iter().any(|m| m.contains("is missing a `###"))
+                && !msgs.iter().any(|m| m.contains("missing a `## Comparison")),
             "structure must be satisfied by the scaffold, got: {msgs:?}"
         );
     }
@@ -102,16 +113,25 @@ mod tests {
     fn a_name_in_or_inside_a_header_is_not_met_by_the_scaffold() {
         let deprecated = "## The `Marker` type\nUses `Marker`.\n## Types\nUses `Type`.\n";
         let owed = owed_comparison(deprecated).unwrap();
-        assert!(owed.section.contains("### the `marker` type"), "got: {}", owed.section);
+        assert!(
+            owed.section.contains("### the `marker` type"),
+            "got: {}",
+            owed.section
+        );
         assert!(owed.section.contains("### types"), "got: {}", owed.section);
         let msgs = errors_for(deprecated, &owed.section);
         for name in ["Marker", "Type"] {
             assert!(
-                msgs.iter().any(|m| m.contains(&format!("does not mention `{name}`"))),
+                msgs.iter()
+                    .any(|m| m.contains(&format!("does not mention `{name}`"))),
                 "the bare scaffold must still owe `{name}`, got: {msgs:?}"
             );
         }
-        assert!(owed.met_by_the_section.is_empty(), "got: {:?}", owed.met_by_the_section);
+        assert!(
+            owed.met_by_the_section.is_empty(),
+            "got: {:?}",
+            owed.met_by_the_section
+        );
     }
 
     /// A lower-case macro name in a header cannot be kept out of the subheader, since the lint
@@ -134,7 +154,10 @@ mod tests {
     fn the_scaffold_filled_in_passes_the_lint() {
         let deprecated = "## Overview\nUses `StorageRecord`.\n## Types\nThe `Marker` type.\n";
         let owed = owed_comparison(deprecated).unwrap();
-        let filled = format!("{}\nChanged `StorageRecord` and the `Marker` type.\n", owed.section);
+        let filled = format!(
+            "{}\nChanged `StorageRecord` and the `Marker` type.\n",
+            owed.section
+        );
         let msgs = errors_for(deprecated, &filled);
         assert!(msgs.is_empty(), "got: {msgs:?}");
     }

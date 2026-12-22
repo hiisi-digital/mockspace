@@ -58,14 +58,20 @@ fn fixture() -> Fixture {
     }
 }
 
+pub(super) use ambient::clean_of_the_machine;
+
 /// The scrubs of a child's environment, from the one file the integration tests
 /// include too (`tests/common/ambient.rs`), compiled once for the lib tests.
 use crate::test_ambient as ambient;
-pub(super) use ambient::clean_of_the_machine;
 
 /// Git with the machine's own config out of the way, so a global identity on
 /// whatever runs this cannot stand in for the one under test.
-pub(super) fn git_command(repo: &Path, path: &str, envs: &[(&str, &str)], args: &[&str]) -> Command {
+pub(super) fn git_command(
+    repo: &Path,
+    path: &str,
+    envs: &[(&str, &str)],
+    args: &[&str],
+) -> Command {
     let mut c = Command::new("git");
     c.current_dir(repo)
         .args(args)

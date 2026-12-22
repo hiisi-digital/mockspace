@@ -960,7 +960,10 @@ mod tests {
             .iter()
             .find(|c| c.contains("differences"))
             .expect("the clause of the differences");
-        assert!(!worker.contains("95%"), "no figure on the worker interval: {heading}");
+        assert!(
+            !worker.contains("95%"),
+            "no figure on the worker interval: {heading}"
+        );
         assert!(
             differences.contains("95%") && differences.contains("over paired batches"),
             "the figure belongs to the differences over paired batches: {heading}"
@@ -1217,8 +1220,7 @@ mod methodology_tests {
     #[ignore = "catalogue: run parameters are not persisted, so --report-only \
                 cannot restate the methodology of the run it re-renders"]
     fn a_report_regenerated_from_a_csv_states_the_same_methodology() {
-        let dir =
-            mockspace_manifest::scratch::held();
+        let dir = mockspace_manifest::scratch::held();
         std::fs::create_dir_all(&dir).expect("temp dir");
         let csv = dir.join(mockspace_bench_layout::SAMPLES_FILE);
         let out = dir.join(mockspace_bench_layout::REPORT_FILE);

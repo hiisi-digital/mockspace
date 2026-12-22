@@ -31,11 +31,11 @@ pub(crate) const NO_RESULT: &str = "ended with no result line";
 /// What a whole `cargo test` printed, counted.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Reading {
-    pub passed:  u64,
-    pub failed:  u64,
-    pub ignored: u64,
+    pub passed:   u64,
+    pub failed:   u64,
+    pub ignored:  u64,
     /// The tests a failed binary announced and did not report.
-    pub aborted: u64,
+    pub aborted:  u64,
     /// Every binary that did not finish, in the order cargo ran them.
     pub binaries: Vec<FailedBinary>,
 }
@@ -96,19 +96,20 @@ fn reported(line: &str) -> Option<&'static str> {
 /// abort signal` or `exit status: 3`.
 fn how_it_ended(line: &str) -> Option<String> {
     let t = line.trim();
-    t.starts_with("process didn't exit successfully").then_some(())?;
+    t.starts_with("process didn't exit successfully")
+        .then_some(())?;
     let at = t.rfind(" (")?;
-    Some(t[at + 2..].trim_end_matches(')').to_string())
+    Some(t[at + 2 ..].trim_end_matches(')').to_string())
 }
 
 /// One section while it is read.
 struct Section {
-    target:    String,
-    lines:     Vec<String>,
-    announced: Option<u64>,
-    reported:  [u64; 3],
+    target:     String,
+    lines:      Vec<String>,
+    announced:  Option<u64>,
+    reported:   [u64; 3],
     has_result: bool,
-    ended:     Option<String>,
+    ended:      Option<String>,
 }
 
 impl Section {
@@ -155,7 +156,11 @@ impl Section {
             // Reports no tests. Only cargo saying its process did not exit
             // successfully makes it a failed binary.
             if let Some(ended) = self.ended {
-                into.binaries.push(FailedBinary { target: self.target, ended, aborted: 0 });
+                into.binaries.push(FailedBinary {
+                    target: self.target,
+                    ended,
+                    aborted: 0,
+                });
             }
             return;
         };

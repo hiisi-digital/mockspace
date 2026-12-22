@@ -99,4 +99,3 @@ esac
     .replace("@TEST@", &said("test"))
     .replace("@MOCK@", &mock_rel)
 }
-

@@ -31,7 +31,11 @@ pub fn repo_lints_pass(repo_root: &Path) -> bool {
 
 /// `cargo mock data-refs ..` as the launcher runs it: a verb that writes a ref runs only where
 /// `lints` passes over the repository, and every other verb runs as it is.
-pub fn run_gated(cfg: &crate::config::Config, args: &[&str], lints: &dyn Fn(&Path) -> bool) -> ExitCode {
+pub fn run_gated(
+    cfg: &crate::config::Config,
+    args: &[&str],
+    lints: &dyn Fn(&Path) -> bool,
+) -> ExitCode {
     if writes_a_data_ref(args) && !lints(&cfg.repo_root) {
         eprintln!(
             "data-refs: the lints refuse this tree, so nothing was committed to a ref; `cargo mock --lint-only \
@@ -50,7 +54,10 @@ mod tests {
     fn commit_is_the_one_verb_the_lints_are_asked_before() {
         assert!(writes_a_data_ref(&["commit"]) && writes_a_data_ref(&["commit", "research"]));
         for verb in ["status", "verify", "instantiate", "update", "restore", "trailers", "paired"] {
-            assert!(!writes_a_data_ref(&[verb]), "`data-refs {verb}` was gated as a write");
+            assert!(
+                !writes_a_data_ref(&[verb]),
+                "`data-refs {verb}` was gated as a write"
+            );
         }
     }
 }

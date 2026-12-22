@@ -48,7 +48,11 @@ fn macro_exports_the_output_size_of_each_declared_size() {
 #[test]
 fn an_undeclared_size_has_no_output_size() {
     for n in [0, 7, 9, 24, 64, usize::MAX] {
-        assert_eq!(bench_output_size(n), 0, "n={n} is not in sizes = [8, 16, 32]");
+        assert_eq!(
+            bench_output_size(n),
+            0,
+            "n={n} is not in sizes = [8, 16, 32]"
+        );
     }
 }
 

@@ -53,7 +53,10 @@ pub(crate) fn restamp(lint: &dyn Lint, overrides: Option<&LintConfig>, findings:
 }
 
 /// Hand each of a freshly built built-in set its configured parameters.
-pub(crate) fn configure_all<'a>(lints: impl IntoIterator<Item = &'a mut dyn Lint>, overrides: Option<&LintConfig>) {
+pub(crate) fn configure_all<'a>(
+    lints: impl IntoIterator<Item = &'a mut dyn Lint>,
+    overrides: Option<&LintConfig>,
+) {
     let Some(cfg) = overrides else { return };
     for lint in lints {
         cfg.apply_params_to(lint);

@@ -132,7 +132,11 @@ fn the_largest_number_a_name_takes_is_read_and_the_next_one_is_refused() {
         assert_eq!(read.file_name(), name(n));
     }
     for n in [largest + 1, largest + 2, 4_999_999_999, 10_000_000_000, 42_949_672_950] {
-        assert_eq!(ChangelistName::parse(&name(n)), None, "{n} is read as a name");
+        assert_eq!(
+            ChangelistName::parse(&name(n)),
+            None,
+            "{n} is read as a name"
+        );
     }
     assert_eq!(
         next_deprecation_no(&[parse_changelist(&name(largest)).unwrap()], ClKind::Src),

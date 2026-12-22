@@ -54,8 +54,16 @@ mod tests {
         assert!(KEPT_OURS_SHELL.contains(KEPT_OURS_FILE));
         let f = crate::scratch::held().join("kept.sh");
         std::fs::write(&f, KEPT_OURS_SHELL).unwrap();
-        let out = std::process::Command::new("bash").arg("-n").arg(&f).output().unwrap();
+        let out = std::process::Command::new("bash")
+            .arg("-n")
+            .arg(&f)
+            .output()
+            .unwrap();
         let _ = std::fs::remove_file(&f);
-        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
     }
 }

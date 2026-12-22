@@ -58,7 +58,10 @@ fn a_foreign_path_under_a_directory_named_mockspace_is_not_ours() {
         "/home/x/mockspace/tools/githooks",
         "/home/x/mockspace-fork/.githooks",
     ] {
-        assert!(!is_ours(other), "{other} only sits in a directory of that name");
+        assert!(
+            !is_ours(other),
+            "{other} only sits in a directory of that name"
+        );
     }
     // control: the durable directory itself, in either spelling of the config home
     assert!(is_ours("/home/x/.config/mockspace/hooks-v3"));
@@ -83,14 +86,27 @@ fn a_path_that_only_starts_like_the_durable_directory_is_not_ours() {
         assert!(!is_ours(near), "{near} is not a path the gate writes");
     }
     // controls: the real forms, whatever the version, with or without a trailing slash
-    for ours in ["/a/mockspace/hooks-v3", "/a/mockspace/hooks-v12/", "mockspace/hooks-v4", "target/hooks"] {
+    for ours in [
+        "/a/mockspace/hooks-v3",
+        "/a/mockspace/hooks-v12/",
+        "mockspace/hooks-v4",
+        "target/hooks",
+    ] {
         assert!(is_ours(ours), "{ours} is a path the gate writes");
     }
 }
 
 fn git_in(dir: &std::path::Path, args: &[&str]) -> String {
-    let out = std::process::Command::new("git").args(args).current_dir(dir).output().unwrap();
-    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    let out = std::process::Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
@@ -102,12 +118,20 @@ fn activating_where_git_shook_holds_the_key_changes_and_says_nothing() {
     git_in(&repo, &["init", "-q"]);
     let shook = repo.join(".git/shook/hooks");
     std::fs::create_dir_all(&shook).unwrap();
-    git_in(&repo, &["config", "--local", "core.hooksPath", &shook.display().to_string()]);
+    git_in(&repo, &[
+        "config",
+        "--local",
+        "core.hooksPath",
+        &shook.display().to_string(),
+    ]);
 
     let durable = tmp.path().join("durable");
     let actions = super::activate(&repo, &durable);
 
-    assert!(actions.is_empty(), "a run that changes nothing says nothing: {actions:?}");
+    assert!(
+        actions.is_empty(),
+        "a run that changes nothing says nothing: {actions:?}"
+    );
     assert_eq!(
         git_in(&repo, &["config", "--local", "--get", "core.hooksPath"]),
         shook.display().to_string(),

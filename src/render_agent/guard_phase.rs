@@ -12,7 +12,13 @@
 //! keeps no table and no pattern of its own, and sorts a name by kind and status with none of its
 //! own substrings.
 
-use mockspace_lint_rules::changelist_helpers::{ChangelistName, ClKind, ClStatus, Facts, PHASE_TABLE};
+use mockspace_lint_rules::changelist_helpers::{
+    ChangelistName,
+    ClKind,
+    ClStatus,
+    Facts,
+    PHASE_TABLE,
+};
 
 /// The shell variable that holds the first tracked changelist of a kind and status, empty where
 /// there is none.
@@ -27,11 +33,7 @@ fn variable(kind: ClKind, status: ClStatus) -> &'static str {
 }
 
 /// The three statuses a name is sorted into: any deprecated number is the third.
-const STATUSES: [ClStatus; 3] = [
-    ClStatus::Active,
-    ClStatus::Locked,
-    ClStatus::FIRST_DEPRECATED,
-];
+const STATUSES: [ClStatus; 3] = [ClStatus::Active, ClStatus::Locked, ClStatus::FIRST_DEPRECATED];
 
 /// The shell that sorts `$BASENAME` into the flags of one changelist: whether it is one, of which
 /// kind, locked and deprecated. A name no pattern of the grammar matches sets none, so it is no
@@ -70,11 +72,15 @@ pub(super) fn kind_patterns() -> String {
     for (at, kind) in [ClKind::Doc, ClKind::Src].into_iter().enumerate() {
         let word = if at == 0 { "if" } else { "else" };
         if at == 0 {
-            sh.push_str(&format!("{word} [[ \"$CL_KIND\" == {} ]]; then\n", kind.word()));
+            sh.push_str(&format!(
+                "{word} [[ \"$CL_KIND\" == {} ]]; then\n",
+                kind.word()
+            ));
         } else {
             sh.push_str(&format!("{word}\n"));
         }
-        for (name, status) in [("CL_ACTIVE_RE", ClStatus::Active), ("CL_LOCKED_RE", ClStatus::Locked)]
+        for (name, status) in
+            [("CL_ACTIVE_RE", ClStatus::Active), ("CL_LOCKED_RE", ClStatus::Locked)]
         {
             sh.push_str(&format!(
                 "    {name}='^{}$'\n",

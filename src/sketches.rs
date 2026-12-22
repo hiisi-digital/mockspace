@@ -45,7 +45,10 @@ impl Outcome {
     }
 
     fn recorded(&self) -> bool {
-        matches!(self, Outcome::Works | Outcome::Fails | Outcome::Inconclusive)
+        matches!(
+            self,
+            Outcome::Works | Outcome::Fails | Outcome::Inconclusive
+        )
     }
 }
 
@@ -65,13 +68,13 @@ pub fn outcome_of(findings: &str) -> Outcome {
     let mut lines = findings.lines();
     while let Some(line) = lines.next() {
         let bare = line.trim().trim_start_matches(['#', '*', '-', ' ']);
-        let Some(head) = bare.get(.."outcome".len()) else {
+        let Some(head) = bare.get(.. "outcome".len()) else {
             continue;
         };
         if !head.eq_ignore_ascii_case("outcome") {
             continue;
         }
-        let rest = &bare["outcome".len()..];
+        let rest = &bare["outcome".len() ..];
         let mut rest = rest.trim_start_matches(['*', ':', ' ']);
         // A heading with no verdict on it: the verdict is the next non-empty line.
         if rest.trim().is_empty() {
@@ -113,9 +116,9 @@ pub fn survey(dir: &Path) -> Vec<Sketch> {
                 Ok(text) => outcome_of(&text),
                 Err(_) => Outcome::NoFindings,
             };
-            let timer = rust_sources(&path).into_iter().find(|f| {
-                fs::read_to_string(f).is_ok_and(|s| times_something(&s))
-            });
+            let timer = rust_sources(&path)
+                .into_iter()
+                .find(|f| fs::read_to_string(f).is_ok_and(|s| times_something(&s)));
             Sketch {
                 name: e.file_name().to_string_lossy().into_owned(),
                 outcome,

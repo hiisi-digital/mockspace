@@ -40,7 +40,8 @@ pub fn exports_measures(dylib_path: &str) -> bool {
     };
     // SAFETY: the symbols are looked up and not called.
     unsafe {
-        lib.get::<MeasuresFn>(b"bench_measures").is_ok() && lib.get::<MeasureFn>(b"bench_measure").is_ok()
+        lib.get::<MeasuresFn>(b"bench_measures").is_ok()
+            && lib.get::<MeasureFn>(b"bench_measure").is_ok()
     }
 }
 
@@ -59,20 +60,24 @@ struct Loaded {
 /// check confirms the layout before any declaration is read.
 unsafe fn load(dylib_path: &str) -> Result<(libloading::Library, Loaded), String> {
     // SAFETY: the caller's contract.
-    let lib = unsafe { libloading::Library::new(dylib_path) }.map_err(|e| format!("dlopen failed: {e}"))?;
+    let lib = unsafe { libloading::Library::new(dylib_path) }
+        .map_err(|e| format!("dlopen failed: {e}"))?;
     // SAFETY: each symbol is read at the type `bench-core` declares it at.
     let (hash, name_fn, list_fn, measure) = unsafe {
         let hash: AbiHashFn = *lib
             .get::<AbiHashFn>(b"bench_abi_hash")
             .map_err(|e| format!("missing bench_abi_hash symbol: {e}"))?;
-        let name_fn: BenchNameFn =
-            *lib.get::<BenchNameFn>(b"bench_name").map_err(|e| format!("missing bench_name symbol: {e}"))?;
+        let name_fn: BenchNameFn = *lib
+            .get::<BenchNameFn>(b"bench_name")
+            .map_err(|e| format!("missing bench_name symbol: {e}"))?;
         let list_fn: MeasuresFn = *lib.get::<MeasuresFn>(b"bench_measures").map_err(|e| {
             format!("missing bench_measures symbol: {e}; an arm reporting measures uses export_measures!")
         })?;
-        let measure: MeasureFn = *lib
-            .get::<MeasureFn>(b"bench_measure")
-            .map_err(|e| format!("missing bench_measure symbol: {e}; an arm reporting measures uses export_measures!"))?;
+        let measure: MeasureFn = *lib.get::<MeasureFn>(b"bench_measure").map_err(|e| {
+            format!(
+                "missing bench_measure symbol: {e}; an arm reporting measures uses export_measures!"
+            )
+        })?;
         (hash, name_fn, list_fn, measure)
     };
     let (found, expected) = (hash(), abi_hash());
@@ -94,8 +99,9 @@ unsafe fn load(dylib_path: &str) -> Result<(libloading::Library, Loaded), String
     let mut decls = Vec::with_capacity(len);
     for (i, m) in raw.iter().enumerate() {
         // SAFETY: the texts point into the arm, which stays loaded.
-        let checked = unsafe { Measure::read(m) }
-            .ok_or_else(|| format!("measure {i} of bench_measures is malformed: a bad name, unit or code"))?;
+        let checked = unsafe { Measure::read(m) }.ok_or_else(|| {
+            format!("measure {i} of bench_measures is malformed: a bad name, unit or code")
+        })?;
         decls.push(checked);
     }
     let mut cat = Catalogue::default();
@@ -122,7 +128,14 @@ pub fn preflight_measures(dylib_path: &str) -> Result<(String, Vec<Decl>), Strin
 /// Run as a measure worker: load the arm, print its declarations, then its
 /// values at every seed of `seeds`, the first `check` of them measured twice.
 /// Prints `MFAIL` and stops on the first refusal.
-pub fn run_worker_measure(routine: &RoutineSpec, dylib_path: &str, seeds: Seeds, n: usize, check: usize, threaded: bool) {
+pub fn run_worker_measure(
+    routine: &RoutineSpec,
+    dylib_path: &str,
+    seeds: Seeds,
+    n: usize,
+    check: usize,
+    threaded: bool,
+) {
     if !threaded {
         crate::core::counter::pin_to_perf_cores();
     }
@@ -139,7 +152,13 @@ pub fn run_worker_measure(routine: &RoutineSpec, dylib_path: &str, seeds: Seeds,
         },
     };
     for d in &arm.decls {
-        println!("MDECL\t{}\t{}\t{}\t{}", d.name(), d.unit(), d.depends().word(), d.better().word());
+        println!(
+            "MDECL\t{}\t{}\t{}\t{}",
+            d.name(),
+            d.unit(),
+            d.depends().word(),
+            d.better().word()
+        );
     }
     let k = arm.decls.len();
     let call = |seed: u64| -> Vec<f64> {
@@ -206,22 +225,32 @@ pub(crate) fn read_report(stdout: &str, seeds: Seeds) -> Result<Report, String> 
                 decls.push(Decl {
                     name:    f[1].to_string(),
                     unit:    f[2].to_string(),
-                    depends: Depends::from_word(f[3]).ok_or_else(|| format!("bad line `{line}`"))?,
-                    better:  super::Better::from_word(f[4]).ok_or_else(|| format!("bad line `{line}`"))?,
+                    depends: Depends::from_word(f[3])
+                        .ok_or_else(|| format!("bad line `{line}`"))?,
+                    better:  super::Better::from_word(f[4])
+                        .ok_or_else(|| format!("bad line `{line}`"))?,
                 });
             },
             "MVAL" if f.len() >= 4 => {
                 if f.len() - 4 != decls.len() {
-                    return Err(format!("`{line}` carries {} values for {} measures", f.len() - 4, decls.len()));
+                    return Err(format!(
+                        "`{line}` carries {} values for {} measures",
+                        f.len() - 4,
+                        decls.len()
+                    ));
                 }
                 arm = f[1].to_string();
                 let index: u64 = f[2].parse().map_err(|_| format!("bad line `{line}`"))?;
                 let seed: u64 = f[3].parse().map_err(|_| format!("bad line `{line}`"))?;
                 if !seeds.contains(index) {
-                    return Err(format!("`{line}` reports seed index {index}, outside the range it was given"));
+                    return Err(format!(
+                        "`{line}` reports seed index {index}, outside the range it was given"
+                    ));
                 }
                 if seed != super::seed_at(seeds.master(), index) {
-                    return Err(format!("`{line}` reports seed {seed} at index {index}, which is not the seed there"));
+                    return Err(format!(
+                        "`{line}` reports seed {seed} at index {index}, which is not the seed there"
+                    ));
                 }
                 if !indices.insert(index) {
                     return Err(format!("`{line}` reports seed index {index} a second time"));
@@ -278,7 +307,8 @@ pub fn measure_arms(
     check: usize,
     threaded: bool,
 ) -> Result<Measured, crate::error::BenchError> {
-    let exe = std::env::current_exe().map_err(|e| crate::error::BenchError::io("locating own binary", e))?;
+    let exe = std::env::current_exe()
+        .map_err(|e| crate::error::BenchError::io("locating own binary", e))?;
     let mut out = Measured::default();
     for path in arms {
         let mut cmd = Command::new(&exe);

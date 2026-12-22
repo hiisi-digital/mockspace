@@ -30,7 +30,10 @@ fn fixture(ws: &Path) -> PathBuf {
     let root = ws.join("repo");
     fs::create_dir_all(root.join(".git")).unwrap();
     let mock = root.join("mock");
-    write(&mock.join("Cargo.toml"), "[workspace]\nmembers = []\nresolver = \"2\"\n");
+    write(
+        &mock.join("Cargo.toml"),
+        "[workspace]\nmembers = []\nresolver = \"2\"\n",
+    );
     write(
         &mock.join("mockspace.toml"),
         r#"project_name = "fixture"
@@ -80,7 +83,11 @@ fn a_value_is_added_to_the_row_and_nothing_is_printed() {
     let ws = mockspace_manifest::scratch::tempdir().unwrap();
     let root = fixture(ws.path());
     let out = append(&root, &["ticket::second", "answers", "b"]);
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     assert!(out.stdout.is_empty());
     assert_eq!(
         rows(&root),
@@ -88,7 +95,11 @@ fn a_value_is_added_to_the_row_and_nothing_is_printed() {
     );
     let again = append(&root, &["ticket::second", "answers", "b"]);
     assert!(again.status.success());
-    assert_eq!(rows(&root).matches("\"b\"").count(), 1, "a second call adds nothing");
+    assert_eq!(
+        rows(&root).matches("\"b\"").count(),
+        1,
+        "a second call adds nothing"
+    );
 }
 
 #[test]
@@ -122,8 +133,15 @@ fn a_delegate_above_the_repository_takes_the_step_whole_or_declines_it() {
 
     let whole = append(&root, &["ticket::first", "answers", "words"]);
     assert!(whole.status.success());
-    assert_eq!(rows(&root), ROWS, "the delegate took it whole, so mockspace wrote nothing");
-    assert_eq!(fs::read_to_string(&said).unwrap(), "ticket::first|answers|words");
+    assert_eq!(
+        rows(&root),
+        ROWS,
+        "the delegate took it whole, so mockspace wrote nothing"
+    );
+    assert_eq!(
+        fs::read_to_string(&said).unwrap(),
+        "ticket::first|answers|words"
+    );
 
     let declined = append(&root, &["ticket::first", "answers", "decline"]);
     assert!(declined.status.success());

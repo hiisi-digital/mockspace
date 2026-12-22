@@ -57,7 +57,12 @@ fn sorted(names: &[&str]) -> Vec<String> {
 /// What a close says of the files `left`, in a repository where no round is closed.
 fn notice_of(left: &[String]) -> Option<String> {
     let dir = mock(&[]);
-    leaving(&Config::from_dir(dir.path()), &dir.path().join("design_rounds"), "202610230520", left)
+    leaving(
+        &Config::from_dir(dir.path()),
+        &dir.path().join("design_rounds"),
+        "202610230520",
+        left,
+    )
 }
 
 /// A closable round: both changelists locked and saying something.
@@ -481,11 +486,9 @@ fn close_takes_a_flat_file_it_is_told_to_take() {
     let dir = closable(&[(OWN_EARLIER_TOPIC, "own\n"), (PARKED_OLDER, "parked\n")]);
     let dr = dir.path().join("design_rounds");
     assert_eq!(
-        cmd_close_taking(
-            &Config::from_dir(dir.path()),
-            &OPTS,
-            &[OWN_EARLIER_TOPIC.to_string()]
-        ),
+        cmd_close_taking(&Config::from_dir(dir.path()), &OPTS, &[
+            OWN_EARLIER_TOPIC.to_string()
+        ]),
         ExitCode::SUCCESS
     );
     assert_eq!(
@@ -516,11 +519,9 @@ fn close_refuses_a_take_naming_no_flat_file_and_moves_nothing() {
     let dir = closable(&[(OWN_TOPIC, "own\n")]);
     let dr = dir.path().join("design_rounds");
     assert_eq!(
-        cmd_close_taking(
-            &Config::from_dir(dir.path()),
-            &OPTS,
-            &["202610230519_topic.typo.md".to_string()]
-        ),
+        cmd_close_taking(&Config::from_dir(dir.path()), &OPTS, &[
+            "202610230519_topic.typo.md".to_string()
+        ]),
         ExitCode::FAILURE,
         "a name that is no flat file is a typo, and a close that went on would leave the file it \
          was meant for flat"
@@ -572,7 +573,9 @@ fn take_with_no_round_open_and_no_closed_round_moves_nothing() {
     let dir = mock(&[(OWN_EARLIER_TOPIC, "own\n")]);
     let dr = dir.path().join("design_rounds");
     assert_eq!(
-        cmd_close_taking(&Config::from_dir(dir.path()), &OPTS, &[OWN_EARLIER_TOPIC.to_string()]),
+        cmd_close_taking(&Config::from_dir(dir.path()), &OPTS, &[
+            OWN_EARLIER_TOPIC.to_string()
+        ]),
         ExitCode::FAILURE
     );
     assert_eq!(names_in(&dr), sorted(&[OWN_EARLIER_TOPIC]));
@@ -600,8 +603,15 @@ fn the_topic_a_close_left_flat_is_filed_by_the_next_take() {
     // The case the ticket describes: the close leaves the topic flat and says so, and no round is open after it.
     let dir = closable(&[(OWN_EARLIER_TOPIC, "own\n")]);
     let dr = dir.path().join("design_rounds");
-    assert_eq!(cmd_close(&Config::from_dir(dir.path()), &OPTS), ExitCode::SUCCESS);
-    assert_eq!(names_in(&dr), sorted(&[OWN_EARLIER_TOPIC]), "the close left it flat");
+    assert_eq!(
+        cmd_close(&Config::from_dir(dir.path()), &OPTS),
+        ExitCode::SUCCESS
+    );
+    assert_eq!(
+        names_in(&dr),
+        sorted(&[OWN_EARLIER_TOPIC]),
+        "the close left it flat"
+    );
     assert_eq!(adopt(&dir, &[OWN_EARLIER_TOPIC]), ExitCode::SUCCESS);
     assert!(names_in(&dr).is_empty());
 }
@@ -614,9 +624,16 @@ fn the_newest_closed_round_is_the_one_filed_under_and_an_abandoned_one_is_never_
     closed_round(&dr, "202610230520", false, "2026-10-23");
     closed_round(&dr, "202610240000-abandoned", true, "2026-10-24");
     assert_eq!(adopt(&dir, &[OWN_EARLIER_TOPIC]), ExitCode::SUCCESS);
-    assert!(dr.join("202610230520").join(OWN_EARLIER_TOPIC).is_file(), "the newest closed round took it");
+    assert!(
+        dr.join("202610230520").join(OWN_EARLIER_TOPIC).is_file(),
+        "the newest closed round took it"
+    );
     assert!(!dr.join("202610210000").join(OWN_EARLIER_TOPIC).exists());
-    assert!(!dr.join("202610240000-abandoned").join(OWN_EARLIER_TOPIC).exists());
+    assert!(
+        !dr.join("202610240000-abandoned")
+            .join(OWN_EARLIER_TOPIC)
+            .exists()
+    );
 }
 
 #[test]
@@ -624,13 +641,20 @@ fn a_file_the_closed_round_already_holds_is_never_overwritten() {
     let dir = mock(&[(OWN_EARLIER_TOPIC, "new text\n")]);
     let dr = dir.path().join("design_rounds");
     closed_round(&dr, "202610230520", false, "2026-10-23");
-    std::fs::write(dr.join("202610230520").join(OWN_EARLIER_TOPIC), "frozen text\n").unwrap();
+    std::fs::write(
+        dr.join("202610230520").join(OWN_EARLIER_TOPIC),
+        "frozen text\n",
+    )
+    .unwrap();
     assert_eq!(adopt(&dir, &[OWN_EARLIER_TOPIC]), ExitCode::FAILURE);
     assert_eq!(
         std::fs::read_to_string(dr.join("202610230520").join(OWN_EARLIER_TOPIC)).unwrap(),
         "frozen text\n"
     );
-    assert!(dr.join(OWN_EARLIER_TOPIC).is_file(), "the flat file is where it was");
+    assert!(
+        dr.join(OWN_EARLIER_TOPIC).is_file(),
+        "the flat file is where it was"
+    );
 }
 
 #[test]
@@ -650,7 +674,10 @@ fn naming_a_file_twice_files_it_once_and_does_not_panic() {
     let dir = mock(&[(OWN_EARLIER_TOPIC, "own\n")]);
     let dr = dir.path().join("design_rounds");
     closed_round(&dr, "202610230520", false, "2026-10-23");
-    assert_eq!(adopt(&dir, &[OWN_EARLIER_TOPIC, OWN_EARLIER_TOPIC]), ExitCode::SUCCESS);
+    assert_eq!(
+        adopt(&dir, &[OWN_EARLIER_TOPIC, OWN_EARLIER_TOPIC]),
+        ExitCode::SUCCESS
+    );
     assert!(dr.join("202610230520").join(OWN_EARLIER_TOPIC).is_file());
 }
 
@@ -668,7 +695,10 @@ fn a_take_naming_no_flat_file_moves_nothing_when_no_round_is_open() {
     let dir = mock(&[(OWN_EARLIER_TOPIC, "own\n")]);
     let dr = dir.path().join("design_rounds");
     closed_round(&dr, "202610230520", false, "2026-10-23");
-    assert_eq!(adopt(&dir, &[OWN_EARLIER_TOPIC, "no-such-file.md"]), ExitCode::FAILURE);
+    assert_eq!(
+        adopt(&dir, &[OWN_EARLIER_TOPIC, "no-such-file.md"]),
+        ExitCode::FAILURE
+    );
     assert!(dr.join(OWN_EARLIER_TOPIC).is_file());
 }
 
@@ -689,7 +719,14 @@ fn commit_at_noon(dir: &Path) -> String {
             .current_dir(dir)
             .env("GIT_COMMITTER_DATE", "2026-10-23T12:00:00+0000")
             .env("GIT_AUTHOR_DATE", "2026-10-23T12:00:00+0000")
-            .args(["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"])
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.com",
+                "-c",
+                "commit.gpgsign=false",
+            ])
             .args(args)
             .output()
             .unwrap();
@@ -711,7 +748,7 @@ fn a_round_with_no_close_at_is_taken_against_the_minute_of_its_closing_commit() 
     let sha = commit_at_noon(dir.path());
     let cfg = Config::from_dir(dir.path());
     let stamp = git_commit_stamp(&cfg, &sha).expect("the commit is readable");
-    let day = &stamp[..8];
+    let day = &stamp[.. 8];
     let after = format!("{day}2359_topic.after-the-close.md");
     let before = format!("{day}0000_topic.before-the-close.md");
     std::fs::write(dr.join(&after), "next\n").unwrap();
@@ -724,7 +761,11 @@ fn a_round_with_no_close_at_is_taken_against_the_minute_of_its_closing_commit() 
         format!("round: {round}\nclosed: {sha}\nclose_date: 2026-10-23\nabandoned: false\n"),
     )
     .unwrap();
-    assert_eq!(adopt(&dir, &[after.as_str()]), ExitCode::FAILURE, "after the closing commit's minute is the next round's");
+    assert_eq!(
+        adopt(&dir, &[after.as_str()]),
+        ExitCode::FAILURE,
+        "after the closing commit's minute is the next round's"
+    );
     assert!(dr.join(&after).is_file());
     // the control: a topic stamped before the closing commit is this round's
     assert_eq!(adopt(&dir, &[before.as_str()]), ExitCode::SUCCESS);
@@ -742,7 +783,11 @@ fn a_topic_is_filed_up_to_the_minute_the_round_closed_and_stays_flat_from_the_ne
     for name in [before, at, after] {
         std::fs::write(dr.join(name), "t\n").unwrap();
     }
-    assert_eq!(adopt(&dir, &[after]), ExitCode::FAILURE, "a minute past the close is the next round's");
+    assert_eq!(
+        adopt(&dir, &[after]),
+        ExitCode::FAILURE,
+        "a minute past the close is the next round's"
+    );
     assert!(dr.join(after).is_file());
     // the controls: the minute before and the minute of the close are this round's
     assert_eq!(adopt(&dir, &[before, at]), ExitCode::SUCCESS);
@@ -763,9 +808,15 @@ fn a_flat_file_with_no_round_id_leading_its_name_is_not_taken() {
 fn close_records_the_minute_it_ran_and_a_later_take_reads_it() {
     let dir = closable(&[(OWN_TOPIC, "own\n")]);
     let dr = dir.path().join("design_rounds");
-    assert_eq!(cmd_close(&Config::from_dir(dir.path()), &OPTS), ExitCode::SUCCESS);
+    assert_eq!(
+        cmd_close(&Config::from_dir(dir.path()), &OPTS),
+        ExitCode::SUCCESS
+    );
     let meta = std::fs::read_to_string(dr.join("202610230520").join(".meta")).unwrap();
-    let at = meta.lines().find_map(|l| l.strip_prefix("close_at: ")).expect("close_at is written");
+    let at = meta
+        .lines()
+        .find_map(|l| l.strip_prefix("close_at: "))
+        .expect("close_at is written");
     assert!(valid_minute(at).is_some(), "{at}");
     // a topic stamped far past that minute is the next round's, one far before it is this round's
     let later = "209912312359_topic.far-later.md";

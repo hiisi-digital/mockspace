@@ -116,10 +116,14 @@ impl fmt::Display for BenchError {
             } => {
                 write!(f, "validation failed for variant {variant}: {reason}")
             },
-            BenchError::NoSamples { bench } => write!(
-                f,
-                "bench {bench} produced no samples: no variant loaded or ran, see the worker lines above"
-            ),
+            BenchError::NoSamples {
+                bench,
+            } => {
+                write!(
+                    f,
+                    "bench {bench} produced no samples: no variant loaded or ran, see the worker lines above"
+                )
+            },
             BenchError::WorkerFailed {
                 variant,
                 exit_code,

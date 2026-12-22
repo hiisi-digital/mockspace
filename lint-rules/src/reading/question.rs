@@ -23,7 +23,10 @@ pub(crate) enum Question {
     /// Whether a path is a file, a directory, or nothing.
     Kind(String),
     /// A read-only `git` invocation, by the directory it ran in and its arguments.
-    Git { cwd: String, args: Vec<String> },
+    Git {
+        cwd:  String,
+        args: Vec<String>,
+    },
     /// Another command, by program, arguments and directory, answered for by the files it was said
     /// to depend on and the text it was given on its input. Never run again to check a trace.
     Run {
@@ -256,14 +259,24 @@ mod tests {
         ];
         for q in all {
             let line = q.encode();
-            assert!(!line.contains('\n') && !line.contains('\t'), "one line, no tab: {line:?}");
+            assert!(
+                !line.contains('\n') && !line.contains('\t'),
+                "one line, no tab: {line:?}"
+            );
             assert_eq!(Question::decode(&line), Some(q));
         }
     }
 
     #[test]
     fn a_line_in_no_written_shape_is_refused() {
-        for bad in ["", "Z\u{1f}x", "F", "F\u{1f}a\u{1f}b", "R\u{1f}p\u{1f}c\u{1f}-\u{1f}3\u{1f}a", "F\u{1f}\\q"] {
+        for bad in [
+            "",
+            "Z\u{1f}x",
+            "F",
+            "F\u{1f}a\u{1f}b",
+            "R\u{1f}p\u{1f}c\u{1f}-\u{1f}3\u{1f}a",
+            "F\u{1f}\\q",
+        ] {
             assert_eq!(Question::decode(bad), None, "{bad:?}");
         }
     }

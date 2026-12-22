@@ -61,10 +61,16 @@ fn text_that_is_not_exactly_a_verdict_is_a_miss_never_a_partial_list() {
 
     // a truncated second line
     let cut = &good[.. good.len() - 12];
-    assert!(decode(cut).is_none(), "a truncated verdict must not yield its first finding");
+    assert!(
+        decode(cut).is_none(),
+        "a truncated verdict must not yield its first finding"
+    );
     // cut at a line boundary: every line that is left is whole, and the count says one is missing
     let first_line_end = good.match_indices('\n').nth(1).map(|(i, _)| i + 1).unwrap();
-    assert!(decode(&good[..first_line_end]).is_none(), "a verdict cut after its first finding is a miss");
+    assert!(
+        decode(&good[.. first_line_end]).is_none(),
+        "a verdict cut after its first finding is a miss"
+    );
     // a finding added by hand
     assert!(decode(&format!("{good}{}", good.lines().nth(1).unwrap())).is_none());
     // another version of the format
@@ -85,7 +91,10 @@ fn text_that_is_not_exactly_a_verdict_is_a_miss_never_a_partial_list() {
 fn a_replayed_name_is_the_same_static_string_each_time() {
     let a = decode(&encode(&[finding("x")])).unwrap();
     let b = decode(&encode(&[finding("y")])).unwrap();
-    assert!(std::ptr::eq(a[0].lint_name, b[0].lint_name), "one leak per distinct name");
+    assert!(
+        std::ptr::eq(a[0].lint_name, b[0].lint_name),
+        "one leak per distinct name"
+    );
 }
 
 #[test]
@@ -100,8 +109,15 @@ fn what_a_lint_is_configured_with_is_in_its_material_and_its_severity_is_not() {
     let with_param = behaviour_material("file-size", Origin::BuiltIn, Some(&cfg));
     assert_ne!(plain, with_param, "a parameter changes what a lint finds");
 
-    cfg.params.get_mut("file-size").unwrap().insert("limit".to_string(), "400".to_string());
-    assert_ne!(with_param, behaviour_material("file-size", Origin::BuiltIn, Some(&cfg)), "and so does its value");
+    cfg.params
+        .get_mut("file-size")
+        .unwrap()
+        .insert("limit".to_string(), "400".to_string());
+    assert_ne!(
+        with_param,
+        behaviour_material("file-size", Origin::BuiltIn, Some(&cfg)),
+        "and so does its value"
+    );
 
     let before = behaviour_material("file-size", Origin::BuiltIn, Some(&cfg));
     cfg.base.insert("file-size".to_string(), Severity::OFF);
@@ -121,12 +137,13 @@ fn what_a_lint_is_configured_with_is_in_its_material_and_its_severity_is_not() {
 fn a_path_filter_is_part_of_what_a_lint_is_shown() {
     let mut cfg = LintConfig::empty();
     let before = behaviour_material("no-todo", Origin::BuiltIn, Some(&cfg));
-    cfg.paths.insert(
-        "no-todo".to_string(),
-        crate::path_filter::PathFilter {
+    cfg.paths
+        .insert("no-todo".to_string(), crate::path_filter::PathFilter {
             include: vec!["src/**".to_string()],
             exclude: vec!["src/gen/**".to_string()],
-        },
+        });
+    assert_ne!(
+        before,
+        behaviour_material("no-todo", Origin::BuiltIn, Some(&cfg))
     );
-    assert_ne!(before, behaviour_material("no-todo", Origin::BuiltIn, Some(&cfg)));
 }

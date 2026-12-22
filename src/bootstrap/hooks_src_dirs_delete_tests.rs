@@ -33,7 +33,9 @@ fn a_push_that_only_deletes_refs_runs_no_lint() {
         for (what, lines) in [
             ("one deleted ref", vec![one.as_str()]),
             ("two deleted refs", vec![one.as_str(), two.as_str()]),
-            ("one deleted ref at a tip never fetched", vec![unfetched.as_str()]),
+            ("one deleted ref at a tip never fetched", vec![
+                unfetched.as_str(),
+            ]),
             (
                 "a deleted ref at a tip never fetched beside one that was",
                 vec![unfetched.as_str(), one.as_str()],
@@ -118,10 +120,12 @@ fn git_feeds_the_pre_push_hook_no_line_for_a_push_that_is_already_up_to_date() {
     git(root, &["init", "-q", "--bare", "remote.git"]);
     git(root, &["init", "-q", "work"]);
     let work = root.join("work");
-    git(
-        &work,
-        &["remote", "add", "origin", root.join("remote.git").to_str().unwrap()],
-    );
+    git(&work, &[
+        "remote",
+        "add",
+        "origin",
+        root.join("remote.git").to_str().unwrap(),
+    ]);
     stage(&work, &[("f", "one\n")]);
     git(&work, &["commit", "-q", "-m", "one"]);
     let log = root.join("stdin-lines");
@@ -166,7 +170,10 @@ fn a_push_that_only_deletes_refs_still_runs_the_repositorys_own_hook() {
         root,
         &format!("{line}\n"),
     );
-    assert!(calls.is_empty(), "the launcher was called: {calls:?}\n{out}");
+    assert!(
+        calls.is_empty(),
+        "the launcher was called: {calls:?}\n{out}"
+    );
     let passed = out
         .find("pre-push: validation passed.")
         .unwrap_or_else(|| panic!("the gate did not pass:\n{out}"));
@@ -175,7 +182,7 @@ fn a_push_that_only_deletes_refs_still_runs_the_repositorys_own_hook() {
         .unwrap_or_else(|| panic!("the own hook did not run:\n{out}"));
     assert!(passed < ran, "the gate runs before the own hook:\n{out}");
     assert!(
-        out[ran..].contains("refs/heads/gone"),
+        out[ran ..].contains("refs/heads/gone"),
         "the delete line was replayed to the own hook:\n{out}"
     );
 }

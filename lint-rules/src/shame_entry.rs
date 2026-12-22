@@ -82,7 +82,8 @@ mod tests {
 
     #[test]
     fn an_entry_ends_at_the_next_heading_of_its_level_or_above_and_keeps_a_deeper_one() {
-        let shame = format!("# shame\n\n## Old\n\nfirst\n\n### Why\n\n{LONG}\n\n## Next\n\nother\n");
+        let shame =
+            format!("# shame\n\n## Old\n\nfirst\n\n### Why\n\n{LONG}\n\n## Next\n\nother\n");
         let entry = find_shame_entry(&shame, "Old").unwrap();
         assert!(entry.contains("first") && entry.contains(LONG), "{entry}");
         assert!(!entry.contains("other"), "{entry}");

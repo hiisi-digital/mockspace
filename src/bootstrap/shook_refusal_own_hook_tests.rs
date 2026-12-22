@@ -25,7 +25,9 @@ use super::*;
 #[derive(Clone, Copy)]
 enum Held {
     ByTheGate,
-    ByShook { own_before_adoption: bool },
+    ByShook {
+        own_before_adoption: bool,
+    },
 }
 
 struct Gated {
@@ -39,10 +41,19 @@ impl Gated {
         let guard = repo("refusal-own");
         let dir = guard.path().to_path_buf();
         fs::write(dir.join("mockspace.toml"), "").unwrap();
-        fs::write(dir.join("shook.toml"), "[hooks.pre-commit]\nrun = [\"true\"]\n").unwrap();
+        fs::write(
+            dir.join("shook.toml"),
+            "[hooks.pre-commit]\nrun = [\"true\"]\n",
+        )
+        .unwrap();
         fs::create_dir_all(dir.join("mock")).unwrap();
         fs::write(dir.join("mock/design.md"), "one\n").unwrap();
-        git(&dir, &["add", "mockspace.toml", "shook.toml", "mock/design.md"]);
+        git(&dir, &[
+            "add",
+            "mockspace.toml",
+            "shook.toml",
+            "mock/design.md",
+        ]);
         git(&dir, &["commit", "-q", "-m", "one"]);
 
         let log = dir.join("own.log");
@@ -57,9 +68,16 @@ impl Gated {
         match held {
             Held::ByTheGate => {
                 own();
-                git(&dir, &["config", "--local", "core.hooksPath", hooks.to_str().unwrap()]);
+                git(&dir, &[
+                    "config",
+                    "--local",
+                    "core.hooksPath",
+                    hooks.to_str().unwrap(),
+                ]);
             },
-            Held::ByShook { own_before_adoption } => {
+            Held::ByShook {
+                own_before_adoption,
+            } => {
                 if own_before_adoption {
                     own();
                 }
@@ -70,11 +88,19 @@ impl Gated {
                 }
             },
         }
-        Gated { _guard: guard, dir, log }
+        Gated {
+            _guard: guard,
+            dir,
+            log,
+        }
     }
 
     fn commit(&self) -> Output {
-        git_command().args(["commit", "-q", "-m", "two"]).current_dir(&self.dir).output().expect("git")
+        git_command()
+            .args(["commit", "-q", "-m", "two"])
+            .current_dir(&self.dir)
+            .output()
+            .expect("git")
     }
 
     fn stage(&self, rel: &str) {
@@ -111,14 +137,34 @@ fn both_refusals_stop_short_of_the_own_hook(c: &Gated) {
     c.stage("mock/design.md");
 
     let out = c.commit();
-    assert!(!out.status.success(), "mockspace is not initialised and the commit changes the design: {}", said(&out));
-    assert!(said(&out).contains("BLOCKED: mockspace is not initialised"), "{}", said(&out));
-    assert_eq!(c.own_ran(), "", "the repository's own hook ran before the gate refused");
+    assert!(
+        !out.status.success(),
+        "mockspace is not initialised and the commit changes the design: {}",
+        said(&out)
+    );
+    assert!(
+        said(&out).contains("BLOCKED: mockspace is not initialised"),
+        "{}",
+        said(&out)
+    );
+    assert_eq!(
+        c.own_ran(),
+        "",
+        "the repository's own hook ran before the gate refused"
+    );
 
     c.refusing_generated_hook();
     let out = c.commit();
-    assert!(!out.status.success(), "the generated hook refuses: {}", said(&out));
-    assert_eq!(c.own_ran(), "", "the repository's own hook ran before the generated hook refused");
+    assert!(
+        !out.status.success(),
+        "the generated hook refuses: {}",
+        said(&out)
+    );
+    assert_eq!(
+        c.own_ran(),
+        "",
+        "the repository's own hook ran before the generated hook refused"
+    );
     assert_eq!(c.commits(), "1", "and nothing was committed");
 }
 
@@ -138,7 +184,12 @@ fn a_commit_the_gate_lets_through_ends_in_the_repositorys_own_hook_where_the_gat
     let out = c.commit();
 
     assert!(out.status.success(), "{}", said(&out));
-    assert_eq!(c.own_ran().lines().filter(|l| *l == "OWN").count(), 1, "the own hook ran once: {}", c.own_ran());
+    assert_eq!(
+        c.own_ran().lines().filter(|l| *l == "OWN").count(),
+        1,
+        "the own hook ran once: {}",
+        c.own_ran()
+    );
 }
 
 #[test]
@@ -151,7 +202,9 @@ fn a_refused_commit_never_reaches_an_own_hook_that_arrived_after_git_shook_adopt
     );
     // git-shook kept no copy of it, so the gate's chain is the only way to it, and a refusal ends
     // short of the chain
-    let c = Gated::new(Held::ByShook { own_before_adoption: false });
+    let c = Gated::new(Held::ByShook {
+        own_before_adoption: false,
+    });
 
     both_refusals_stop_short_of_the_own_hook(&c);
 }
@@ -167,10 +220,17 @@ fn a_refused_commit_never_reaches_an_own_hook_that_arrived_after_git_shook_adopt
             runs on a commit the gate then refuses. The gate chose its entry's name, and renaming \
             it is left to a further round."]
 fn a_refused_commit_never_reaches_the_repositorys_own_hook_where_git_shook_holds_the_key() {
-    assert!(have_shook(), "this arm needs the real git shook, on the path or in GIT_SHOOK_DIR");
-    let c = Gated::new(Held::ByShook { own_before_adoption: true });
     assert!(
-        shook_dir(&c.dir).join("entries/pre-commit/00-existing").is_file(),
+        have_shook(),
+        "this arm needs the real git shook, on the path or in GIT_SHOOK_DIR"
+    );
+    let c = Gated::new(Held::ByShook {
+        own_before_adoption: true,
+    });
+    assert!(
+        shook_dir(&c.dir)
+            .join("entries/pre-commit/00-existing")
+            .is_file(),
         "control: git-shook kept the own hook as its first entry"
     );
 

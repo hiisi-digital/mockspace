@@ -50,7 +50,10 @@ fn a_directory_with_a_parent_segment_is_refused() {
             .unwrap_or_else(|| panic!("{entry} loaded, and the hooks cannot address it"));
         assert!(msg.contains("src_dirs"), "{entry}: names the key: {msg}");
         assert!(msg.contains(".."), "{entry}: names the offence: {msg}");
-        assert!(msg.contains("relative to the mock dir"), "{entry}: says the fix: {msg}");
+        assert!(
+            msg.contains("relative to the mock dir"),
+            "{entry}: says the fix: {msg}"
+        );
         assert!(msg.contains("matches none"), "{entry}: says why: {msg}");
         // `a/../crates` stays inside the mock dir, so the message cannot say the
         // entry leaves it.

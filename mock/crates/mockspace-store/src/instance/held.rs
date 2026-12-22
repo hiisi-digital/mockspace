@@ -33,7 +33,10 @@ impl Held {
             if p.is_empty() {
                 return Err(refused(p, "it is empty"));
             }
-            if let Some(c) = p.chars().find(|c| c.is_control() || "\\?[]!# ".contains(*c)) {
+            if let Some(c) = p
+                .chars()
+                .find(|c| c.is_control() || "\\?[]!# ".contains(*c))
+            {
                 return Err(refused(p, match c {
                     ' ' => "it holds a space",
                     '?' | '[' | ']' => "only `*` and `**` are read as wildcards",
@@ -43,7 +46,12 @@ impl Held {
             let mut segments = Vec::new();
             for seg in p.split('/') {
                 match seg {
-                    "" => return Err(refused(p, "it has an empty segment, or starts or ends with `/`")),
+                    "" => {
+                        return Err(refused(
+                            p,
+                            "it has an empty segment, or starts or ends with `/`",
+                        ));
+                    },
                     "." | ".." => return Err(refused(p, "it holds `.` or `..`")),
                     s if s.contains("**") && s != "**" => {
                         return Err(refused(p, "`**` stands alone as a segment"));
@@ -97,11 +105,17 @@ fn refused(pattern: &str, why: &'static str) -> StoreError {
 fn matches(pattern: &[String], path: &[&str]) -> bool {
     match pattern.split_first() {
         None => path.is_empty(),
-        Some((seg, rest)) if seg == "**" => (0 ..= path.len()).any(|skip| {
-            // `**` last stands for at least one segment: a pattern names files, and the
-            // directory a file is in is not one
-            if rest.is_empty() { skip == path.len() && !path.is_empty() } else { matches(rest, &path[skip ..]) }
-        }),
+        Some((seg, rest)) if seg == "**" => {
+            (0 ..= path.len()).any(|skip| {
+                // `**` last stands for at least one segment: a pattern names files, and the
+                // directory a file is in is not one
+                if rest.is_empty() {
+                    skip == path.len() && !path.is_empty()
+                } else {
+                    matches(rest, &path[skip ..])
+                }
+            })
+        },
         Some((seg, rest)) => {
             match path.split_first() {
                 Some((part, more)) => segment(seg, part) && matches(rest, more),
