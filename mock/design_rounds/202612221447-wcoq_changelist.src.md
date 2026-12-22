@@ -16,11 +16,19 @@ The tests come first and are seen failing on the close as it stands; then the cl
 
 ## CHANGE: `src/design_round/archive.rs`
 
-What `--take` will do with a file is one function, `carried_by`, asked by the notice for each file left and by the take itself for each file named, so the two cannot disagree. `left_notice` prints its answer beside each file.
+Why a `--take` refuses a file is one function, `take_refusal`, with the round it files under, `round_taking`, and the time that round closed, `ClosedAt`, beside it. `leaving` asks them for each file the archive left and prints the command or the reason under its name, after everything else the archive prints. It takes the place of `left_notice`. `cargo mock archive` is offered only where a file left carries a round id, since it refuses without one.
 
 ## CHANGE: `src/design_round/mod.rs`
 
-The take with no round open reads its round and its verdicts through the same functions.
+The take with no round open asks the same three, so the notice and the take cannot disagree.
+
+## CHANGE: `src/shell_word.rs`, new
+
+The quoting of a word of shell, which three places held a copy of: `src/bootstrap/hooks/layout.rs`, `src/data_refs/hook.rs` and `src/render_agent/message_guard.rs` take it from here, and the notice prints a file name through it so that the command runs as printed.
+
+## CHANGE: `tests/a_close_prints_what_carries_a_left_file.rs`, new
+
+The real binary closes a round, and each command it prints is run by a shell as it stands. An archive beside another closed round prints no command, and `archive` is not offered for a file it refuses.
 
 ## CHANGE: `src/design_round/tests/close_scope.rs`
 

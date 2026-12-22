@@ -25,7 +25,7 @@ pub(crate) fn message_guard_chain(guard: Option<&str>) -> String {
     let Some(guard) = guard.map(str::trim).filter(|g| !g.is_empty()) else {
         return String::new();
     };
-    let quoted = format!("'{}'", guard.replace('\'', r"'\''"));
+    let quoted = crate::shell_word::sh_quote(guard);
     format!(
         r##"# The project's own message guard, chained in front of the gate.
 _GUARD={quoted}
@@ -60,7 +60,6 @@ if printf '%s' "$_GOUT" | grep -qE '"permissionDecision"[[:space:]]*:[[:space:]]
     deny "$(printf '%s' "$_GOUT" | jq -r '.hookSpecificOutput.permissionDecisionReason // .permissionDecisionReason // "the message guard refused this call"' 2>/dev/null)"
 fi
 "##
-
     )
 }
 
@@ -227,12 +226,17 @@ exit 0"#;
         );
         let args = serde_json::json!({ "command": "gh pr create --title t --body x" });
         for tool_args in [args.clone(), serde_json::Value::String(args.to_string())] {
-            let payload = serde_json::json!({ "toolName": "Bash", "toolArgs": tool_args }).to_string();
+            let payload =
+                serde_json::json!({ "toolName": "Bash", "toolArgs": tool_args }).to_string();
             let out = run_payload(d.path(), &g, &payload);
-            assert!(out.contains("deny") && out.contains("no pull request body"), "{out}");
+            assert!(
+                out.contains("deny") && out.contains("no pull request body"),
+                "{out}"
+            );
         }
         // control: a Copilot call the guard has no quarrel with passes
-        let payload = serde_json::json!({ "toolName": "Bash", "toolArgs": { "command": "ls" } }).to_string();
+        let payload =
+            serde_json::json!({ "toolName": "Bash", "toolArgs": { "command": "ls" } }).to_string();
         assert!(!run_payload(d.path(), &g, &payload).contains("deny"));
     }
 
@@ -243,8 +247,16 @@ exit 0"#;
         let d = root();
         guard(d.path(), "exit 0");
         let big = "x".repeat(256 * 1024);
-        let out = run(d.path(), &gate(d.path(), Some("guard.sh")), &format!("echo {big}"));
-        assert!(!out.contains("could not decide"), "{}", &out[.. out.len().min(300)]);
+        let out = run(
+            d.path(),
+            &gate(d.path(), Some("guard.sh")),
+            &format!("echo {big}"),
+        );
+        assert!(
+            !out.contains("could not decide"),
+            "{}",
+            &out[.. out.len().min(300)]
+        );
     }
 
     #[test]
@@ -255,7 +267,10 @@ exit 0"#;
             r#"cat >/dev/null; printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"is this body yours"}}'"#,
         );
         let out = run(d.path(), &gate(d.path(), Some("guard.sh")), "ls");
-        assert!(out.contains("deny") && out.contains("is this body yours"), "{out}");
+        assert!(
+            out.contains("deny") && out.contains("is this body yours"),
+            "{out}"
+        );
     }
 
     #[test]

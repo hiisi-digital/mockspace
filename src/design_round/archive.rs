@@ -167,7 +167,11 @@ pub(crate) struct ClosedAt {
 impl ClosedAt {
     pub(crate) fn read(cfg: &Config, dr: &Path, round: &str) -> Self {
         let meta = fs::read_to_string(dr.join(round).join(".meta")).unwrap_or_default();
-        let field = |key: &str| meta.lines().find_map(|l| l.strip_prefix(key)).map(str::trim);
+        let field = |key: &str| {
+            meta.lines()
+                .find_map(|l| l.strip_prefix(key))
+                .map(str::trim)
+        };
         let minute = field("close_at:")
             .and_then(valid_minute)
             .map(str::to_string)
@@ -220,21 +224,37 @@ pub(crate) fn leaving(cfg: &Config, dr: &Path, round: &str, left: &[String]) -> 
         let carried = match &taking {
             Some(r) if r == round => {
                 match take_refusal(name, round, &closed) {
-                    None => format!("if it is this round's: cargo mock close --take {name}"),
+                    None => {
+                        format!(
+                            "if it is this round's: cargo mock close --take {}",
+                            crate::shell_word::sh_word(name)
+                        )
+                    },
                     Some(why) => why,
                 }
             },
             Some(other) => {
-                format!("`--take` files under {other}, the closed round with the greatest id, and not under this one")
+                format!(
+                    "`--take` files under {other}, the closed round with the greatest id, and not under this one"
+                )
             },
             None => "no round is closed for `--take` to file it under".to_string(),
         };
         out.push_str(&format!("\n  {name}\n    {carried}"));
     }
     out.push_str(
-        "\n  a topic of this round is filed before the branch lands, and one of a later round stays flat for \
-         its changelist to name; `cargo mock archive` takes every flat file, for topics nothing will answer",
+        "\n  a topic of this round is filed before the branch lands; one of a later round, or with no command \
+         beside it, stays flat for the next round's changelist to name",
     );
+    // Where no file carries a round id, `archive` has nothing to name its round by and refuses.
+    if left
+        .iter()
+        .any(|name| lint_rules::round_id::split_prefix(name).is_some())
+    {
+        out.push_str(
+            "; `cargo mock archive` takes every flat file, for topics nothing will answer",
+        );
+    }
     Some(out)
 }
 
@@ -414,11 +434,8 @@ pub(crate) fn determine_round_name(cls: &[ParsedChangelist]) -> String {
         .iter()
         .filter(|cl| !cl.name().status().is_deprecated())
         .collect();
-    let candidates: Vec<&ParsedChangelist> = if relevant.is_empty() {
-        cls.iter().collect()
-    } else {
-        relevant
-    };
+    let candidates: Vec<&ParsedChangelist> =
+        if relevant.is_empty() { cls.iter().collect() } else { relevant };
 
     // The earliest file name has the earliest id; its name holds the id the round is called by.
     candidates

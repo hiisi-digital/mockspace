@@ -17,6 +17,7 @@
 //! - The repo-side gate: durable hooks, the generated validator, `core.hooksPath`
 
 pub mod agent_mode;
+mod append_merge;
 pub mod autofix;
 pub mod bench;
 mod bench_arms;
@@ -24,42 +25,42 @@ mod bench_builds;
 mod bench_commit;
 mod bench_disasm;
 pub mod bench_docs;
-mod bench_migrate;
-mod bench_stream;
 pub mod bench_gen;
+mod bench_migrate;
 mod bench_rev;
+mod bench_stream;
 mod bench_variants;
 pub mod bootstrap;
 pub mod build_dir;
 pub mod config;
 pub mod custom_lints;
 pub mod data_refs;
-pub mod migrate;
-mod migrate_refs;
 pub mod deny;
-pub mod gate_report;
 pub mod design_round;
 pub mod document;
 pub mod dylib_check;
 mod entry;
+pub mod gate_report;
 pub mod graph;
 pub mod lint;
 pub mod lint_catalogue;
+pub mod migrate;
+mod migrate_refs;
 pub mod model;
 mod pack_pin;
 pub mod pairing;
 pub mod pairing_ref;
 mod pairing_time;
 pub mod panel;
-mod plumbing;
 pub mod parse;
 pub mod pdf;
+mod plumbing;
 pub mod registry;
-mod append_merge;
 pub mod render;
 pub mod render_agent;
 pub mod render_design;
 pub mod render_md;
+mod shell_word;
 pub mod sketches;
 pub mod suite;
 pub mod tool_catalogue;
@@ -118,4 +119,3 @@ pub use mockspace_lint_rules::{
     Severity,
     WorkspaceLint,
 };
-

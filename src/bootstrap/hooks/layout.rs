@@ -7,6 +7,7 @@
 //! the shell that carries it.
 
 use super::*;
+use crate::shell_word::sh_quote;
 
 /// What the generated hooks are told about the project: where its source lives,
 /// what a nuked crate carries, and which lint packs it declares by path.
@@ -96,11 +97,6 @@ fn lint_pack_dirs(repo_root: &Path, mock_dir: &Path, config_path: &Path) -> Vec<
         }
     }
     dirs
-}
-
-/// Single-quote a word for bash.
-fn sh_quote(word: &str) -> String {
-    format!("'{}'", word.replace('\'', "'\\''"))
 }
 
 /// The shell both generated hooks share for reading the project's source layout.
