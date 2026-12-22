@@ -157,43 +157,11 @@ fn adopt_into_last_round(cfg: &Config, opts: &SubcmdOpts, dr: &Path, take: &[Str
         }
         return ExitCode::FAILURE;
     }
-    let mut closed: Vec<String> = std::fs::read_dir(dr)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.file_name().to_string_lossy().to_string())
-        .filter(|n| lint_rules::round_id::is_round_dir(n))
-        .filter(|n| dr.join(n).join(".meta").is_file())
-        .collect();
-    closed.sort();
-    let Some(round) = closed.pop() else {
+    let Some(round) = round_taking(dr) else {
         eprintln!("error: no closed round in design_rounds/ to file `--take` under");
         return ExitCode::FAILURE;
     };
-    // A topic stamped after the day the round closed is the next round's, not this one's.
-    // The minute `close` wrote into `.meta` as `close_at`; for a round closed before it wrote one, the
-    // minute of the closing commit from the sha `.meta` recorded; the day alone only where that commit
-    // cannot be read. While a new round is open in TOPIC this timestamp is the only thing keeping its
-    // topics out of the old round, and it compares the local clock that stamped them with the one
-    // `close` read, so it is a boundary on one machine and a good guess across two.
-    let meta = std::fs::read_to_string(dr.join(&round).join(".meta")).unwrap_or_default();
-    let closed_at: Option<String> = meta
-        .lines()
-        .find_map(|l| l.strip_prefix("close_at:"))
-        .and_then(|m| valid_minute(m.trim()))
-        .map(str::to_string)
-        .or_else(|| {
-            meta.lines()
-                .find_map(|l| l.strip_prefix("closed:"))
-                .and_then(|sha| git_commit_stamp(cfg, sha.trim()))
-        });
-    let closed_on: String = closed_at.clone().unwrap_or_else(|| {
-        meta.lines()
-            .find_map(|l| l.strip_prefix("close_date:"))
-            .map(|d| d.chars().filter(char::is_ascii_digit).collect())
-            .unwrap_or_default()
-    });
-    let width = closed_on.len().min(12);
+    let closed = ClosedAt::read(cfg, dr, &round);
     let mut names: Vec<&String> = Vec::new();
     for name in take {
         if !names.contains(&name) {
@@ -208,22 +176,8 @@ fn adopt_into_last_round(cfg: &Config, opts: &SubcmdOpts, dr: &Path, take: &[Str
             );
             refused = true;
         }
-        let stamped = lint_rules::round_id::split_prefix(name)
-            .map(|(id, _)| id[.. id.len().min(width)].to_string());
-        if stamped.is_none() {
-            eprintln!(
-                "error: --take {name}: no round id leads the name, so there is no telling whose it is; only a stamped flat file is taken"
-            );
-            refused = true;
-        }
-        if let Some(at) = stamped
-            && !closed_on.is_empty()
-            && at > closed_on
-        {
-            let when = if closed_at.is_some() { "the minute" } else { "the day" };
-            eprintln!(
-                "error: --take {name}: stamped after {when} {round} closed ({closed_on}), so it is the next round's and stays flat"
-            );
+        if let Some(why) = take_refusal(name, &round, &closed) {
+            eprintln!("error: --take {name}: {why}");
             refused = true;
         }
     }
