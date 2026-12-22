@@ -194,6 +194,34 @@ fn a_relative_path_after_a_move_only_the_shell_can_work_out_is_refused_with_the_
     }
 }
 
+#[test]
+fn a_path_whose_front_only_the_shell_can_work_out_is_refused_the_same_way() {
+    let (repo, _) = clone_and_tree(TOPIC, TOPIC);
+    for path in ["$TREE/mock", "\"$TREE\"/mock", "`pwd`/mock"] {
+        let out = guard_says(&repo, &format!("tee {path}/design_rounds/202609070101_topic.new.md"));
+        assert!(refused(&out) && out.contains("absolute path"), "{path}: {out}");
+    }
+    // the control: a variable below the mock directory leaves the tree known
+    let out = guard_says(&repo, "tee mock/design_rounds/202609070101_topic.$name.md");
+    assert!(!refused(&out), "{out}");
+}
+
+#[test]
+fn an_expression_beside_a_path_is_no_path_and_a_name_that_only_holds_the_mock_directorys_is_none() {
+    let (repo, tree) = clone_and_tree(TOPIC, TOPIC);
+    let t = tree.display();
+    // in TOPIC nothing under the crates may be written, so a word taken for a path there is refused
+    for command in [
+        format!("cd {t}/mock/crates/x && sed -i s/a/b/ {t}/README.md"),
+        format!("cd {t} && rm mockup/crates/x/src/lib.rs"),
+        "cd \"$ANYWHERE\" && rm mockup.txt".to_string(),
+    ] {
+        assert!(!refused(&guard_says(&repo, &command)), "{command}");
+    }
+    let named = format!("cd {t} && dd if=/dev/null of={TEMPLATE}");
+    assert!(refused(&guard_says(&repo, &named)), "the control: a path behind a keyword is one");
+}
+
 // --- the gate, the message check and the import check -------------------------------------------
 
 /// A directory of programs put in front of the path, each a shell script.
@@ -278,6 +306,20 @@ fn the_gate_reads_and_repairs_the_validator_of_the_tree_the_commit_is_made_in() 
     // two commits in one command, and the second tree is the broken one
     let both = format!("cd {} && git commit -m x && git -C {} push", tree.display(), repo.display());
     assert!(refused(&gate_says(&repo, false, &both)), "the second tree went unread");
+}
+
+#[test]
+fn a_worktree_whose_branch_has_no_mock_directory_is_not_held_for_a_validator() {
+    let (repo, tree) = clone_and_tree(DOC, DOC);
+    git(&repo, &["config", "core.hooksPath", "/nowhere/mockspace/hooks"]);
+    with_validator(&repo);
+    for command in commits_in(&tree) {
+        assert!(refused(&gate_says(&repo, false, &command)), "the control: {command}");
+    }
+    std::fs::remove_dir_all(tree.join("mock")).unwrap();
+    for command in commits_in(&tree) {
+        assert!(!refused(&gate_says(&repo, false, &command)), "{command}");
+    }
 }
 
 /// Where the launcher was run and what it was handed, for `command` sent to the message check.

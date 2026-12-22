@@ -212,8 +212,10 @@ pub(crate) fn generate_lint_derived_content(
     let ask = super::helpers::ask_check_edit(
         FORBIDDEN_IMPORTS_LINT,
         "forbidden-imports",
-        "__HOOK_REPO_ROOT",
+        "TREE",
     );
+    let command_tree = super::command_tree::COMMAND_TREE;
+    let mock_rel = repo_relative(cfg, &cfg.mock_dir);
     let hook_body = format!(
         "#!/usr/bin/env bash\n\
          # Auto-generated: the `{FORBIDDEN_IMPORTS_LINT}` lint, asked about this edit.\n\
@@ -236,6 +238,9 @@ pub(crate) fn generate_lint_derived_content(
          # or by an alias to it, lies outside the repository's prefix and is still read by the\n\
          # gate. The engine says whether the path is in a crate, and passes it when it is not.\n\
          case \"$FILE_PATH\" in *.rs) ;; *) allow ;; esac\n\
+         {command_tree}\
+         # A linked worktree has its own crates, and the engine reads them from where it is run.\n\
+         TREE=$(_own_tree \"$FILE_PATH\" \"{mock_rel}\")\n\
          {ask}\
          if [ \"$_RC\" -eq 0 ]; then allow; fi\n\
          deny \"$_OUT\"\n"

@@ -51,6 +51,7 @@ const RENAMED_BUILTIN_RULES: &[(&str, &str)] = &[
 mod helpers;
 pub(crate) use helpers::*;
 mod builtins;
+mod command_tree;
 mod guard_phase;
 mod message_guard;
 pub(crate) use message_guard::*;
