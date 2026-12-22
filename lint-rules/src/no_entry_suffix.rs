@@ -49,19 +49,17 @@ impl CrateLint for NoEntrySuffix {
                 && !entry_name.ends_with("Descriptor")
             {
                 errors.push(LintError {
-                            path: None,
-                            crate_name: ctx.crate_name.to_string(),
-                            line: line_idx + 1,
-                            lint_name: "no-entry-suffix",
-                        severity: crate::Severity::HARD_ERROR,
-                            message: format!(
-                                "registry entry type `{entry_name}` should end in `Descriptor` (e.g. `{}Descriptor`)",
-                                entry_name
-                                    .strip_suffix("Entry")
-                                    .unwrap_or(entry_name),
-                            ),
-                            finding_kind: None,
-                        });
+                    path: None,
+                    crate_name: ctx.crate_name.to_string(),
+                    line: line_idx + 1,
+                    lint_name: "no-entry-suffix",
+                    severity: crate::Severity::HARD_ERROR,
+                    message: format!(
+                        "registry entry type `{entry_name}` should end in `Descriptor` (e.g. `{}Descriptor`)",
+                        entry_name.strip_suffix("Entry").unwrap_or(entry_name),
+                    ),
+                    finding_kind: None,
+                });
             }
         }
 

@@ -86,12 +86,7 @@ pub(super) struct Dir(pub(super) PathBuf);
 
 impl Dir {
     pub(super) fn new(_name: &str) -> Self {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let _n = NEXT.fetch_add(1, Ordering::SeqCst);
-        let root = mockspace_manifest::scratch::held();
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
-        Self(root)
+        Self(mockspace_manifest::scratch::held())
     }
 
     pub(super) fn write(&self, rel: &str, text: &str) -> &Self {

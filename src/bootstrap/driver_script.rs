@@ -93,7 +93,8 @@ installed() {{
     hook=$(git rev-parse --git-path "hooks/$1") || return 1
     shook=$(git rev-parse --path-format=absolute --git-common-dir)/shook
     if [ "$hook" = "$shook/hooks/$1" ] && [ -x "$hook" ]; then
-        for entry in "$shook/entries/$1"/*; do break; done
+        # in the order the dispatcher runs them, whatever the locale here sorts by
+        entry=$(LC_ALL=C; export LC_ALL; for e in "$shook/entries/$1"/*; do printf '%s\n' "$e"; break; done)
         [ "${{entry##*/}}" = "{SHOOK_ENTRY}" ] || return 1
         hook=$(sed -n 2p "$entry" 2>/dev/null)
     fi
@@ -260,7 +261,10 @@ mod tests {
                 .env("GITHEAD_0123456789", "a")
                 .output()
                 .unwrap();
-            (out.status.success(), std::fs::read_to_string(root.join("A")).unwrap())
+            (
+                out.status.success(),
+                std::fs::read_to_string(root.join("A")).unwrap(),
+            )
         }
     }
 
@@ -275,19 +279,36 @@ mod tests {
         let ours = format!("{LOCK_BASE}\n[[package]]\nname = \"m1\"\nversion = \"0.1.0\"\n");
         let (kept, merged) = rig.run_lock(LOCK_BASE, &ours, &theirs);
         assert!(kept);
-        assert!(merged.contains("1.0.1"), "theirs' bump is in the lock: {merged}");
-        assert!(merged.contains("name = \"m1\""), "and so is our member: {merged}");
-        assert!(rig.kept().is_some_and(|r| r.lines().any(|l| l == "Cargo.lock")), "settled afterwards");
+        assert!(
+            merged.contains("1.0.1"),
+            "theirs' bump is in the lock: {merged}"
+        );
+        assert!(
+            merged.contains("name = \"m1\""),
+            "and so is our member: {merged}"
+        );
+        assert!(
+            rig.kept()
+                .is_some_and(|r| r.lines().any(|l| l == "Cargo.lock")),
+            "settled afterwards"
+        );
     }
 
     #[test]
     fn a_lock_both_sides_added_to_the_same_spot_keeps_ours_for_the_settling_to_finish() {
         let rig = Rig::new(false, 0);
-        let add = |n: &str| format!("{LOCK_BASE}\n[[package]]\nname = \"{n}\"\nversion = \"0.1.0\"\n");
+        let add =
+            |n: &str| format!("{LOCK_BASE}\n[[package]]\nname = \"{n}\"\nversion = \"0.1.0\"\n");
         let (kept, merged) = rig.run_lock(LOCK_BASE, &add("m1"), &add("m2"));
         assert!(kept);
-        assert!(merged.contains("name = \"m1\"") && !merged.contains("<<<<<<<"), "{merged}");
-        assert!(!merged.contains("name = \"m2\""), "the settling adds it from the manifests: {merged}");
+        assert!(
+            merged.contains("name = \"m1\"") && !merged.contains("<<<<<<<"),
+            "{merged}"
+        );
+        assert!(
+            !merged.contains("name = \"m2\""),
+            "the settling adds it from the manifests: {merged}"
+        );
     }
 
     #[test]
@@ -295,11 +316,15 @@ mod tests {
         // theirs bumps a dependency and adds m2 at the end; ours adds m1 at the end: the member hunk
         // conflicts, the bump does not, and ours must win only the hunk that conflicts
         let rig = Rig::new(false, 0);
-        let add = |s: &str, n: &str| format!("{s}\n[[package]]\nname = \"{n}\"\nversion = \"0.1.0\"\n");
+        let add =
+            |s: &str, n: &str| format!("{s}\n[[package]]\nname = \"{n}\"\nversion = \"0.1.0\"\n");
         let theirs = add(&LOCK_BASE.replace("1.0.0", "1.0.1"), "m2");
         let (kept, merged) = rig.run_lock(LOCK_BASE, &add(LOCK_BASE, "m1"), &theirs);
         assert!(kept);
-        assert!(merged.contains("1.0.1"), "theirs' bump is not lost to the conflict: {merged}");
+        assert!(
+            merged.contains("1.0.1"),
+            "theirs' bump is not lost to the conflict: {merged}"
+        );
         assert!(merged.contains("name = \"m1\""), "{merged}");
         assert!(!merged.contains("<<<<<<<"), "{merged}");
     }

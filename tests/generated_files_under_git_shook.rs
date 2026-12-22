@@ -98,16 +98,19 @@ fn a_document_no_registered_hook_would_regenerate_still_conflicts() {
 #[test]
 fn a_document_a_failing_entry_ahead_of_the_hook_would_leave_stale_still_conflicts() {
     // git-shook stops at the first entry that fails, and one it kept sorts before the engine's
-    let r = Repo::under_git_shook();
-    held_by_git_shook(&r);
-    r.two_sides();
-    let own = r.root.parent().unwrap().join("own-hook");
-    common::write_executable(&own, "#!/bin/sh\nexit 1\n");
-    let entries = r.root.join(".git/shook/entries/post-merge");
-    std::fs::write(entries.join("00-existing"), format!("\n{}\n", own.display())).unwrap();
-    let merged = r.git_out(&["merge", "a", "-m", "chore: merge a"]);
-    assert!(!merged.status.success(), "{}", Repo::failure(&merged));
-    assert_eq!(r.unmerged(), ["docs/ALPHA.md"]);
+    // `00-Zed` sorts before it to the dispatcher, and after it in most other orders
+    for kept in ["00-existing", "00-Zed"] {
+        let r = Repo::under_git_shook();
+        held_by_git_shook(&r);
+        r.two_sides();
+        let own = r.root.parent().unwrap().join("own-hook");
+        common::write_executable(&own, "#!/bin/sh\nexit 1\n");
+        let entries = r.root.join(".git/shook/entries/post-merge");
+        std::fs::write(entries.join(kept), format!("\n{}\n", own.display())).unwrap();
+        let merged = r.git_out(&["merge", "a", "-m", "chore: merge a"]);
+        assert!(!merged.status.success(), "{}", Repo::failure(&merged));
+        assert_eq!(r.unmerged(), ["docs/ALPHA.md"], "{kept}");
+    }
 }
 
 #[test]

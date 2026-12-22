@@ -153,11 +153,13 @@ pub fn to_csv(samples: &[Sample]) -> String {
 /// wants to reuse a previous run's data without re-invoking the
 /// orchestrator. Header row is skipped; trailing or empty lines are
 /// tolerated. Missing optional columns (`score`, `input_tag`)
-/// default to `None`.
+/// default to `None`. A line that cannot be read is an error, since what
+/// is after it would be left out of a report with nothing said.
 pub fn load_samples_csv(path: &Path) -> Result<Vec<Sample>, BenchError> {
     let file = std::fs::File::open(path).map_err(|e| BenchError::io("opening csv", e))?;
     let mut samples = Vec::new();
-    for line in std::io::BufReader::new(file).lines().map_while(Result::ok) {
+    for line in std::io::BufReader::new(file).lines() {
+        let line = line.map_err(|e| BenchError::io("reading csv", e))?;
         if line.starts_with("run,") || line.is_empty() {
             continue;
         }
@@ -193,6 +195,17 @@ pub fn load_samples_csv(path: &Path) -> Result<Vec<Sample>, BenchError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_line_that_is_no_text_is_an_error_and_not_the_end_of_the_samples() {
+        let path = mockspace_manifest::scratch::held().join("bad.csv");
+        let row = "1,1,0,warm,switch,0,120.0,100.0,20.0,64,,,1,1,1.0,1.0,1\n";
+        std::fs::write(&path, format!("{CSV_HEADER}{row}{row}")).unwrap();
+        assert_eq!(load_samples_csv(&path).unwrap().len(), 2, "the control");
+        let bad = [CSV_HEADER.as_bytes(), row.as_bytes(), b"\xff\xfe\n", row.as_bytes()].concat();
+        std::fs::write(&path, bad).unwrap();
+        assert!(load_samples_csv(&path).is_err());
+    }
 
     #[test]
     fn csv_parses_perf_columns_and_is_backward_compatible() {

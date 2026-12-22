@@ -255,14 +255,20 @@ fn crate_at(dir: &Path, name: &str, version: &str, kind: &str, deps: &str) -> Pa
 /// Build `manifest` into `target` the way the run does, and return cargo's output. The intermediates
 /// go there too, whatever build directory the machine's cargo config names.
 fn cargo_build(manifest: &Path, target: &Path) -> Vec<u8> {
-    cargo_build_apart(manifest, target, target)
+    cargo_build_apart(manifest, target, target, None)
 }
 
 /// The same with the intermediates in `build`.
-fn cargo_build_apart(manifest: &Path, target: &Path, build: &Path) -> Vec<u8> {
+fn cargo_build_apart(
+    manifest: &Path,
+    target: &Path,
+    build: &Path,
+    triple: Option<&str>,
+) -> Vec<u8> {
     let out = std::process::Command::new("cargo")
         .args(["build", "--release", "--offline", "--message-format=json-render-diagnostics"])
         .env("CARGO_BUILD_BUILD_DIR", build)
+        .envs(triple.map(|t| ("CARGO_BUILD_TARGET", t)))
         .arg("--target-dir")
         .arg(target)
         .arg("--manifest-path")
@@ -419,17 +425,34 @@ fn a_sweep_removes_a_hashed_binary_by_its_hash_and_leaves_a_dependency_of_the_sa
 /// too, and leaves the dependency of the same name there.
 #[test]
 fn a_sweep_reaches_the_intermediates_of_a_build_directory_apart() {
+    sweep_apart(None);
+}
+
+/// A build that names its target has a directory of that name over the profile, in both places.
+#[test]
+fn a_sweep_reaches_the_intermediates_apart_of_a_build_that_names_its_target() {
+    let said = std::process::Command::new("rustc")
+        .arg("-vV")
+        .output()
+        .unwrap();
+    let said = String::from_utf8(said.stdout).unwrap();
+    let host = said.lines().find_map(|l| l.strip_prefix("host: ")).unwrap();
+    sweep_apart(Some(host));
+}
+
+fn sweep_apart(triple: Option<&str>) {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     let (target, build) = (tmp.path().join("target"), tmp.path().join("build"));
     let dep = crate_at(&tmp.path().join("a-1.0.0"), "a", "1.0.0", "\"rlib\"", "");
-    cargo_build_apart(&dep, &target, &build);
+    cargo_build_apart(&dep, &target, &build, triple);
     let ours = bin_at(&tmp.path().join("ours"), "a");
     let arm = crate_at(&tmp.path().join("arm"), "b", "0.0.0", "\"cdylib\"", "");
     let mut run = builds(tmp.path(), false);
     run.intermediates = Some(build.clone());
-    run.record(&ours, &cargo_build_apart(&ours, &target, &build));
-    run.record(&arm, &cargo_build_apart(&arm, &target, &build));
-    let deps = build.join("release").join("deps");
+    run.record(&ours, &cargo_build_apart(&ours, &target, &build, triple));
+    run.record(&arm, &cargo_build_apart(&arm, &target, &build, triple));
+    let release = build.join(triple.unwrap_or("")).join("release");
+    let deps = release.join("deps");
     let of_a = |n: &str| n.starts_with("a-") || n.starts_with("liba-");
     let before = entries(&deps, &of_a);
     assert!(
@@ -445,10 +468,7 @@ fn a_sweep_reaches_the_intermediates_of_a_build_directory_apart() {
     );
     assert!(!deps.join("libb.so").exists(), "the arm's own file");
     assert_eq!(
-        entries(&build.join("release/.fingerprint"), &|n| {
-            n.starts_with("a-")
-        })
-        .len(),
+        entries(&release.join(".fingerprint"), &|n| { n.starts_with("a-") }).len(),
         1
     );
 }
