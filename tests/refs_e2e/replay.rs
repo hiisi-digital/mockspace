@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
@@ -89,35 +89,8 @@ fn remove(at: &Path) {
     }
 }
 
-/// `from` at `to`, with its mode and its time.
-fn put(from: &Path, to: &Path) {
-    let m = fs::symlink_metadata(from).unwrap();
-    if m.is_dir() {
-        fs::create_dir(to).unwrap();
-        fs::set_permissions(to, m.permissions()).unwrap();
-    } else if m.is_symlink() {
-        std::os::unix::fs::symlink(fs::read_link(from).unwrap(), to).unwrap();
-    } else {
-        // through a new file, so a hard link of the one it replaces is not written over
-        fs::copy(from, to).unwrap();
-        let f = fs::File::options().write(true).open(to);
-        let at = fs::FileTimes::new().set_modified(m.modified().unwrap());
-        match f {
-            Ok(f) => f.set_times(at).unwrap(),
-            // a read-only file, as git writes its objects
-            Err(_) => {
-                fs::set_permissions(to, fs::Permissions::from_mode(0o600)).unwrap();
-                fs::File::options()
-                    .write(true)
-                    .open(to)
-                    .unwrap()
-                    .set_times(at)
-                    .unwrap();
-                fs::set_permissions(to, m.permissions()).unwrap();
-            },
-        }
-    }
-}
+/// How many entries one call of `cp` is handed.
+const AT_ONCE: usize = 500;
 
 impl<'w> Moment<'w> {
     /// This moment of `w`.
@@ -187,26 +160,46 @@ impl<'w> Moment<'w> {
         out
     }
 
-    /// Puts the world back to this moment.
+    /// Puts the world back to this moment. The files are written by `cp` and never by this process:
+    /// some are run, and one a thread here still holds open for writing as another starts a process
+    /// cannot be.
     pub fn back(&mut self) {
         let base = self.w.base();
-        for p in self.touched() {
-            let (from, to) = (self.copy.path().join("world").join(&p), base.join(&p));
-            // under a directory put back whole already
-            if self.signs.contains_key(&p)
-                && fs::symlink_metadata(&to).is_ok_and(|m| m.is_dir())
+        let world = self.copy.path().join("world");
+        let touched = self.touched();
+        let mut lost: Vec<&PathBuf> = Vec::new();
+        for p in &touched {
+            let (from, to) = (
+                fs::symlink_metadata(world.join(p)),
+                fs::symlink_metadata(base.join(p)),
+            );
+            // a directory that is there still, or again, has what is in it put back on its own
+            if let (Ok(from), Ok(to)) = (&from, &to)
                 && from.is_dir()
-                && !from.is_symlink()
+                && to.is_dir()
             {
-                fs::set_permissions(&to, fs::symlink_metadata(&from).unwrap().permissions())
-                    .unwrap();
-            } else {
-                remove(&to);
-                if self.signs.contains_key(&p) {
-                    put(&from, &to);
-                }
+                assert_eq!(
+                    from.mode(),
+                    to.mode(),
+                    "a run changed the mode of the directory {}",
+                    p.display()
+                );
+                continue;
             }
-            if let Ok(m) = fs::symlink_metadata(&to) {
+            remove(&base.join(p));
+            // one under a directory that is gone comes back with it
+            if from.is_ok() && !lost.iter().any(|above| p.starts_with(above)) {
+                lost.push(p);
+            }
+        }
+        for some in lost.chunks(AT_ONCE) {
+            let mut cp = self.w.command("cp", &world);
+            cp.args(["-a", "--parents", "--"]).args(some).arg(&base);
+            let o = cp.output().unwrap();
+            assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        }
+        for p in touched {
+            if let Ok(m) = fs::symlink_metadata(base.join(&p)) {
                 self.signs.insert(p, sign(&m));
             }
         }
