@@ -7,7 +7,7 @@
 //!
 //! `_command_paths <mock dir>` prints the paths under the mock directory to judge in `$COMMAND`,
 //! each absolute, or `?` and the path as far as it is known. A path is printed once for each
-//! directory its step may run in.
+//! directory its step may run in, and one that is a pattern over the rounds is marked with a `!`.
 //!
 //! Every path the command is read to write is one. Beside them stands an older and wider test: where
 //! one of the words `_names_a_writer` looks for is in the text, the first path the command names is
@@ -269,7 +269,8 @@ _command_paths() {
             flush()
             if (found != "" && !placed && under_mock(found)) print_from(found, from_dir)
             if (first != "") print_from(first, first_from)
-            for (j = 1; j <= w; j++) print written[j]
+            # A pattern over the rounds is marked as written, since one only named is read.
+            for (j = 1; j <= w; j++) print (written[j] ~ ("/" mock "/design_rounds/[^/]*[*?[][^/]*$") ? "!" : "") written[j]
         }'
 }
 "##;

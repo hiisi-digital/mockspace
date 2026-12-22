@@ -98,6 +98,9 @@ fn a_command_that_only_reads_a_gated_path_passes() {
         format!("find {X} -name '*.rs' | xargs sed -n 1p"),
         format!("find {X} -name '*.rs' -exec grep foo {{}} +"),
         format!("for f in {X}/src/*.rs; do cat $f; done"),
+        // the rounds read by a pattern beside a word that writes
+        "cat mock/design_rounds/*.md | tee /tmp/x".to_string(),
+        "ls mock/design_rounds/*.md; rm /tmp/x".to_string(),
         format!("for f in {X}/a.rs {X}/b.rs; do wc -l < $f; done"),
         // an item under a path of its own is a file somewhere else
         format!("for f in {X}/src/*.rs; do grep -c A $f > /tmp/out/$f; done"),

@@ -292,6 +292,7 @@ fn a_commit_in_another_repository_is_not_this_ones_however_its_path_is_written()
 #[test]
 fn a_commit_that_may_be_made_here_is_checked_though_a_variable_may_name_another_repository() {
     let (repo, tree) = clone_and_tree(DOC, DOC);
+    let empty = mockspace_manifest::scratch::held();
     let other = repo_with_rounds("other", DOC);
     let (t, o) = (tree.display(), other.display());
     for command in [
@@ -304,7 +305,10 @@ fn a_commit_that_may_be_made_here_is_checked_though_a_variable_may_name_another_
         format!("W={o}; eval W={t}; git -C \"$W\" commit -m x"),
         format!("W={o}; printf -v W %s {t}; git -C \"$W\" commit -m x"),
         format!("W={o}; case $1 in a) echo $(date); W={t} ;; esac; git -C \"$W\" commit -m x"),
-        // a worktree the command makes is not there when it is read
+        // a worktree the command puts in place is not there when it is read, or is an empty directory
+        format!("git worktree move {t} {o}-new && git -C \"{o}-new\" commit -m x"),
+        format!("W={o}-new; ./new-tree.sh $W && git -C \"$W\" commit -m x"),
+        format!("W={}; git worktree add $W -b y && git -C \"$W\" commit -m x", empty.display()),
         format!("W={o}-new; git worktree add $W side2 && git -C $W commit -m x"),
         format!("git worktree add {o}-new side2 && git -C \"{o}-new\" commit -m x"),
     ] {
@@ -313,6 +317,9 @@ fn a_commit_that_may_be_made_here_is_checked_though_a_variable_may_name_another_
     // the control: a variable that can name the other alone
     let elsewhere = format!("W={o}; git -C \"$W\" commit -m x");
     assert!(message_seen(&repo, &elsewhere).0.is_empty());
+    // and a repository of its own the command makes
+    let made = format!("git init {o}-new && git -C \"{o}-new\" commit -m x");
+    assert!(message_seen(&repo, &made).0.is_empty());
 }
 
 #[test]

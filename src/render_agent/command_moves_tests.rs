@@ -227,3 +227,18 @@ fn a_copy_is_placed_from_every_directory_it_may_run_in() {
     let bad = wrong(&repo, all, |o| refused(o) && o.contains("Phase: TOPIC"));
     assert!(bad.is_empty(), "placed from the first alone: {bad:#?}");
 }
+
+#[test]
+fn variables_that_one_case_sets_are_read_together_however_many_ways_they_cross() {
+    // seven arms of three variables cross in 512 ways, past what is tried one by one, and the arm
+    // that writes the source file is the last
+    let (repo, _) = clone_and_tree(TOPIC, TOPIC);
+    for (n, names) in [(3, ["SRC", "DIR", "FILE"]), (3, ["s", "d", "n"]), (6, ["SRC", "DIR", "FILE"]), (6, ["a", "b", "c"])] {
+        let [s, d, f] = names;
+        let arms: String = (0 .. n).map(|i| format!("{i}) {s}=/tmp/{i}; {d}=/tmp/out{i}; {f}={i}.md;; ")).collect();
+        let command = format!(
+            "case $k in {arms}z) {s}=/tmp/c; {d}=mock/crates/x/src; {f}=lib.rs;; esac; cp \"${s}\" \"${d}/${f}\""
+        );
+        assert!(refused(&super::command_tree_tests::guard_says(&repo, &command)), "{command}");
+    }
+}

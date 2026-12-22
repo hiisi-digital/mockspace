@@ -162,7 +162,7 @@ _command_steps() {
             else if (blocks && word == "else") { branch_done(b_else[blocks]); b_else[blocks] = "" }
         }
         # A command with a variable of several values is one command for each of them.
-        function command_done(    n, j, most, name, read, was_words, was_spelt, was_count) {
+        function command_done(    n, j, most, widest, name, read, was_words, was_spelt, was_count) {
             word_done()
             if (!count) return
             most = 1; read = 0
@@ -171,7 +171,9 @@ _command_steps() {
                 if (words[j] ~ MANY) for (name in vars) if (!(name in pick) && (index(words[j], MARK name MARK) || index(words[j], SPLIT name SPLIT))) { pick[name] = gsub(OR, OR, vars[name]) + 1; most *= pick[name]; read = 1 }
             }
             was_count = count
-            for (n = 0; n < most && n <= 32; n++) {
+            # Every way to choose one value of each, up to a limit. Past it come the ways that take the same arm of each variable, as the arms of one `case` set them, and one where only the shell has them.
+            widest = 1; for (name in pick) if (pick[name] > widest) widest = pick[name]
+            for (n = 0; n < most && n <= WAYS + widest; n++) {
                 if (read) {
                     count = 0
                     for (j = 1; j <= was_count; j++) put_words(was_words[j], was_spelt[j], n)
@@ -180,11 +182,13 @@ _command_steps() {
             }
             count = 0; split("", pick)
         }
-        # The word with one value of each variable in it, by the nth of the ways to choose them; past the last way that is tried only the shell has them. One out of quotes is split as the shell splits it.
+        # The word with one value of each variable in it, by the nth of the ways to choose them. One out of quotes is split as the shell splits it.
         function put_words(word, spelling, n,    parts, name, i, value, values, splits, total) {
             splits = index(word, SPLIT); i = n
             for (name in pick) {
-                split(vars[name], values, OR); value = (n < 32) ? values[i % pick[name] + 1] : RAW; i = int(i / pick[name])
+                split(vars[name], values, OR)
+                if (n < WAYS) { value = values[i % pick[name] + 1]; i = int(i / pick[name]) }
+                else value = (n < WAYS + widest) ? values[(n - WAYS < pick[name]) ? n - WAYS + 1 : pick[name]] : RAW
                 if (value == RAW) value = "$" name
                 word = swapped(swapped(word, MARK name MARK, value), SPLIT name SPLIT, value)
             }
@@ -403,7 +407,7 @@ _command_steps() {
             command_done(); naming = 1; i += RLENGTH - 1
             return 1
         }
-        BEGIN { depth = 0; blocks = 0; OR = "\034"; RAW = "\002"; SPLIT = "\003"; MARK = "\004"; MANY = "[" SPLIT MARK "]" }
+        BEGIN { depth = 0; blocks = 0; WAYS = 256; OR = "\034"; RAW = "\002"; SPLIT = "\003"; MARK = "\004"; MANY = "[" SPLIT MARK "]" }
         { text = text $0 "\n" }
         END {
             size = length(text); dir = ENVIRON["__FROM"]; fresh_list()
