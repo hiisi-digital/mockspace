@@ -8,7 +8,7 @@ Three parts: files that merge by a driver, files that only grow, and a merge com
 
 - Generated documents: the top level of `docs/` goes to `mockspace-generated`.
   - It keeps this side's copy of a generated file (read from its header, or from the diagram beside a rendered image) and merges any other file in `docs/` as git does.
-  - Only where the regenerating hook is installed: `post-merge` for a merge, `post-rewrite` for a rebase (`git rev-parse --git-path hooks/<name>`), generated under `<mock>/target/hooks` or buildable there; a fresh worktree has none and the hook runs `cargo mock --generate-only` itself.
+  - Only where the regenerating hook is installed: `post-merge` for a merge, `post-rewrite` for a rebase (`git rev-parse --git-path hooks/<name>`, or its entry where git-shook holds the hooks), generated under `<mock>/target/hooks` or buildable there; a fresh worktree has none and the hook runs `cargo mock --generate-only` itself.
   - The regeneration is a follow-up commit (`chore: regenerate generated files after merge`, or `after rebase`) or, for a merge that stopped, part of the concluding commit. A rebase's replayed commits may carry the upstream's copy; the tip does not.
 - Cargo lockfiles: the mock directory's `Cargo.lock` and each path under `lockfiles` in `mockspace.toml` go to `mockspace-lockfile`, same condition: where a regeneration follows it text-merges, keeps ours on conflict, writes the path down, and the follow-up resolves with `cargo metadata` and commits the lock with every member. Elsewhere the lock conflicts as text.
 - Registry rows: `merge-registry`; the `reference-syntax` skill.

@@ -7,6 +7,7 @@
 
 use mockspace_manifest::gate::MANAGED_MARKER;
 
+use super::shook::NAME as SHOOK_ENTRY;
 use crate::render_design::{GENERATED_MARKER, MARKER_WITHIN_LINES};
 
 /// The driver, a shell script, because git runs it as a command and nothing
@@ -38,7 +39,9 @@ use crate::render_design::{GENERATED_MARKER, MARKER_WITHIN_LINES};
 ///   string kept per clone can name. `post-merge` follows a merge and
 ///   `post-rewrite` a rebase. `git rev-parse --git-path hooks/<name>` honours
 ///   `core.hooksPath`, so a clone whose hooks are replaced, or a client that
-///   skips them, is seen.
+///   skips them, is seen. Where git-shook holds the hooks that file is its
+///   dispatcher, which runs the entry the gate registered, so the program that
+///   entry names is the one asked.
 ///
 /// Having kept ours it writes down that it did, in `mockspace-kept-ours` under
 /// the git directory (see `mockspace_manifest::kept_ours`), because nothing else
@@ -81,9 +84,15 @@ generated() {{
 
 # the hook that regenerates is installed where git will look for it, which
 # core.hooksPath moves, and says it would hand over to a generated hook in this
-# working tree
+# working tree. Where git-shook holds the hooks, git runs its dispatcher, and the hook is
+# the program of the entry the gate registered: that file has the directory it runs in on
+# its first line and then its words, one a line
 installed() {{
     hook=$(git rev-parse --git-path "hooks/$1") || return 1
+    shook=$(git rev-parse --path-format=absolute --git-common-dir)/shook
+    if [ "$hook" = "$shook/hooks/$1" ] && [ -x "$hook" ]; then
+        hook=$(sed -n 2p "$shook/entries/$1/{SHOOK_ENTRY}" 2>/dev/null)
+    fi
     [ -x "$hook" ] && grep -qF -- '{MANAGED_MARKER}' "$hook" || return 1
     MOCKSPACE_PROBE=1 "$hook" </dev/null >/dev/null 2>&1
 }}
@@ -153,7 +162,7 @@ mod tests {
             let root = dir.path().to_path_buf();
             let bin = root.join("bin");
             std::fs::create_dir_all(&bin).unwrap();
-            for tool in ["git", "head", "grep", "env", "cat", "rm", "sh", "tail", "cp"] {
+            for tool in ["git", "head", "grep", "env", "cat", "rm", "sh", "tail", "cp", "sed"] {
                 let found = Command::new("sh")
                     .args(["-c", &format!("command -v {tool}")])
                     .output()

@@ -22,7 +22,7 @@ use super::*;
 /// at the first refusal, and the gate is meant to refuse before any other tool's
 /// entry has run: an entry named `homma` posting a status would otherwise go
 /// first. Only `00-existing`, a hook git-shook kept, sorts ahead of it.
-const NAME: &str = "00-mockspace";
+pub(crate) const NAME: &str = "00-mockspace";
 
 /// Whether a recorded `core.hooksPath` is this clone's own git-shook hooks
 /// directory, the exact `<common-git-dir>/shook/hooks` git-shook writes. A
@@ -207,9 +207,7 @@ fn register_inner(
     }
     drop_own_kept_hooks(repo_root);
     if !is_registered(repo_root, hooks_dir) {
-        return Err(format!(
-            "git shook install ran and the gate is still not registered; see `git shook doctor`"
-        ));
+        return Err("git shook install ran and the gate is still not registered; see `git shook doctor`".to_string());
     }
     Ok(())
 }
