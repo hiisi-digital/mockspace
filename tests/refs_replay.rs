@@ -6,7 +6,7 @@ mod ambient;
 mod refs_e2e;
 
 use std::fs;
-use std::os::unix::fs::{PermissionsExt, symlink};
+use std::os::unix::fs::symlink;
 use std::path::Path;
 
 use refs_e2e::replay::Moment;
@@ -50,7 +50,7 @@ fn changes() -> Vec<Change> {
             fs::write(r.join("dir/new.txt"), "new\n").unwrap()
         }),
         ("a mode changed", |r| {
-            fs::set_permissions(r.join("kept.txt"), fs::Permissions::from_mode(0o755)).unwrap()
+            mockspace_manifest::write_executable(&r.join("kept.txt"), "kept\n").unwrap()
         }),
         ("a directory gone", |r| {
             fs::remove_dir_all(r.join("dir")).unwrap()
