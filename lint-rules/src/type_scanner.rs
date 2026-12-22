@@ -83,8 +83,7 @@ fn is_rust_type_or_macro(name: &str) -> bool {
     }
 
     // Macro names end with `!`
-    if name.ends_with('!') {
-        let base = &name[.. name.len() - 1];
+    if let Some(base) = name.strip_suffix('!') {
         // Must have at least one char before the `!` and be a valid identifier
         return !base.is_empty() && base.chars().all(|c| c.is_alphanumeric() || c == '_');
     }

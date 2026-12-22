@@ -9,16 +9,16 @@ use super::*;
 pub(crate) fn collect_consumer_rule_names(agent_dir: &Path) -> std::collections::HashSet<String> {
     let mut names = std::collections::HashSet::new();
     let rules_dir = agent_dir.join("rules");
-    if rules_dir.is_dir() {
-        if let Ok(entries) = fs::read_dir(&rules_dir) {
-            for entry in entries.filter_map(|e| e.ok()) {
-                let path = entry.path();
-                if path.extension().map(|x| x == "tmpl").unwrap_or(false) {
-                    if let Some(stem) = path.file_stem() {
-                        let name = stem.to_string_lossy().trim_end_matches(".md").to_string();
-                        names.insert(name);
-                    }
-                }
+    if rules_dir.is_dir()
+        && let Ok(entries) = fs::read_dir(&rules_dir)
+    {
+        for entry in entries.filter_map(|e| e.ok()) {
+            let path = entry.path();
+            if path.extension().map(|x| x == "tmpl").unwrap_or(false)
+                && let Some(stem) = path.file_stem()
+            {
+                let name = stem.to_string_lossy().trim_end_matches(".md").to_string();
+                names.insert(name);
             }
         }
     }
@@ -29,15 +29,16 @@ pub(crate) fn collect_consumer_rule_names(agent_dir: &Path) -> std::collections:
 pub(crate) fn collect_consumer_skill_names(agent_dir: &Path) -> std::collections::HashSet<String> {
     let mut names = std::collections::HashSet::new();
     let skills_dir = agent_dir.join("skills");
-    if skills_dir.is_dir() {
-        if let Ok(entries) = fs::read_dir(&skills_dir) {
-            for entry in entries.filter_map(|e| e.ok()) {
-                let path = entry.path();
-                if path.is_dir() && path.join("SKILL.md.tmpl").is_file() {
-                    if let Some(name) = path.file_name() {
-                        names.insert(name.to_string_lossy().to_string());
-                    }
-                }
+    if skills_dir.is_dir()
+        && let Ok(entries) = fs::read_dir(&skills_dir)
+    {
+        for entry in entries.filter_map(|e| e.ok()) {
+            let path = entry.path();
+            if path.is_dir()
+                && path.join("SKILL.md.tmpl").is_file()
+                && let Some(name) = path.file_name()
+            {
+                names.insert(name.to_string_lossy().to_string());
             }
         }
     }
@@ -135,10 +136,10 @@ pub(crate) fn compute_macro_table(crates: &CrateMap, cfg: &Config) -> String {
     let mut found = std::collections::BTreeSet::new();
     for info in crates.values() {
         for item in &info.items {
-            if let Item::Macro(m) = item {
-                if m.name.starts_with("define_") {
-                    found.insert(m.name.clone());
-                }
+            if let Item::Macro(m) = item
+                && m.name.starts_with("define_")
+            {
+                found.insert(m.name.clone());
             }
         }
     }

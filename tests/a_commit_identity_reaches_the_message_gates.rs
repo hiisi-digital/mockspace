@@ -23,7 +23,7 @@
 //! `--ignored` every time `./test` does.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Output};
 
 /// The scrubs of a child's environment, shared with the lib tests by path.
@@ -369,7 +369,10 @@ fn the_push_gate_refuses_a_branch_holding_an_agent_commit_and_passes_a_person_s(
     assert!(!out.status.success(), "must be refused. {}", out.text());
     let text = out.text();
     assert!(text.contains("blocked: pre-push"), "{text}");
-    assert!(text.contains("  identity-probe: 2"), "a line per kind with its count. {text}");
+    assert!(
+        text.contains("  identity-probe: 2"),
+        "a line per kind with its count. {text}"
+    );
     assert!(
         !text.contains("the author is an agent"),
         "the per-commit lines go to the log, not the terminal. {text}"
@@ -377,8 +380,10 @@ fn the_push_gate_refuses_a_branch_holding_an_agent_commit_and_passes_a_person_s(
     let log = fs::read_to_string(fx.repo.join(".git/mockspace/pre-push-latest.log"))
         .unwrap_or_else(|e| panic!("the gate log is written: {e}. {text}"));
     assert!(
-        log.lines().any(|l| l.starts_with("error\tidentity-probe\t")
-            && l.ends_with("the author is an agent: Claude <noreply@anthropic.com>")),
+        log.lines().any(|l| {
+            l.starts_with("error\tidentity-probe\t")
+                && l.ends_with("the author is an agent: Claude <noreply@anthropic.com>")
+        }),
         "the log holds the finding on one greppable line. {log}"
     );
     let remote = Command::new("git")
@@ -413,7 +418,10 @@ fn the_push_gate_refuses_a_branch_holding_an_agent_commit_and_passes_a_person_s(
     assert!(out.text().contains("  identity-probe: 1"), "{}", out.text());
     let log = fs::read_to_string(fx.repo.join(".git/mockspace/pre-push-latest.log")).unwrap();
     assert!(log.contains("the committer is an agent"), "{log}");
-    assert!(!log.contains("the author is an agent"), "the log is this run's alone. {log}");
+    assert!(
+        !log.contains("the author is an agent"),
+        "the log is this run's alone. {log}"
+    );
 
     // the repair: the same branch, every commit made again under a person
     git(&fx, &["switch", "-q", "by-an-agent"], PERSON).assert_ok();

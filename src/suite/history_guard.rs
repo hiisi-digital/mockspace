@@ -154,10 +154,10 @@ pub fn judge(
     let mut asked: Option<Inputs> = None;
     let mut out = Vec::new();
     for n in nulled {
-        if let Some(s) = &n.merge {
-            if merged_green(&s.base, &s.ours, &s.theirs).0.is_none() {
-                continue;
-            }
+        if let Some(s) = &n.merge
+            && merged_green(&s.base, &s.ours, &s.theirs).0.is_none()
+        {
+            continue;
         }
         if asked.is_none() {
             asked = Some(inputs()?);

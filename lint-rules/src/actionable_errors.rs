@@ -75,13 +75,10 @@ impl CrateLint for ActionableErrors {
                 // Check for hint field presence
                 if trimmed.starts_with("hint:") || trimmed.starts_with("hint :") {
                     // Check for empty hint: `hint: ""` or `hint: ""`
-                    let after_colon = if let Some(rest) = trimmed.strip_prefix("hint:") {
-                        rest
-                    } else if let Some(rest) = trimmed.strip_prefix("hint :") {
-                        rest
-                    } else {
-                        ""
-                    };
+                    let after_colon = trimmed
+                        .strip_prefix("hint:")
+                        .or_else(|| trimmed.strip_prefix("hint :"))
+                        .unwrap_or_default();
                     let after_colon = after_colon.trim();
 
                     // Empty if the value is `""` or `''`

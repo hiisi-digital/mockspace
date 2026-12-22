@@ -311,7 +311,7 @@ mod tests {
 
     /// A mock dir whose round holds the changelists `names`, and one source
     /// directory, `crates`.
-    fn round_at(tag: &str, names: &[&str]) -> (std::path::PathBuf, Vec<PathBuf>) {
+    fn round_at(_tag: &str, names: &[&str]) -> (std::path::PathBuf, Vec<PathBuf>) {
         let root = mockspace_manifest::scratch::held();
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("design_rounds")).unwrap();

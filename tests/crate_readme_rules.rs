@@ -53,7 +53,7 @@ fn fixture(root: &Path) -> Config {
 }
 
 fn render(cfg: &Config) {
-    let crates = mockspace::parse::discover_crates(&cfg.crates_dir, &cfg.crate_prefix);
+    let crates = mockspace::parse::discover_crates_in(&cfg.src_dirs, &cfg.crate_prefix);
     render_agent::generate_agent_rules(&crates, cfg, &Default::default(), &Default::default());
 }
 
@@ -120,7 +120,7 @@ fn emptying_the_crates_dir_still_sweeps() {
     let rule = root.join(".claude/rules/crate-readme-fixture-one.md");
     assert!(rule.exists(), "precondition: the rule was written");
 
-    for entry in fs::read_dir(&cfg.crates_dir).unwrap() {
+    for entry in fs::read_dir(&cfg.src_dirs[0]).unwrap() {
         fs::remove_dir_all(entry.unwrap().path()).unwrap();
     }
     render(&cfg);
@@ -144,7 +144,7 @@ fn a_removed_crate_loses_its_rule() {
 
     // Renaming or deleting a crate must not leave its rule behind, because
     // the render pipeline is otherwise purely additive.
-    fs::remove_dir_all(cfg.crates_dir.join("fixture-one")).unwrap();
+    fs::remove_dir_all(cfg.src_dirs[0].join("fixture-one")).unwrap();
     render(&cfg);
 
     assert!(!rule.exists(), "the orphaned rule must be swept");
@@ -166,7 +166,7 @@ fn a_consumer_rule_is_never_swept() {
     // in the same directory must be untouched even when it names a crate.
     let handwritten = root.join(".claude/rules/fixture-one-conventions.md");
     write(&handwritten, "hand-authored, not generated\n");
-    fs::remove_dir_all(cfg.crates_dir.join("fixture-one")).unwrap();
+    fs::remove_dir_all(cfg.src_dirs[0].join("fixture-one")).unwrap();
     render(&cfg);
 
     assert_eq!(

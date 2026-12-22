@@ -177,7 +177,7 @@ mod tests {
 
     #[test]
     fn a_rebase_regenerates_and_an_amend_does_not() {
-        let r = rig(|own| gen_post_rewrite(own), 0);
+        let r = rig(gen_post_rewrite, 0);
         let (ok, _) = r.run(&["amend"], "old new\n");
         assert!(ok);
         assert_eq!(r.read("cargo.log"), "", "an amend regenerates nothing");
@@ -191,7 +191,7 @@ mod tests {
 
     #[test]
     fn the_repositorys_own_post_rewrite_is_owed_the_arguments_and_the_stdin() {
-        let r = rig(|own| gen_post_rewrite(own), 0);
+        let r = rig(gen_post_rewrite, 0);
         for kind in ["amend", "rebase"] {
             r.run(&[kind], "aaa bbb\nccc ddd\n");
             assert_eq!(r.read("own.stdin"), "aaa bbb\nccc ddd\n", "{kind}");

@@ -157,7 +157,7 @@ pub fn to_csv(samples: &[Sample]) -> String {
 pub fn load_samples_csv(path: &Path) -> Result<Vec<Sample>, BenchError> {
     let file = std::fs::File::open(path).map_err(|e| BenchError::io("opening csv", e))?;
     let mut samples = Vec::new();
-    for line in std::io::BufReader::new(file).lines().flatten() {
+    for line in std::io::BufReader::new(file).lines().map_while(Result::ok) {
         if line.starts_with("run,") || line.is_empty() {
             continue;
         }
@@ -326,8 +326,7 @@ mod round_trip_tests {
                 cache_path:  String::new(),
                 report_path: String::new(),
             };
-            let dir =
-                mockspace_manifest::scratch::held();
+            let dir = mockspace_manifest::scratch::held();
             std::fs::create_dir_all(&dir).unwrap();
             let _ = std::fs::remove_dir_all(&dir);
             crate::harness::write_run(&result, &dir, "r").unwrap();
@@ -374,8 +373,7 @@ mod round_trip_tests {
             cache_path:  String::new(),
             report_path: String::new(),
         };
-        let dir =
-            mockspace_manifest::scratch::held();
+        let dir = mockspace_manifest::scratch::held();
         std::fs::create_dir_all(&dir).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         crate::harness::write_run(&result, &dir, "r").unwrap();

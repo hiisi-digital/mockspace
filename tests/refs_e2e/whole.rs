@@ -13,7 +13,10 @@ use super::world::{Clone, World};
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Entry {
-    File { exec: bool, bytes: Vec<u8> },
+    File {
+        exec:  bool,
+        bytes: Vec<u8>,
+    },
     Link(Vec<u8>),
 }
 
@@ -30,40 +33,60 @@ pub fn shown(p: &[u8]) -> String {
 /// Every file and link below `root`, the `.git` at the top left out.
 pub fn disk(root: &Path) -> Disk {
     let mut out = Disk::new();
-    walk(root, &mut Vec::new(), &mut out);
+    walk(root, &[], &mut out);
     out
 }
 
-fn walk(dir: &Path, rel: &mut Vec<u8>, out: &mut Disk) {
+fn walk(dir: &Path, rel: &[u8], out: &mut Disk) {
     // a directory that cannot be read is no empty directory: the check would pass over all of it
-    let entries = std::fs::read_dir(dir).unwrap_or_else(|e| panic!("reading {}: {e}", dir.display()));
+    let entries =
+        std::fs::read_dir(dir).unwrap_or_else(|e| panic!("reading {}: {e}", dir.display()));
     for e in entries {
         let e = e.unwrap_or_else(|err| panic!("reading {}: {err}", dir.display()));
         let name = e.file_name();
         if rel.is_empty() && name == ".git" {
             continue;
         }
-        let mut here = rel.clone();
+        let mut here = rel.to_vec();
         if !here.is_empty() {
             here.push(b'/');
         }
         here.extend_from_slice(name.as_bytes());
         let meta = std::fs::symlink_metadata(e.path()).unwrap();
         if meta.file_type().is_symlink() {
-            out.insert(here, Entry::Link(std::fs::read_link(e.path()).unwrap().as_os_str().as_bytes().to_vec()));
+            out.insert(
+                here,
+                Entry::Link(
+                    std::fs::read_link(e.path())
+                        .unwrap()
+                        .as_os_str()
+                        .as_bytes()
+                        .to_vec(),
+                ),
+            );
         } else if meta.is_dir() {
-            walk(&e.path(), &mut here, out);
+            walk(&e.path(), &here, out);
         } else {
             let exec = meta.permissions().mode() & 0o111 != 0;
-            out.insert(here, Entry::File { exec, bytes: std::fs::read(e.path()).unwrap() });
+            out.insert(here, Entry::File {
+                exec,
+                bytes: std::fs::read(e.path()).unwrap(),
+            });
         }
     }
 }
 
 pub fn refs(w: &World, git_dir: &Path) -> Refs {
-    let o = w.sh(git_dir, "git", &["for-each-ref", "--format=%(objectname) %(refname)"]);
+    let o = w.sh(git_dir, "git", &[
+        "for-each-ref",
+        "--format=%(objectname) %(refname)",
+    ]);
     assert!(o.ok, "{}", o.all());
-    o.stdout.lines().filter_map(|l| l.split_once(' ')).map(|(id, name)| (name.to_string(), id.to_string())).collect()
+    o.stdout
+        .lines()
+        .filter_map(|l| l.split_once(' '))
+        .map(|(id, name)| (name.to_string(), id.to_string()))
+        .collect()
 }
 
 pub struct Whole {
@@ -102,7 +125,11 @@ const SPARSE_BLOCK: (&str, &str) = ("# mockspace data refs:", "# end mockspace d
 
 fn raw(c: &Clone, args: &[&str]) -> Vec<u8> {
     let o = c.w.command("git", &c.root).args(args).output().unwrap();
-    assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
+    assert!(
+        o.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&o.stderr)
+    );
     o.stdout
 }
 
@@ -117,15 +144,23 @@ pub fn own(c: &Clone) -> Own {
         text(c, &["rev-parse", "-q", "--verify", "HEAD"]).unwrap_or_default(),
     );
     let mut index = BTreeMap::new();
-    for line in raw(c, &["ls-files", "-s", "-z"]).split(|b| *b == 0).filter(|l| !l.is_empty()) {
+    for line in raw(c, &["ls-files", "-s", "-z"])
+        .split(|b| *b == 0)
+        .filter(|l| !l.is_empty())
+    {
         // `<mode> SP <object> SP <stage> TAB <path>`
         let tab = line.iter().position(|b| *b == b'\t').unwrap();
         let meta = String::from_utf8_lossy(&line[.. tab]).into_owned();
         let mut parts = meta.split(' ').map(str::to_owned);
-        let (mode, object, stage) = (parts.next().unwrap(), parts.next().unwrap(), parts.next().unwrap());
+        let (mode, object, stage) = (
+            parts.next().unwrap(),
+            parts.next().unwrap(),
+            parts.next().unwrap(),
+        );
         index.insert((line[tab + 1 ..].to_vec(), stage), (mode, object));
     }
-    let listing = c.w.sh(&c.root, "git", &["config", "--list", "--show-scope", "-z"]);
+    let listing =
+        c.w.sh(&c.root, "git", &["config", "--list", "--show-scope", "-z"]);
     assert!(listing.ok, "{}", listing.all());
     let mut fields = listing.stdout.split('\0');
     let mut config = Vec::new();
@@ -136,16 +171,34 @@ pub fn own(c: &Clone) -> Own {
         }
     }
     config.sort();
-    let common = PathBuf::from(text(c, &["rev-parse", "--path-format=absolute", "--git-common-dir"]).unwrap());
+    let common = PathBuf::from(
+        text(c, &[
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-common-dir",
+        ])
+        .unwrap(),
+    );
     let hooks_dir = common.join("hooks");
     let hooks = if hooks_dir.exists() {
-        disk(&hooks_dir).into_iter().filter(|(p, _)| !p.ends_with(b".sample")).collect()
+        disk(&hooks_dir)
+            .into_iter()
+            .filter(|(p, _)| !p.ends_with(b".sample"))
+            .collect()
     } else {
         BTreeMap::new()
     };
     let on = text(c, &["config", "--type=bool", "core.sparseCheckout"]).as_deref() == Some("true");
     let sparse = on.then(|| {
-        let file = PathBuf::from(text(c, &["rev-parse", "--path-format=absolute", "--git-path", "info/sparse-checkout"]).unwrap());
+        let file = PathBuf::from(
+            text(c, &[
+                "rev-parse",
+                "--path-format=absolute",
+                "--git-path",
+                "info/sparse-checkout",
+            ])
+            .unwrap(),
+        );
         let mut inside = false;
         let mut lines = Vec::new();
         for l in std::fs::read_to_string(&file).unwrap_or_default().lines() {
@@ -159,11 +212,22 @@ pub fn own(c: &Clone) -> Own {
         }
         lines
     });
-    Own { head, index, config, hooks, sparse }
+    Own {
+        head,
+        index,
+        config,
+        hooks,
+        sparse,
+    }
 }
 
 pub fn capture(c: &Clone) -> Whole {
-    Whole { disk: disk(&c.root), local: refs(c.w, &c.root), remote: refs(c.w, &c.w.remote), git: own(c) }
+    Whole {
+        disk:   disk(&c.root),
+        local:  refs(c.w, &c.root),
+        remote: refs(c.w, &c.w.remote),
+        git:    own(c),
+    }
 }
 
 /// What a command may change on disk and still have lost nothing.
@@ -188,7 +252,10 @@ pub fn blob_of(w: &World, bytes: &[u8]) -> String {
         .spawn()
         .unwrap();
     child.stdin.take().unwrap().write_all(bytes).unwrap();
-    String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap().trim().to_string()
+    String::from_utf8(child.wait_with_output().unwrap().stdout)
+        .unwrap()
+        .trim()
+        .to_string()
 }
 
 /// Every object reachable from a reference of the repository at `dir`. A reflog is left out: its
@@ -196,7 +263,11 @@ pub fn blob_of(w: &World, bytes: &[u8]) -> String {
 pub fn reachable(w: &World, dir: &Path) -> BTreeSet<String> {
     let o = w.sh(dir, "git", &["rev-list", "--objects", "--all"]);
     assert!(o.ok, "{}", o.all());
-    o.stdout.lines().filter_map(|l| l.split(' ').next()).map(str::to_owned).collect()
+    o.stdout
+        .lines()
+        .filter_map(|l| l.split(' ').next())
+        .map(str::to_owned)
+        .collect()
 }
 
 /// Every path of `before` is in `after` with the same bytes, mode and link target, at its new path
@@ -205,14 +276,24 @@ pub fn reachable(w: &World, dir: &Path) -> BTreeSet<String> {
 /// the remote, is where it was or ahead of it. Returns every violation at once.
 pub fn kept(c: &Clone, before: &Whole, after: &Whole, allowed: &Allowed) -> Result<(), String> {
     let mut bad = Vec::new();
-    let to: BTreeMap<&[u8], &[u8]> = allowed.renamed.iter().map(|(f, t)| (f.as_slice(), t.as_slice())).collect();
+    let to: BTreeMap<&[u8], &[u8]> = allowed
+        .renamed
+        .iter()
+        .map(|(f, t)| (f.as_slice(), t.as_slice()))
+        .collect();
     let mut on_remote: Option<BTreeSet<String>> = None;
     for (path, was) in &before.disk {
         let now_at = to.get(path.as_slice()).copied().unwrap_or(path);
         match after.disk.get(now_at) {
             Some(now) if now == was => {},
-            Some(Entry::File { .. }) if allowed.rewritten.contains(path) => {
-                let Entry::File { bytes, .. } = was else {
+            Some(Entry::File {
+                ..
+            }) if allowed.rewritten.contains(path) => {
+                let Entry::File {
+                    bytes,
+                    ..
+                } = was
+                else {
                     bad.push(format!("{}: a link was rewritten", shown(path)));
                     continue;
                 };
@@ -222,39 +303,72 @@ pub fn kept(c: &Clone, before: &Whole, after: &Whole, allowed: &Allowed) -> Resu
                     all
                 });
                 if !ids.contains(&blob_of(c.w, bytes)) {
-                    bad.push(format!("{}: rewritten, and no commit here or on the remote holds what it was", shown(path)));
+                    bad.push(format!(
+                        "{}: rewritten, and no commit here or on the remote holds what it was",
+                        shown(path)
+                    ));
                 }
             },
-            Some(now) => bad.push(format!("{}: changed, {} became {}", shown(path), brief(was), brief(now))),
+            Some(now) => {
+                bad.push(format!(
+                    "{}: changed, {} became {}",
+                    shown(path),
+                    brief(was),
+                    brief(now)
+                ))
+            },
             None => bad.push(format!("{}: gone from disk", shown(path))),
         }
     }
     let renamed_to: BTreeSet<&[u8]> = to.values().copied().collect();
-    for path in after.disk.keys().filter(|p| !before.disk.contains_key(*p) && !renamed_to.contains(p.as_slice()) && !engine_output(p)) {
+    for path in after.disk.keys().filter(|p| {
+        !before.disk.contains_key(*p) && !renamed_to.contains(p.as_slice()) && !engine_output(p)
+    }) {
         bad.push(format!("{}: appeared", shown(path)));
     }
-    for (side, was, now, dir) in [("here", &before.local, &after.local, c.root.as_path()), ("remote", &before.remote, &after.remote, c.w.remote.as_path())] {
+    for (side, was, now, dir) in [
+        ("here", &before.local, &after.local, c.root.as_path()),
+        (
+            "remote",
+            &before.remote,
+            &after.remote,
+            c.w.remote.as_path(),
+        ),
+    ] {
         for (name, old) in was {
             match now.get(name) {
                 None => bad.push(format!("{side} {name}: gone, it was at {old}")),
                 Some(new) if new == old => {},
                 Some(new) => {
-                    if !c.w.sh(dir, "git", &["merge-base", "--is-ancestor", old, new]).ok {
-                        bad.push(format!("{side} {name}: moved from {old} to {new}, which does not hold it"));
+                    if !c
+                        .w
+                        .sh(dir, "git", &["merge-base", "--is-ancestor", old, new])
+                        .ok
+                    {
+                        bad.push(format!(
+                            "{side} {name}: moved from {old} to {new}, which does not hold it"
+                        ));
                     }
                 },
             }
         }
     }
-    kept_own(c, &before.git, &after.git, allowed.commits, &mut || {
-        on_remote
-            .get_or_insert_with(|| {
-                let mut all = reachable(c.w, &c.w.remote);
-                all.extend(reachable(c.w, &c.root));
-                all
-            })
-            .clone()
-    }, &mut bad);
+    kept_own(
+        c,
+        &before.git,
+        &after.git,
+        allowed.commits,
+        &mut || {
+            on_remote
+                .get_or_insert_with(|| {
+                    let mut all = reachable(c.w, &c.w.remote);
+                    all.extend(reachable(c.w, &c.root));
+                    all
+                })
+                .clone()
+        },
+        &mut bad,
+    );
     if bad.is_empty() { Ok(()) } else { Err(bad.join("\n")) }
 }
 
@@ -263,23 +377,51 @@ pub fn kept(c: &Clone, before: &Whole, after: &Whole, allowed: &Allowed) -> Resu
 /// value of the repository's own is set still, but the engine's own keys, and the person's
 /// `core.hooksPath` is set still or saved by the gate that took it; every hook of the person's own is
 /// there as it was, or chained beside the engine's as it was; and every line of a sparse checkout that was on is in it still.
-fn kept_own(c: &Clone, was: &Own, now: &Own, commits: bool, reachable: &mut dyn FnMut() -> BTreeSet<String>, bad: &mut Vec<String>) {
+fn kept_own(
+    c: &Clone,
+    was: &Own,
+    now: &Own,
+    commits: bool,
+    reachable: &mut dyn FnMut() -> BTreeSet<String>,
+    bad: &mut Vec<String>,
+) {
     if was.head.0 != now.head.0 {
         bad.push(format!("HEAD: named {}, now {}", was.head.0, now.head.0));
     } else if was.head.1 != now.head.1 && !commits {
-        bad.push(format!("HEAD: moved from {} to {} under a command that commits nothing", was.head.1, now.head.1));
+        bad.push(format!(
+            "HEAD: moved from {} to {} under a command that commits nothing",
+            was.head.1, now.head.1
+        ));
     } else if was.head.1 != now.head.1
-        && !(was.head.1.is_empty() || c.w.sh(&c.root, "git", &["merge-base", "--is-ancestor", &was.head.1, &now.head.1]).ok)
+        && !(was.head.1.is_empty()
+            || c.w
+                .sh(&c.root, "git", &[
+                    "merge-base",
+                    "--is-ancestor",
+                    &was.head.1,
+                    &now.head.1,
+                ])
+                .ok)
     {
-        bad.push(format!("HEAD: moved from {} to {}, which does not hold it", was.head.1, now.head.1));
+        bad.push(format!(
+            "HEAD: moved from {} to {}, which does not hold it",
+            was.head.1, now.head.1
+        ));
     }
     let mut ids: Option<BTreeSet<String>> = None;
     for ((path, stage), (_, object)) in &was.index {
-        if now.index.get(&(path.clone(), stage.clone())).is_some_and(|(_, o)| o == object) {
+        if now
+            .index
+            .get(&(path.clone(), stage.clone()))
+            .is_some_and(|(_, o)| o == object)
+        {
             continue;
         }
         if !ids.get_or_insert_with(&mut *reachable).contains(object) {
-            bad.push(format!("index {} stage {stage}: staged {object}, now in no commit and not staged", shown(path)));
+            bad.push(format!(
+                "index {} stage {stage}: staged {object}, now in no commit and not staged",
+                shown(path)
+            ));
         }
     }
     let mut left = now.config.clone();
@@ -291,17 +433,36 @@ fn kept_own(c: &Clone, was: &Own, now: &Own, commits: bool, reachable: &mut dyn 
             None if ENGINE_KEYS.contains(&k.as_str()) => {},
             // the gate's own path, or the person's put where `deactivate` gives it back from
             None if k == "core.hookspath"
-                && now.config.iter().any(|(nk, nv)| nk == k && mockspace_manifest::gate::is_ours(nv))
-                && (mockspace_manifest::gate::is_ours(v) || now.config.iter().any(|(nk, nv)| nk == SAVED_HOOKS_PATH && nv == v)) => {},
+                && now
+                    .config
+                    .iter()
+                    .any(|(nk, nv)| nk == k && mockspace_manifest::gate::is_ours(nv))
+                && (mockspace_manifest::gate::is_ours(v)
+                    || now
+                        .config
+                        .iter()
+                        .any(|(nk, nv)| nk == SAVED_HOOKS_PATH && nv == v)) => {},
             // git-shook, installed for the clone to run a monitor of the person's own beside the
             // engine's, takes the key from the gate, which it registers as one of its entries
             None if k == "core.hookspath"
                 && mockspace_manifest::gate::is_ours(v)
-                && now.config.iter().any(|(nk, nv)| nk == k && nv.ends_with("/shook/hooks")) => {},
+                && now
+                    .config
+                    .iter()
+                    .any(|(nk, nv)| nk == k && nv.ends_with("/shook/hooks")) => {},
             // a `core.fsmonitor` of the person's own, taken over by git-shook's dispatcher or the
             // engine's monitor, with the config that held it kept in the cache first
             None if k == "core.fsmonitor" && took_over_monitor(c, v, now) => {},
-            None => bad.push(format!("config {k}: was {v:?}, now {:?}", now.config.iter().filter(|(nk, _)| nk == k).map(|(_, v)| v).collect::<Vec<_>>())),
+            None => {
+                bad.push(format!(
+                    "config {k}: was {v:?}, now {:?}",
+                    now.config
+                        .iter()
+                        .filter(|(nk, _)| nk == k)
+                        .map(|(_, v)| v)
+                        .collect::<Vec<_>>()
+                ))
+            },
         }
     }
     for (name, hook) in &was.hooks {
@@ -309,7 +470,12 @@ fn kept_own(c: &Clone, was: &Own, now: &Own, commits: bool, reachable: &mut dyn 
         // one the engine chained is kept whole beside its own, as `<event>.chained`
         let chained = now.hooks.get(&[name.as_slice(), b".chained"].concat()) == Some(hook);
         if !engine && !chained && now.hooks.get(name) != Some(hook) {
-            bad.push(format!("hook {}: {} became {}", shown(name), brief(hook), now.hooks.get(name).map_or("nothing".into(), brief)));
+            bad.push(format!(
+                "hook {}: {} became {}",
+                shown(name),
+                brief(hook),
+                now.hooks.get(name).map_or("nothing".into(), brief)
+            ));
         }
     }
     if let Some(lines) = &was.sparse {
@@ -327,14 +493,31 @@ fn kept_own(c: &Clone, was: &Own, now: &Own, commits: bool, reachable: &mut dyn 
 /// Whether `core.fsmonitor`, once `was`, now names git-shook's dispatcher or the engine's monitor,
 /// and a copy of the config that held `was` is in the cache.
 fn took_over_monitor(c: &Clone, was: &str, now: &Own) -> bool {
-    let common = PathBuf::from(text(c, &["rev-parse", "--path-format=absolute", "--git-common-dir"]).unwrap());
+    let common = PathBuf::from(
+        text(c, &[
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-common-dir",
+        ])
+        .unwrap(),
+    );
     let names = |v: &str| {
         let v = v.trim_matches('\'');
-        v == common.join("shook/hooks/fsmonitor-watchman").to_string_lossy() || v == common.join("hooks/mockspace-fsmonitor").to_string_lossy()
+        v == common
+            .join("shook/hooks/fsmonitor-watchman")
+            .to_string_lossy()
+            || v == common.join("hooks/mockspace-fsmonitor").to_string_lossy()
     };
-    let taken = now.config.iter().any(|(k, v)| k == "core.fsmonitor" && names(v));
+    let taken = now
+        .config
+        .iter()
+        .any(|(k, v)| k == "core.fsmonitor" && names(v));
     let line = format!("fsmonitor = {was}");
-    taken && c.w.kept_copies_of(&common.join("config")).iter().any(|k| std::fs::read_to_string(k).is_ok_and(|t| t.contains(&line)))
+    taken
+        && c.w
+            .kept_copies_of(&common.join("config"))
+            .iter()
+            .any(|k| std::fs::read_to_string(k).is_ok_and(|t| t.contains(&line)))
 }
 
 /// What the engine writes for itself on a run that lints: its build directories and the taplo
@@ -346,7 +529,10 @@ pub fn engine_output(p: &[u8]) -> bool {
 
 fn brief(e: &Entry) -> String {
     match e {
-        Entry::File { exec, bytes } => format!("file of {} bytes, exec {exec}", bytes.len()),
+        Entry::File {
+            exec,
+            bytes,
+        } => format!("file of {} bytes, exec {exec}", bytes.len()),
         Entry::Link(t) => format!("link to {}", shown(t)),
     }
 }
@@ -365,7 +551,11 @@ pub struct Ledger {
 impl Ledger {
     pub fn write(&mut self, c: &Clone, rel: &str, bytes: &[u8]) {
         c.write(rel, bytes);
-        self.texts.push((c.root.file_name().unwrap().to_string_lossy().into_owned(), rel.to_string(), bytes.to_vec()));
+        self.texts.push((
+            c.root.file_name().unwrap().to_string_lossy().into_owned(),
+            rel.to_string(),
+            bytes.to_vec(),
+        ));
     }
 
     /// A step of the scenario moves what is at `from` to `to`, as a migration says it does.
@@ -394,7 +584,11 @@ impl Ledger {
             ids.extend(reachable(w, &c.root));
         }
         let at_its_place = |rel: &str, b: &[u8]| {
-            self.places(rel).iter().any(|p| clones.iter().any(|c| std::fs::read(c.path(p)).is_ok_and(|on| on == b)))
+            self.places(rel).iter().any(|p| {
+                clones
+                    .iter()
+                    .any(|c| std::fs::read(c.path(p)).is_ok_and(|on| on == b))
+            })
         };
         let lost: Vec<String> = self
             .texts
@@ -402,7 +596,11 @@ impl Ledger {
             .filter(|(_, rel, b)| !at_its_place(rel, b) && !ids.contains(&blob_of(w, b)))
             .map(|(clone, rel, b)| format!("{rel} in {clone}: {:?}", String::from_utf8_lossy(b)))
             .collect();
-        if lost.is_empty() { Ok(()) } else { Err(format!("written and now nowhere:\n{}", lost.join("\n"))) }
+        if lost.is_empty() {
+            Ok(())
+        } else {
+            Err(format!("written and now nowhere:\n{}", lost.join("\n")))
+        }
     }
 }
 
@@ -412,7 +610,11 @@ pub fn held_on_the_branch(c: &Clone, range: &str, prefixes: &[&str]) -> Vec<Stri
     let commits = c.git(&["rev-list", range]);
     let mut out = BTreeSet::new();
     for commit in commits.lines() {
-        for p in c.git(&["ls-tree", "-r", "-z", "--name-only", commit]).split('\0').filter(|p| !p.is_empty()) {
+        for p in c
+            .git(&["ls-tree", "-r", "-z", "--name-only", commit])
+            .split('\0')
+            .filter(|p| !p.is_empty())
+        {
             if prefixes.iter().any(|pre| p.starts_with(pre)) {
                 out.insert(format!("{commit}: {p}"));
             }

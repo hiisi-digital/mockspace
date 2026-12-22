@@ -105,8 +105,8 @@ pub use lints_read_through_the_view::{
     bypasses_under,
 };
 mod registrable_completeness;
-mod shame_entry;
 mod repr_c_abi_safety;
+mod shame_entry;
 mod single_source;
 pub use single_source::declared::{DeclaredMember, DeclaredParts, DeclaredType, declared_types};
 pub mod src_layout;
@@ -2063,7 +2063,7 @@ mod pack_configuration_tests {
             canon_paths: &[],
             open_panels: &[],
             ref_files:   &crate::src_layout::NO_REF_FILES,
-            registry:    Box::leak(Box::new(Default::default())),
+            registry:    Box::leak(Box::default()),
         }
     }
 

@@ -61,25 +61,6 @@ pub struct Config {
     /// the repo root). Needed by callers that re-read the raw config, such as
     /// the runtime custom-lint loader reading `[lint-crates]`.
     pub config_path:            PathBuf,
-    /// The first entry of `src_dirs`.
-    ///
-    /// Never a config key: it was always `mock_dir/crates`, computed rather
-    /// than read, so no `mockspace.toml` can name it and there is no second
-    /// spelling to conflict with. What it is instead is exported Rust API, via
-    /// `pub mod config`, and that is the contract this deprecation is for.
-    ///
-    /// **On a grouped project this reports only the first group**, which looks
-    /// exactly like a smaller project. That is the silent-empty class already
-    /// recorded at `parse.rs`, and it is why the replacement is a list rather
-    /// than a second path.
-    #[deprecated(
-        since = "0.0.0",
-        note = "use `src_dirs`. This is `src_dirs[0]`, so on a grouped project it \
-                sees only the first group and reports a subset as if it were the \
-                whole. If one directory really is meant, take it as an argument \
-                rather than reading the first entry of a list."
-    )]
-    pub crates_dir:             PathBuf,
     /// Every directory holding source packages, absolute, in config order.
     ///
     /// One entry for an ordinary project. Several for a grouped one, where the
@@ -649,7 +630,7 @@ struct RawConfig {
 /// and never as "did not match any variant".
 enum LintEntry {
     Preset(String),
-    Config(LintTableConfig),
+    Config(Box<LintTableConfig>),
 }
 
 /// One `[lints.<name>]` table, read key by key by `read_lint_table`.
@@ -1005,7 +986,6 @@ impl Config {
                 mock_dir.display(),
             );
         }
-        let crates_dir = src_dirs[0].clone();
 
         // Refused like a missing `src_dirs` entry: a heavy-test threshold that
         // cannot mean anything would make every suite look broken.
@@ -1110,7 +1090,6 @@ impl Config {
         );
         Ok(Config {
             mock_dir,
-            crates_dir,
             src_dirs,
             append_only: raw.append_only.clone(),
             lockfiles: raw.lockfiles.clone(),
@@ -1421,7 +1400,7 @@ fn parse_lints_from_document(toml_content: &str, crate_prefix: &str, source: &Pa
         let entry = match value {
             toml_edit::Value::String(s) => LintEntry::Preset(s.into_value()),
             toml_edit::Value::InlineTable(ref table) => {
-                LintEntry::Config(read_lint_table(source, &lint_name, table))
+                LintEntry::Config(Box::new(read_lint_table(source, &lint_name, table)))
             },
             other => {
                 refuse_lint_entry(

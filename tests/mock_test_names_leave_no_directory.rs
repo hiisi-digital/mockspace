@@ -52,10 +52,8 @@ fn fixture(root: &Path) {
     write(&root.join("mock/crates/base/Cargo.toml"), &pkg("base"));
     write(
         &root.join("mock/crates/base/src/lib.rs"),
-        &format!(
-            "pub fn four() -> u32 {{ 4 }}\n#[test]\nfn quick_base() {{ assert_eq!(four(), 4); }}\n\
-             #[test]\nfn quick_two() {{}}\n#[test]\nfn quick_unnamed() {{}}\n"
-        ),
+        "pub fn four() -> u32 { 4 }\n#[test]\nfn quick_base() { assert_eq!(four(), 4); }\n\
+             #[test]\nfn quick_two() {}\n#[test]\nfn quick_unnamed() {}\n",
     );
     write(&root.join("mock/crates/solo/Cargo.toml"), &pkg("solo"));
     write(

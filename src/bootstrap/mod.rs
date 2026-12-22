@@ -331,6 +331,14 @@ pub(crate) fn resolve_git_dir(repo_root: &Path) -> PathBuf {
     git_path
 }
 
+fn content_fingerprint(content: &str) -> u64 {
+    let mut hash: u64 = 5381;
+    for byte in content.bytes() {
+        hash = hash.wrapping_mul(33).wrapping_add(byte as u64);
+    }
+    hash
+}
+
 #[cfg(test)]
 mod git_dir_tests {
     use super::*;
@@ -378,12 +386,4 @@ mod git_dir_tests {
             from_wt.display()
         );
     }
-}
-
-fn content_fingerprint(content: &str) -> u64 {
-    let mut hash: u64 = 5381;
-    for byte in content.bytes() {
-        hash = hash.wrapping_mul(33).wrapping_add(byte as u64);
-    }
-    hash
 }

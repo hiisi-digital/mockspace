@@ -38,7 +38,10 @@ pub(crate) fn durable_follow_up_hook(name: &str, hook_version: u32) -> String {
     // what the hook runs itself when this working tree has no generated hook yet, a fresh worktree
     // having none until a generation has run in it: the same call the generated hook makes
     let (follow_only, flag) = if reads_stdin {
-        ("[ \"${1:-}\" = rebase ] || ms_chain \"$@\"", "--commit-regenerated=rebase")
+        (
+            "[ \"${1:-}\" = rebase ] || ms_chain \"$@\"",
+            "--commit-regenerated=rebase",
+        )
     } else {
         (
             "[ \"$(git rev-list --parents -n 1 HEAD | wc -w)\" -lt 3 ] && ms_chain \"$@\"",
@@ -106,21 +109,40 @@ mod tests {
             assert!(!h.contains("blocked: "), "{name}: nothing here blocks");
             let f = crate::scratch::held().join("hook.sh");
             std::fs::write(&f, &h).unwrap();
-            let out = std::process::Command::new("bash").arg("-n").arg(&f).output().unwrap();
+            let out = std::process::Command::new("bash")
+                .arg("-n")
+                .arg(&f)
+                .output()
+                .unwrap();
             let _ = std::fs::remove_file(&f);
-            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+            assert!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
         }
     }
 
     #[test]
     fn the_rewrite_hook_hands_its_stdin_to_both_hooks_it_delegates_to() {
         let h = durable_hook("post-rewrite", 3);
-        assert!(h.contains("REWRITE_STDIN=$(cat)"), "reads the rewritten commits once");
-        assert!(h.contains("\"$REWRITE_STDIN\" | \"$generated\""), "the generated hook is owed them");
-        assert!(h.contains("\"$REWRITE_STDIN\" | \"$own\""), "and so is the repository's own");
-        assert!(!durable_hook("post-merge", 3).contains("REWRITE_STDIN"), "post-merge has none");
+        assert!(
+            h.contains("REWRITE_STDIN=$(cat)"),
+            "reads the rewritten commits once"
+        );
+        assert!(
+            h.contains("\"$REWRITE_STDIN\" | \"$generated\""),
+            "the generated hook is owed them"
+        );
+        assert!(
+            h.contains("\"$REWRITE_STDIN\" | \"$own\""),
+            "and so is the repository's own"
+        );
+        assert!(
+            !durable_hook("post-merge", 3).contains("REWRITE_STDIN"),
+            "post-merge has none"
+        );
     }
-
 
     #[test]
     fn a_probe_answers_from_the_mock_directory_this_working_tree_has_and_runs_nothing() {
@@ -128,7 +150,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("linux")).unwrap();
         let sh = |args: &[&str]| {
-            let out = std::process::Command::new("git").args(args).current_dir(&dir).output().unwrap();
+            let out = std::process::Command::new("git")
+                .args(args)
+                .current_dir(&dir)
+                .output()
+                .unwrap();
             assert!(out.status.success());
         };
         sh(&["init", "-q"]);
@@ -153,10 +179,19 @@ mod tests {
                 .code()
         };
         let probe = || probe_on(&bare);
-        assert_eq!(probe(), Some(1), "no generated hook under linux/target/hooks and no cargo to build one");
+        assert_eq!(
+            probe(),
+            Some(1),
+            "no generated hook under linux/target/hooks and no cargo to build one"
+        );
         std::fs::create_dir_all(dir.join("mock/target/hooks")).unwrap();
-        crate::exec::write_executable(&dir.join("mock/target/hooks/post-merge"), "#!/bin/sh\n").unwrap();
-        assert_eq!(probe(), Some(1), "a leftover under another directory does not count");
+        crate::exec::write_executable(&dir.join("mock/target/hooks/post-merge"), "#!/bin/sh\n")
+            .unwrap();
+        assert_eq!(
+            probe(),
+            Some(1),
+            "a leftover under another directory does not count"
+        );
         let no_mock = tool_dir(&dir.join("bin3"), Some(false));
         assert_eq!(
             probe_on(&no_mock),
@@ -170,7 +205,8 @@ mod tests {
             "a fresh worktree with cargo would build the generated hook"
         );
         std::fs::create_dir_all(dir.join("linux/target/hooks")).unwrap();
-        crate::exec::write_executable(&dir.join("linux/target/hooks/post-merge"), "#!/bin/sh\n").unwrap();
+        crate::exec::write_executable(&dir.join("linux/target/hooks/post-merge"), "#!/bin/sh\n")
+            .unwrap();
         assert_eq!(probe(), Some(0), "this working tree would hand over");
         assert!(!dir.join("ran-own").exists(), "a probe runs no hook");
         let _ = std::fs::remove_dir_all(&dir);
@@ -182,8 +218,8 @@ mod tests {
     fn tool_dir(bin: &std::path::Path, cargo: Option<bool>) -> std::ffi::OsString {
         std::fs::create_dir_all(bin).unwrap();
         for tool in [
-            "git", "bash", "sh", "awk", "basename", "dirname", "head", "tail", "tr", "wc", "cat", "sed", "grep",
-            "env", "rm", "mkdir", "ls", "sort", "cut", "cp", "touch",
+            "git", "bash", "sh", "awk", "basename", "dirname", "head", "tail", "tr", "wc", "cat",
+            "sed", "grep", "env", "rm", "mkdir", "ls", "sort", "cut", "cp", "touch",
         ] {
             let found = std::process::Command::new("sh")
                 .args(["-c", &format!("command -v {tool}")])
@@ -199,7 +235,7 @@ mod tests {
             let mock = if lists_mock { "    mock   alias: x\\n" } else { "" };
             crate::exec::write_executable(
                 &bin.join("cargo"),
-                &format!(
+                format!(
                     "#!/bin/sh\nif [ \"$1\" = --list ]; then printf 'Installed Commands:\\n    build\\n{mock}'; exit 0; fi\necho \"$@\" >> {}\n",
                     log.display()
                 ),
@@ -216,19 +252,46 @@ mod tests {
         let dir = crate::scratch::tempdir().unwrap();
         let root = dir.path();
         let git = |a: &[&str]| {
-            let out = std::process::Command::new("git").args(a).current_dir(root).output().unwrap();
-            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+            let out = std::process::Command::new("git")
+                .args(a)
+                .current_dir(root)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
         };
         git(&["init", "-q", "-b", "dev"]);
-        git(&["-c", "user.name=t", "-c", "user.email=t@e.c", "commit", "-q", "--allow-empty", "-m", "one"]);
+        git(&[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@e.c",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "one",
+        ]);
         std::fs::create_dir_all(root.join("mock")).unwrap();
         std::fs::write(root.join("mock/mockspace.toml"), "project_name = \"x\"\n").unwrap();
         let head = String::from_utf8(
-            std::process::Command::new("git").args(["rev-parse", "HEAD"]).current_dir(root).output().unwrap().stdout,
+            std::process::Command::new("git")
+                .args(["rev-parse", "HEAD"])
+                .current_dir(root)
+                .output()
+                .unwrap()
+                .stdout,
         )
         .unwrap();
         std::fs::write(root.join(".git/MERGE_HEAD"), &head).unwrap();
-        std::fs::write(root.join(".git/mockspace-kept-ours"), format!("{}docs/X.md\n", head)).unwrap();
+        std::fs::write(
+            root.join(".git/mockspace-kept-ours"),
+            format!("{}docs/X.md\n", head),
+        )
+        .unwrap();
         let bin = tool_dir(&root.join("bin"), cargo);
         if cargo == Some(true) {
             // the call that regenerates also leaves the generated hook behind
@@ -236,12 +299,15 @@ mod tests {
             let source = root.join("generated-hook-source");
             crate::exec::write_executable(
                 &source,
-                &format!("#!/bin/sh\ntouch {}\n", root.join("generated-ran").display()),
+                format!(
+                    "#!/bin/sh\ntouch {}\n",
+                    root.join("generated-ran").display()
+                ),
             )
             .unwrap();
             crate::exec::write_executable(
                 &root.join("bin/cargo"),
-                &format!(
+                format!(
                     "#!/bin/sh\nif [ \"$1\" = --list ]; then printf '    mock   alias: x\\n'; exit 0; fi\nmkdir -p {dir}\ncp {source} {built}\n",
                     dir = built.parent().unwrap().display(),
                     source = source.display(),
@@ -266,7 +332,10 @@ mod tests {
     #[test]
     fn the_commit_that_concludes_a_stopped_merge_builds_the_hook_and_hands_over() {
         let (status, ran) = stopped_merge(Some(true));
-        assert!(status.success() && ran, "the generated hook ran: {status:?} {ran}");
+        assert!(
+            status.success() && ran,
+            "the generated hook ran: {status:?} {ran}"
+        );
         // the control: where `cargo mock` does not resolve nothing can build it, and the kept sides refuse
         let (status, ran) = stopped_merge(Some(false));
         assert_eq!(status.code(), Some(1));
@@ -280,18 +349,48 @@ mod tests {
         for (name, args, parents, flag, runs) in [
             ("post-merge", vec![], 2usize, "--commit-regenerated", true),
             ("post-merge", vec![], 1, "--commit-regenerated", false),
-            ("post-rewrite", vec!["rebase"], 2, "--commit-regenerated=rebase", true),
-            ("post-rewrite", vec!["amend"], 2, "--commit-regenerated=rebase", false),
+            (
+                "post-rewrite",
+                vec!["rebase"],
+                2,
+                "--commit-regenerated=rebase",
+                true,
+            ),
+            (
+                "post-rewrite",
+                vec!["amend"],
+                2,
+                "--commit-regenerated=rebase",
+                false,
+            ),
         ] {
             let dir = crate::scratch::tempdir().unwrap();
             let root = dir.path();
             let git = |a: &[&str]| {
-                let out = std::process::Command::new("git").args(a).current_dir(root).output().unwrap();
-                assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+                let out = std::process::Command::new("git")
+                    .args(a)
+                    .current_dir(root)
+                    .output()
+                    .unwrap();
+                assert!(
+                    out.status.success(),
+                    "{}",
+                    String::from_utf8_lossy(&out.stderr)
+                );
             };
             git(&["init", "-q", "-b", "dev"]);
             let commit = |m: &str| {
-                git(&["-c", "user.name=t", "-c", "user.email=t@e.c", "commit", "-q", "--allow-empty", "-m", m]);
+                git(&[
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@e.c",
+                    "commit",
+                    "-q",
+                    "--allow-empty",
+                    "-m",
+                    m,
+                ]);
             };
             commit("one");
             if parents == 2 {
@@ -299,7 +398,17 @@ mod tests {
                 commit("side");
                 git(&["switch", "-q", "dev"]);
                 commit("two");
-                git(&["-c", "user.name=t", "-c", "user.email=t@e.c", "merge", "-q", "--no-ff", "--no-edit", "side"]);
+                git(&[
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@e.c",
+                    "merge",
+                    "-q",
+                    "--no-ff",
+                    "--no-edit",
+                    "side",
+                ]);
             }
             std::fs::create_dir_all(root.join("mock")).unwrap();
             std::fs::write(root.join("mock/mockspace.toml"), "project_name = \"x\"\n").unwrap();
@@ -315,10 +424,17 @@ mod tests {
                 .stdin(std::process::Stdio::null())
                 .status()
                 .unwrap();
-            assert!(status.success(), "{name} {args:?}: a follow-up never blocks");
+            assert!(
+                status.success(),
+                "{name} {args:?}: a follow-up never blocks"
+            );
             let log = std::fs::read_to_string(root.join("bin/cargo.log")).unwrap_or_default();
             if runs {
-                assert_eq!(log.trim(), format!("mock --generate-only {flag}"), "{name} {args:?}");
+                assert_eq!(
+                    log.trim(),
+                    format!("mock --generate-only {flag}"),
+                    "{name} {args:?}"
+                );
             } else {
                 assert_eq!(log, "", "{name} {args:?}: nothing to follow up");
             }

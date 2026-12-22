@@ -31,6 +31,45 @@ fn files_under(dir: &Path) -> Vec<String> {
     out
 }
 
+/// A project of crates named `sim`, with no configuration of its own.
+fn linted<'a>(
+    crates: &'a crate::model::CrateMap,
+    src_dirs: &'a [std::path::PathBuf],
+    mock_dir: &'a Path,
+    repo_root: &'a Path,
+    pack: &'a LintPack,
+) -> super::Linted<'a> {
+    static NONE: std::sync::LazyLock<(
+        LintConfig,
+        std::collections::BTreeMap<String, Vec<String>>,
+    )> = std::sync::LazyLock::new(|| (LintConfig::empty(), Default::default()));
+    super::Linted {
+        crates,
+        src_dirs,
+        mock_dir,
+        repo_root,
+        proc_macro_crates: &[],
+        lint_proc_macro_source: false,
+        crate_prefix: "sim",
+        lint_overrides: &NONE.0,
+        primitive_introductions: &NONE.1,
+        pack,
+    }
+}
+
+/// The commit gate's run over the whole of `project`.
+fn commit_run(project: &super::Linted) -> usize {
+    super::run_lints(project, &super::Run {
+        mode:        mockspace_lint_rules::LintMode::Commit,
+        scope:       None,
+        doc_only:    false,
+        registry:    &Default::default(),
+        canon_paths: &[],
+        open_panels: &[],
+        ref_files:   &mockspace_lint_rules::src_layout::NO_REF_FILES,
+    })
+}
+
 #[test]
 fn an_edit_is_judged_as_it_will_read_and_saves_nothing() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
@@ -46,54 +85,49 @@ fn an_edit_is_judged_as_it_will_read_and_saves_nothing() {
     let crates = crate::parse::discover_crates_in(&src_dirs, "sim");
     let edit = |text: &str| {
         super::lint_edit(
-            &crates,
-            &src_dirs,
-            &mock,
-            tmp.path(),
-            &[],
-            false,
-            "sim",
-            &LintConfig::empty(),
-            &Default::default(),
-            &LintPack::default(),
-            "no-todo",
-            &krate.join("src/m.rs"),
-            text,
+            &linted(&crates, &src_dirs, &mock, tmp.path(), &LintPack::default()),
+            &super::Edit {
+                lint_name: "no-todo",
+                file: &krate.join("src/m.rs"),
+                text,
+            },
         )
         .expect("the file is in a crate")
     };
 
     test_base::with(store.clone(), || {
         // A run that saves, so the store holds a unit for the file as it is on disk.
-        let _ = super::run_lints(
+        let _ = commit_run(&linted(
             &crates,
             &src_dirs,
             &mock,
             tmp.path(),
-            mockspace_lint_rules::LintMode::Commit,
-            None,
-            false,
-            &[],
-            false,
-            "sim",
-            &LintConfig::empty(),
-            &Default::default(),
-            &[],
-            &[],
-            &mockspace_lint_rules::src_layout::NO_REF_FILES,
-            &Default::default(),
             &LintPack::default(),
-        );
+        ));
         let before = files_under(&store);
         assert!(!before.is_empty(), "the control: a plain run saves");
 
         let found = edit("pub fn f() { todo!() }\n");
-        assert_eq!(found.len(), 1, "the edit is judged, not the file on disk: {found:?}");
+        assert_eq!(
+            found.len(),
+            1,
+            "the edit is judged, not the file on disk: {found:?}"
+        );
         assert_eq!(found[0].path.as_deref(), Some("src/m.rs"));
-        assert!(edit("pub fn f() {}\n").is_empty(), "the control: a clean edit finds nothing");
+        assert!(
+            edit("pub fn f() {}\n").is_empty(),
+            "the control: a clean edit finds nothing"
+        );
 
-        assert_eq!(files_under(&store), before, "an edit's run writes nothing to the store");
-        assert_eq!(fs::read_to_string(krate.join("src/m.rs")).unwrap(), "pub fn f() {}\n");
+        assert_eq!(
+            files_under(&store),
+            before,
+            "an edit's run writes nothing to the store"
+        );
+        assert_eq!(
+            fs::read_to_string(krate.join("src/m.rs")).unwrap(),
+            "pub fn f() {}\n"
+        );
     });
 }
 
@@ -113,10 +147,18 @@ impl mockspace_lint_rules::Lint for Counted {
 }
 
 impl mockspace_lint_rules::CrateLint for Counted {
-    fn check(&self, ctx: &mockspace_lint_rules::LintContext) -> Vec<mockspace_lint_rules::LintError> {
+    fn check(
+        &self,
+        ctx: &mockspace_lint_rules::LintContext,
+    ) -> Vec<mockspace_lint_rules::LintError> {
         JUDGED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         if ctx.source().contains("bad") {
-            vec![mockspace_lint_rules::LintError::error(ctx.crate_name.to_string(), 1, "counted", "bad".into())]
+            vec![mockspace_lint_rules::LintError::error(
+                ctx.crate_name.to_string(),
+                1,
+                "counted",
+                "bad".into(),
+            )]
         } else {
             Vec::new()
         }
@@ -146,47 +188,26 @@ fn an_edit_replays_the_files_it_does_not_reach() {
     let judged = || JUDGED.swap(0, std::sync::atomic::Ordering::SeqCst);
     let edit = |text: &str| {
         super::lint_edit(
-            &crates,
-            &src_dirs,
-            &mock,
-            tmp.path(),
-            &[],
-            false,
-            "sim",
-            &LintConfig::empty(),
-            &Default::default(),
-            &pack,
-            "counted",
-            &krate.join("src/m.rs"),
-            text,
+            &linted(&crates, &src_dirs, &mock, tmp.path(), &pack),
+            &super::Edit {
+                lint_name: "counted",
+                file: &krate.join("src/m.rs"),
+                text,
+            },
         )
         .expect("the file is in a crate")
     };
 
     test_base::with(store.clone(), || {
-        let _ = super::run_lints(
-            &crates,
-            &src_dirs,
-            &mock,
-            tmp.path(),
-            mockspace_lint_rules::LintMode::Commit,
-            None,
-            false,
-            &[],
-            false,
-            "sim",
-            &LintConfig::empty(),
-            &Default::default(),
-            &[],
-            &[],
-            &mockspace_lint_rules::src_layout::NO_REF_FILES,
-            &Default::default(),
-            &pack,
-        );
+        let _ = commit_run(&linted(&crates, &src_dirs, &mock, tmp.path(), &pack));
         assert_eq!(judged(), 3, "the control: a plain run judges every file");
 
         assert!(edit("pub fn f() {}\n").is_empty());
-        assert_eq!(judged(), 0, "an edit writing what is on disk replays every file");
+        assert_eq!(
+            judged(),
+            0,
+            "an edit writing what is on disk replays every file"
+        );
 
         let found = edit("pub fn f() { bad }\n");
         assert_eq!(found.len(), 1, "the edit is judged: {found:?}");

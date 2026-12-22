@@ -209,9 +209,9 @@ impl Purpose {
         match self {
             Self::Check(r) => format!("check, {}", r.as_token()),
             Self::Make {
-                writes,
+                writes: [],
                 ..
-            } if writes.is_empty() => "make, declares nothing it writes".to_string(),
+            } => "make, declares nothing it writes".to_string(),
             Self::Make {
                 writes,
                 roots,

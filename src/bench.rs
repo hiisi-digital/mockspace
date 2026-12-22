@@ -1045,7 +1045,7 @@ fn run_generated(
         let root_names: Vec<&str> = names
             .iter()
             .copied()
-            .filter(|n| plan.manifest.nested.get(*n).is_none() && !n.contains('/'))
+            .filter(|n| !plan.manifest.nested.contains_key(*n) && !n.contains('/'))
             .collect();
         if (names.is_empty() || !root_names.is_empty())
             && let Err(e) = build_variants(bench_dir, &root_names, &profile)

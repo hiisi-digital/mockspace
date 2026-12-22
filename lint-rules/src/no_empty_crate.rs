@@ -138,8 +138,15 @@ fn born_in_the_open_round(view: &View<'_>, mock_dir: &Path, crate_name: &str) ->
 /// that fails proves nothing, so it answers yes.
 fn head_holds_source(view: &View<'_>, mock_dir: &Path, crate_name: &str) -> bool {
     let pattern = format!(r#"^name[[:space:]]*=[[:space:]]*"{crate_name}"[[:space:]]*$"#);
-    let Some(grep) = git_out(view, mock_dir, &["grep", "-l", "-E", &pattern, "HEAD", "--", "*Cargo.toml"])
-    else {
+    let Some(grep) = git_out(view, mock_dir, &[
+        "grep",
+        "-l",
+        "-E",
+        &pattern,
+        "HEAD",
+        "--",
+        "*Cargo.toml",
+    ]) else {
         return true;
     };
     let manifests = match grep {
@@ -148,14 +155,24 @@ fn head_holds_source(view: &View<'_>, mock_dir: &Path, crate_name: &str) -> bool
         Err(_) => return true,
     };
     for manifest in manifests.lines().filter_map(|l| l.strip_prefix("HEAD:")) {
-        let src = Path::new(manifest).parent().unwrap_or(Path::new("")).join("src");
+        let src = Path::new(manifest)
+            .parent()
+            .unwrap_or(Path::new(""))
+            .join("src");
         let src = src.to_string_lossy();
-        let Some(Ok(files)) = git_out(view, mock_dir, &["ls-tree", "-r", "--name-only", "HEAD", "--", &src])
-        else {
+        let Some(Ok(files)) = git_out(view, mock_dir, &[
+            "ls-tree",
+            "-r",
+            "--name-only",
+            "HEAD",
+            "--",
+            &src,
+        ]) else {
             return true;
         };
         for file in files.lines().filter(|f| f.ends_with(".rs")) {
-            let Some(Ok(text)) = git_out(view, mock_dir, &["show", &format!("HEAD:./{file}")]) else {
+            let Some(Ok(text)) = git_out(view, mock_dir, &["show", &format!("HEAD:./{file}")])
+            else {
                 return true;
             };
             if has_substantive_content(view.parse(&text).root_node()) {
@@ -214,16 +231,19 @@ mod tests {
     use crate::testkit::LintFixture;
 
     fn make_ctx(lib_src: &str, extra: &[(&str, &str)]) -> LintFixture {
-        extra
-            .iter()
-            .fold(LintFixture::new(lib_src).with_crate_name("test-crate", "test"), |f, (name, body)| {
-                f.with_module(&format!("src/{name}"), body)
-            })
+        extra.iter().fold(
+            LintFixture::new(lib_src).with_crate_name("test-crate", "test"),
+            |f, (name, body)| f.with_module(&format!("src/{name}"), body),
+        )
     }
 
     /// [`make_ctx`] with the mock dir at `mock_dir`, where a round and a
     /// repository can stand.
-    fn make_ctx_at(mock_dir: &std::path::Path, lib_src: &str, extra: &[(&str, &str)]) -> LintFixture {
+    fn make_ctx_at(
+        mock_dir: &std::path::Path,
+        lib_src: &str,
+        extra: &[(&str, &str)],
+    ) -> LintFixture {
         make_ctx(lib_src, extra).with_workspace_root(mock_dir)
     }
 
@@ -267,7 +287,7 @@ mod tests {
 
     /// A mock dir whose round holds the changelists `names`, the doc one
     /// carrying `doc_text`.
-    fn round(tag: &str, names: &[&str], doc_text: &str) -> PathBuf {
+    fn round(_tag: &str, names: &[&str], doc_text: &str) -> PathBuf {
         let root = mockspace_manifest::scratch::held();
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("design_rounds")).unwrap();
@@ -282,7 +302,11 @@ mod tests {
     /// Commit everything under `root`, making it a repository first.
     fn commit(root: &std::path::Path) {
         let run = |args: &[&str]| {
-            let ok = std::process::Command::new("git").args(args).current_dir(root).output().unwrap();
+            let ok = std::process::Command::new("git")
+                .args(args)
+                .current_dir(root)
+                .output()
+                .unwrap();
             assert!(ok.status.success(), "git {args:?}");
         };
         if !root.join(".git").exists() {

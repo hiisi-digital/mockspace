@@ -22,7 +22,7 @@ impl Rng {
         }
     }
 
-    pub fn next(&mut self) -> u64 {
+    pub fn next_u64(&mut self) -> u64 {
         self.state ^= self.state >> 30;
         self.state = self.state.wrapping_mul(0xBF58476D1CE4E5B9);
         self.state ^= self.state >> 27;
@@ -34,7 +34,7 @@ impl Rng {
     #[cfg(feature = "std")]
     #[must_use = "seeds advances RNG state; the returned Vec contains the only record of the produced values"]
     pub fn seeds(&mut self, n: usize) -> std::vec::Vec<u64> {
-        (0 .. n).map(|_| self.next()).collect()
+        (0 .. n).map(|_| self.next_u64()).collect()
     }
 }
 

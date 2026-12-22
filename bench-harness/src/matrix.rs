@@ -325,10 +325,10 @@ pub fn render_bench_section(spec: &MatrixSpec, comps: &[Composition]) -> String 
     ));
     // null-floor differencing target: resolve the floor tag to its variant name
     // the same way the baseline is resolved, and emit it for the reporter.
-    if let Some(needle) = spec.floor_contains.as_deref() {
-        if let Some(floor) = names.iter().find(|n| n.contains(needle)).copied() {
-            out.push_str(&format!("floor = \"{floor}\"\n"));
-        }
+    if let Some(needle) = spec.floor_contains.as_deref()
+        && let Some(floor) = names.iter().find(|n| n.contains(needle)).copied()
+    {
+        out.push_str(&format!("floor = \"{floor}\"\n"));
     }
     let paths = comps
         .iter()

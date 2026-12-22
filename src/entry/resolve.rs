@@ -14,19 +14,19 @@ pub(crate) fn resolve_mock_dir(raw: &str) -> PathBuf {
     }
 
     // Relative from CWD.
-    if let Ok(canonical) = fs::canonicalize(&path) {
-        if canonical.join("mockspace.toml").exists() {
-            return canonical;
-        }
+    if let Ok(canonical) = fs::canonicalize(&path)
+        && canonical.join("mockspace.toml").exists()
+    {
+        return canonical;
     }
 
     // Relative from repo root (handles CWD != repo root with relative alias).
-    if path.is_relative() {
-        if let Some(root) = find_repo_root_from_cwd() {
-            let from_root = root.join(&path);
-            if from_root.join("mockspace.toml").exists() {
-                return from_root;
-            }
+    if path.is_relative()
+        && let Some(root) = find_repo_root_from_cwd()
+    {
+        let from_root = root.join(&path);
+        if from_root.join("mockspace.toml").exists() {
+            return from_root;
         }
     }
 
@@ -45,11 +45,6 @@ pub(crate) fn find_repo_root_from_cwd() -> Option<PathBuf> {
             return None;
         }
     }
-}
-
-/// Walk up from the current directory looking for mockspace.toml.
-pub(crate) fn find_mockspace_root() -> Option<PathBuf> {
-    find_mockspace_root_from(&std::env::current_dir().ok()?)
 }
 
 /// Why no project was found.

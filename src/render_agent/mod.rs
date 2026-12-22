@@ -110,9 +110,9 @@ mod write_guard_untracked_tests;
 /// Reads templates from `mock_dir/agent/`, substitutes template variables,
 /// and writes dual outputs:
 /// - Claude: CLAUDE.md, .claude/rules/*.md, .claude/skills/*/SKILL.md,
-///           .claude/agents/*.md, .claude/hooks/*.sh, .claude/settings.json
+///   .claude/agents/*.md, .claude/hooks/*.sh, .claude/settings.json
 /// - Copilot: .github/copilot-instructions.md, .github/instructions/*.instructions.md,
-///            .github/skills/*/SKILL.md, .github/hooks/*.sh, .github/hooks/hooks.json
+///   .github/skills/*/SKILL.md, .github/hooks/*.sh, .github/hooks/hooks.json
 pub fn generate_agent_rules(
     crates: &CrateMap,
     cfg: &Config,

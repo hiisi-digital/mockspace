@@ -129,11 +129,7 @@ unsafe fn load_variant(
 ///
 /// The hash is checked before the size, so a variant built against another
 /// `mockspace-bench-core` is told that rather than that an export is missing.
-pub fn preflight_variant(
-    dylib_path: &str,
-    n: usize,
-    output_size: usize,
-) -> Result<(), String> {
+pub fn preflight_variant(dylib_path: &str, n: usize, output_size: usize) -> Result<(), String> {
     // SAFETY: loading a variant runs its initialisers, which every path that
     // times one does as well; the checks call only the size and hash exports.
     let lib = unsafe { libloading::Library::new(dylib_path) }
@@ -149,7 +145,11 @@ pub fn preflight_variant(
 /// # Safety
 ///
 /// `lib` must be a loaded variant; its hash and size exports are called.
-unsafe fn check_variant(lib: &libloading::Library, n: usize, output_size: usize) -> Result<(), String> {
+unsafe fn check_variant(
+    lib: &libloading::Library,
+    n: usize,
+    output_size: usize,
+) -> Result<(), String> {
     // SAFETY: the symbol is read at `AbiHashFn`, the type every variant
     // exports it at; a variant exporting it otherwise is outside the ABI the
     // hash below is there to confirm.
@@ -322,7 +322,7 @@ pub fn run_worker(
     let output_size = routine.bridge.output_size;
     // Use the routine's scorer iff the routine declared a score label
     // (presence of label is the consent signal that scoring is meaningful).
-    let output_scorer: Option<fn(&[u8], &[u8]) -> Option<f64>> =
+    let output_scorer: Option<mockspace_bench_core::Scorer> =
         routine.bridge.score_label.map(|_| routine.bridge.scorer);
 
     // At least one warmup call always runs, so lazy per-process state
@@ -340,8 +340,7 @@ pub fn run_worker(
     let mut warm_output = vec![0u8; output_size];
 
     // Warmup
-    for i in 0 .. warmup {
-        let s = sub_seeds[i];
+    for &s in &sub_seeds[.. warmup] {
         if mode == "warm" {
             workload.run_program(s, &mut |_| unsafe {
                 entry(warm_input.as_ptr(), warm_output.as_mut_ptr(), n)
@@ -727,12 +726,11 @@ pub fn run_orchestrator_with(
                 let mut rng = Rng::new(seed_source.wrapping_add(hr as u64 * 0xDEADBEEF));
 
                 let total_passes = config.passes * nc;
-                let seeds: Vec<u64> = (0 .. total_passes).map(|_| rng.next()).collect();
+                let seeds: Vec<u64> = (0 .. total_passes).map(|_| rng.next_u64()).collect();
 
-                for pass_idx in 0 .. total_passes {
+                for (pass_idx, &seed) in seeds.iter().enumerate() {
                     let ci = pass_idx % nc;
                     let cd = config.cooldowns_ms[ci];
-                    let seed = seeds[pass_idx];
                     let pass_num = pass_idx / nc + 1;
 
                     // reshuffled per pass so a variant's position in the pass cannot
@@ -919,10 +917,10 @@ pub fn run_orchestrator_with(
     let mut env = collect_env_meta();
     env.observed = Some(observed);
     Ok(BenchResult {
-        title:       config.title.clone(),
+        title: config.title.clone(),
         env,
-        samples:     all_samples,
-        cache_path:  String::new(),
+        samples: all_samples,
+        cache_path: String::new(),
         report_path: String::new(),
     })
 }
@@ -964,8 +962,13 @@ pub(crate) fn write_run_with(
     if measures.is_none_or(|m| m.timed) {
         let csv = crate::sample::to_csv(&result.samples);
         let samples = dir.join(mockspace_bench_layout::SAMPLES_FILE);
-        write_new(&samples, csv.as_bytes()).map_err(|e| BenchError::io("writing samples.csv", e))?;
-        eprintln!("  samples: {} ({} rows)", samples.display(), result.samples.len());
+        write_new(&samples, csv.as_bytes())
+            .map_err(|e| BenchError::io("writing samples.csv", e))?;
+        eprintln!(
+            "  samples: {} ({} rows)",
+            samples.display(),
+            result.samples.len()
+        );
     }
 
     let profile = build_profile();
@@ -1070,7 +1073,8 @@ mod env_meta_json_tests {
     #[test]
     fn the_profile_field_carries_the_passed_value_and_is_absent_when_unknown() {
         let meta = crate::env::EnvMeta::default();
-        let with = env_meta_to_json_with(&meta, "r", Some("opt-level=0,lto=\"off\",codegen-units=16"));
+        let with =
+            env_meta_to_json_with(&meta, "r", Some("opt-level=0,lto=\"off\",codegen-units=16"));
         assert!(
             with.contains("\"build_profile\":\"opt-level=0,lto=\\\"off\\\",codegen-units=16\""),
             "{with}"

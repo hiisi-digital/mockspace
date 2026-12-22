@@ -176,10 +176,10 @@ fn porcelain_paths(raw: &str) -> Vec<String> {
             continue;
         };
         out.push(path.to_string());
-        if matches!(rec.as_bytes().first(), Some(b'R' | b'C')) {
-            if let Some(src) = fields.next() {
-                out.push(src.to_string());
-            }
+        if matches!(rec.as_bytes().first(), Some(b'R' | b'C'))
+            && let Some(src) = fields.next()
+        {
+            out.push(src.to_string());
         }
     }
     out

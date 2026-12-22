@@ -207,14 +207,14 @@ fn through_directory_links(
         .collect();
     // The file itself may be what a crate links to: an edit at its real path is the crate's
     // file at every place it is linked.
-    if rest.is_empty() {
-        if let Ok(real_file) = path.canonicalize() {
-            places.extend(
-                gate.iter()
-                    .filter(|(r, p)| *r == real_file && p.is_file())
-                    .map(|(_, p)| p.clone()),
-            );
-        }
+    if rest.is_empty()
+        && let Ok(real_file) = path.canonicalize()
+    {
+        places.extend(
+            gate.iter()
+                .filter(|(r, p)| *r == real_file && p.is_file())
+                .map(|(_, p)| p.clone()),
+        );
     }
     if places.is_empty() { vec![path.to_path_buf()] } else { places }
 }
@@ -366,19 +366,16 @@ fn exit_of(cfg: &Config, pack: &LintPack, req: &Request) -> u8 {
             continue;
         };
         let Some(found) = crate::lint::lint_edit(
-            &crates,
-            &src_dirs,
-            &cfg.mock_dir,
-            &repo_root,
-            &cfg.proc_macro_crates,
-            cfg.lint_proc_macro_source,
-            &cfg.crate_prefix,
-            &cfg.lint_overrides,
-            &cfg.primitive_introductions,
-            pack,
-            req.lint,
-            file,
-            &text,
+            &crate::lint::Linted {
+                src_dirs: &src_dirs,
+                repo_root: &repo_root,
+                ..crate::lint::Linted::of(cfg, &crates, pack)
+            },
+            &crate::lint::Edit {
+                lint_name: req.lint,
+                file,
+                text: &text,
+            },
         ) else {
             // In no crate of this repository, so no lint here is about it.
             continue;
@@ -392,6 +389,27 @@ fn exit_of(cfg: &Config, pack: &LintPack, req: &Request) -> u8 {
         }
     }
     u8::from(blocked)
+}
+
+/// The exit status `run` gives an empty edit of `file` by `lint`, for the render tests,
+/// which have no process to read it from.
+#[cfg(test)]
+pub(crate) fn run_for_test(cfg: &Config, lint: &str, file: &Path) -> u8 {
+    run_for_test_at(cfg, lint, file, LintMode::Commit)
+}
+
+/// As [`run_for_test`], under the severities of `mode`.
+#[cfg(test)]
+pub(crate) fn run_for_test_at(cfg: &Config, lint: &str, file: &Path, mode: LintMode) -> u8 {
+    exit_of(cfg, &LintPack::default(), &Request {
+        lint,
+        file,
+        text: std::fs::read_to_string(file).unwrap_or_default(),
+        replacing: None,
+        all: false,
+        edits: Vec::new(),
+        mode,
+    })
 }
 
 #[cfg(test)]
@@ -462,25 +480,4 @@ mod tests {
         assert_eq!(after(&req("X", Some("a"), false), || None), None);
         assert_eq!(after(&req("X", Some(""), false), || Some("a".into())), None);
     }
-}
-
-/// The exit status `run` gives an empty edit of `file` by `lint`, for the render tests,
-/// which have no process to read it from.
-#[cfg(test)]
-pub(crate) fn run_for_test(cfg: &Config, lint: &str, file: &Path) -> u8 {
-    run_for_test_at(cfg, lint, file, LintMode::Commit)
-}
-
-/// As [`run_for_test`], under the severities of `mode`.
-#[cfg(test)]
-pub(crate) fn run_for_test_at(cfg: &Config, lint: &str, file: &Path, mode: LintMode) -> u8 {
-    exit_of(cfg, &LintPack::default(), &Request {
-        lint,
-        file,
-        text: std::fs::read_to_string(file).unwrap_or_default(),
-        replacing: None,
-        all: false,
-        edits: Vec::new(),
-        mode,
-    })
 }

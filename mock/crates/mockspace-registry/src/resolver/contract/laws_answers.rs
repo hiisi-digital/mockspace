@@ -81,7 +81,7 @@ fn every_scalar<'r, R: Resolve<'r>>(r: &R, reg: &'r Registry<Closed>) -> Result<
         .answer(row("each")?)
         .map_err(|e| format!("`note::each` was refused: {e:?}"))?;
     for (scalar, field, _) in EVERY_SCALAR {
-        if each.get(*field).is_none() || each.get(*field) != held.get(*field) {
+        if !each.contains_key(*field) || each.get(*field) != held.get(*field) {
             return Err(format!(
                 "`note::each::{field}`, a `{scalar}`, answered {:?}, where {:?} is owed",
                 each.get(*field),

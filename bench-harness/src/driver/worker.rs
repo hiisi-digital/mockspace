@@ -62,18 +62,20 @@ pub(super) fn drive_worker(spec: &DriverSpec, cli: &Cli) -> ExitCode {
         eprintln!("error: worker bench `{bench_name}` not found in bench.toml");
         return ExitCode::FAILURE;
     };
-    let mut probe = BenchConfig::default();
-    probe.bench_name = bench_name.clone();
     let (bench, sweep) = manifest
         .nested
         .get(&bench_name)
         .cloned()
         .unwrap_or_else(|| (bench_name.clone(), bench_name.clone()));
-    probe.bench = bench;
-    probe.sweep = sweep;
-    probe.workload = workload_name.clone();
-    probe.n = n;
-    probe.may_differ = may_differ;
+    let probe = BenchConfig {
+        bench_name: bench_name.clone(),
+        bench,
+        sweep,
+        workload: workload_name.clone(),
+        n,
+        may_differ,
+        ..BenchConfig::default()
+    };
     let routine = match resolve_routine(spec, &probe) {
         Ok(r) => r,
         Err(e) => {
@@ -91,10 +93,20 @@ pub(super) fn drive_worker(spec: &DriverSpec, cli: &Cli) -> ExitCode {
         let Some(range) = std::num::NonZeroU64::new(m.count)
             .and_then(|count| crate::measure::Seeds::range(seed, m.start, count))
         else {
-            eprintln!("error: worker: seeds from {} for {} run past the last index", m.start, m.count);
+            eprintln!(
+                "error: worker: seeds from {} for {} run past the last index",
+                m.start, m.count
+            );
             return ExitCode::FAILURE;
         };
-        crate::measure::worker::run_worker_measure(&routine, &dylib_path, range, n, m.check, threaded);
+        crate::measure::worker::run_worker_measure(
+            &routine,
+            &dylib_path,
+            range,
+            n,
+            m.check,
+            threaded,
+        );
         return ExitCode::SUCCESS;
     }
 

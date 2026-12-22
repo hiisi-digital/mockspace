@@ -62,12 +62,20 @@ fn with_validator(tree: &Path) {
 fn gate_says(repo: &Path, repairs: bool, command: &str) -> String {
     let ready = programs(&[("pre-commit", "exit 0")]).join("pre-commit");
     let body = if repairs {
-        format!("mkdir -p mock/target/hooks && cp -p {} {VALIDATOR}", ready.display())
+        format!(
+            "mkdir -p mock/target/hooks && cp -p {} {VALIDATOR}",
+            ready.display()
+        )
     } else {
         "exit 1".to_string()
     };
     let bin = programs(&[("cargo", &body)]);
-    run_with(repo, &bin, &rendered(repo, &builtin_mockspace_gate()), &bash_payload(command))
+    run_with(
+        repo,
+        &bin,
+        &rendered(repo, &builtin_mockspace_gate()),
+        &bash_payload(command),
+    )
 }
 
 fn commits_in(tree: &Path) -> Vec<String> {
@@ -89,42 +97,77 @@ fn commits_in(tree: &Path) -> Vec<String> {
 #[test]
 fn the_gate_reads_and_repairs_the_validator_of_the_tree_the_commit_is_made_in() {
     let (repo, tree) = clone_and_tree(DOC, DOC);
-    git(&repo, &["config", "core.hooksPath", "/nowhere/mockspace/hooks"]);
+    git(&repo, &[
+        "config",
+        "core.hooksPath",
+        "/nowhere/mockspace/hooks",
+    ]);
     with_validator(&repo);
     for command in commits_in(&tree) {
         let out = gate_says(&repo, false, &command);
-        assert!(refused(&out), "{command}: the worktree has no validator: {out}");
-        assert!(out.contains(&tree.join(VALIDATOR).display().to_string()), "{command}: {out}");
-        assert!(!refused(&gate_says(&repo, true, &command)), "{command}: not repaired");
-        assert!(tree.join(VALIDATOR).is_file(), "{command}: repaired somewhere else");
+        assert!(
+            refused(&out),
+            "{command}: the worktree has no validator: {out}"
+        );
+        assert!(
+            out.contains(&tree.join(VALIDATOR).display().to_string()),
+            "{command}: {out}"
+        );
+        assert!(
+            !refused(&gate_says(&repo, true, &command)),
+            "{command}: not repaired"
+        );
+        assert!(
+            tree.join(VALIDATOR).is_file(),
+            "{command}: repaired somewhere else"
+        );
         std::fs::remove_file(tree.join(VALIDATOR)).unwrap();
     }
     // the mirror: a worktree that is whole is not held for its clone, and the clone's own is
     with_validator(&tree);
     std::fs::remove_file(repo.join(VALIDATOR)).unwrap();
     for command in commits_in(&tree) {
-        assert!(!refused(&gate_says(&repo, false, &command)), "{command}: held for the clone");
+        assert!(
+            !refused(&gate_says(&repo, false, &command)),
+            "{command}: held for the clone"
+        );
     }
     assert!(refused(&gate_says(&repo, false, "git commit -m x")));
     // two commits in one command, and the second tree is the broken one
     let (t, r) = (tree.display(), repo.display());
     for both in [
         format!("cd {t} && git commit -m x && git -C {r} push"),
-        format!("cd {t} && git commit -m \"$(cat <<'EOF'\nfix: a 6\" gap\nEOF\n)\" && git -C {r} push"),
+        format!(
+            "cd {t} && git commit -m \"$(cat <<'EOF'\nfix: a 6\" gap\nEOF\n)\" && git -C {r} push"
+        ),
     ] {
-        assert!(refused(&gate_says(&repo, false, &both)), "the second tree went unread: {both}");
+        assert!(
+            refused(&gate_says(&repo, false, &both)),
+            "the second tree went unread: {both}"
+        );
     }
     // where the directory cannot be told, the clone is the one read
-    assert!(refused(&gate_says(&repo, false, "cd \"$TREE\" && git commit -m x")));
+    assert!(refused(&gate_says(
+        &repo,
+        false,
+        "cd \"$TREE\" && git commit -m x"
+    )));
 }
 
 #[test]
 fn a_worktree_whose_branch_has_no_mock_directory_is_not_held_for_a_validator() {
     let (repo, tree) = clone_and_tree(DOC, DOC);
-    git(&repo, &["config", "core.hooksPath", "/nowhere/mockspace/hooks"]);
+    git(&repo, &[
+        "config",
+        "core.hooksPath",
+        "/nowhere/mockspace/hooks",
+    ]);
     with_validator(&repo);
     for command in commits_in(&tree) {
-        assert!(refused(&gate_says(&repo, false, &command)), "the control: {command}");
+        assert!(
+            refused(&gate_says(&repo, false, &command)),
+            "the control: {command}"
+        );
     }
     std::fs::remove_dir_all(tree.join("mock")).unwrap();
     for command in commits_in(&tree) {
@@ -140,7 +183,12 @@ fn message_seen(repo: &Path, command: &str) -> (Vec<PathBuf>, String) {
     let mut cfg = Config::from_dir(Path::new("/nonexistent-mock-dir"));
     cfg.repo_root = repo.to_path_buf();
     cfg.mock_dir = repo.join("mock");
-    let out = run_with(repo, &bin, &rendered(repo, &builtin_check_message(&cfg)), &bash_payload(command));
+    let out = run_with(
+        repo,
+        &bin,
+        &rendered(repo, &builtin_check_message(&cfg)),
+        &bash_payload(command),
+    );
     assert!(!refused(&out), "{command}: {out}");
     let dirs = std::fs::read_to_string(log.join("dirs")).unwrap_or_default();
     let text = std::fs::read_to_string(log.join("text")).unwrap_or_default();
@@ -172,12 +220,18 @@ fn a_message_file_is_read_from_the_directory_the_commit_runs_in() {
         format!("git -C {t} commit --file=message.txt"),
     ] {
         let text = message_seen(&repo, &command).1;
-        assert!(text.contains("written in the worktree"), "{command}: {text}");
+        assert!(
+            text.contains("written in the worktree"),
+            "{command}: {text}"
+        );
         assert!(!text.contains("written in the clone"), "{command}: {text}");
     }
     // where the directory cannot be told, the hook's own is read and not nothing
     let text = message_seen(&repo, "cd \"$TREE\" && git commit -F message.txt").1;
-    assert!(text.contains("written in the clone"), "a message file went unread: {text}");
+    assert!(
+        text.contains("written in the clone"),
+        "a message file went unread: {text}"
+    );
     let text = message_seen(&repo, "git commit -F message.txt").1;
     assert!(text.contains("written in the clone"), "the control: {text}");
 }
@@ -187,7 +241,11 @@ fn a_policy_is_never_read_from_another_repository() {
     // Both name this repository beside the commit, which keeps the call in this hook's scope.
     let (repo, _) = clone_and_tree(DOC, DOC);
     let other = repo_with_rounds("other", DOC);
-    let command = format!("ls {} && cd {} && git commit -m x", repo.display(), other.display());
+    let command = format!(
+        "ls {} && cd {} && git commit -m x",
+        repo.display(),
+        other.display()
+    );
     let real = std::fs::canonicalize(&repo).unwrap();
     assert_eq!(message_seen(&repo, &command).0, [real]);
 }
@@ -198,7 +256,10 @@ fn an_import_is_judged_in_the_tree_that_holds_the_file() {
     let other = repo_with_rounds("other", IMPL);
     let hook = super::forbidden_hooks_tests::hook_text(&repo);
     let log = mockspace_manifest::scratch::held();
-    let bin = programs(&[("mock", &format!("pwd -P > {}/dir\ncat > /dev/null", log.display()))]);
+    let bin = programs(&[(
+        "mock",
+        &format!("pwd -P > {}/dir\ncat > /dev/null", log.display()),
+    )]);
     let asked_in = |file: PathBuf| {
         let out = run_with(&repo, &bin, &hook, &write_payload(&file));
         assert!(!refused(&out), "{out}");
@@ -206,8 +267,16 @@ fn an_import_is_judged_in_the_tree_that_holds_the_file() {
     };
     let real = |p: &Path| std::fs::canonicalize(p).unwrap();
     assert_eq!(asked_in(tree.join("mock/crates/x/src/lib.rs")), real(&tree));
-    assert_eq!(asked_in(repo.join("mock/crates/x/src/lib.rs")), real(&repo), "the clone's own");
-    assert_eq!(asked_in(other.join("mock/crates/x/src/lib.rs")), real(&repo), "another repository's");
+    assert_eq!(
+        asked_in(repo.join("mock/crates/x/src/lib.rs")),
+        real(&repo),
+        "the clone's own"
+    );
+    assert_eq!(
+        asked_in(other.join("mock/crates/x/src/lib.rs")),
+        real(&repo),
+        "another repository's"
+    );
 }
 
 // --- a git command, however it is written -------------------------------------------------------
@@ -216,7 +285,12 @@ fn an_import_is_judged_in_the_tree_that_holds_the_file() {
 fn clone_and_spaced_tree() -> (PathBuf, PathBuf) {
     let (repo, tree) = clone_and_tree(DOC, DOC);
     let spaced = tree.with_file_name("a tree");
-    git(&repo, &["worktree", "move", &tree.display().to_string(), &spaced.display().to_string()]);
+    git(&repo, &[
+        "worktree",
+        "move",
+        &tree.display().to_string(),
+        &spaced.display().to_string(),
+    ]);
     (repo, spaced)
 }
 
@@ -242,8 +316,14 @@ fn the_gate_finds_a_commit_whatever_stands_before_its_verb() {
     all.push(format!("git -C \"{}\" push origin side", tree.display()));
     for command in all {
         let out = gate_says(&repo, false, &command);
-        assert!(refused(&out), "{command}: the worktree has no validator: {out}");
-        assert!(out.contains(&tree.join(VALIDATOR).display().to_string()), "{command}: {out}");
+        assert!(
+            refused(&out),
+            "{command}: the worktree has no validator: {out}"
+        );
+        assert!(
+            out.contains(&tree.join(VALIDATOR).display().to_string()),
+            "{command}: {out}"
+        );
     }
     // the controls: a command that commits nothing is let by, whatever words it holds
     for command in [
@@ -260,7 +340,11 @@ fn a_message_is_checked_whatever_stands_before_its_verb() {
     let (repo, tree) = clone_and_spaced_tree();
     let real = std::fs::canonicalize(&tree).unwrap();
     for command in commits_past_a_pattern(&tree) {
-        assert_eq!(message_seen(&repo, &command).0, [real.clone()], "{command}");
+        assert_eq!(
+            message_seen(&repo, &command).0,
+            std::slice::from_ref(&real),
+            "{command}"
+        );
     }
     let t = tree.display();
     // merge control authors nothing, and neither does a command that only names a verb
@@ -283,7 +367,10 @@ fn a_commit_in_another_repository_is_not_this_ones_however_its_path_is_written()
     let spaced = other.with_file_name("an other");
     std::fs::rename(&other, &spaced).unwrap();
     let command = format!("git -C \"{}\" commit -m x", spaced.display());
-    assert!(message_seen(&repo, &command).0.is_empty(), "checked by this repository's policy");
+    assert!(
+        message_seen(&repo, &command).0.is_empty(),
+        "checked by this repository's policy"
+    );
     // the control: a commit of this repository beside it is checked
     let both = format!("{command} && git commit -m y");
     assert!(!message_seen(&repo, &both).0.is_empty());
@@ -308,7 +395,10 @@ fn a_commit_that_may_be_made_here_is_checked_though_a_variable_may_name_another_
         // a worktree the command puts in place is not there when it is read, or is an empty directory
         format!("git worktree move {t} {o}-new && git -C \"{o}-new\" commit -m x"),
         format!("W={o}-new; ./new-tree.sh $W && git -C \"$W\" commit -m x"),
-        format!("W={}; git worktree add $W -b y && git -C \"$W\" commit -m x", empty.display()),
+        format!(
+            "W={}; git worktree add $W -b y && git -C \"$W\" commit -m x",
+            empty.display()
+        ),
         format!("W={o}-new; git worktree add $W side2 && git -C $W commit -m x"),
         format!("git worktree add {o}-new side2 && git -C \"{o}-new\" commit -m x"),
     ] {
@@ -345,7 +435,10 @@ fn a_message_file_is_read_however_its_option_is_written() {
         format!("git -C \"{t}\" commit -aF \"{t}/m.txt\""),
     ] {
         let text = message_seen(&repo, &command).1;
-        assert!(text.contains("written in the worktree"), "{command}: {text}");
+        assert!(
+            text.contains("written in the worktree"),
+            "{command}: {text}"
+        );
         assert!(!text.contains("written in the clone"), "{command}: {text}");
     }
     // git takes the option cut short, and the message on its input from the file that is fed to it
@@ -356,7 +449,10 @@ fn a_message_file_is_read_however_its_option_is_written() {
         format!("cd \"{t}\" && gh api repos/o/r/issues -F body=@m.txt"),
     ] {
         let text = message_seen(&repo, &command).1;
-        assert!(text.contains("written in the worktree"), "{command}: {text}");
+        assert!(
+            text.contains("written in the worktree"),
+            "{command}: {text}"
+        );
     }
     // the controls: a message that ends in the letter, and a file no option names
     for command in ["git commit -mF m.txt", "git commit -m x -- m.txt"] {
@@ -369,7 +465,12 @@ fn a_message_file_is_read_however_its_option_is_written() {
 fn reasoning_about_later_need_is_flagged_whatever_stands_before_the_verb() {
     let (repo, tree) = clone_and_spaced_tree();
     let says = |command: &str| {
-        run_with(&repo, &programs(&[]), &rendered(&repo, &builtin_no_yagni()), &bash_payload(command))
+        run_with(
+            &repo,
+            &programs(&[]),
+            &rendered(&repo, &builtin_no_yagni()),
+            &bash_payload(command),
+        )
     };
     let t = tree.display();
     for command in [

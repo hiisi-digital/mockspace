@@ -35,7 +35,7 @@ fn only_a_discovered_package_is_a_dependency_edge() {
     let map = mockspace::parse::discover_crates(&crates, "p");
     assert_eq!(map["p-a"].deps, ["p-b"]);
 
-    let across = mockspace::parse::discover_crates_in(&[crates.clone()], "p");
+    let across = mockspace::parse::discover_crates_in(std::slice::from_ref(&crates), "p");
     assert_eq!(across["p-a"].deps, ["p-b"]);
 
     // every edge the graph draws must index the map

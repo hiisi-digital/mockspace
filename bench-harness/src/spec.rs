@@ -125,7 +125,6 @@ mod routine_table_tests {
     /// `warm/width-l1` for a named sweep, and a table keyed on it
     /// would never match a nested cell.
     fn tree_configs() -> Vec<BenchConfig> {
-        static SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let root = mockspace_manifest::scratch::held();
         std::fs::remove_dir_all(&root).ok();
         std::fs::create_dir_all(root.join("warm/arms/k/src")).unwrap();

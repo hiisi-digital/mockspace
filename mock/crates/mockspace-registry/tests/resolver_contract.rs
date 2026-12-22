@@ -25,13 +25,20 @@ fn the_resolver_keeps_every_law() {
     assert_eq!(report.ran.len(), 10, "{report:?}");
 }
 
+/// What the resolver answers for a row it read.
+type Read = Result<Fields, Vec<Refusal>>;
+
+/// A change of what a text resolves to.
+type ChangeFound = for<'r> fn(&Resolver<'r>, &Origin, &str, Found<'r>) -> Found<'r>;
+
+/// A change of what a row reads as.
+type ChangeRead = for<'r> fn(RowRef<'r>, Read) -> Read;
+
 /// The one change a planted resolver makes to the resolver's answers.
 #[derive(Clone, Copy, Default)]
 struct Change {
-    resolve: Option<for<'r> fn(&Resolver<'r>, &Origin, &str, Found<'r>) -> Found<'r>>,
-    answer: Option<
-        for<'r> fn(RowRef<'r>, Result<Fields, Vec<Refusal>>) -> Result<Fields, Vec<Refusal>>,
-    >,
+    resolve: Option<ChangeFound>,
+    answer:  Option<ChangeRead>,
     quiet:   bool,
 }
 

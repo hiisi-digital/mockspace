@@ -36,16 +36,20 @@ pub const PID_MASK: &str = r#"sed -E "s/(^|[^0-9A-Za-z])$PPID([^0-9A-Za-z]|$)/\1
 pub fn install(w: &World) -> Spy {
     let base = w.base();
     let spy = Spy {
-        log:   base.join("git.log"),
-        fail:  base.join("git.fail"),
-        at:    base.join("git.fail-at"),
-        count: base.join("git.count"),
-        kill:  base.join("git.kill"),
-        group: base.join("git.group"),
+        log:     base.join("git.log"),
+        fail:    base.join("git.fail"),
+        at:      base.join("git.fail-at"),
+        count:   base.join("git.count"),
+        kill:    base.join("git.kill"),
+        group:   base.join("git.group"),
         measure: base.join("git.measure"),
-        sizes: base.join("git.sizes"),
+        sizes:   base.join("git.sizes"),
     };
-    let real = w.sh(&base, "sh", &["-c", "command -v git"]).stdout.trim().to_string();
+    let real = w
+        .sh(&base, "sh", &["-c", "command -v git"])
+        .stdout
+        .trim()
+        .to_string();
     let body = format!(
         r#"#!/bin/sh
 sub=; skip=0
@@ -159,7 +163,10 @@ impl Spy {
     /// Every process started as `git` since the last [`Spy::clear`].
     pub fn spawns(&self) -> usize {
         let marks = ["INJECTED ", "KILLED ", "GROUP ", "LOCKED "];
-        self.text().lines().filter(|l| !marks.iter().any(|m| l.starts_with(m))).count()
+        self.text()
+            .lines()
+            .filter(|l| !marks.iter().any(|m| l.starts_with(m)))
+            .count()
     }
 
     pub fn clear(&self) {
@@ -178,7 +185,12 @@ impl Spy {
         std::fs::read_to_string(&self.sizes)
             .unwrap_or_default()
             .lines()
-            .map(|l| l.split(' ').skip(1).map(|n| n.trim().parse::<usize>().unwrap()).sum::<usize>())
+            .map(|l| {
+                l.split(' ')
+                    .skip(1)
+                    .map(|n| n.trim().parse::<usize>().unwrap())
+                    .sum::<usize>()
+            })
             .sum()
     }
 
@@ -194,7 +206,7 @@ impl Spy {
                 (sub, f.map(|n| n.trim().parse::<usize>().unwrap()).sum())
             })
             .collect();
-        out.sort_by(|a, b| b.1.cmp(&a.1));
+        out.sort_by_key(|(_, bytes)| std::cmp::Reverse(*bytes));
         out
     }
 

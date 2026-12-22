@@ -46,9 +46,12 @@ pub(super) fn refused(decls: &[String]) -> Vec<&'static str> {
     folded(decls).1.iter().map(Refusal::kind).collect()
 }
 
+/// A row of a fixture: its namespace, its slug and its fields.
+type Written<'a> = (&'a str, &'a str, &'a [(&'a str, &'a str)]);
+
 /// A registry of several rows across several namespaces, which the shared
 /// single-row helper cannot express and every check here needs.
-pub(super) fn reg(rows: &[(&str, &str, &[(&str, &str)])]) -> TextView {
+pub(super) fn reg(rows: &[Written]) -> TextView {
     let mut reg = TextView::default();
     for (namespace, slug, fields) in rows {
         let row = TextRow {

@@ -145,30 +145,30 @@ impl Cache {
         let mut manifest = HashMap::new();
 
         if let Ok(file) = std::fs::File::open(&manifest_path) {
-            for line in std::io::BufReader::new(file).lines().flatten() {
+            for line in std::io::BufReader::new(file).lines().map_while(Result::ok) {
                 let parts: Vec<&str> = line.split('\t').collect();
-                if parts.len() >= 4 {
-                    if let Ok(hash) = parts[1].parse::<u64>() {
-                        // Support both old format (4 cols, single
-                        // mean) and new format (5 cols: warm + cold).
-                        // Old entries get cold=0 as a safe fallback;
-                        // consensus_drift skips zero means.
-                        let (gm_warm, gm_cold) = if parts.len() >= 5 {
-                            let w = parts[3].parse::<f64>().unwrap_or(0.0);
-                            let c = parts[4].parse::<f64>().unwrap_or(0.0);
-                            (w, c)
-                        } else {
-                            // Legacy: treat single mean as warm, cold unknown.
-                            let w = parts[3].parse::<f64>().unwrap_or(0.0);
-                            (w, 0.0)
-                        };
-                        manifest.insert(parts[0].to_string(), ManifestEntry {
-                            dylib_hash:       hash,
-                            csv_path:         parts[2].to_string(),
-                            global_mean_warm: gm_warm,
-                            global_mean_cold: gm_cold,
-                        });
-                    }
+                if parts.len() >= 4
+                    && let Ok(hash) = parts[1].parse::<u64>()
+                {
+                    // Support both old format (4 cols, single
+                    // mean) and new format (5 cols: warm + cold).
+                    // Old entries get cold=0 as a safe fallback;
+                    // consensus_drift skips zero means.
+                    let (gm_warm, gm_cold) = if parts.len() >= 5 {
+                        let w = parts[3].parse::<f64>().unwrap_or(0.0);
+                        let c = parts[4].parse::<f64>().unwrap_or(0.0);
+                        (w, c)
+                    } else {
+                        // Legacy: treat single mean as warm, cold unknown.
+                        let w = parts[3].parse::<f64>().unwrap_or(0.0);
+                        (w, 0.0)
+                    };
+                    manifest.insert(parts[0].to_string(), ManifestEntry {
+                        dylib_hash:       hash,
+                        csv_path:         parts[2].to_string(),
+                        global_mean_warm: gm_warm,
+                        global_mean_cold: gm_cold,
+                    });
                 }
             }
         }
@@ -194,33 +194,32 @@ impl Cache {
             }
 
             let current_hash = dylib_hash(path);
-            if let Some(entry) = self.manifest.get(path) {
-                if entry.dylib_hash == current_hash {
-                    if let Ok(samples) = load_csv(&entry.csv_path) {
-                        if !picked_control {
-                            picked_control = true;
-                            eprintln!(
-                                "  Cache hit (control): {} ({} samples)",
-                                path,
-                                samples.len()
-                            );
-                            to_run.push(i);
-                            cached.push(CachedBatch {
-                                global_mean_warm: entry.global_mean_warm,
-                                global_mean_cold: entry.global_mean_cold,
-                                samples,
-                            });
-                        } else {
-                            eprintln!("  Cache hit: {} ({} samples)", path, samples.len());
-                            cached.push(CachedBatch {
-                                global_mean_warm: entry.global_mean_warm,
-                                global_mean_cold: entry.global_mean_cold,
-                                samples,
-                            });
-                        }
-                        continue;
-                    }
+            if let Some(entry) = self.manifest.get(path)
+                && entry.dylib_hash == current_hash
+                && let Ok(samples) = load_csv(&entry.csv_path)
+            {
+                if !picked_control {
+                    picked_control = true;
+                    eprintln!(
+                        "  Cache hit (control): {} ({} samples)",
+                        path,
+                        samples.len()
+                    );
+                    to_run.push(i);
+                    cached.push(CachedBatch {
+                        global_mean_warm: entry.global_mean_warm,
+                        global_mean_cold: entry.global_mean_cold,
+                        samples,
+                    });
+                } else {
+                    eprintln!("  Cache hit: {} ({} samples)", path, samples.len());
+                    cached.push(CachedBatch {
+                        global_mean_warm: entry.global_mean_warm,
+                        global_mean_cold: entry.global_mean_cold,
+                        samples,
+                    });
                 }
+                continue;
             }
             to_run.push(i);
         }
@@ -388,7 +387,11 @@ fn variant_median(samples: &[Sample], name: &str, mode: &str) -> f64 {
     }
     vals.sort_by(|a, b| a.total_cmp(b));
     let n = vals.len();
-    if n % 2 == 0 { (vals[n / 2 - 1] + vals[n / 2]) / 2.0 } else { vals[n / 2] }
+    if n.is_multiple_of(2) {
+        (vals[n / 2 - 1] + vals[n / 2]) / 2.0
+    } else {
+        vals[n / 2]
+    }
 }
 
 /// Global mean across all samples (for cache metadata), filtering by

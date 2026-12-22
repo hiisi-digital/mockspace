@@ -212,7 +212,7 @@ fn candidates<'a>(entries: &[(&'a str, i64)]) -> Vec<Candidate<'a>> {
         .iter()
         .map(|(hash, time)| {
             Candidate {
-                hash: *hash,
+                hash,
                 time: *time,
             }
         })
@@ -475,7 +475,19 @@ fn a_pairing_is_only_made_of_a_real_hash_a_real_digest_and_a_time_that_has_a_yea
 fn a_trailer_is_only_made_for_a_name_a_ref_can_have() {
     let p = Against::Commit(Pairing::new(H1, T, D1).unwrap());
     assert!(Trailer::new("registry", p.clone()).is_ok());
-    for bad in ["", "Registry", "a b", "a//b", "/a", "a/", ".a", "a/.b", "a..b", "a.lock", "a/b.lock/c"] {
+    for bad in [
+        "",
+        "Registry",
+        "a b",
+        "a//b",
+        "/a",
+        "a/",
+        ".a",
+        "a/.b",
+        "a..b",
+        "a.lock",
+        "a/b.lock/c",
+    ] {
         assert!(Trailer::new(bad, p.clone()).is_err(), "{bad:?}");
     }
     // what the store takes as a namespace is a name here too, or a ref could have no trailer
@@ -484,7 +496,11 @@ fn a_trailer_is_only_made_for_a_name_a_ref_can_have() {
     }
     // one validator: a name is taken here exactly when the store makes a ref of it
     for name in ["registry", "a-b_c9", "-x", "a..b", "A", "a/b.lock"] {
-        assert_eq!(is_ref_name(name), mockspace_store::RefPair::branch_form(name).is_ok(), "{name}");
+        assert_eq!(
+            is_ref_name(name),
+            mockspace_store::RefPair::branch_form(name).is_ok(),
+            "{name}"
+        );
     }
 }
 

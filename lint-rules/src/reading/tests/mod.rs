@@ -28,7 +28,17 @@ use std::sync::{Arc, Mutex};
 use crate::context::{CrateInput, RepoInput, WorkspaceInput};
 use crate::reading::Reading;
 use crate::verdict::VerdictCache;
-use crate::{Lint, LintConfig, LintError, LintPack, RepoContext, RepoLint, RunInput, Severity, View};
+use crate::{
+    Lint,
+    LintConfig,
+    LintError,
+    LintPack,
+    RepoContext,
+    RepoLint,
+    RunInput,
+    Severity,
+    View,
+};
 
 /// A store held in memory, counting what was written to it.
 #[derive(Default)]
@@ -64,7 +74,10 @@ impl VerdictCache for Mem {
 
     fn remember(&self, key: &str, encoded: &str) {
         self.remembered.fetch_add(1, Ordering::SeqCst);
-        self.entries.lock().unwrap().insert(key.to_string(), encoded.to_string());
+        self.entries
+            .lock()
+            .unwrap()
+            .insert(key.to_string(), encoded.to_string());
     }
 }
 
@@ -72,9 +85,9 @@ impl VerdictCache for Mem {
 pub(super) struct Dir(pub(super) PathBuf);
 
 impl Dir {
-    pub(super) fn new(name: &str) -> Self {
+    pub(super) fn new(_name: &str) -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let n = NEXT.fetch_add(1, Ordering::SeqCst);
+        let _n = NEXT.fetch_add(1, Ordering::SeqCst);
         let root = mockspace_manifest::scratch::held();
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
@@ -99,7 +112,11 @@ impl Dir {
             .current_dir(&self.0)
             .output()
             .expect("git runs");
-        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        assert!(
+            out.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
     }
 }
 
@@ -158,11 +175,22 @@ pub(super) struct Ran {
 
 /// One run of the repo lints of `pack` alone over `dir`, a fresh reading as every run has, saving
 /// to `cache`.
-pub(super) fn run_repo(dir: &Dir, cache: &Mem, pack: &LintPack, overrides: Option<&LintConfig>) -> Ran {
+pub(super) fn run_repo(
+    dir: &Dir,
+    cache: &Mem,
+    pack: &LintPack,
+    overrides: Option<&LintConfig>,
+) -> Ran {
     run_repo_over(Reading::new(&dir.0), dir, cache, pack, overrides)
 }
 
-pub(super) fn run_repo_over(reading: Reading, dir: &Dir, cache: &Mem, pack: &LintPack, overrides: Option<&LintConfig>) -> Ran {
+pub(super) fn run_repo_over(
+    reading: Reading,
+    dir: &Dir,
+    cache: &Mem,
+    pack: &LintPack,
+    overrides: Option<&LintConfig>,
+) -> Ran {
     let none = BTreeSet::new();
     let repo = RepoInput {
         mock_dir:    &dir.0,
@@ -286,7 +314,12 @@ impl Workspace {
         crate::run(&input, pack)
     }
 
-    pub(super) fn run(&self, cache: Option<&Mem>, overrides: Option<&LintConfig>, pack: Option<&LintPack>) -> Vec<LintError> {
+    pub(super) fn run(
+        &self,
+        cache: Option<&Mem>,
+        overrides: Option<&LintConfig>,
+        pack: Option<&LintPack>,
+    ) -> Vec<LintError> {
         self.run_with(&Reading::new(&self.dir.0), cache, overrides, pack)
     }
 }

@@ -57,12 +57,7 @@ fn a_digit_first_or_wrong_length_tag_is_not_one() {
 #[test]
 fn round_dirs_are_ids_with_an_optional_count() {
     // Mutant: `is_round_dir` accepts any suffix, or none but digits.
-    for yes in [
-        "202610221529",
-        "202610221529-2",
-        "202610221529-kx3f",
-        "202610221529-kx3f-2",
-    ] {
+    for yes in ["202610221529", "202610221529-2", "202610221529-kx3f", "202610221529-kx3f-2"] {
         assert!(is_round_dir(yes), "{yes}");
     }
     for no in [
@@ -81,7 +76,7 @@ fn round_dirs_are_ids_with_an_optional_count() {
 #[test]
 fn ids_sort_in_time_order_across_old_and_new() {
     // Mutant: the stamp moves behind the tag, or the tag is put first.
-    let mut names = vec![
+    let mut names = [
         "202610221531_topic.z.md",
         "202610221529-zzzz_topic.b.md",
         "202610221530_topic.c.md",
@@ -140,7 +135,10 @@ fn rename_prefix_moves_exactly_one_id() {
         rename_prefix("202610221529-zz9z_changelist.doc.md", "202610221529", new),
         None
     );
-    assert_eq!(rename_prefix("202610221529-zz9z.md", "202610221529-zz9z", new), None);
+    assert_eq!(
+        rename_prefix("202610221529-zz9z.md", "202610221529-zz9z", new),
+        None
+    );
     assert_eq!(rename_prefix("README.md", "202610221529", new), None);
 }
 

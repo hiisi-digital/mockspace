@@ -77,10 +77,8 @@ impl CrateLint for ReprCAbiSafety {
 fn visit_structs(node: Node, ctx: &LintContext, errors: &mut Vec<LintError>) {
     let mut cursor = node.walk();
     for child in node.children(&mut cursor) {
-        if child.kind() == "struct_item" {
-            if has_repr_c(child, ctx.source()) {
-                check_fields(child, ctx, errors);
-            }
+        if child.kind() == "struct_item" && has_repr_c(child, ctx.source()) {
+            check_fields(child, ctx, errors);
         }
         if child.named_child_count() > 0 {
             visit_structs(child, ctx, errors);

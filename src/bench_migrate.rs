@@ -52,12 +52,12 @@ mod tests;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Write {
     /// The target, absolute.
-    pub(crate) target:  PathBuf,
+    pub(crate) target: PathBuf,
     /// Its bytes.
-    pub(crate) bytes:   Vec<u8>,
+    pub(crate) bytes:  Vec<u8>,
     /// The file it came from, absolute, removed once every write from it is
     /// done.
-    pub(crate) source:  PathBuf,
+    pub(crate) source: PathBuf,
 }
 
 /// What a migration would do.
@@ -85,7 +85,12 @@ fn read_meta(path: &Path) -> Result<OldMeta, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("cannot read it: {e}"))?;
     let v: serde_json::Value =
         serde_json::from_str(&text).map_err(|e| format!("it is not JSON: {e}"))?;
-    let s = |k: &str| v.get(k).and_then(serde_json::Value::as_str).unwrap_or("").to_string();
+    let s = |k: &str| {
+        v.get(k)
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("")
+            .to_string()
+    };
     Ok(OldMeta {
         timestamp: v
             .get("timestamp")
@@ -113,7 +118,10 @@ fn files(bench_dir: &Path) -> Vec<PathBuf> {
             let name = e.file_name().to_string_lossy().into_owned();
             if path.is_dir() {
                 let under_results = d == bench_dir.join(layout::RESULTS_DIR);
-                if name == "target" || name == ".git" || (under_results && skip_results.contains(&name.as_str())) {
+                if name == "target"
+                    || name == ".git"
+                    || (under_results && skip_results.contains(&name.as_str()))
+                {
                     continue;
                 }
                 stack.push(path);
@@ -133,13 +141,17 @@ pub(crate) fn plan(bench_dir: &Path, machine: Option<&str>) -> Plan {
     let mut plan = Plan::default();
     // Result parts grouped by the directory they sit in and the cell, so a
     // triple moves together, named by its own meta.
-    let mut results: BTreeMap<(PathBuf, String, Cell), BTreeMap<Part, Vec<PathBuf>>> = BTreeMap::new();
+    let mut results: BTreeMap<(PathBuf, String, Cell), BTreeMap<Part, Vec<PathBuf>>> =
+        BTreeMap::new();
     let mut ledgers: Vec<(PathBuf, Legacy)> = Vec::new();
     for rel in files(bench_dir) {
         match layout::place(&rel, |p| bench_dir.join(p).exists()) {
             Placement::NotOutput | Placement::InLayout => {},
             Placement::Stray(s) => {
-                plan.by_hand.push((rel, format!("{}, and nothing translates it one to one", s.says())))
+                plan.by_hand.push((
+                    rel,
+                    format!("{}, and nothing translates it one to one", s.says()),
+                ))
             },
             Placement::Legacy(l) if l.part == Part::History => ledgers.push((rel, l)),
             Placement::Legacy(l) => {
@@ -161,7 +173,9 @@ pub(crate) fn plan(bench_dir: &Path, machine: Option<&str>) -> Plan {
         }
     }
     for (rel, l) in ledgers {
-        let seen = metas.get(&(l.bench.clone(), l.cell.clone())).map_or(&[][..], Vec::as_slice);
+        let seen = metas
+            .get(&(l.bench.clone(), l.cell.clone()))
+            .map_or(&[][..], Vec::as_slice);
         plan_ledger(bench_dir, machine, &rel, &l, seen, &mut plan);
     }
     settle_targets(&mut plan);
@@ -176,17 +190,19 @@ fn class_for(meta: Option<&OldMeta>, machine: Option<&str>) -> Result<String, St
         return Ok(c);
     }
     let Some(m) = machine else {
-        return Err("records no machine class; pass `--machine-class <class>` naming the machine \
+        return Err(
+            "records no machine class; pass `--machine-class <class>` naming the machine \
                     that measured it, in the shape `mock bench run` prints"
-            .to_string());
+                .to_string(),
+        );
     };
-    if let Some(meta) = meta {
-        if !class_agrees_with(m, &meta.os, &meta.cpu) {
-            return Err(format!(
-                "was measured on `{}` (`{}`), which `--machine-class {m}` does not describe",
-                meta.cpu, meta.os
-            ));
-        }
+    if let Some(meta) = meta
+        && !class_agrees_with(m, &meta.os, &meta.cpu)
+    {
+        return Err(format!(
+            "was measured on `{}` (`{}`), which `--machine-class {m}` does not describe",
+            meta.cpu, meta.os
+        ));
     }
     Ok(m.to_string())
 }
@@ -206,11 +222,16 @@ fn plan_result(
         }
     };
     if parts.values().any(|v| v.len() > 1) {
-        leave("is one of two reports for one cell, and which one the run kept is not on disk".into());
+        leave(
+            "is one of two reports for one cell, and which one the run kept is not on disk".into(),
+        );
         return None;
     }
     let Some(meta_rel) = parts.get(&Part::Meta).and_then(|v| v.first()) else {
-        leave("has no meta beside it, so the run and the machine it belongs to are not on disk".into());
+        leave(
+            "has no meta beside it, so the run and the machine it belongs to are not on disk"
+                .into(),
+        );
         return None;
     };
     let meta = match read_meta(&bench_dir.join(meta_rel)) {
@@ -243,7 +264,9 @@ fn plan_result(
                 })
             },
             Err(e) => {
-                leave(format!("belongs to a run one of whose files cannot be read: {e}"));
+                leave(format!(
+                    "belongs to a run one of whose files cannot be read: {e}"
+                ));
                 return Some(meta);
             },
         }
@@ -266,7 +289,11 @@ fn plan_ledger(
     let source = bench_dir.join(rel);
     let text = match std::fs::read_to_string(&source) {
         Ok(t) => t,
-        Err(e) => return plan.by_hand.push((rel.to_path_buf(), format!("cannot be read: {e}"))),
+        Err(e) => {
+            return plan
+                .by_hand
+                .push((rel.to_path_buf(), format!("cannot be read: {e}")));
+        },
     };
     // A run is the rows sharing a timestamp and a commit, in the order written.
     let mut runs: BTreeMap<(u64, String), Vec<&str>> = BTreeMap::new();
@@ -281,7 +308,9 @@ fn plan_ledger(
                 format!("has a row that is not in the ledger's schema: `{line}`"),
             ));
         };
-        runs.entry((row.timestamp, row.git_commit.clone())).or_default().push(line);
+        runs.entry((row.timestamp, row.git_commit.clone()))
+            .or_default()
+            .push(line);
     }
     let groups: Vec<(u64, String)> = runs.keys().cloned().collect();
     let matched = match_metas(&groups, metas);
@@ -295,11 +324,18 @@ fn plan_ledger(
             None => {
                 match class_for(None, machine) {
                     Ok(c) => c,
-                    Err(e) => return plan.by_hand.push((rel.to_path_buf(), format!("is a ledger that {e}"))),
+                    Err(e) => {
+                        return plan
+                            .by_hand
+                            .push((rel.to_path_buf(), format!("is a ledger that {e}")));
+                    },
                 }
             },
         };
-        if let Some(m) = metas.iter().find(|m| !class_agrees_with(&class, &m.os, &m.cpu)) {
+        if let Some(m) = metas
+            .iter()
+            .find(|m| !class_agrees_with(&class, &m.os, &m.cpu))
+        {
             return plan.by_hand.push((
                 rel.to_path_buf(),
                 format!(
@@ -376,7 +412,8 @@ fn settle_targets(plan: &mut Plan) {
     for (target, writes) in by_target {
         let existing = std::fs::read(&target).ok();
         let first = writes[0].bytes.clone();
-        let agree = writes.iter().all(|w| w.bytes == first) && existing.as_ref().is_none_or(|e| *e == first);
+        let agree = writes.iter().all(|w| w.bytes == first)
+            && existing.as_ref().is_none_or(|e| *e == first);
         if !agree {
             blocked.extend(writes.iter().map(|w| w.source.clone()));
             continue;
@@ -392,7 +429,10 @@ fn settle_targets(plan: &mut Plan) {
     // A source with any blocked write stays whole: none of its writes happen.
     blocked.sort();
     blocked.dedup();
-    plan.writes = kept.into_iter().filter(|w| !blocked.contains(&w.source)).collect();
+    plan.writes = kept
+        .into_iter()
+        .filter(|w| !blocked.contains(&w.source))
+        .collect();
     plan.already.retain(|s| !blocked.contains(s));
     for s in blocked {
         plan.by_hand.push((
@@ -410,7 +450,8 @@ pub(crate) fn apply(bench_dir: &Path, plan: &Plan) -> Result<usize, String> {
     let mut written = 0;
     for w in &plan.writes {
         if let Some(parent) = w.target.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| format!("creating {}: {e}", parent.display()))?;
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("creating {}: {e}", parent.display()))?;
         }
         std::fs::OpenOptions::new()
             .write(true)
@@ -420,7 +461,12 @@ pub(crate) fn apply(bench_dir: &Path, plan: &Plan) -> Result<usize, String> {
             .map_err(|e| format!("writing {}: {e}", w.target.display()))?;
         written += 1;
     }
-    let mut sources: Vec<&PathBuf> = plan.writes.iter().map(|w| &w.source).chain(&plan.already).collect();
+    let mut sources: Vec<&PathBuf> = plan
+        .writes
+        .iter()
+        .map(|w| &w.source)
+        .chain(&plan.already)
+        .collect();
     sources.sort();
     sources.dedup();
     for s in sources {
@@ -446,7 +492,9 @@ pub fn cmd(cfg: &Config, args: &[&str]) -> ExitCode {
             "--dry-run" => dry_run = true,
             "--machine-class" => {
                 let Some(v) = args.get(i + 1) else {
-                    eprintln!("error: `--machine-class` wants a class, such as `macos-aarch64-c8-bare-apple`");
+                    eprintln!(
+                        "error: `--machine-class` wants a class, such as `macos-aarch64-c8-bare-apple`"
+                    );
                     return ExitCode::FAILURE;
                 };
                 if !layout::is_machine_class(v) {
@@ -460,7 +508,9 @@ pub fn cmd(cfg: &Config, args: &[&str]) -> ExitCode {
                 i += 1;
             },
             other => {
-                eprintln!("error: `mock bench migrate` takes `--machine-class <class>` and `--dry-run`, not `{other}`");
+                eprintln!(
+                    "error: `mock bench migrate` takes `--machine-class <class>` and `--dry-run`, not `{other}`"
+                );
                 return ExitCode::FAILURE;
             },
         }
@@ -468,11 +518,19 @@ pub fn cmd(cfg: &Config, args: &[&str]) -> ExitCode {
     }
     let bench_dir = cfg.mock_dir.join("benches");
     if !bench_dir.is_dir() {
-        eprintln!("error: {} does not exist; there is nothing to migrate", bench_dir.display());
+        eprintln!(
+            "error: {} does not exist; there is nothing to migrate",
+            bench_dir.display()
+        );
         return ExitCode::FAILURE;
     }
     let plan = plan(&bench_dir, machine);
-    let rel = |p: &Path| p.strip_prefix(&bench_dir).unwrap_or(p).display().to_string();
+    let rel = |p: &Path| {
+        p.strip_prefix(&bench_dir)
+            .unwrap_or(p)
+            .display()
+            .to_string()
+    };
     if dry_run {
         for w in &plan.writes {
             println!("{} -> {}", rel(&w.source), rel(&w.target));
@@ -499,7 +557,9 @@ pub fn cmd(cfg: &Config, args: &[&str]) -> ExitCode {
     if plan.by_hand.is_empty() {
         return ExitCode::SUCCESS;
     }
-    eprintln!("left in place, to move by hand into `results/<bench>/<sweep>_n<point>/<machine class>/<run>/`:");
+    eprintln!(
+        "left in place, to move by hand into `results/<bench>/<sweep>_n<point>/<machine class>/<run>/`:"
+    );
     for (p, why) in &plan.by_hand {
         eprintln!("  {} {why}", p.display());
     }
@@ -511,7 +571,12 @@ pub fn cmd(cfg: &Config, args: &[&str]) -> ExitCode {
 pub fn warn_if_legacy(bench_dir: &Path) {
     let old = files(bench_dir)
         .iter()
-        .filter(|rel| matches!(layout::place(rel, |p| bench_dir.join(p).exists()), Placement::Legacy(_) | Placement::Stray(_)))
+        .filter(|rel| {
+            matches!(
+                layout::place(rel, |p| bench_dir.join(p).exists()),
+                Placement::Legacy(_) | Placement::Stray(_)
+            )
+        })
         .count();
     if old > 0 {
         eprintln!(

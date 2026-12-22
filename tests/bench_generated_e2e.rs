@@ -176,7 +176,10 @@ master_seed = 7
         }
         assert_eq!(
             mockspace_bench_harness::layout::place(
-                &runs[0].join("samples.csv").strip_prefix(&bench_dir).unwrap(),
+                runs[0]
+                    .join("samples.csv")
+                    .strip_prefix(&bench_dir)
+                    .unwrap(),
                 |_| true
             ),
             mockspace_bench_harness::layout::Placement::InLayout
@@ -193,14 +196,25 @@ master_seed = 7
     );
     assert!(!meta.contains("opt-level=3"), "{meta}");
     let run_id = hash_run.file_name().unwrap().to_string_lossy().into_owned();
-    let class = hash_run.parent().unwrap().file_name().unwrap().to_string_lossy().into_owned();
+    let class = hash_run
+        .parent()
+        .unwrap()
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
     assert!(meta.contains(&format!("\"run\":\"{run_id}\"")), "{meta}");
-    assert!(meta.contains(&format!("\"machine_class\":\"{class}\"")), "{meta}");
+    assert!(
+        meta.contains(&format!("\"machine_class\":\"{class}\"")),
+        "{meta}"
+    );
 
     // the accepted cell carries its summary; the gated-out one does not
     let summary = hash_run.join("summary.tsv");
     assert!(
-        std::fs::read_to_string(&summary).unwrap().contains("plusone"),
+        std::fs::read_to_string(&summary)
+            .unwrap()
+            .contains("plusone"),
         "the summary rows carry the arm's exported name"
     );
     assert!(
@@ -304,13 +318,20 @@ master_seed = 7
         observed["start"]["processes"].is_u64() && observed["end"]["processes"].is_u64(),
         "the processes `/proc` lists are counted on Linux: {meta}"
     );
-    assert!(!bench_dir.join("history").exists(), "no ledger is written beside the runs");
+    assert!(
+        !bench_dir.join("history").exists(),
+        "no ledger is written beside the runs"
+    );
 
     // ── a second run lands beside the first and replaces nothing ──
     let first_samples = std::fs::read(hash_run.join("samples.csv")).unwrap();
     let _ = mockspace::bench::cmd(&cfg, &["run", "hash"]);
     let runs = runs_of(&bench_dir, "hash");
-    assert_eq!(runs.len(), 2, "the re-run is a second run directory: {runs:?}");
+    assert_eq!(
+        runs.len(),
+        2,
+        "the re-run is a second run directory: {runs:?}"
+    );
     assert_eq!(
         std::fs::read(hash_run.join("samples.csv")).unwrap(),
         first_samples,
@@ -434,7 +455,6 @@ processes = ["sleep"]
             .exists(),
         "the generated arm manifest stays out of the consumer's tree"
     );
-
 }
 
 /// An arm writing more than the routine it resolved to allocates is refused
@@ -501,7 +521,10 @@ master_seed = 7
         "#[unsafe(no_mangle)]\npub extern \"C\" fn bench_output_size(_n: usize) -> usize {\n    OUTPUT_SIZE\n}\n",
         "",
     );
-    assert!(!unexported.contains("bench_output_size"), "the export was taken out");
+    assert!(
+        !unexported.contains("bench_output_size"),
+        "the export was taken out"
+    );
     let stale = unexported.replace("    abi_hash()\n", "    abi_hash() ^ 1\n");
     assert_ne!(stale, unexported, "the hash was changed");
     for (bench, lib) in [
@@ -574,15 +597,21 @@ master_seed = 7
         runs_of(&bench_dir, "fits")[0].join("summary.tsv").is_file(),
         "the fitting bench carries its summary"
     );
-    let mixed = std::fs::read_to_string(runs_of(&bench_dir, "mixed")[0].join("samples.csv")).unwrap();
-    assert!(mixed.contains("plusone"), "the fitting arm was measured: {mixed}");
+    let mixed =
+        std::fs::read_to_string(runs_of(&bench_dir, "mixed")[0].join("samples.csv")).unwrap();
+    assert!(
+        mixed.contains("plusone"),
+        "the fitting arm was measured: {mixed}"
+    );
     assert!(
         !mixed.contains("wideone"),
         "the refused arm left no sample beside it: {mixed}"
     );
     for bench in ["undeclared", "unexported", "stale"] {
         assert!(
-            runs_of(&bench_dir, bench).iter().all(|r| !r.join("samples.csv").exists()),
+            runs_of(&bench_dir, bench)
+                .iter()
+                .all(|r| !r.join("samples.csv").exists()),
             "{bench}: a refused arm is not measured"
         );
     }
@@ -609,12 +638,14 @@ master_seed = 7
             .expect_err(&format!("{bench}/{name} must be refused"))
     };
     assert!(
-        mockspace_bench_harness::harness::preflight_variant(&arm("fits", "plusone"), 64, 8)
-            .is_ok(),
+        mockspace_bench_harness::harness::preflight_variant(&arm("fits", "plusone"), 64, 8).is_ok(),
         "the control: the fitting arm passes the same preflight"
     );
     let wide = refusal("wide", "plusone");
-    assert!(wide.contains("writes 32 bytes") && wide.contains("allocates 8"), "{wide}");
+    assert!(
+        wide.contains("writes 32 bytes") && wide.contains("allocates 8"),
+        "{wide}"
+    );
     let undeclared = refusal("undeclared", "plusone");
     assert!(undeclared.contains("declares no size 64"), "{undeclared}");
     let unexported = refusal("unexported", "plusone");
@@ -650,7 +681,10 @@ master_seed = 7
             .filter(|n| n.starts_with(&driver) || n.starts_with(&driver.replace('-', "_")))
             .collect()
     };
-    assert!(!driver_files(&shared.join("release")).is_empty(), "the kept run left its driver");
+    assert!(
+        !driver_files(&shared.join("release")).is_empty(),
+        "the kept run left its driver"
+    );
     let code = mockspace::bench::cmd(&cfg, &["run", "fits"]);
     assert_eq!(
         format!("{code:?}"),
@@ -658,11 +692,21 @@ master_seed = 7
         "a plain run of the bench that fits must succeed"
     );
     assert!(
-        !bench_dir.join("target").join("mock-arms").join("fits").exists(),
+        !bench_dir
+            .join("target")
+            .join("mock-arms")
+            .join("fits")
+            .exists(),
         "the arm's link stays after a plain run"
     );
-    let left: Vec<String> = ["release", "release/deps"].iter().flat_map(|d| driver_files(&shared.join(d))).collect();
-    assert!(left.is_empty(), "the driver stays after a plain run: {left:?}");
+    let left: Vec<String> = ["release", "release/deps"]
+        .iter()
+        .flat_map(|d| driver_files(&shared.join(d)))
+        .collect();
+    assert!(
+        left.is_empty(),
+        "the driver stays after a plain run: {left:?}"
+    );
 
     // the refused arms still fail a run of everything, which then removes the
     // rest of what the kept run built
@@ -672,8 +716,10 @@ master_seed = 7
         format!("{:?}", std::process::ExitCode::FAILURE),
         "the refused arms fail a plain run of everything"
     );
-    assert!(!bench_dir.join("target").exists(), "the per-arm links stay after a plain run");
-
+    assert!(
+        !bench_dir.join("target").exists(),
+        "the per-arm links stay after a plain run"
+    );
 }
 
 /// Takes the machine's git environment out of this process before `main`.

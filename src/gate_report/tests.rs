@@ -23,7 +23,11 @@ fn red_summary_is_a_line_per_kind_with_counts() {
         f("warn", "no-todo", 5),
         f("warn", "no-todo", 6),
     ];
-    let s = summary("pre-push", &findings, Path::new("/g/mockspace/pre-push-latest.log"));
+    let s = summary(
+        "pre-push",
+        &findings,
+        Path::new("/g/mockspace/pre-push-latest.log"),
+    );
     assert_eq!(
         s,
         "blocked: pre-push\n  every-fixme-names-a-ticket: 3\n  file-size: 1\n  (2 warnings in the log)\n  log: /g/mockspace/pre-push-latest.log\n"
@@ -74,14 +78,26 @@ fn logs_hold_greppable_findings_the_raw_and_a_latest_link_and_are_pruned() {
     let guard = scratch("logs");
     let dir = guard.path();
     for stamp in 1 ..= 8u64 {
-        write_logs(&dir, "pre-push", stamp, &[f("error", "file-size", stamp as usize)], "RAW\n")
-            .unwrap();
+        write_logs(
+            dir,
+            "pre-push",
+            stamp,
+            &[f("error", "file-size", stamp as usize)],
+            "RAW\n",
+        )
+        .unwrap();
     }
     let latest = std::fs::read_to_string(dir.join("pre-push-latest.log")).unwrap();
-    assert!(latest.starts_with("error\tfile-size\tc/src/a.rs:8\tm8"), "{latest}");
-    assert_eq!(std::fs::read_to_string(dir.join("pre-push-latest.raw")).unwrap(), "RAW\n");
+    assert!(
+        latest.starts_with("error\tfile-size\tc/src/a.rs:8\tm8"),
+        "{latest}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join("pre-push-latest.raw")).unwrap(),
+        "RAW\n"
+    );
     let numbered = |ext: &str| {
-        std::fs::read_dir(&dir)
+        std::fs::read_dir(dir)
             .unwrap()
             .flatten()
             .filter_map(|e| e.file_name().into_string().ok())
@@ -105,17 +121,24 @@ fn only_the_deny_gates_own_messages_are_labelled_deny() {
 fn a_latest_link_is_replaced_in_place_and_leaves_no_temporary_name_behind() {
     let guard = scratch("point");
     let dir = guard.path();
-    write_logs(&dir, "pre-push", 1, &[f("error", "file-size", 1)], "ONE\n").unwrap();
-    write_logs(&dir, "pre-push", 2, &[f("error", "file-size", 2)], "TWO\n").unwrap();
-    assert_eq!(std::fs::read_to_string(dir.join("pre-push-latest.raw")).unwrap(), "TWO\n");
+    write_logs(dir, "pre-push", 1, &[f("error", "file-size", 1)], "ONE\n").unwrap();
+    write_logs(dir, "pre-push", 2, &[f("error", "file-size", 2)], "TWO\n").unwrap();
+    assert_eq!(
+        std::fs::read_to_string(dir.join("pre-push-latest.raw")).unwrap(),
+        "TWO\n"
+    );
     #[cfg(unix)]
     {
         let first = dir.join("pre-push-000000000001.raw");
-        assert_eq!(std::fs::read_to_string(&first).unwrap(), "ONE\n", "the older log was written through");
+        assert_eq!(
+            std::fs::read_to_string(&first).unwrap(),
+            "ONE\n",
+            "the older log was written through"
+        );
         let link = std::fs::read_link(dir.join("pre-push-latest.raw")).unwrap();
         assert_eq!(link, Path::new("pre-push-000000000002.raw"));
     }
-    let stray = std::fs::read_dir(&dir)
+    let stray = std::fs::read_dir(dir)
         .unwrap()
         .flatten()
         .filter(|e| e.file_name().to_string_lossy().starts_with(".tmp-"))

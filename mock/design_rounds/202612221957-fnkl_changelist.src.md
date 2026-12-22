@@ -8,11 +8,17 @@ The test of each is the gate's own call: `cargo clippy --workspace --all-targets
 
 ## CHANGE: `src/`, `lint-rules/src/`, `bench-harness/src/`, `bench-core/src/`, `bench-layout/src/`, `bench-macro/src/`, `tests/`
 
-Each finding is fixed where it stands, with the same behaviour.
+Each finding is fixed where it stands, with the same behaviour. What a caller outside sees change:
+
+- `Rng::next` of `mockspace-bench-core` is `Rng::next_u64`, since `next` is the name of the iterator's own method.
+- `lint::run_lints` takes a `Linted` and a `Run`, and `lint::lint_edit` a `Linted` and an `Edit`, where each took a list of over ten values.
+- `Config::crates_dir`, deprecated, is gone: `src_dirs` holds every source directory, the first one among them.
+
+Two things in the tests change what runs. `a_macro_is_not_held_without_sources` had no `#[test]` and never ran, and now it does. The end-to-end support module loaded the environment scrub a second time in every test that has it already, and now loads none.
 
 ## CHANGE: `mock/crates/mockspace-registry/`, `mock/crates/mockspace-store/`, `mock/crates/mockspace-facts/`
 
-The same, in the source and the tests of the three crates.
+The same, in the source and the tests of the three crates. `merge/merge.rs` of the registry crate is `merge/rows.rs`.
 
 ## CHANGE: `cargo-mock/Cargo.toml`, `mockspace-manifest/Cargo.toml`
 

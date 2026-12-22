@@ -57,12 +57,20 @@ fn a_write_after_a_move_into_a_directory_that_is_not_there_is_judged_where_the_s
         format!("cd {t}/nope || echo no; rm {L}"),
     ];
     let bad = wrong(&repo, all, |o| refused(o) && o.contains("Phase: TOPIC"));
-    assert!(bad.is_empty(), "judged by the directory that is not there: {bad:#?}");
+    assert!(
+        bad.is_empty(),
+        "judged by the directory that is not there: {bad:#?}"
+    );
     // the command may make it first, so the tree it names is judged as well
     let (repo, tree) = clone_and_tree(IMPL, TOPIC);
     let made = format!("mkdir -p {0}/new; cd {0}/new; rm ../{L}", tree.display());
-    let bad = wrong(&repo, vec![made], |o| refused(o) && o.contains("Phase: TOPIC"));
-    assert!(bad.is_empty(), "the directory it makes went unread: {bad:#?}");
+    let bad = wrong(&repo, vec![made], |o| {
+        refused(o) && o.contains("Phase: TOPIC")
+    });
+    assert!(
+        bad.is_empty(),
+        "the directory it makes went unread: {bad:#?}"
+    );
 }
 
 /// Commands whose write lands in the worktree `t` or is not made at all.
@@ -149,9 +157,11 @@ fn moved_and_came_back(t: &str) -> Vec<String> {
 #[test]
 fn a_move_outlives_what_only_looks_like_leaving_the_shell() {
     let (repo, tree) = clone_and_tree(IMPL, TOPIC);
-    let bad = wrong(&repo, moved_and_came_back(&tree.display().to_string()), |o| {
-        refused(o) && o.contains("Phase: TOPIC")
-    });
+    let bad = wrong(
+        &repo,
+        moved_and_came_back(&tree.display().to_string()),
+        |o| refused(o) && o.contains("Phase: TOPIC"),
+    );
     assert!(bad.is_empty(), "the move was dropped: {bad:#?}");
 }
 
@@ -176,7 +186,10 @@ fn a_variable_set_on_one_way_only_is_read_with_each_value_it_may_have() {
         format!("W={r}; a | while read -r W; do rm \"$W/{L}\"; done"),
     ];
     let bad = wrong(&repo, asked, |o| refused(o) && o.contains("absolute path"));
-    assert!(bad.is_empty(), "the value before the read was kept: {bad:#?}");
+    assert!(
+        bad.is_empty(),
+        "the value before the read was kept: {bad:#?}"
+    );
     // the controls: a value that ends with its subshell, or is set again for certain
     let certain = vec![
         format!("W={r}; (W={t}); cd $W; rm {L}"),
@@ -199,19 +212,27 @@ fn a_case_after_a_substitution_and_a_block_with_a_redirect_keep_what_they_may_ha
         format!("if a; then W=/tmp; else W={t}; fi; {{ echo x; rm /tmp/y; }} > $W/{L}"),
         format!("if a; then W=/tmp; else W={t}; fi; for i in $W/{L}; do rm $i; done"),
         // each value of one with each of the other
-        format!("if a; then W=/tmp; else W={t}; fi; F=agent/a.md; if b; then F=crates/x/src/lib.rs; fi; rm $W/mock/$F"),
+        format!(
+            "if a; then W=/tmp; else W={t}; fi; F=agent/a.md; if b; then F=crates/x/src/lib.rs; fi; rm $W/mock/$F"
+        ),
         format!("if a; then W={t}; else W=/tmp; fi; echo $W/{L} | xargs rm"),
         // more values than are read one by one
         format!(
             "case $x in {} z) D={t};; esac; E=1; [ a ] && E=2; [ b ] && E=3; [ c ] && E=4; rm $E $D/{L}",
-            (0 .. 12).map(|n| format!("{n}) D=/{n};;")).collect::<Vec<_>>().join(" ")
+            (0 .. 12)
+                .map(|n| format!("{n}) D=/{n};;"))
+                .collect::<Vec<_>>()
+                .join(" ")
         ),
         // bash goes past both where they stand
         format!("return; cd {t}; rm {L}"),
         format!("[ a ] && break; cd {t}; rm {L}"),
     ];
-    let bad = wrong(&repo, all, |o| refused(o));
-    assert!(bad.is_empty(), "a place it may have moved to was dropped: {bad:#?}");
+    let bad = wrong(&repo, all, refused);
+    assert!(
+        bad.is_empty(),
+        "a place it may have moved to was dropped: {bad:#?}"
+    );
 }
 
 #[test]
@@ -222,7 +243,9 @@ fn a_copy_is_placed_from_every_directory_it_may_run_in() {
         format!("if a; then cd /tmp; else cd {t}/mock; fi; cp /tmp/a crates/x/src/lib.rs"),
         format!("if a; then cd /tmp; else cd {t}/mock; fi; mv /tmp/a crates/x/src/lib.rs"),
         format!("if a; then cd /tmp; else cd {t}/mock; fi; install /tmp/a.rs crates/x/src/"),
-        format!("if a; then cd /tmp; else cd {t}/mock; fi; for f in crates/x/src/*.rs; do rm $f; done"),
+        format!(
+            "if a; then cd /tmp; else cd {t}/mock; fi; for f in crates/x/src/*.rs; do rm $f; done"
+        ),
     ];
     let bad = wrong(&repo, all, |o| refused(o) && o.contains("Phase: TOPIC"));
     assert!(bad.is_empty(), "placed from the first alone: {bad:#?}");
@@ -233,12 +256,22 @@ fn variables_that_one_case_sets_are_read_together_however_many_ways_they_cross()
     // seven arms of three variables cross in 512 ways, past what is tried one by one, and the arm
     // that writes the source file is the last
     let (repo, _) = clone_and_tree(TOPIC, TOPIC);
-    for (n, names) in [(3, ["SRC", "DIR", "FILE"]), (3, ["s", "d", "n"]), (6, ["SRC", "DIR", "FILE"]), (6, ["a", "b", "c"])] {
+    for (n, names) in [
+        (3, ["SRC", "DIR", "FILE"]),
+        (3, ["s", "d", "n"]),
+        (6, ["SRC", "DIR", "FILE"]),
+        (6, ["a", "b", "c"]),
+    ] {
         let [s, d, f] = names;
-        let arms: String = (0 .. n).map(|i| format!("{i}) {s}=/tmp/{i}; {d}=/tmp/out{i}; {f}={i}.md;; ")).collect();
+        let arms: String = (0 .. n)
+            .map(|i| format!("{i}) {s}=/tmp/{i}; {d}=/tmp/out{i}; {f}={i}.md;; "))
+            .collect();
         let command = format!(
             "case $k in {arms}z) {s}=/tmp/c; {d}=mock/crates/x/src; {f}=lib.rs;; esac; cp \"${s}\" \"${d}/${f}\""
         );
-        assert!(refused(&super::command_tree_tests::guard_says(&repo, &command)), "{command}");
+        assert!(
+            refused(&super::command_tree_tests::guard_says(&repo, &command)),
+            "{command}"
+        );
     }
 }
