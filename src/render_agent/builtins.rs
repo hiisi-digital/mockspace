@@ -206,7 +206,7 @@ SUBMIT="$INPUT_ALL"
 # A message handed over by file (`-F`, `--file`, `--body-file`) is still a message. A relative path is read from the directory of each step that is handed one, and from the hook's own where no step is.
 _MESSAGE_DIRS=$(_command_steps "$COMMAND" | awk -F '\t' '
     $1 == "D" {{ dir = $2 }}
-    $1 == "W" && $2 ~ /^(-F|--file|--body-file)(=|$)/ && dir != "?" && !seen[dir]++ {{ print dir }}')
+    $1 == "W" && $2 ~ /^(-F|--file|--body-file)(=|$)/ && dir !~ /^[?]/ && !seen[dir]++ {{ print dir }}')
 [ -n "$_MESSAGE_DIRS" ] || _MESSAGE_DIRS=$(pwd)
 _read_message_file() {{
     local d path
@@ -353,6 +353,11 @@ fi
 REPO_ROOT=""
 PHASE=""
 __TREE_DIR=""
+__TAB=$(printf '\t')
+__NL='
+'
+# The phase of each tree read so far, a line for each.
+__PHASES="$__NL"
 _read_tree_of() {{
     local dir tree
     dir=$(dirname "$1")
@@ -364,7 +369,14 @@ _read_tree_of() {{
     [[ "$tree" != "$REPO_ROOT" ]] || return 0
     REPO_ROOT="$tree"
     [[ -n "$REPO_ROOT" ]] || return 0
-{phase_detection}DIRTY_DOCS=$(git -C "$REPO_ROOT" diff --name-only 2>/dev/null \
+    case "$__PHASES" in
+        *"$__NL$tree$__TAB"*)
+            PHASE=${{__PHASES#*"$__NL$tree$__TAB"}}
+            PHASE=${{PHASE%%"$__NL"*}}
+            return 0 ;;
+    esac
+{phase_detection}    __PHASES="$__PHASES$tree$__TAB$PHASE$__NL"
+DIRTY_DOCS=$(git -C "$REPO_ROOT" diff --name-only 2>/dev/null \
     | grep -E "^${{MOCK_ROOT}}/{src_grep}/.*\.(md\.tmpl|md)$" | head -1) || true
 }}
 # One path's verdict in the tree read, in the words of `allow` and `deny`. Both end the shell they run in, so each path is judged in a shell of its own.
@@ -594,6 +606,7 @@ _every_tree() {{
     done
 }}
 # The first refusal is the answer.
+__TREES=""
 while IFS= read -r __target; do
     case "$__target" in
         "?"*) ;;
@@ -604,13 +617,15 @@ while IFS= read -r __target; do
     __under=${{__target##*"$MOCK_ROOT/"}}
     __refused=""
     __passed=""
+    [[ -n "$__TREES" ]] || __TREES=$(_every_tree)
     while IFS= read -r __tree; do
         if _verdict_on "${{__tree:-$__HOOK_REPO_ROOT}}/$MOCK_ROOT/$__under"; then
             __passed=yes
         else
             __refused="$__REFUSAL"
         fi
-    done <<< "$(_every_tree)"
+        [[ -z "$__passed" || -z "$__refused" ]] || break
+    done <<< "$__TREES"
     [[ -n "$__refused" ]] || continue
     if [[ -n "$__passed" ]]; then
         deny "BLOCKED: '$MOCK_ROOT/$__under' may be written in one working tree of this repository and not in another, and only the shell can tell which one this command means.\\n\\nGive the absolute path, or write the directory out in the \`cd\`, and run it again."

@@ -11,16 +11,17 @@
 //!
 //! The reader is not a shell and misreads what it does not know. It is therefore used to place a
 //! path and to add paths, never to say that a command writes nothing: `_command_paths` always gives
-//! the first path the command names, and where the reader saw no such path, the one a plain search
-//! of the text finds.
+//! the first path the command names, and the first one a plain search of the text finds where no word
+//! the reader placed holds it. The source of a copy and the message of a commit are the two it leaves.
 //!
 //! The fragment needs `jq`, the hook helpers and `__INPUT`, and is put after the hook's own check for
 //! `jq` where it has one. It defines:
 //!
 //! - `_command_steps <command>`: the simple commands of a command, each a line `D<tab><dir>` with the
-//!   directory it runs in, then a line for each word: `A` for an assignment, `W` for the program and
-//!   its arguments, `S` for a word as it is spelled, variables unread. A line `P` before them says
-//!   that the command is fed by the one before it. A directory only the shell can tell starts with `?`;
+//!   directory it runs in, then a line for each word: `A` for an assignment, `N` for the target of a
+//!   move, `W` for the program and its arguments. Each has the word, and after a tab the word as it
+//!   is spelled, variables unread. A line `P` before them says that the command is fed by the one
+//!   before it. A directory only the shell can tell starts with `?`;
 //! - `_command_paths <mock dir>`: the paths under the mock directory to judge in `$COMMAND`, each
 //!   absolute, or `?` and the path as far as it is known;
 //! - `_commit_dirs <verbs>`: the directory of each `git` in `$COMMAND` run with one of the verbs, an
@@ -35,10 +36,11 @@ pub(super) const COMMAND_TREE: &str = r##"# --- Which tree the call works in ---
 # The directory the command starts in: the one the payload names, else the hook's own.
 __CALL_DIR=$(printf '%s' "$__INPUT" | jq -r '.cwd // ""' 2>/dev/null || echo "")
 [ -n "$__CALL_DIR" ] || __CALL_DIR=$(pwd)
+__CALL_TOP=$(git -C "$__CALL_DIR" rev-parse --show-toplevel 2>/dev/null || echo "")
 
 # Split as the shell splits. A frame is a group or a substitution: it has its own words and quotes, and its moves end with it.
 _command_steps() {
-    printf '%s\n' "$1" | __FROM="$__CALL_DIR" LC_ALL=C awk '
+    printf '%s\n' "$1" | __FROM="$__CALL_DIR" __TOP="$__CALL_TOP" LC_ALL=C awk '
         function unknown(path) { return path ~ /^[?]/ }
         # A move by `cd` reads `..` off the path as written, the way the shell does.
         function tidy(path,    parts, n, i, out, top) {
@@ -67,7 +69,8 @@ _command_steps() {
         function command_done(    k, j, at, verb, bare) {
             word_done()
             if (!count) return
-            for (j = 1; j <= count; j++) print "S\t" spelt[j]
+            for (j = 1; j <= count; j++) ran[depth] = ran[depth] " " words[j]
+            ran[depth] = ran[depth] ";"
             k = 1; bare = 1
             while (k <= count) {
                 if (words[k] ~ /^[A-Za-z_][A-Za-z0-9_]*=/) k++
@@ -82,7 +85,7 @@ _command_steps() {
             if (piped) print "P"
             print "D\t" dir
             for (j = 1; j < k && j <= count; j++) if (words[j] ~ /^[A-Za-z_][A-Za-z0-9_]*=/) {
-                print "A\t" words[j]
+                print "A\t" words[j] "\t" spelt[j]
                 if (k > count && bare) assign(words[j])
             }
             if (k <= count) {
@@ -90,12 +93,15 @@ _command_steps() {
                 if (verb == "case") cases[depth]++
                 if (verb == "esac" && cases[depth]) cases[depth]--
                 if (verb == "for" || verb == "read") delete vars[words[k + 1]]
+                # A loop over one item is that item.
+                if (verb == "for" && count == k + 3 && words[k + 3] !~ /[$`*?\[]/) vars[words[k + 1]] = words[k + 3]
                 if (verb == "cd" || verb == "pushd") {
                     j = k + 1
                     while (j <= count && words[j] ~ /^-./) j++
                     if (j > count || words[j] ~ /^[<>]$/) { if (verb == "cd") move(ENVIRON["HOME"]); else move("?") }
                     else {
                         if (verb == "pushd") pushed[++pushes] = dir
+                        print "N\t" words[j] "\t" spelt[j]
                         if (words[j] == "-") move(was == "" ? "?" : was)
                         else move(join_dir(dir, words[j]))
                     }
@@ -110,8 +116,7 @@ _command_steps() {
                         }
                         if (at != dir) print "D\t" at
                     }
-                    print "W\t" verb
-                    for (j = k + 1; j <= count; j++) print "W\t" words[j]
+                    for (j = k; j <= count; j++) print "W\t" words[j] "\t" spelt[j]
                 }
             }
             count = 0
@@ -124,16 +129,23 @@ _command_steps() {
             depth++
             kinds[depth] = kind; quotes[depth] = quote; held[depth] = word; spelled[depth] = raw; full[depth] = has; counts[depth] = count
             for (j = 1; j <= count; j++) { saved[depth, j] = words[j]; saved_raw[depth, j] = spelt[j] }
-            dirs[depth] = dir; begins[depth] = begun; pipes[depth] = piped; stacks[depth] = pushes; cases[depth] = 0
-            quote = ""; word = ""; raw = ""; has = 0; count = 0; piped = 0; begun = dir
+            dirs[depth] = dir; begins[depth] = begun; lists[depth] = listed; pipes[depth] = piped; stacks[depth] = pushes; cases[depth] = 0; ran[depth] = ""
+            quote = ""; word = ""; raw = ""; has = 0; count = 0; piped = 0; begun = dir; listed = dir
         }
-        function close_frame(    j) {
-            step_done()
+        # What a substitution prints, where the reader has it: the directory, and the root of the tree the call starts in.
+        function printed(    said) {
+            said = ran[depth]; sub(/ > \/dev\/null;$/, ";", said)
+            if (said == " pwd;" && !unknown(dir)) return dir
+            if (said == " git rev-parse --show-toplevel;" && dir == ENVIRON["__FROM"] && ENVIRON["__TOP"] != "") return ENVIRON["__TOP"]
+            return "$()"
+        }
+        function close_frame(    j, said) {
+            step_done(); said = printed()
             quote = quotes[depth]; word = held[depth]; raw = spelled[depth]; has = full[depth]; count = counts[depth]
             for (j = 1; j <= count; j++) { words[j] = saved[depth, j]; spelt[j] = saved_raw[depth, j] }
-            dir = dirs[depth]; begun = begins[depth]; piped = pipes[depth]; pushes = stacks[depth]
+            dir = dirs[depth]; begun = begins[depth]; listed = lists[depth]; piped = pipes[depth]; pushes = stacks[depth]
             # One the text ends in is no substitution, and leaves the word before it as it was.
-            if (kinds[depth] != "(" && i <= size) { word = word "$()"; raw = raw "$()"; has = 1 }
+            if (kinds[depth] != "(" && i <= size) { word = word said; raw = raw "$()"; has = 1 }
             depth--
         }
         function add(text) { word = word text; raw = raw text; has = 1 }
@@ -157,8 +169,9 @@ _command_steps() {
                 name = substr(text, i + 1, end - i)
             }
             spelling = substr(text, i, end - i + 1); has = 1
-            if (!(name in vars)) { add(spelling); return end }
-            value = vars[name]
+            if (name == "PWD" && !unknown(dir)) value = dir
+            else if (name in vars) value = vars[name]
+            else { add(spelling); return end }
             if (quote == "" && value ~ / /) {
                 n = split(value, parts, " ")
                 for (j = 1; j <= n; j++) { word = word parts[j]; raw = raw spelling; has = 1; if (j < n) word_done() }
@@ -192,7 +205,7 @@ _command_steps() {
         }
         { text = text $0 "\n" }
         END {
-            size = length(text); dir = ENVIRON["__FROM"]; begun = dir
+            size = length(text); dir = ENVIRON["__FROM"]; begun = dir; listed = dir
             for (i = 1; i <= size; i++) {
                 c = substr(text, i, 1); next_c = substr(text, i + 1, 1)
                 if (quote == "\047") { if (c == quote) quote = ""; else if (i < size) add(c ~ /[\t\n]/ ? " " : c) }
@@ -212,10 +225,12 @@ _command_steps() {
                 else if (c == "\047" || c == "\"") { quote = c; has = 1 }
                 else if (c == " " || c == "\t") word_done()
                 else if (c == "#" && !has) { while (i < size && substr(text, i + 1, 1) != "\n") i++ }
-                else if (c == "\n") { step_done(); if (waiting) i = skip_heredocs(i) }
-                else if (c == ";") step_done()
+                else if (c == "\n") { step_done(); listed = dir; if (waiting) i = skip_heredocs(i) }
+                else if (c == ";") { step_done(); listed = dir }
                 else if (c == "&" && next_c == ">") word_done()
-                else if (c == "&") { if (next_c == "&") i++; step_done() }
+                else if (c == "&" && next_c == "&") { i++; step_done() }
+                # A list sent to the background runs in a shell of its own.
+                else if (c == "&") { step_done(); dir = listed; begun = dir }
                 else if (c == "|" && next_c == "|") { i++; step_done() }
                 else if (c == "|") { pipe_on(); if (next_c == "&") i++ }
                 else if (c == "(" && next_c == "(" && !count && !has && index(substr(text, i), "))")) i += index(substr(text, i), "))")
@@ -227,7 +242,10 @@ _command_steps() {
                 else if (c == "<" && next_c == "<" && substr(text, i + 2, 1) != "<") { word_done(); i = heredoc_mark(i + 2) }
                 else if (c == "<" || c == ">") {
                     if (word ~ /^[0-9]+$/) { word = ""; raw = ""; has = 0 }
-                    word_done(); words[++count] = c; spelt[count] = c
+                    word_done()
+                    # A descriptor joined to another names no file.
+                    if (match(substr(text, i + 1, 9), /^&[0-9-]+/)) { i += RLENGTH; continue }
+                    words[++count] = c; spelt[count] = c
                     while (substr(text, i + 1, 1) ~ /[<>&|]/) i++
                 }
                 else add(c)
@@ -254,21 +272,26 @@ _command_paths() {
             if (!under_mock(path)) return
             if (!(path in given)) { given[path] = 1; written[++w] = path }
         }
-        # Named, written or not: the first such path of the command is judged whatever the command does with it. A word of several, a script or a message, names the first of them.
-        function names(word,    parts, n, i, path) {
-            if (first != "") return
+        # Named, written or not: the first such path of the command is judged whatever the command does with it. A word of several, a script for one, names the first of them. The path the plain search found is placed where the word that holds it names it, and is left to the end where no word does.
+        function names(word, spelling, unjudged,    parts, n, i, path, hit) {
+            hit = found != "" && !placed && index(spelling, found)
+            if (hit) from_dir = dir
+            if (unjudged) { if (hit) placed = 1; return }
             path = whole(word, dir)
             if (word ~ / / && word !~ /^[~\/]/ && !(path in given)) {
                 n = split(word, parts, " ")
                 for (i = 1; i <= n && !under_mock(parts[i]); i++) { }
                 if (i > n) return
                 word = parts[i]; path = whole(word, dir)
+                if (!index(word, found)) hit = 0
             }
-            if (under_mock(word)) first = path
+            if (!under_mock(word)) return
+            if (hit) placed = 1
+            if (first == "") first = path
         }
         function flush(    v, from, j, arg, last, target, in_place, script, skip, sources, writer) {
             if (!count) return
-            v = words[1]; from = 2; writer = 0; last = 0; target = ""; in_place = 0; script = 0; split("", sources)
+            v = words[1]; sub(/^.*\//, "", v); from = 2; writer = 0; last = 0; target = ""; in_place = 0; script = 0; split("", sources)
             if (v == "git") {
                 while (from <= count && words[from] ~ /^-/) { if (words[from] ~ /^(-C|-c|--git-dir|--work-tree)$/) from++; from++ }
                 if (words[from] ~ /^(mv|rm|commit)$/) v = words[from++]
@@ -292,6 +315,7 @@ _command_paths() {
                 if (v == "cp" || v == "install") {
                     if (arg == "-t" || arg == "--target-directory") { target = words[++j]; continue }
                     if (arg ~ /^--target-directory=/) { target = substr(arg, 20); continue }
+                    if (arg ~ /^-t./) { target = substr(arg, 3); continue }
                     if (arg !~ /^-/) { if (last) sources[last] = 1; last = j }
                 }
                 else if (v == "dd") { if (arg ~ /^of=/) wrote(substr(arg, 4)) }
@@ -307,21 +331,21 @@ _command_paths() {
             fed = 0
             for (j = 1; j <= count; j++) {
                 arg = words[j]; feeding[++fed] = arg
+                sub(/^[A-Za-z_-]+=/, "", arg)
                 # A message is no path, whatever it names.
-                if (j in sources || v == "commit") continue
-                sub(/^[A-Za-z_-]+=/, "", arg); names(arg)
+                names(arg, spelt[j], (j in sources) || v == "commit")
             }
             count = 0
         }
-        BEGIN { mock = ENVIRON["__MOCK"]; found = ENVIRON["__FOUND"] }
-        $1 == "S" { flush(); seen = seen "\n" $2 }
+        BEGIN { mock = ENVIRON["__MOCK"]; found = ENVIRON["__FOUND"]; from_dir = ENVIRON["__FROM"]; sub(/^-+/, "", found) }
         $1 == "P" { flush() }
         $1 == "D" { flush(); dir = $2 }
-        $1 == "A" { sub(/^[A-Za-z0-9_]+=/, "", $2); names($2) }
-        $1 == "W" { words[++count] = $2 }
+        $1 == "A" { sub(/^[A-Za-z0-9_]+=/, "", $2); names($2, $3, 0) }
+        $1 == "N" { names($2, $3, 0) }
+        $1 == "W" { words[++count] = $2; spelt[count] = $3 }
         END {
             flush()
-            if (found != "" && !index(seen, found)) { dir = ENVIRON["__FROM"]; sub(/^[A-Za-z0-9_-]+=/, "", found); path = whole(found, dir); if (under_mock(path)) print path }
+            if (found != "" && !placed) { path = whole(found, from_dir); if (under_mock(found)) print path }
             if (first != "" && !(first in given)) print first
             for (j = 1; j <= w; j++) print written[j]
         }'
@@ -333,7 +357,7 @@ _commit_dirs() {
         $1 == "D" { dir = $2; at = 0; found = 0; skip = 0 }
         $1 == "W" {
             at++
-            if (at == 1) { git = ($2 == "git"); next }
+            if (at == 1) { git = ($2 ~ /^(.*\/)?git$/); next }
             if (!git || found) next
             if (skip) { skip = 0; next }
             if ($2 ~ /^(-C|-c|--git-dir|--work-tree)$/) { skip = 1; next }
