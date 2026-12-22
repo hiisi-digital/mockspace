@@ -60,9 +60,11 @@ done
 line="$sub $* idx=${{GIT_INDEX_FILE##*/}}"
 echo "$line" >> '{log}'
 if [ -f '{at}' ]; then
-  n=$(( $(cat '{count}' 2>/dev/null || echo 0) + 1 ))
+  # read by the shell itself: a process of its own for each file here was most of what a call cost
+  n=0; read -r n < '{count}'; n=$((n + 1))
   echo $n > '{count}'
-  if [ "$(cat '{at}')" = "$n" ] && [ -f '{group}' ]; then
+  read -r at < '{at}'
+  if [ "$at" = "$n" ] && [ -f '{group}' ]; then
     # Ctrl-C at a terminal reaches every process of the foreground group at once: the caller, and
     # this call while it writes. The call is started, held at half of its input, and the group is
     # killed once git holds a lock of the repository, or when it has not taken one by then.
@@ -93,12 +95,12 @@ if [ -f '{at}' ]; then
     kill -KILL -$pg
     exit 137
   fi
-  if [ "$(cat '{at}')" = "$n" ] && [ -f '{kill}' ]; then
+  if [ "$at" = "$n" ] && [ -f '{kill}' ]; then
     echo "KILLED $line" >> '{log}'
     kill -KILL $PPID
     exit 137
   fi
-  if [ "$(cat '{at}')" = "$n" ]; then
+  if [ "$at" = "$n" ]; then
     echo "INJECTED $line" >> '{log}'
     echo "injected failure of git $sub, call $n" >&2
     exit 1
