@@ -78,7 +78,9 @@ _command_steps() {
         }
         # A variable holds each value it may have, the likeliest first, and RAW where only the shell has it. It is kept over branches and lists the way the directory is.
         function value_of(name) { return (name in vars) ? vars[name] : RAW }
+        # `latest` is what was set last in the text, whatever way the shell takes.
         function set_var(name, value) {
+            if (value != RAW) latest[name] = value
             if (joined || piped) unsure[blocks, name] = union(unsure[blocks, name], value_of(name))
             vars[name] = value
         }
@@ -193,7 +195,7 @@ _command_steps() {
                 held = pick[name]
                 if (n < WAYS) { value = values[i % held + 1]; i = int(i / held) }
                 else if (n < WAYS + crossed) value = values[int((n - WAYS) / every[held]) % held + 1]
-                else value = (n > WAYS + crossed) ? RAW : (values[held] == RAW && held > 1) ? values[held - 1] : values[held]
+                else value = (n > WAYS + crossed || !(name in latest)) ? RAW : latest[name]
                 if (value == RAW) value = "$" name
                 word = swapped(swapped(word, MARK name MARK, value), SPLIT name SPLIT, value)
             }

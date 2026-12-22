@@ -24,6 +24,10 @@ pub(crate) fn commit_or_suggest(cfg: &Config, opts: &SubcmdOpts, files: &[PathBu
         Err(e) => {
             eprintln!("error: {e}");
             suggest_fallback(cfg, message);
+            eprintln!("  that leaves out what a data ref holds, which these save:");
+            for decl in &cfg.data_refs {
+                eprintln!("    cargo mock data-refs commit {}", decl.namespace());
+            }
             return;
         },
     };
@@ -36,16 +40,16 @@ pub(crate) fn commit_or_suggest(cfg: &Config, opts: &SubcmdOpts, files: &[PathBu
             );
         }
     };
+    if rels.is_empty() {
+        to_save();
+        return;
+    }
     if !opts.auto_commit {
         // the ignore rules keep what a ref holds out of this `git add`
         let dr_rel = pathdiff(root, &cfg.mock_dir.join("design_rounds"));
         eprintln!();
         eprintln!("  to commit:");
         eprintln!("    git add {dr_rel} && git commit -m \"{message}\"");
-        to_save();
-        return;
-    }
-    if rels.is_empty() {
         to_save();
         return;
     }
@@ -94,9 +98,8 @@ fn by_holder(cfg: &Config, files: &[PathBuf]) -> Result<(Vec<String>, HeldFiles)
     for rel in files.iter().map(|f| pathdiff(&cfg.repo_root, f)) {
         match refs.iter().find(|(_, holds)| holds(&rel)) {
             Some((ns, _)) => {
-                let held = saves.entry((*ns).to_string()).or_default();
                 if cfg.repo_root.join(&rel).exists() {
-                    held.insert(rel);
+                    saves.entry((*ns).to_string()).or_default().insert(rel);
                 }
             },
             None => branch.push(rel),

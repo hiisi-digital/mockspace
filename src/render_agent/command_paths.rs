@@ -174,21 +174,26 @@ _command_paths() {
                 for (i = 1; i <= n; i++) {
                     name = sources[i]; sub(/\/+$/, "", name); sub(/^.*\//, "", name)
                     # Only a topic is known by its name to be no part of a round already held; for the rest the directory is judged too, and for a name that only the shell can tell in full.
-                    if (name !~ /_topic[.]/ || name ~ /[$`{}*?\[]/) wrote_in(to, dirs[k]); else shown[path] = 1
+                    # A source that ends in a slash may be copied by what is in it.
+                    if (name !~ /_topic[.]/ || name ~ /[$`{}*?\[]/ || sources[i] ~ /\/$/) wrote_in(to, dirs[k]); else shown[path] = 1
                     if (name !~ /^[.]*$/) wrote_in(to "/" name, dirs[k])
                 }
             }
         }
         function is_there(path, how) { gsub(/\047/, "\047\\\047\047", path); return path !~ /^[?]/ && system("[ " (how ? how : "-d") " \047" path "\047 ]") == 0 }
-        function flush(    v, from, j, arg, last, target, in_place, script, skip, sources, writer, list, program, taken, ends, many) {
+        function flush(    v, from, j, arg, last, target, in_place, script, skip, sources, writer, list, program, taken, ends, many, over) {
             if (!said) return
             for (j = 1; j <= said; j++) if (says[j] == ">") wrote(say[j])
-            v = words[1]; sub(/^.*\//, "", v); from = 2; writer = 0; last = 0; stays = 0; target = ""; script = 0; taken = 0; split("", sources)
+            v = words[1]; sub(/^.*\//, "", v); from = 2; writer = 0; last = 0; stays = 0; over = 0; target = ""; script = 0; taken = 0; split("", sources)
             if (v == "git") {
                 while (from <= count && words[from] ~ /^-/) { if (words[from] ~ /^(-C|-c|--git-dir|--work-tree|--namespace|--config-env|--super-prefix|--attr-source)$/) from++; from++ }
                 if (words[from] ~ /^(mv|rm|commit)$/) {
                     v = words[from++]
-                    if (v == "rm") for (j = from; j <= count && words[j] != "--"; j++) if (words[j] == "--cached") stays = 1
+                    if (v == "rm") for (j = from; j <= count && words[j] != "--"; j++) {
+                        # The last of the two is the one git takes, cut short or not.
+                        if (words[j] == "--cached") stays = 1
+                        else if (words[j] ~ /^--no-c/) stays = 0
+                    }
                 }
                 else if (words[from] ~ /^(checkout|restore)$/) wrote_from_commit(from)
             }
@@ -230,6 +235,8 @@ _command_paths() {
                     if (arg ~ /^-[A-Za-z]*t$/ || arg == "--target-directory") { target = words[++j]; continue }
                     if (arg ~ /^--target-directory=/) { target = substr(arg, 20); continue }
                     if (arg ~ /^-[A-Za-su-z]*t./) { sub(/^-[A-Za-su-z]*t/, "", arg); target = arg; continue }
+                    # The target is written as itself, a directory by what is in the source.
+                    if (has_letter(arg, "T", "tSmog") || arg ~ /^--no-t/) over = 1
                     # The value of an option is neither end of the copy.
                     if (arg ~ /^(-[A-Za-z]*S|--suffix)$/) { j++; continue }
                     if (v == "install" && arg ~ /^(-[A-Za-z]*[mog]|--mode|--owner|--group)$/) { j++; continue }
@@ -251,13 +258,13 @@ _command_paths() {
             many = (target != "" || taken > 2)
             if (target == "" && taken) target = ends[taken--]
             if (v == "mv") for (j = 1; j <= taken; j++) wrote(ends[j])
-            if (target != "") { if (taken) lands(target, ends, taken, many); else wrote(target) }
+            if (target != "") { if (taken && !over) lands(target, ends, taken, many); else wrote(target) }
             if (!again) fed = 0
             for (j = 1; j <= count; j++) feeding[++fed] = words[j]
             for (j = 1; j <= said; j++) {
                 arg = say[j]; sub(/^[A-Za-z_-]+=/, "", arg)
                 # A message is no path, whatever it names.
-                names(arg, spelt[j], (says[j] in sources) || v == "commit")
+                names(arg, spelt[j], (says[j] in sources) || v == "commit" || stays)
             }
             count = 0; said = 0; stays = 0; split("", words)
         }
@@ -266,7 +273,8 @@ _command_paths() {
         # Each place of a path the text names, where it is not written as well.
         function print_from(word, from,    n, i, dirs, path) {
             n = split(from, dirs, OR)
-            for (i = 1; i <= n; i++) { path = whole(word, dirs[i]); if (!(path in given) && !(path in shown)) { given[path] = 1; print path } }
+            # One named again beside what takes it off the index may be written there.
+            for (i = 1; i <= n; i++) { path = whole(word, dirs[i]); delete unindexed[path]; if (!(path in given) && !(path in shown)) { given[path] = 1; print path } }
         }
         BEGIN { OR = "\034"; mock = ENVIRON["__MOCK"]; named = ENVIRON["__NAMED"]; found = ENVIRON["__FOUND"]; from_dir = ENVIRON["__FROM"]; sub(/^-+/, "", found) }
         # A step printed again for another value of a variable is handed what the first was, and hands on what both print.
