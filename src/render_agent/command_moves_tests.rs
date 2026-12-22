@@ -128,3 +128,62 @@ fn a_write_the_move_cannot_reach_is_judged_where_the_shell_stands_alone() {
     let bad = wrong(&repo, stayed(&tree.display().to_string()), |o| !refused(o));
     assert!(bad.is_empty(), "refused by the worktree: {bad:#?}");
 }
+
+/// Commands that call a function which moves to `t` and returns there, or leave their list or their
+/// branch by a way that is not theirs to leave by.
+fn moved_and_came_back(t: &str) -> Vec<String> {
+    vec![
+        format!("go() {{ cd {t}; return; }}; go; rm {L}"),
+        format!("go() {{ cd {t}; return 0; }}; go && rm {L}"),
+        format!("go() {{ [ -d {t} ] || return 1; cd {t}; return 0; }}; go && rm {L}"),
+        format!("go() {{ if cd {t}; then return 0; fi; exit 1; }}; go; rm {L}"),
+        format!("go() {{ cd {t} && return 0; echo no; exit 1; }}; go; rm {L}"),
+        format!("for d in a b; do cd {t}; break; done; rm {L}"),
+        // the `exit` is the other side's, a pipeline's own, or an uncalled function's
+        format!("[ -d {t} ] || exit 1 && cd {t}; rm {L}"),
+        format!("if a; then cd {t}; echo a | exit 0; fi; rm {L}"),
+        format!("if a; then die() {{ echo no; exit 1; }}; cd {t}; fi; rm {L}"),
+    ]
+}
+
+#[test]
+fn a_move_outlives_what_only_looks_like_leaving_the_shell() {
+    let (repo, tree) = clone_and_tree(IMPL, TOPIC);
+    let bad = wrong(&repo, moved_and_came_back(&tree.display().to_string()), |o| {
+        refused(o) && o.contains("Phase: TOPIC")
+    });
+    assert!(bad.is_empty(), "the move was dropped: {bad:#?}");
+}
+
+#[test]
+fn a_variable_set_on_one_way_only_is_read_with_each_value_it_may_have() {
+    let (repo, tree) = clone_and_tree(IMPL, TOPIC);
+    let (r, t) = (repo.display(), tree.display());
+    let either = vec![
+        format!("W={t}; if a; then W={r}; fi; cd $W; rm {L}"),
+        format!("W={t}; [ -d x ] && W={r}; rm $W/{L}"),
+        format!("W={t}; case $1 in a) W={r} ;; esac; git -C \"$W\" rm {L}"),
+        format!("if a; then W={t}; else W={r}; fi; rm \"$W/{L}\""),
+        format!("W={r}; go() {{ W={t}; return; }}; go; cd $W && rm {L}"),
+        format!("W={r}; W+=/nope; W={t}; rm $W/{L}"),
+        format!("W={r}; [ -d x ] && W={t}; D=$W/mock; rm $D/crates/x/src/lib.rs"),
+    ];
+    let bad = wrong(&repo, either, |o| refused(o) && o.contains("Phase: TOPIC"));
+    assert!(bad.is_empty(), "one value alone was read: {bad:#?}");
+    // one only the shell has is asked for
+    let asked = vec![
+        format!("W={r}; read -r W < x; rm $W/{L}"),
+        format!("W={r}; a | while read -r W; do rm \"$W/{L}\"; done"),
+    ];
+    let bad = wrong(&repo, asked, |o| refused(o) && o.contains("absolute path"));
+    assert!(bad.is_empty(), "the value before the read was kept: {bad:#?}");
+    // the controls: a value that ends with its subshell, or is set again for certain
+    let certain = vec![
+        format!("W={r}; (W={t}); cd $W; rm {L}"),
+        format!("if a; then W={t}; fi; W={r}; cd $W; rm {L}"),
+        format!("if a; then W={r}; cd $W; rm {L}; fi"),
+        format!("W={t}; W={r} || exit 1; cd $W; rm {L}"),
+    ];
+    let bad = wrong(&repo, certain, |o| !refused(o));
+    assert!(bad.is_empty(), "a value it cannot have was read: {bad:#?}");
+}

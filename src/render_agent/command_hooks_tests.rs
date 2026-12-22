@@ -290,6 +290,26 @@ fn a_commit_in_another_repository_is_not_this_ones_however_its_path_is_written()
 }
 
 #[test]
+fn a_commit_that_may_be_made_here_is_checked_though_a_variable_may_name_another_repository() {
+    let (repo, tree) = clone_and_tree(DOC, DOC);
+    let other = repo_with_rounds("other", DOC);
+    let (t, o) = (tree.display(), other.display());
+    for command in [
+        format!("W={t}; [ -d x ] && W={o}; git -C $W commit -m x"),
+        format!("W={t}; if a; then W={o}; fi; git -C \"$W\" commit -m x"),
+        format!("W={t}; (W={o}); git -C $W commit -m x"),
+        format!("W={o}; read -r W < x; git -C \"$W\" commit -m x"),
+        format!("W={o}; echo {t} | while read -r W; do git -C \"$W\" commit -m x; done"),
+        format!("if a; then W={o}; fi; git -C \"$W\" commit -m x"),
+    ] {
+        assert!(!message_seen(&repo, &command).0.is_empty(), "{command}");
+    }
+    // the control: a variable that can name the other alone
+    let elsewhere = format!("W={o}; git -C \"$W\" commit -m x");
+    assert!(message_seen(&repo, &elsewhere).0.is_empty());
+}
+
+#[test]
 fn a_message_file_is_read_however_its_option_is_written() {
     let (repo, tree) = clone_and_spaced_tree();
     std::fs::write(tree.join("m.txt"), "written in the worktree\n").unwrap();
@@ -314,6 +334,16 @@ fn a_message_file_is_read_however_its_option_is_written() {
         let text = message_seen(&repo, &command).1;
         assert!(text.contains("written in the worktree"), "{command}: {text}");
         assert!(!text.contains("written in the clone"), "{command}: {text}");
+    }
+    // git takes the option cut short, and the message on its input from the file that is fed to it
+    for command in [
+        format!("cd \"{t}\" && git commit --fil=m.txt"),
+        format!("cd \"{t}\" && git commit -F - < m.txt"),
+        format!("cd \"{t}\" && gh release create v1 --notes-file m.txt"),
+        format!("cd \"{t}\" && gh api repos/o/r/issues -F body=@m.txt"),
+    ] {
+        let text = message_seen(&repo, &command).1;
+        assert!(text.contains("written in the worktree"), "{command}: {text}");
     }
     // the controls: a message that ends in the letter, and a file no option names
     for command in ["git commit -mF m.txt", "git commit -m x -- m.txt"] {

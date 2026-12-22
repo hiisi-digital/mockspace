@@ -41,15 +41,20 @@ _command_paths() {
             n = split(from, dirs, OR)
             for (i = 1; i <= n; i++) {
                 path = whole(word, dirs[i])
-                if (under_mock(path) && !(path in given)) { given[path] = 1; written[++w] = path }
+                if (!under_mock(path)) continue
+                # A whole directory of the mock directory is every file in it.
+                if (path ~ ("/" mock "/[^/]+$") && is_there(path)) path = path "/"
+                if (!(path in given)) { given[path] = 1; written[++w] = path }
             }
         }
-        function wrote(word,    n, i, item, items, name) {
-            # A redirect into a substitution names no file.
-            if (word == "" || word ~ /^[<>]$/) return
-            for (name in loops) if (word ~ ("[$][{]?" name "([^A-Za-z0-9_]|$)")) {
+        function wrote(word,    n, i, item, items, name, at, size) {
+            if (word == "") return
+            for (name in loops) if (match(word, "[$]([{]" name "[}]|" name "([^A-Za-z0-9_]|$)|[{]" name "[^A-Za-z0-9_}])")) {
+                # An item stands in the word where the variable does; under a path of its own it is no path from here.
+                at = RSTART; size = (substr(word, at + 1, 1) == "{") ? index(substr(word, at), "}") : length(name) + 1
+                if (substr(word, 1, at - 1) ~ /^[\/~$`]/) continue
                 n = split(loops[name], items, "\n")
-                for (i = 1; i <= n; i++) { split(items[i], item, "\t"); wrote_in(item[1], item[2]) }
+                for (i = 1; i <= n; i++) { split(items[i], item, "\t"); wrote_in(substr(word, 1, at - 1) item[1] substr(word, at + size), item[2]) }
             }
             # A word that begins with what only the shell can tell is no path from here unless it says so.
             if (named || word !~ /^[$`]/ || under_mock(word)) wrote_in(word, dir)
@@ -108,8 +113,7 @@ _command_paths() {
         # A program that writes each path it is given. `valued` matches its options that take the next word.
         function wrote_each(at, valued,    j, rest) {
             for (j = at; j <= count; j++) {
-                if (words[j] ~ /^[<>]$/) j++
-                else if (!rest && words[j] == "--") rest = 1
+                if (!rest && words[j] == "--") rest = 1
                 else if (!rest && words[j] ~ valued) j++
                 else if (rest || words[j] !~ /^-/) wrote(words[j])
             }
@@ -117,8 +121,7 @@ _command_paths() {
         # A program that takes sources and then the place it writes, which `-t` may name instead.
         function wrote_last(at, valued, named_first,    j, ends, last) {
             for (j = at; j <= count; j++) {
-                if (words[j] ~ /^[<>]$/) j++
-                else if (named_first && words[j] ~ /^(-[A-Za-z]*t|--target-directory)$/) { wrote(words[j + 1]); return }
+                if (named_first && words[j] ~ /^(-[A-Za-z]*t|--target-directory)$/) { wrote(words[j + 1]); return }
                 else if (named_first && words[j] ~ /^--target-directory=/) { wrote(substr(words[j], 20)); return }
                 else if (words[j] ~ valued) j++
                 else if (words[j] !~ /^-/) { ends++; last = words[j] }
@@ -130,9 +133,10 @@ _command_paths() {
         function wrote_from_commit(at,    j, verb, from, paths, n, i, staged, worktree) {
             verb = words[at]; from = ""; n = 0
             for (j = at + 1; j <= count; j++) {
-                if (words[j] ~ /^[<>]$/) j++
-                else if (words[j] == "--") { if (verb == "checkout" && n) { from = paths[1]; n = 0 } for (j++; j <= count; j++) paths[++n] = words[j] }
+                if (words[j] == "--") { if (verb == "checkout" && n) { from = paths[1]; n = 0 } for (j++; j <= count; j++) paths[++n] = words[j] }
                 else if (verb == "checkout" && words[j] ~ /^(-b|-B|--orphan)$/) return
+                # A side of a conflict is taken from the index, and no commit can be named beside it.
+                else if (verb == "checkout" && words[j] ~ /^--(ours|theirs)$/) return
                 else if (verb == "restore" && words[j] ~ /^(-s|--source)$/) from = words[++j]
                 else if (verb == "restore" && words[j] ~ /^--source=/) from = substr(words[j], 10)
                 else if (verb == "restore" && words[j] ~ /^-s./) from = substr(words[j], 3)
@@ -141,7 +145,8 @@ _command_paths() {
                 else if (words[j] !~ /^-/) paths[++n] = words[j]
             }
             i = 1
-            if (verb == "checkout" && from == "" && n > 1 && !under_mock(paths[1])) from = paths[i++]
+            # Without `--` the first of several is a commit unless it is a file that is there.
+            if (verb == "checkout" && from == "" && n > 1 && !under_mock(paths[1]) && !is_there(whole(paths[1], first_of(dir)), "-e")) from = paths[i++]
             if (from ~ /^(HEAD|@)?$/ || (staged && !worktree)) return
             for (; i <= n; i++) wrote(paths[i])
         }
@@ -158,12 +163,13 @@ _command_paths() {
             }
         }
         function given_in(word,    n, i, dirs) { n = split(dir, dirs, OR); for (i = 1; i <= n; i++) given[whole(word, dirs[i])] = 1 }
-        function is_there(path) { gsub(/\047/, "\047\\\047\047", path); return path !~ /^[?]/ && system("[ -d \047" path "\047 ]") == 0 }
+        function is_there(path, how) { gsub(/\047/, "\047\\\047\047", path); return path !~ /^[?]/ && system("[ " (how ? how : "-d") " \047" path "\047 ]") == 0 }
         function flush(    v, from, j, arg, last, target, in_place, script, skip, sources, writer, list, program, taken, ends, many) {
-            if (!count) return
+            if (!said) return
+            for (j = 1; j <= said; j++) if (says[j] == ">") wrote(say[j])
             v = words[1]; sub(/^.*\//, "", v); from = 2; writer = 0; last = 0; target = ""; script = 0; taken = 0; split("", sources)
             if (v == "git") {
-                while (from <= count && words[from] ~ /^-/) { if (words[from] ~ /^(-C|-c|--git-dir|--work-tree)$/) from++; from++ }
+                while (from <= count && words[from] ~ /^-/) { if (words[from] ~ /^(-C|-c|--git-dir|--work-tree|--namespace|--config-env|--super-prefix|--attr-source)$/) from++; from++ }
                 if (words[from] ~ /^(mv|rm|commit)$/) v = words[from++]
                 else if (words[from] ~ /^(checkout|restore)$/) wrote_from_commit(from)
             }
@@ -200,8 +206,6 @@ _command_paths() {
             skip = 0
             for (j = from; j <= count; j++) {
                 arg = words[j]
-                if (arg == ">") { wrote(words[++j]); continue }
-                if (arg == "<") { j++; continue }
                 if (skip) { skip = 0; continue }
                 if (v ~ /^(cp|install|mv)$/) {
                     if (arg ~ /^-[A-Za-z]*t$/ || arg == "--target-directory") { target = words[++j]; continue }
@@ -227,14 +231,14 @@ _command_paths() {
             if (target == "" && taken) target = ends[taken--]
             if (v == "mv") for (j = 1; j <= taken; j++) wrote(ends[j])
             if (target != "") { if (taken) lands(target, ends, taken, many); else wrote(target) }
-            fed = 0
-            for (j = 1; j <= count; j++) {
-                arg = words[j]; feeding[++fed] = arg
-                sub(/^[A-Za-z_-]+=/, "", arg)
+            for (j = 1; j <= count; j++) feeding[j] = words[j]
+            fed = count
+            for (j = 1; j <= said; j++) {
+                arg = say[j]; sub(/^[A-Za-z_-]+=/, "", arg)
                 # A message is no path, whatever it names.
-                names(arg, spelt[j], (j in sources) || v == "commit")
+                names(arg, spelt[j], (says[j] in sources) || v == "commit")
             }
-            count = 0
+            count = 0; said = 0; split("", words)
         }
         # Whether the word after an option is a script or the file of one. `-E` is a script to perl and a syntax to sed.
         function takes_script(v, arg) { return arg ~ /^(-[A-Za-z0-9]*[ef]|--expression|--file)$/ || (v == "perl" && arg ~ /^-[A-Za-z0-9]*E$/) }
@@ -250,7 +254,9 @@ _command_paths() {
         $1 == "A" { sub(/^[A-Za-z0-9_]+=/, "", $2); names($2, $3, 0) }
         $1 == "N" { names($2, $3, 0) }
         $1 == "H" { flush(); dir = $2; names($4, $4, $3) }
-        $1 == "W" { words[++count] = $2; spelt[count] = $3 }
+        # What a command says, in its order: the number of the word, or the sign of the redirect that takes it.
+        $1 == "W" { words[++count] = $2; say[++said] = $2; says[said] = count; spelt[said] = $3 }
+        $1 == "R" { say[++said] = $3; says[said] = $2; spelt[said] = $4 }
         END {
             flush()
             if (found != "" && !placed && under_mock(found)) print_from(found, from_dir)

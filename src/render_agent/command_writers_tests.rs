@@ -37,6 +37,11 @@ fn every_way_to_write_a_file_is_seen() {
         format!("echo x >> {L}"),
         format!("echo x >{L}"),
         format!("make &> {L}"),
+        format!("> {L}"),
+        format!(">{L} cat /tmp/x"),
+        format!("A=1 > {L}"),
+        format!("(cat /tmp/a; cat /tmp/b) > {L}"),
+        format!("{{ cat /tmp/a; }} > {L}"),
         // the other programs that write a path they are given
         format!("touch {L}"),
         format!("truncate -s 0 {L}"),
@@ -53,6 +58,9 @@ fn every_way_to_write_a_file_is_seen() {
         format!("\"rm\" {L}"),
         // handed to a writer by another program
         format!("find {X} -name '*.rs' -delete"),
+        // a whole directory of the mock directory, which is every file in it
+        "rm -rf mock/crates".to_string(),
+        "find mock/crates -name '*.rs' | xargs rm".to_string(),
         format!("cd {X} && find -name '*.rs' -delete"),
         format!("find {X} -name '*.rs' -exec perl -pi -e s/a/b/ {{}} +"),
         format!("find {X} -name '*.rs' | xargs perl -pi -e s/a/b/"),
@@ -88,6 +96,9 @@ fn a_command_that_only_reads_a_gated_path_passes() {
         format!("find {X} -name '*.rs' -exec grep foo {{}} +"),
         format!("for f in {X}/src/*.rs; do cat $f; done"),
         format!("for f in {X}/a.rs {X}/b.rs; do wc -l < $f; done"),
+        // an item under a path of its own is a file somewhere else
+        format!("for f in {X}/src/*.rs; do grep -c A $f > /tmp/out/$f; done"),
+        format!("for f in {X}/src/*.rs; do diff $f /tmp/b/$f > /tmp/$f.diff; done"),
         format!("git log -- {L}"),
         format!("git diff main -- {L} > /tmp/d.patch"),
         format!("echo \"touch {L}\""),
@@ -99,6 +110,7 @@ fn a_command_that_only_reads_a_gated_path_passes() {
 #[test]
 fn what_git_takes_from_another_commit_is_written_and_what_it_puts_back_is_not() {
     let (repo, tree) = clone_and_tree(TOPIC, TOPIC);
+    std::fs::write(repo.join("README.md"), "read me\n").unwrap();
     let taken = vec![
         format!("git checkout side -- {L}"),
         format!("git checkout side {L}"),
@@ -115,6 +127,10 @@ fn what_git_takes_from_another_commit_is_written_and_what_it_puts_back_is_not() 
         format!("git checkout {L}"),
         format!("git checkout HEAD -- {L}"),
         format!("git restore {L}"),
+        // two files, the first of which no commit is called
+        format!("git checkout README.md {L}"),
+        format!("git checkout --ours {L} README.md"),
+        format!("git checkout --theirs Cargo.lock {L}"),
         format!("git restore --source=HEAD {L}"),
         // the index alone
         format!("git restore --staged --source side {L}"),

@@ -45,7 +45,7 @@ const TREES: &str = r##"_commit_dirs() {
             if (at == 1) { git = ($2 ~ /^(.*\/)?git$/); next }
             if (!git || found) next
             if (skip) { skip = 0; next }
-            if ($2 ~ /^(-C|-c|--git-dir|--work-tree)$/) { skip = 1; next }
+            if ($2 ~ /^(-C|-c|--git-dir|--work-tree|--namespace|--config-env|--super-prefix|--attr-source)$/) { skip = 1; next }
             if ($2 ~ /^-/) next
             found = 1
             if ($2 ~ verbs) print dir

@@ -17,7 +17,12 @@
 //! - `C<tab><dirs>`, for a `git` that names its directory itself, which is where it works;
 //! - a line for each word: `A` for an assignment, `N` for the target of a move, `W` for the program
 //!   and its arguments, each with the word and, after a tab, the word as it is spelled, variables
-//!   unread.
+//!   unread;
+//! - `R<tab><sign><tab><word><tab><spelling>` for a redirect that names a file, `>` where it is
+//!   written and `<` where it is read.
+//!
+//! A variable may hold several values for the same reasons a command may run in several places. A
+//! command that reads one is printed once for each value.
 //!
 //! A line `P` before a command says that it is fed by the one before it. The text of a here-document
 //! is a line `H` with the directories of the command it is given to, 1 where that is a commit, and
@@ -69,10 +74,27 @@ _command_steps() {
             if (has) { words[++count] = word; spelt[count] = raw }
             word = ""; raw = ""; has = 0
         }
-        function assign(text,    at) { at = index(text, "="); vars[substr(text, 1, at - 1)] = substr(text, at + 1) }
+        # A variable holds each value it may have, the likeliest first, and RAW where only the shell has it. It is kept over branches and lists the way the directory is.
+        function value_of(name) { return (name in vars) ? vars[name] : RAW }
+        function set_var(name, value) {
+            if (joined || piped) unsure[blocks, name] = union(unsure[blocks, name], value_of(name))
+            vars[name] = value
+        }
+        function assign(text, again,    at, name, value) {
+            at = index(text, "="); name = substr(text, 1, at - 1); value = substr(text, at + 1)
+            if (name ~ /[+]$/) { sub(/[+]$/, "", name); value = (value_of(name) ~ ("[" RAW OR "]")) ? RAW : value_of(name) value }
+            if (again) vars[name] = union(vars[name], value); else set_var(name, value)
+        }
+        function settle_vars(sure,    name) {
+            for (name in vars) if ((blocks, name) in unsure) { if (!sure) vars[name] = union(vars[name], unsure[blocks, name]); delete unsure[blocks, name] }
+        }
+        function hold_vars(    name) { for (name in vars) { b_vars[blocks, name] = vars[name]; delete b_after[blocks, name]; delete unsure[blocks, name] } }
+        function was_in(name) { return ((blocks, name) in b_vars) ? b_vars[blocks, name] : RAW }
+        function drop_vars(    name) { for (name in vars) delete b_vars[blocks, name] }
         function fresh_list() { joined = 0; orred = 0; quits = 0; dies = 0; doubt = ""; listed = dir; begun = dir }
         # Where the shell stands once a list of `&&` and `||` is over. `sure` is where it stands if the list succeeded.
         function list_done() {
+            settle_vars(orred && quits)
             if (orred) {
                 if (quits) { dir = kept; doubt = ""; dies = 0 }
                 else dir = (dir == other) ? kept : union(dir, kept)
@@ -88,6 +110,7 @@ _command_steps() {
             b_kept[blocks] = kept; b_other[blocks] = other; b_left[blocks] = left
             b_ends[blocks] = ""; b_else[blocks] = dir
             piped = 0; left = 0; fresh_list()
+            hold_vars()
         }
         function drop_block() {
             listed = b_listed[blocks]; begun = b_begun[blocks]; piped = b_piped[blocks]
@@ -95,20 +118,35 @@ _command_steps() {
             kept = b_kept[blocks]; other = b_other[blocks]; left = b_left[blocks]
             blocks--
         }
-        # A branch that leaves the shell takes its moves with it.
-        function branch_done(to) { if (!left) b_ends[blocks] = union(b_ends[blocks], dir); left = 0; dir = to; fresh_list() }
-        function close_block(kind,    from, gone) {
+        # A branch that leaves the shell takes its moves and its variables with it.
+        function branch_done(to,    name) {
+            if (!left) b_ends[blocks] = union(b_ends[blocks], dir)
+            for (name in vars) { if (!left) b_after[blocks, name] = union(b_after[blocks, name], vars[name]); vars[name] = was_in(name) }
+            left = 0; dir = to; fresh_list()
+        }
+        # A `return` ends a function where the shell stands, and a `break` or `continue` ends a turn of a loop there.
+        function ends_at(kind,    b, name) {
+            for (b = blocks; b && b_kind[b] != "frame" && b_kind[b] != kind; b--) { }
+            if (!b || b_kind[b] != kind) return
+            b_ends[b] = union(b_ends[b], dir)
+            for (name in vars) b_after[b, name] = union(b_after[b, name], vars[name])
+        }
+        function close_block(kind,    from, gone, name) {
             if (!blocks || b_kind[blocks] !~ kind) return
             list_done(); from = b_dir[blocks]
-            if (b_kind[blocks] == "{") gone = left
+            if (b_kind[blocks] == "{") { gone = left; for (name in vars) vars[name] = union(vars[name], was_in(name)) }
             else {
                 branch_done(dir)
                 if (b_kind[blocks] != "if") b_ends[blocks] = union(b_ends[blocks], from)
                 if (b_else[blocks] != "") b_ends[blocks] = union(b_ends[blocks], b_else[blocks])
                 gone = (b_ends[blocks] == ""); dir = gone ? from : b_ends[blocks]
+                for (name in vars) {
+                    if ((blocks, name) in b_after) vars[name] = b_after[blocks, name]
+                    if (b_kind[blocks] != "if" || b_else[blocks] != "") vars[name] = union(vars[name], was_in(name))
+                }
             }
-            drop_block()
-            if (gone) { quits = 1; dies = 1 }
+            drop_vars(); drop_block()
+            if (gone && !piped) { quits = 1; dies = 1 }
             if (joined && dir != from) doubt = union(doubt, from)
         }
         # What a word that opens or parts a block does to the directory.
@@ -120,15 +158,53 @@ _command_steps() {
             else if (blocks && word == "elif") branch_done(b_else[blocks])
             else if (blocks && word == "else") { branch_done(b_else[blocks]); b_else[blocks] = "" }
         }
-        function command_done(    k, j, at, verb, bare, fed) {
+        # A command with a variable of several values is one command for each of them.
+        function command_done(    n, j, most, name, was_words, was_spelt, was_count) {
             word_done()
             if (!count) return
-            for (j = 1; j <= count; j++) ran[depth] = ran[depth] " " words[j]
-            ran[depth] = ran[depth] ";"
-            k = 1; bare = 1; fed = piped; goes_on = 0
+            most = 1
+            for (j = 1; j <= count; j++) {
+                was_words[j] = words[j]; was_spelt[j] = spelt[j]
+                if (words[j] ~ MANY) for (name in vars) if (index(words[j], MARK name MARK) || index(words[j], SPLIT name SPLIT)) { n = gsub(OR, OR, vars[name]) + 1; if (n > most) most = n }
+            }
+            was_count = count
+            for (n = 1; n <= most && n <= 8; n++) {
+                if (most > 1) {
+                    count = 0
+                    for (j = 1; j <= was_count; j++) put_words(was_words[j], was_spelt[j], n)
+                }
+                if (count) run_command(n > 1)
+            }
+            count = 0
+        }
+        # The word with the nth value of each variable in it, or the last where it has fewer; one out of quotes is split as the shell splits it.
+        function put_words(word, spelling, n,    parts, name, i, pick, values, splits, total) {
+            splits = index(word, SPLIT)
+            for (name in vars) if (index(word, name)) {
+                total = split(vars[name], values, OR); pick = values[n > total ? total : n]
+                if (pick == RAW) pick = "$" name
+                word = swapped(swapped(word, MARK name MARK, pick), SPLIT name SPLIT, pick)
+            }
+            if (!splits || word !~ / /) { words[++count] = word; spelt[count] = spelling; return }
+            total = split(word, parts, " ")
+            for (i = 1; i <= total; i++) { words[++count] = parts[i]; spelt[count] = spelling }
+        }
+        function swapped(text, from, to,    at, out) {
+            out = ""
+            while ((at = index(text, from))) { out = out substr(text, 1, at - 1) to; text = substr(text, at + length(from)) }
+            return out text
+        }
+        function run_command(again,    k, j, at, verb, bare, fed) {
+            if (!again) {
+                for (j = 1; j <= count; j++) ran[depth] = ran[depth] " " words[j]
+                ran[depth] = ran[depth] ";"
+                goes_on = 0
+            }
+            k = 1; bare = 1; fed = piped
             while (k <= count) {
-                if (words[k] ~ /^[A-Za-z_][A-Za-z0-9_]*=/) k++
-                else if (words[k] ~ /^([{]|!|if|then|else|elif|do|while|until|time|command|exec|builtin|nohup|export|local|declare|readonly|typeset)$/) keyword(words[k++])
+                if (words[k] ~ /^[A-Za-z_][A-Za-z0-9_]*[+]?=/) k++
+                else if (words[k] ~ /^[<>]$/) k += 2
+                else if (words[k] ~ /^([{]|!|if|then|else|elif|do|while|until|time|command|exec|builtin|nohup|export|local|declare|readonly|typeset)$/) { if (!again) keyword(words[k]); k++ }
                 else if (words[k] == "function") { naming = 1; k += 2 }
                 else if (words[k] ~ /^(env|sudo|nice|timeout|stdbuf|setsid)$/) {
                     verb = words[k++]; bare = 0
@@ -137,25 +213,33 @@ _command_steps() {
                 }
                 else break
             }
+            if (again) dir = stood; else stood = dir
             verb = (k <= count) ? words[k] : ""; sub(/^.*\//, "", verb); at = dir
             if (verb != "") naming = 0
             # What a block is given is opened where the block starts.
             if (blocks && verb ~ /^([}]|fi|done|esac)$/) at = b_dir[blocks]
-            if (fed) print "P"
+            if (fed && !again) print "P"
             print "D\t" at
-            for (j = 1; j < k && j <= count; j++) if (words[j] ~ /^[A-Za-z_][A-Za-z0-9_]*=/) {
+            for (j = 1; j < k && j <= count; j++) {
+                if (words[j] ~ /^[<>]$/) { said(words[j], j + 1); j++; continue }
+                if (words[j] !~ /^[A-Za-z_][A-Za-z0-9_]*[+]?=/) continue
                 print "A\t" words[j] "\t" spelt[j]
-                if (k > count && bare) assign(words[j])
+                if (k > count && bare) assign(words[j], again)
             }
             if (k <= count) {
+                if (again && verb ~ /^([}]|fi|done|esac|case|for|select|exit|return|break|continue|popd)$/) return
                 if (verb == "}") close_block("^([{]|fn)$")
                 if (verb == "fi") close_block("^if$")
                 if (verb == "done") close_block("^loop$")
                 if (verb == "case") { cases[depth]++; open_block("case") }
                 if (verb == "esac" && cases[depth]) { cases[depth]--; close_block("^case$") }
-                if (verb ~ /^(exit|return|break|continue)$/) { quits = 1; dies = (verb ~ /^(exit|return)$/) }
+                if (verb ~ /^(exit|return|break|continue)$/ && !fed) {
+                    if (verb == "return") ends_at("fn"); else if (verb != "exit") ends_at("loop")
+                    quits = 1; dies = (verb ~ /^(exit|return)$/)
+                }
                 if (verb == "set" && words[k + 1] ~ /^-[a-z]*e/) strict = 1
-                if (verb == "for" || verb == "read") delete vars[words[k + 1]]
+                if (verb == "for" || verb == "select") set_var(words[k + 1], RAW)
+                if (verb ~ /^(read|unset|mapfile|readarray|getopts)$/) for (j = k + 1; j <= count; j++) if (words[j] ~ /^[A-Za-z_][A-Za-z0-9_]*$/) set_var(words[j], RAW)
                 # A loop over one item is that item.
                 if (verb == "for" && count == k + 3 && words[k + 3] !~ /[$`*?\[]/) vars[words[k + 1]] = words[k + 3]
                 if (verb == "for" || verb == "select") open_block("loop")
@@ -168,8 +252,10 @@ _command_steps() {
                         print "N\t" words[j] "\t" spelt[j]
                         if (words[j] == "-") move(was == "" ? "?" : was)
                         else move(join_dir(dir, words[j]))
+                        for (j++; j <= count; j++) if (words[j] ~ /^[<>]$/) said(words[j], ++j)
                     }
                     may_stay(at)
+                    if (again) dir = union(moved, dir); moved = dir
                 }
                 else if (verb == "popd") { at = dir; move(pushes ? pushed[pushes--] : "?"); may_stay(at) }
                 else {
@@ -177,21 +263,24 @@ _command_steps() {
                         for (j = k + 1; j <= count && words[j] ~ /^-/; j++) {
                             if (words[j] == "-C" || words[j] == "--work-tree") at = join_dir(at, words[++j])
                             else if (words[j] ~ /^--work-tree=/) at = join_dir(at, substr(words[j], 13))
-                            else if (words[j] == "-c" || words[j] == "--git-dir") j++
+                            else if (words[j] ~ /^(-c|--git-dir|--namespace|--config-env|--super-prefix|--attr-source)$/) j++
                         }
                         if (at != dir) print "C\t" at
                     }
-                    for (j = k; j <= count; j++) print "W\t" words[j] "\t" spelt[j]
+                    for (j = k; j <= count; j++) if (words[j] ~ /^[<>]$/) said(words[j], ++j); else print "W\t" words[j] "\t" spelt[j]
                 }
             }
-            count = 0
         }
-        # Every part of a pipeline runs in a shell of its own, so a move in one ends with it.
-        function pipe_on() { command_done(); dir = begun; piped = 1; goes_on = 1 }
+        # One into a substitution names no file.
+        function said(sign, j) { if (j <= count && words[j] !~ /^[<>]$/) print "R\t" sign "\t" words[j] "\t" spelt[j] }
+        # Every part of a pipeline runs in a shell of its own, so a move or an exit in one ends with it.
+        function pipe_on(    q, d) { q = quits; d = dies; command_done(); quits = q; dies = d; dir = begun; piped = 1; goes_on = 1 }
         function step_done() { command_done(); if (piped) dir = begun; piped = 0; begun = dir }
         # What follows `&&` runs where the left side stands, and what follows `||` there or where the list began.
         function and_or(is_or) {
             step_done(); goes_on = 1; joined = 1
+            # What stands after `|| exit 1 &&` runs only where the shell did not leave.
+            if (quits && !is_or) { if (orred) { dir = kept; begun = dir }; quits = 0; dies = 0; orred = 0; doubt = "" }
             if (!is_or) return
             kept = !orred ? dir : (dir == other) ? kept : union(kept, dir)
             orred = 1; quits = 0; dies = 0; dir = union(dir, listed); other = dir; begun = dir
@@ -206,19 +295,19 @@ _command_steps() {
             quote = ""; word = ""; raw = ""; has = 0; count = 0
         }
         # What a substitution prints, where the reader has it: the directory, and the root of the tree the call starts in.
-        function printed(    said) {
-            said = ran[depth]; sub(/ > \/dev\/null;$/, ";", said)
-            if (said == " pwd;" && !unknown(dir) && !index(dir, OR)) return dir
-            if (said == " git rev-parse --show-toplevel;" && dir == ENVIRON["__FROM"] && ENVIRON["__TOP"] != "") return ENVIRON["__TOP"]
+        function printed(    did) {
+            did = ran[depth]; sub(/ > \/dev\/null;$/, ";", did)
+            if (did == " pwd;" && !unknown(dir) && !index(dir, OR)) return dir
+            if (did == " git rev-parse --show-toplevel;" && dir == ENVIRON["__FROM"] && ENVIRON["__TOP"] != "") return ENVIRON["__TOP"]
             return "$()"
         }
-        function close_frame(    j, said) {
-            step_done(); said = printed()
+        function close_frame(    j, prints, name) {
+            step_done(); prints = printed()
             quote = quotes[depth]; word = held[depth]; raw = spelled[depth]; has = full[depth]; count = counts[depth]
             for (j = 1; j <= count; j++) { words[j] = saved[depth, j]; spelt[j] = saved_raw[depth, j] }
-            blocks = bases[depth]; dir = b_dir[blocks]; drop_block(); pushes = stacks[depth]
+            blocks = bases[depth]; dir = b_dir[blocks]; for (name in vars) vars[name] = was_in(name); drop_vars(); drop_block(); pushes = stacks[depth]
             # One the text ends in is no substitution, and leaves the word before it as it was.
-            if (kinds[depth] != "(" && i <= size) { word = word said; raw = raw "$()"; has = 1 }
+            if (kinds[depth] != "(" && i <= size) { word = word prints; raw = raw "$()"; has = 1 }
             depth--
         }
         function add(text) { word = word text; raw = raw text; has = 1 }
@@ -243,8 +332,9 @@ _command_steps() {
             }
             spelling = substr(text, i, end - i + 1); has = 1
             if (name == "PWD" && !unknown(dir) && !index(dir, OR)) value = dir
-            else if (name in vars) value = vars[name]
+            else if (value_of(name) != RAW) value = vars[name]
             else { add(spelling); return end }
+            if (index(value, OR)) { word = word (quote == "" ? SPLIT name SPLIT : MARK name MARK); raw = raw spelling; return end }
             if (quote == "" && value ~ / /) {
                 n = split(value, parts, " ")
                 for (j = 1; j <= n; j++) { word = word parts[j]; raw = raw spelling; has = 1; if (j < n) word_done() }
@@ -291,13 +381,16 @@ _command_steps() {
             return i
         }
         # `name()` before a body, which only a call runs.
-        function names_function() {
+        function names_function(    j) {
             if (!match(substr(text, i, 9), /^\([ \t]*\)/) || (has ? word : words[count]) !~ /^[A-Za-z_][A-Za-z0-9_:.-]*$/) return 0
-            if (count + has != 1 && !(count + has == 2 && words[1] == "function")) return 0
-            word = ""; raw = ""; has = 0; count = 0; naming = 1; i += RLENGTH - 1
+            if (has) word_done()
+            # Only a keyword may stand before the name.
+            for (j = 1; j < count; j++) if (words[j] !~ /^([{]|!|then|else|do|function)$/) return 0
+            count--; if (count && words[count] == "function") count--
+            command_done(); naming = 1; i += RLENGTH - 1
             return 1
         }
-        BEGIN { OR = "\034" }
+        BEGIN { OR = "\034"; RAW = "\002"; SPLIT = "\003"; MARK = "\004"; MANY = "[" SPLIT MARK "]" }
         { text = text $0 "\n" }
         END {
             size = length(text); dir = ENVIRON["__FROM"]; fresh_list()

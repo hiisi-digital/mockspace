@@ -14,11 +14,12 @@ pub(super) const COMMAND_MESSAGE: &str = r##"# The steps of the command that aut
 _message_steps() {
     [ -n "$COMMAND" ] || return 0
     _command_steps "$COMMAND" | awk -F '\t' '
-        # The value of the option `letter` where `arg` ends its letters with it or goes on into the value; `takes` are the options whose value is the rest.
+        # Whether an option gives the file of the message: 1 where `value` is it, 2 where the next word is. `takes` are the letters whose value is the rest of the word.
         function reads_file(arg, takes,    i, c) {
             value = ""
-            if (arg ~ /^--(file|body-file)=/) { value = arg; sub(/^[^=]*=/, "", value); return 1 }
-            if (arg ~ /^--(file|body-file)$/) return 2
+            # git takes a long option cut short, down to where no other begins the same.
+            if (arg ~ /^--(fil|file|body-file|notes-file|input)=/) { value = arg; sub(/^[^=]*=/, "", value); return 1 }
+            if (arg ~ /^--(fil|file|body-file|notes-file|input)$/) return 2
             if (arg !~ /^-[^-]/) return 0
             for (i = 2; i <= length(arg); i++) {
                 c = substr(arg, i, 1)
@@ -28,10 +29,10 @@ _message_steps() {
             return 0
         }
         function flush(    v, at, verb, takes, j, how) {
-            if (!count) return
+            if (!count) { fed_by = ""; return }
             v = words[1]; sub(/^.*\//, "", v); takes = ""
             if (v == "git") {
-                for (at = 2; at <= count && words[at] ~ /^-/; at++) if (words[at] ~ /^(-C|-c|--git-dir|--work-tree)$/) at++
+                for (at = 2; at <= count && words[at] ~ /^-/; at++) if (words[at] ~ /^(-C|-c|--git-dir|--work-tree|--namespace|--config-env|--super-prefix|--attr-source)$/) at++
                 verb = words[at++]
                 # Merge control authors no message.
                 if (verb ~ /^(commit|commit-tree|tag|notes|merge|revert|cherry-pick|am)$/ \
@@ -43,20 +44,24 @@ _message_steps() {
                 else if (verb == "notes") takes = "mCc"
                 else if (verb == "merge") takes = "msXS"
                 else if (verb == "commit-tree") takes = "pmS"
-                else { count = 0; return }
+                else { count = 0; fed_by = ""; return }
             }
             else if (v ~ /^(gh|glab)$/) { at = 2; takes = "aBbHlmpRrTt" }
-            else { count = 0; return }
+            else { count = 0; fed_by = ""; return }
             for (j = at; j <= count && words[j] != "--"; j++) {
                 how = reads_file(words[j], takes)
                 if (how == 2) value = words[++j]
-                if (how && value != "" && value != "-") print "F\t" dir "\t" value
+                # A field of a forge call is read from the file after its `@`.
+                if (how && v != "git") sub(/^[^=]*=@/, "", value)
+                if (how && value == "-") value = fed_by
+                if (how && value != "") print "F\t" dir "\t" value
             }
-            count = 0
+            count = 0; fed_by = ""
         }
         $1 == "D" { flush(); dir = $2; own = "" }
         $1 == "C" { dir = $2; own = 1 }
         $1 == "W" { words[++count] = $2 }
+        $1 == "R" && $2 == "<" { fed_by = $3 }
         END { flush() }'
 }
 "##;

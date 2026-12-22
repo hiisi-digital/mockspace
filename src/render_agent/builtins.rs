@@ -111,6 +111,8 @@ if [ -n "$COMMAND" ]; then
     while IFS= read -r _p; do
         case "$_p" in
             -*|"") continue ;;
+            # One only the shell can tell may be this repository, so the commit in it is checked.
+            "?"*) _bare_git_message=1; continue ;;
         esac
         # A relative `-C` resolves against the cwd; one that resolves to nothing is compared as written.
         # `-C` is also taken by grep, make and tar; the unqualified-git test above keeps that harmless.
