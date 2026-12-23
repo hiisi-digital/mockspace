@@ -495,8 +495,8 @@ fn a_multi_edit_creating_a_file_is_judged_on_its_text() {
 
 #[test]
 fn the_lint_only_flag_changes_no_verdict_and_leaves_the_repository_alone() {
-    // The hook passes it, so a check does not run the gate's setup (hook writes, driver and
-    // `core.hooksPath` registration) once per edit. The verdict has to be the same without it.
+    // The hook passes it. A check sets no gate up with it or without it (`mockspace_manifest::call`),
+    // and the verdict has to be the same both ways.
     let repo = fixture();
     let sim = repo.root.join("mock/crates/fixture-sim/src/lib.rs");
     let ask = |flag: &[&str], stdin: &str| {
@@ -558,8 +558,19 @@ fn the_lint_only_flag_changes_no_verdict_and_leaves_the_repository_alone() {
     );
     ask(&[], "pub fn g() {}\n");
     assert!(
+        hooks_path(&repo).is_empty(),
+        "a check without the flag ran the gate's setup"
+    );
+    let set_up = repo
+        .cmd(common::BIN)
+        .current_dir(repo.root.join("mock"))
+        .arg("activate")
+        .output()
+        .unwrap();
+    assert!(
         !hooks_path(&repo).is_empty(),
-        "the control: a plain run restores it"
+        "the control: a call that sets the gate up restores it: {}",
+        String::from_utf8_lossy(&set_up.stderr)
     );
 }
 

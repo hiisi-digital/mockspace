@@ -29,6 +29,17 @@ fn clone() -> Repo {
         &r.shims.join("cargo"),
         "#!/bin/sh\n[ \"$1\" = mock ] || exec \"$REAL_CARGO\" \"$@\"\nshift\nexec \"$MOCKSPACE_BIN\" --dir \"$(git rev-parse --show-toplevel)/mock\" \"$@\"\n",
     );
+    write(
+        &r.root.join("mock/mockspace.toml"),
+        "project_name = \"fixture\"\ncrate_prefix = \"fixture\"\n\n\
+         [[registry.namespace]]\nkey = \"spike\"\ntitle = \"Spikes\"\ndescription = \"A spike.\"\n\n\
+         [[registry.namespace.field]]\nname = \"question\"\ntype = \"string\"\nrequired = true\n\
+         description = \"What it answers.\"\n",
+    );
+    write(
+        &r.root.join("mock/registry/a.toml"),
+        "[[spike]]\nid = \"first_one\"\nquestion = \"a\"\n",
+    );
     write(&r.root.join("mock/ALPHA.md.tmpl"), "one\n");
     write(&r.root.join(".gitignore"), "target/\n");
     let rounds = r.root.join("mock/design_rounds");
@@ -42,7 +53,8 @@ fn clone() -> Repo {
     r
 }
 
-/// Every file under `at` with its bytes and every directory, but what a build leaves.
+/// Every file under `at` with its bytes and every directory, but what a build leaves. The hooks the
+/// engine writes beside the builds are read.
 fn held(at: &Path) -> BTreeMap<PathBuf, Option<Vec<u8>>> {
     let mut all = BTreeMap::new();
     let mut left = vec![at.to_path_buf()];
@@ -52,6 +64,7 @@ fn held(at: &Path) -> BTreeMap<PathBuf, Option<Vec<u8>>> {
             let kind = entry.file_type().unwrap();
             if kind.is_dir() {
                 if path.file_name().is_some_and(|n| n == "target") {
+                    left.extend(Some(path.join("hooks")).filter(|h| h.is_dir()));
                     continue;
                 }
                 all.insert(path.clone(), None);
@@ -146,7 +159,7 @@ fn a_plain_run_changes_the_clone_the_queries_leave_alone() {
     assert!(out.status.success(), "{}", said(&out));
     let (after, _) = state(&r);
     let names = changed(&before, &after);
-    for part in [".git/config", "docs/ALPHA.md"] {
+    for part in [".git/config", "docs/ALPHA.md", ".taplo.toml", "mock/target/hooks/pre-commit"] {
         assert!(names.contains(&r.root.join(part)), "{part}: {names:?}");
     }
     assert!(
@@ -210,8 +223,8 @@ fn a_verb_that_acts_is_asked_and_not_run_with_words_of_its_own_beside_the_flag()
 /// What a query is given beside the words that make it one, where it needs more.
 fn rest_of(query: &[&str]) -> &'static [&'static str] {
     match query {
-        ["query"] => &["reg"],
-        ["links"] => &["a::b"],
+        ["query"] => &["spike"],
+        ["links"] => &["spike::first_one"],
         ["migrate", _] => &["round-filenames"],
         ["data-refs", "paired"] => &["HEAD"],
         _ => &[],
@@ -296,6 +309,7 @@ fn nothing_runs_in_a_repository_cargo_checked_out_but_what_takes_the_gate_off() 
         "--lint-only --commit",
         "--generate-only",
         "data-refs instantiate",
+        "register-drivers --global",
         "greet",
     ] {
         let words: Vec<&str> = line.split(' ').filter(|w| !w.is_empty()).collect();

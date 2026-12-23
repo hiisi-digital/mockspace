@@ -28,7 +28,7 @@ fn call(args: &[String]) -> Vec<&str> {
 fn plain(w: &World) -> Clone<'_> {
     consumer::LARGE.build(&w.first_clone("seed"));
     let c = w.clone_of("a");
-    let _ = c.run(&["status"]);
+    let _ = c.run(&["activate"]);
     c
 }
 

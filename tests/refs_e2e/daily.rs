@@ -25,7 +25,7 @@ pub fn seat<'w>(w: &'w World, name: &str) -> Clone<'w> {
     let c = w.clone_of(name);
     c.ok(&["data-refs", "instantiate"]);
     S.add_ignored_output(&c);
-    let _ = c.run(&["status"]);
+    let _ = c.run(&["activate"]);
     c
 }
 

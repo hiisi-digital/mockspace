@@ -886,11 +886,12 @@ if _gate_intact; then continue; fi
 # Gate broken: validator cleaned away, or neither core.hooksPath wired to
 # mockspace nor the gate registered as an entry where git-shook holds the key.
 #
-# Try the narrow repair first. `activate` only ensures the durable hooks and
-# points core.hooksPath; it writes nothing else in the tree, which matters
-# because this runs while a commit is in flight. Only if that is not enough
-# (the validator itself is missing, which activate refuses to paper over) do
-# we fall back to a full run, which also regenerates docs and agent rules.
+# Try the narrow repair first. `activate` sets the gate up and wires it: the hooks,
+# the validator, the merge drivers in this clone's configuration, and the lines of
+# `.gitignore` the gate needs where they are missing. That is all it writes in the
+# tree, which matters because this runs while a commit is in flight. Only where it
+# is not enough do we fall back to a full run, which also regenerates docs and
+# agent rules.
 ( cd "$root" && cargo mock activate ) </dev/null >/dev/null 2>&1 || true
 if _gate_intact; then continue; fi
 ( cd "$root" && cargo mock ) </dev/null >/dev/null 2>&1 || true

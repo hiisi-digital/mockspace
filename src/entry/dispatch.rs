@@ -114,7 +114,7 @@ fn is_recovery_command(args: &[String]) -> bool {
 /// see a collision, which is exactly the bug this replaces.
 ///
 /// **Does not cover `help`.** `mock help` returns before this function is
-/// ever reached (see the `FIXME` above `help::is_help_request`), so a tool
+/// ever reached (see the `FIXME` above `call::asks_for_help`), so a tool
 /// named `help` is shadowed too, silently, and this function cannot see it
 /// happen. It still correctly reports `true` for `("help", pack)` if asked,
 /// which is why `help_itself_is_a_shadowing_name_too` below is a fact about
@@ -370,6 +370,12 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
 
     // Registering the drivers in the user's git config needs no project either.
     if first_positional(&args) == Some("register-drivers") {
+        // It edits the configuration of the repository it stands in, project or none.
+        let here = std::env::current_dir().unwrap_or_default();
+        if call::is_cargos(&here) {
+            eprintln!("error: {}", call::refusal_in_cargos(&here));
+            return ExitCode::FAILURE;
+        }
         return crate::bootstrap::run_register_drivers(&subcommand_args(&args, "register-drivers"));
     }
 
@@ -410,8 +416,10 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
         },
     };
 
+    let asked_about = super::help_for::target(&args);
     let cfg = match Config::try_from_dir(&mock_dir) {
         Ok(cfg) => cfg,
+        Err(why) if asked_about.is_some() => return general_help_since(&why),
         Err(why) => {
             eprintln!("error: {why}");
             return ExitCode::FAILURE;
@@ -423,7 +431,6 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
         eprintln!("error: {}", call::refusal_in_cargos(&cfg.repo_root));
         return ExitCode::FAILURE;
     }
-    let asked_about = super::help_for::target(&args);
 
     // The pre-commit guard over the test-history files runs on every commit that
     // stages one, so it answers before the gate, the lint pack and the rest are
@@ -515,7 +522,14 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
     let mut loaded = if pack_is_empty(pack) {
         match arg_value(&args, "--mockspace-lint-rules-dep") {
             Some(dep) => {
-                let built = match scoped_tool(&args, &cfg.mock_dir.join("tools")) {
+                // A tool asked about is described from the whole pack, whichever way it is asked,
+                // and a name declared twice refuses no call for help.
+                let scoped = if asked_about.is_some() {
+                    None
+                } else {
+                    scoped_tool(&args, &cfg.mock_dir.join("tools"))
+                };
+                let built = match scoped {
                     Some(tool) => {
                         match crate::custom_lints::load_tool(&cfg, &cfg.config_path, &dep, tool) {
                             Ok(crate::custom_lints::ToolLoad::Refused(d)) => {
@@ -1696,13 +1710,13 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
     // one that does. Every other finding is an error on every run.
     let mut registry_errors = 0usize;
 
-    // Printed and counted by one function, shared with the commit gate.
     // The schemas an editor reads are generated, so the run that generates writes them and a gate,
     // which `mock check` runs as well, writes nothing.
     let schemas = registry::generate_schemas(&cfg.repo_root, &cfg.mock_dir, &cfg.registry_kinds);
     if schemas > 0 {
         eprintln!("--- generated {schemas} schema files of the registry ---");
     }
+    // Printed and counted by one function, shared with the commit gate.
     registry_errors += registry_gate(&cfg, &loaded, &registry, &cycle_findings, mode);
 
     // --- Every markdown document, through one pipeline ---

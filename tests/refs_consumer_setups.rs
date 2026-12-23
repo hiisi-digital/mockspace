@@ -82,7 +82,7 @@ fn migrated_with(setup: Setup, monitor: Monitor) {
     }
     s.add_ignored_output(&c);
     // the engine sets the clone up on its first run, before any migration
-    let _ = c.run(&["status"]);
+    let _ = c.run(&["activate"]);
     let before_any = c.git(&["rev-parse", "HEAD"]).trim().to_string();
     let mut said = String::new();
     for (k, args) in s.calls().iter().enumerate() {

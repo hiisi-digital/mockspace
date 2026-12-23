@@ -369,7 +369,7 @@ fn a_clone_made_before_the_migration_pulls_it_with_an_edit_and_loses_nothing() {
     let w = consumer::remote(&S);
     let old = w.clone_of("old");
     S.add_ignored_output(&old);
-    let _ = old.run(&["status"]);
+    let _ = old.run(&["activate"]);
     let mut l = Ledger::default();
     l.write(&old, NOTES, b"old: not committed\n");
     l.write(&old, TMPL, b"old: the template, not committed\n");

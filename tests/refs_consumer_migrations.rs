@@ -76,7 +76,7 @@ fn migrate(s: &Shape) -> (refs_e2e::World, std::path::PathBuf) {
         s.add_ignored_output(&c);
         s.add_own_setup(&c);
         // the engine sets the clone up on its first run, in its own build directory, before any migration
-        let _ = c.run(&["status"]);
+        let _ = c.run(&["activate"]);
         let renamed = s
             .renames()
             .into_iter()
@@ -291,7 +291,7 @@ fn in_a_round_whose_doc_changelist_is_locked_the_rewritten_templates_wait_on_dis
     let s = consumer::ELSEWHERE;
     let w = consumer::remote(&s);
     let c = w.clone_of("a");
-    let _ = c.run(&["status"]);
+    let _ = c.run(&["activate"]);
     c.remove(&s.at("design_rounds/2026-04-01_changelist.md"));
     c.write(
         &s.at("design_rounds/202611020000_changelist.doc.lock.md"),

@@ -37,18 +37,11 @@ const ROOTS: &[&str] = &[
 ];
 
 /// Files that list changed paths without `--no-renames`, with the reason.
-const EXEMPT: &[(&str, &str)] = &[
-    (
-        "src/autofix.rs",
-        "it lists what to format and stage again, and the source of a move is a deletion with \
+const EXEMPT: &[(&str, &str)] = &[(
+    "src/autofix.rs",
+    "it lists what to format and stage again, and the source of a move is a deletion with \
          nothing in it to format",
-    ),
-    (
-        "src/render_agent/builtins.rs",
-        "its `git diff --name-only` is the unstaged working tree of an edit hook, where git \
-         detects no rename at all",
-    ),
-];
+)];
 
 /// How many lines either side of a `--name-only` may carry the other flag.
 const REACH: usize = 6;

@@ -57,6 +57,8 @@ fn a_call_is_told_by_its_verb_and_what_makes_it_only_ask() {
         "register-drivers --global",
         "activate",
         "close --lint-only",
+        "--lint-only --nuke --y",
+        "--lint-only --nuke=docs",
     ] {
         assert_eq!(told(line), Call::Work, "{line}");
     }
@@ -97,7 +99,17 @@ fn a_call_for_help_is_a_query_whatever_stands_beside_it() {
     }
     // and neither is the value of a flag
     assert_eq!(told("--dir help lock"), Call::Work);
-    assert_eq!(told("--engine -h lock"), Call::Work);
+    // unless it starts with a dash, which leaves the flag without one
+    for line in [
+        "--engine -h lock",
+        "lock --scope --help",
+        "--scope --help",
+        "lock --dir -h",
+        "close --dir --help",
+        "lock --cfg -?",
+    ] {
+        assert_eq!(told(line), Call::Query, "{line}");
+    }
 }
 
 #[test]
@@ -112,8 +124,13 @@ fn every_help_spelling_is_recognised() {
 
 #[test]
 fn a_flag_that_takes_a_word_takes_one() {
-    assert_eq!(words(&args("--dir --dir status")).collect::<Vec<_>>(), [
-        "--dir", "status"
+    assert_eq!(
+        words(&args("--dir a --scope status")).collect::<Vec<_>>(),
+        ["--dir", "--scope"]
+    );
+    // a word that starts with a dash is no value, and is a flag that may take one itself
+    assert_eq!(words(&args("--dir --dir a status")).collect::<Vec<_>>(), [
+        "--dir", "--dir", "status"
     ]);
     assert_eq!(verb(&args("--dir a --scope b lock c")), Some("lock"));
     assert_eq!(verb(&args("--dir")), None);

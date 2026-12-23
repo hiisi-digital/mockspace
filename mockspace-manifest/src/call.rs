@@ -19,7 +19,8 @@ use std::path::{Path, PathBuf};
 pub enum Call {
     /// It asks. It writes no hook and no configuration.
     Query,
-    /// A hook or git makes it, in the middle of something. The gate it belongs to is there.
+    /// A hook or git makes it, in the middle of something: a git hook of the gate, a merge, or a
+    /// hook of an agent, whose clone may have no gate yet. None is the moment to set one up.
     OfAHook,
     /// It takes the gate down, which is not to be set up in front of it.
     Deactivate,
@@ -73,7 +74,8 @@ const OF_A_HOOK: &[&str] = &[
 const DEACTIVATE: &str = "deactivate";
 
 /// The flags that take the word after them, the launcher's own among them. That word is neither a
-/// verb nor a call for help.
+/// verb nor a call for help. A word that starts with a dash is never taken, as the launcher reads
+/// it, so a flag left without its value hides no `--help`.
 pub const VALUE_FLAGS: &[&str] =
     &["--cfg", "--dir", "--engine", "--mockspace-lint-rules-dep", "--scope"];
 
@@ -87,7 +89,7 @@ pub fn is_help(arg: &str) -> bool {
 pub fn words(args: &[String]) -> impl Iterator<Item = &str> {
     let mut is_value = false;
     args.iter().map(String::as_str).filter(move |a| {
-        let was_value = is_value;
+        let was_value = is_value && !a.starts_with('-');
         is_value = !was_value && VALUE_FLAGS.contains(a);
         !was_value
     })
@@ -122,8 +124,9 @@ pub fn of(args: &[String]) -> Call {
         return Call::Query;
     }
     let Some(verb) = verb(args) else {
-        // the gates of a hook have no verb
-        let of_a_hook = words(args).any(|a| a == "--lint-only");
+        // the gates of a hook have no verb, and taking source down is no gate
+        let of_a_hook = words(args).any(|a| a == "--lint-only")
+            && !words(args).any(|a| a == "--nuke" || a.starts_with("--nuke="));
         return if of_a_hook { Call::OfAHook } else { Call::Work };
     };
     if verb == DEACTIVATE {

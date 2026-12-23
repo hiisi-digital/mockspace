@@ -142,7 +142,7 @@ fn whole_instance_costs(bulk: usize) -> Vec<(&'static str, Cost)> {
     let w = consumer::migrated(&s);
     let a = w.clone_of("a");
     a.git(&["config", "gc.auto", "0"]);
-    let _ = a.run(&["status"]);
+    let _ = a.run(&["activate"]);
     let spy = spy::install(&w);
     spy.measure_input();
     let mut out = Vec::new();
@@ -165,7 +165,7 @@ fn migration_costs(bulk: usize) -> (Vec<(String, Cost)>, usize) {
     let w = consumer::remote(&s);
     let c = w.clone_of("a");
     c.git(&["config", "gc.auto", "0"]);
-    let _ = c.run(&["status"]);
+    let _ = c.run(&["activate"]);
     let spy = spy::install(&w);
     spy.measure_input();
     let dirs = 1 + c

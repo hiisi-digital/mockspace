@@ -335,7 +335,7 @@ fn a_monitor_of_the_persons_own_runs_beside_the_monitor_through_git_shook_and_an
     let log = w.base().join("their.log");
     let theirs = their_monitor(&a, &log);
     a.git(&["config", "core.fsmonitor", &format!("'{}'", theirs.display())]);
-    let _ = a.run(&["status"]);
+    let _ = a.run(&["activate"]);
     let o = a.ok(&["data-refs", "instantiate"]);
     assert!(
         o.all().contains("git-shook runs it now"),
@@ -547,7 +547,7 @@ fn a_monitor_of_the_persons_own_beside_an_entry_git_shook_has_answering_is_refus
     let other = w.base().join("another-monitor");
     exec::write_executable(&other, "#!/bin/sh\nprintf '/\\0'\n");
     a.git(&["config", "core.fsmonitor", other.to_str().unwrap()]);
-    let _ = a.run(&["status"]);
+    let _ = a.run(&["activate"]);
     let config = a.git(&["config", "--list", "--local"]);
     let disk = refs_e2e::whole::disk(&a.root);
     let o = a.fails(&["data-refs", "instantiate"]);

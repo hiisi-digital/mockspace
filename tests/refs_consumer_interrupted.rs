@@ -47,7 +47,7 @@ fn seat<'w>(s: &Shape, w: &'w World) -> Clone<'w> {
     }
     s.add_ignored_output(&c);
     s.add_own_setup(&c);
-    let _ = c.run(&["status"]);
+    let _ = c.run(&["activate"]);
     c
 }
 

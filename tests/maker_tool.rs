@@ -281,6 +281,13 @@ fn help_for_a_maker_says_what_it_writes() {
         !stdout.contains("SUBCOMMANDS"),
         "`mock help gen` describes `gen`, not every command:\n{stdout}"
     );
+    let asked = engine(&mock, &["gen", "--help"]);
+    assert_eq!(asked.status.code(), Some(0), "{}", text(&asked.stderr));
+    assert_eq!(
+        text(&asked.stdout),
+        stdout,
+        "`mock gen --help` asks the same"
+    );
 
     let out = engine(&mock, &["tools"]);
     let stdout = text(&out.stdout);

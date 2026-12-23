@@ -344,27 +344,24 @@ fn a_machine_that_starts_no_process_refuses_the_call() {
     let repo = repo_with_rounds("r", DOC);
     let root = Command::new("id").arg("-u").output().unwrap().stdout == b"0\n";
     let dir = mockspace_manifest::scratch::held();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
     let says = |name: &str, text: &str| {
         let file = dir.join(format!("{name}.sh"));
         std::fs::write(&file, text).unwrap();
-        let run = format!("ulimit -u 1; exec bash < '{}'", file.display());
+        // Handed over open, since the other user cannot reach the scratch directory.
+        let text = std::fs::File::open(&file).unwrap();
+        let run = "ulimit -u 1; exec bash";
         let mut command = if root {
             let mut c = Command::new("setpriv");
-            c.args(["--reuid=65534", "--regid=65534", "--clear-groups", "bash", "-c", &run]);
+            c.args(["--reuid=65534", "--regid=65534", "--clear-groups", "bash", "-c", run]);
             c
         } else {
             let mut c = Command::new("bash");
-            c.args(["-c", &run]);
+            c.args(["-c", run]);
             c
         };
         let out = command
             .current_dir("/")
-            .stdin(Stdio::null())
+            .stdin(text)
             .stderr(Stdio::null())
             .output()
             .unwrap();

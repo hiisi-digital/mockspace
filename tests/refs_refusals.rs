@@ -173,7 +173,7 @@ fn a_migration_refused_on_the_setup_changes_nothing() {
         let w = refs_e2e::World::new();
         let c = w.first_clone("seed");
         fixture::build(&c);
-        let _ = run(&c, &["status"]);
+        let _ = run(&c, &["activate"]);
         refusal.meet(&c);
         let before = held(&c);
         let o = run(
@@ -208,7 +208,7 @@ fn an_instantiate_refused_on_the_setup_changes_nothing() {
     let w = fixture::migrated_remote();
     for (n, refusal) in REFUSALS.into_iter().enumerate() {
         let c = w.clone_of(&format!("c{n}"));
-        let _ = run(&c, &["status"]);
+        let _ = run(&c, &["activate"]);
         refusal.meet(&c);
         let before = held(&c);
         let o = run(&c, &["data-refs", "instantiate"]);
