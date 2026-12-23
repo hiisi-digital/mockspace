@@ -414,6 +414,39 @@ fn the_warning_names_its_command_where_it_fires_and_is_silent_otherwise() {
     assert!(line.contains(layout::GITIGNORE_FILE), "{line}");
 }
 
+/// Outside a clone no commit can take the index in, so a results ignore file
+/// that lacks the line draws no warning. Control: the same tree, once it is a
+/// clone, warns.
+#[test]
+fn outside_a_clone_a_missing_line_is_not_warned_of() {
+    let results = mockspace_manifest::scratch::held();
+    run(&results, "levels", "room", 7, M2, "20261214T182715Z-first");
+    std::fs::write(results.join(layout::GITIGNORE_FILE), "*.tmp\n").unwrap();
+    let w = write_index(&results).unwrap().expect("an index");
+    assert!(!w.ignored);
+    assert_eq!(w.warning(), None);
+
+    git_ok(&results, &["init", "-q"]);
+    let w = write_index(&results).unwrap().expect("an index");
+    assert!(w.warning().is_some(), "control: in a clone it warns");
+}
+
+/// A root ignore line names a tracked index all the same: the write reports it
+/// as ignored and as tracked, each for what it is.
+#[test]
+fn a_tracked_index_the_root_ignore_file_names_is_reported_as_both() {
+    let (root, results) = trunk(Trunk::Tracked);
+    std::fs::write(results.join(layout::GITIGNORE_FILE), "*.tmp\n").unwrap();
+    std::fs::write(
+        root.join(".gitignore"),
+        format!("target/\n/{}\n", index_rel()),
+    )
+    .unwrap();
+    let w = write_index(&results).unwrap().expect("an index");
+    assert!(w.tracked, "the trunk tracks the index");
+    assert!(w.ignored, "the root ignore file names it");
+}
+
 /// An index the repository ignores some other way, by its root ignore file,
 /// is ignored, and the write asks no line of the results ignore file for it.
 /// Control: the same tree without the root line warns.
