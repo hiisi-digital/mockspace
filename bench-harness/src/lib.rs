@@ -115,10 +115,12 @@ pub use driver::{
     CellVerdict,
     DriverSpec,
     Hooks,
+    IndexWritten,
     InitContext,
     InitVerdict,
     RunPlan,
     drive_spec,
+    write_index,
 };
 pub use env::{EnvMeta, collect_env_meta};
 pub use error::BenchError;

@@ -21,7 +21,8 @@
 //! flag, one run directory per cell under `results/` keyed by machine class
 //! and run (see [`mockspace_bench_layout`]), regression detection against the
 //! earlier runs of the same cell on the same machine class, an end-of-run
-//! summary table, and the index over every run.
+//! summary table, and the index over every run, generated on this machine and
+//! ignored by git.
 
 mod cell;
 pub mod hooks;
@@ -37,7 +38,8 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 pub use hooks::{AfterCell, CellVerdict, Hooks, InitContext, InitVerdict, RunPlan};
-use index::{SummaryRow, fmt_ns, write_index};
+pub use index::{IndexWritten, write_index};
+use index::{SummaryRow, fmt_ns};
 
 mod staging;
 /// Root directory (relative to `mock/benches/`) of every run.
@@ -816,8 +818,14 @@ fn drive_parsed(spec: &DriverSpec, root: &Path, cli: &Cli) -> ExitCode {
             );
         }
     }
-    if let Err(e) = write_index(&results_root) {
-        eprintln!("  index write failed: {e}");
+    match write_index(&results_root) {
+        Ok(Some(w)) => {
+            if let Some(line) = w.warning() {
+                eprintln!("warning: {line}");
+            }
+        },
+        Ok(None) => {},
+        Err(e) => eprintln!("  index write failed: {e}"),
     }
 
     let wall = started.elapsed().as_secs_f64();

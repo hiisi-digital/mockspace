@@ -1,0 +1,3 @@
+# The index is generated from the runs where it is read, by every run and
+# `mock bench index`, and is in no commit.
+/INDEX.md

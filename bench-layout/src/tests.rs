@@ -326,3 +326,28 @@ fn outside_a_crate_a_bare_output_is_still_an_output() {
         legacy("hash", "hash", 64, Part::History)
     );
 }
+
+/// The results directory's own ignore file names the index alone, anchored at
+/// that directory, with nothing but comments beside it.
+#[test]
+fn the_results_ignore_file_names_the_index_alone() {
+    let lines: Vec<&str> = RESULTS_GITIGNORE
+        .lines()
+        .filter(|l| !l.starts_with('#') && !l.is_empty())
+        .collect();
+    assert_eq!(lines, [format!("/{INDEX_FILE}")]);
+    assert!(RESULTS_GITIGNORE.ends_with('\n'));
+}
+
+/// The ignore file is the layout's own, beside the index; one deeper is not.
+#[test]
+fn the_results_ignore_file_is_in_the_layout() {
+    assert_eq!(
+        at(&format!("results/{GITIGNORE_FILE}")),
+        Placement::InLayout
+    );
+    assert_ne!(
+        at(&format!("results/hash/{GITIGNORE_FILE}")),
+        Placement::InLayout
+    );
+}

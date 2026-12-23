@@ -32,7 +32,63 @@ pub(super) fn fmt_ns(ns: f64) -> String {
     }
 }
 
-/// Regenerate `results/INDEX.md` from the runs under `root`.
+/// What a write of the index did: where it is, whether the results
+/// directory's ignore file names it, and whether the repository still tracks
+/// it, which no ignore file undoes.
+#[derive(Debug)]
+pub struct IndexWritten {
+    /// `results/INDEX.md`.
+    pub path:    std::path::PathBuf,
+    /// An ignore file names the index: the results directory's by its line, or
+    /// any other of the clone's, as git reads them.
+    pub ignored: bool,
+    /// git tracks the index in the clone `results/` sits in.
+    pub tracked: bool,
+    /// git answers for a clone `results/` sits in. Where it does not, no
+    /// commit can take the index in.
+    pub cloned:  bool,
+}
+
+impl IndexWritten {
+    /// One line for the person running the write, where the index is not kept
+    /// out of git, naming what keeps it out; `None` where it is, or where there
+    /// is no clone to commit it to.
+    #[must_use]
+    pub fn warning(&self) -> Option<String> {
+        if self.tracked {
+            return Some(format!(
+                "the bench results index {} is tracked by git, so every branch that adds a run \
+                 changes it and two such branches conflict in it. It is generated where it is \
+                 read: take it out with `git rm --cached {}` and commit that.",
+                self.path.display(),
+                self.path.display()
+            ));
+        }
+        if self.cloned && !self.ignored {
+            return Some(format!(
+                "the bench results index {} is not ignored: the `{}` beside it has no `/{}` line \
+                 and no other ignore file names it. Add the line, so no commit takes the index in.",
+                self.path.display(),
+                layout::GITIGNORE_FILE,
+                layout::INDEX_FILE
+            ));
+        }
+        None
+    }
+}
+
+/// Write `results/INDEX.md` from the runs under `root`.
+///
+/// The index is generated on the machine that reads it and is in no commit:
+/// every run writes it again at its end and `mock bench index` writes it on
+/// demand. Git ignores it through the results directory's own ignore file,
+/// which the write adds with [`layout::RESULTS_GITIGNORE`] where the directory
+/// has none and never rewrites: the same bytes on every branch, tracked, so
+/// two branches that each add it merge with no conflict and nothing in the
+/// clone's git directory is written. Nothing reads the index back. Every write
+/// renders it whole from the run directories, so a copy left from before is
+/// replaced, never trusted, and two branches that each add runs share no file
+/// to meet in.
 ///
 /// Derived from the run directories alone, so two machines that each ran a
 /// bench produce the same index once both runs are in the tree, and a
@@ -45,19 +101,84 @@ pub(super) fn fmt_ns(ns: f64) -> String {
 /// `after_cell` hook failed, and one whose machine was not quiet enough
 /// (`unmet` in its record), which keeps its readings, its verdict and each
 /// arm's numbers and writes no row. The table is the newest run's that has one.
-pub(super) fn write_index(root: &Path) -> Result<(), BenchError> {
+///
+/// # Errors
+///
+/// The write of the index or of a missing ignore file failing. A `root` that
+/// does not exist writes nothing and returns `None`.
+pub fn write_index(root: &Path) -> Result<Option<IndexWritten>, BenchError> {
     if !root.exists() {
-        return Ok(());
+        return Ok(None);
     }
-    std::fs::write(root.join(layout::INDEX_FILE), render_index(root))
-        .map_err(|e| BenchError::io("writing results/INDEX.md", e))
+    let path = root.join(layout::INDEX_FILE);
+    std::fs::write(&path, render_index(root))
+        .map_err(|e| BenchError::io("writing results/INDEX.md", e))?;
+    let ignore = root.join(layout::GITIGNORE_FILE);
+    let ignored = match std::fs::read_to_string(&ignore) {
+        Ok(text) => {
+            text.lines()
+                .any(|l| l.trim() == format!("/{}", layout::INDEX_FILE))
+                || ignored_by_git(root)
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            std::fs::write(&ignore, layout::RESULTS_GITIGNORE)
+                .map_err(|e| BenchError::io("writing results/.gitignore", e))?;
+            true
+        },
+        Err(e) => return Err(BenchError::io("reading results/.gitignore", e)),
+    };
+    Ok(Some(IndexWritten {
+        tracked: tracked(root),
+        cloned: git_says(root, &["rev-parse", "--git-dir"]),
+        path,
+        ignored,
+    }))
+}
+
+/// Whether git tracks `results/INDEX.md` in the clone `root` sits in. Outside
+/// a clone, or with no git to ask, it is not.
+fn tracked(root: &Path) -> bool {
+    git_says(root, &[
+        "ls-files",
+        "--error-unmatch",
+        "--",
+        layout::INDEX_FILE,
+    ])
+}
+
+/// Whether an ignore pattern of the clone `root` sits in, any of its ignore
+/// files or its exclude file, names `results/INDEX.md`, tracked or not.
+/// Outside a clone, or with no git to ask, none does.
+fn ignored_by_git(root: &Path) -> bool {
+    git_says(root, &[
+        "check-ignore",
+        "-q",
+        "--no-index",
+        "--",
+        layout::INDEX_FILE,
+    ])
+}
+
+/// Whether `git -C root <args>` succeeds, its output dropped. The variables a
+/// git hook sets are cleared so the question is asked of the clone `root` is in.
+fn git_says(root: &Path, args: &[&str]) -> bool {
+    let mut cmd = std::process::Command::new("git");
+    cmd.arg("-C").arg(root).args(args);
+    for k in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_COMMON_DIR"] {
+        cmd.env_remove(k);
+    }
+    cmd.stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
 }
 
 fn render_index(root: &Path) -> String {
     let mut md = String::from(
-        "# Bench Results Index\n\nGenerated from the runs under `results/`, one directory \
-         per run at `<bench>/<cell>/<machine class>/<run>/`, and regenerated from them on \
-         every run. Each run holds its samples, meta, report and summary.\n",
+        "# Bench Results Index\n\nGenerated on this machine from the runs under `results/`, one \
+         directory per run at `<bench>/<cell>/<machine class>/<run>/`, by every run and by \
+         `mock bench index`. Ignored by git and in no commit: the runs are the record. Each run \
+         holds its samples, meta, report and summary.\n",
     );
     let runs = layout::runs(root);
     let mut groups: BTreeMap<(String, String, String), Vec<&layout::RunDir>> = BTreeMap::new();
@@ -176,6 +297,10 @@ fn measures_section(root: &Path, bench: &str, cell: &str, machines: &[&str]) -> 
     }
     md
 }
+
+#[cfg(test)]
+#[path = "index_tests.rs"]
+mod record_tests;
 
 #[cfg(test)]
 mod tests {

@@ -34,8 +34,10 @@
 //! across them; there is no separate ledger.
 //!
 //! Beside the runs the harness owns `results/INDEX.md` (derived from the runs,
-//! regenerated), `results/<bench>/disasm/` (one named function's disassembly
-//! per file, see [`disasm_rel`]), `results/void/` (crash-borne runs, kept as evidence) and
+//! generated where it is read, ignored by git through `results/.gitignore`,
+//! which it owns too), `results/<bench>/disasm/`
+//! (one named function's disassembly per file, see [`disasm_rel`]),
+//! `results/void/` (crash-borne runs, kept as evidence) and
 //! `results/.inflight/` (a run in progress). Nothing else under the bench tree
 //! is a bench output, and [`place`] says which of the older layouts a stray one
 //! came from and whether it translates.
@@ -68,8 +70,20 @@ pub const RUN_FILES: [&str; 6] = [
     MEASURES_FILE,
     MEASURE_SUMMARY_FILE,
 ];
-/// The index of every run, derived from the runs.
+/// The index of every run, derived from the runs. Generated on the machine
+/// that reads it and ignored by git through the results directory's own
+/// ignore file ([`RESULTS_GITIGNORE`]), so it is in no commit and two branches
+/// that add runs never meet in it.
 pub const INDEX_FILE: &str = "INDEX.md";
+/// The name of git's ignore file, the one the results directory carries.
+pub const GITIGNORE_FILE: &str = ".gitignore";
+/// What `results/.gitignore` holds: the index, anchored at the results
+/// directory, and nothing else. The harness writes it where it is missing and
+/// it is tracked, the same bytes on every branch, so two branches that each
+/// add it merge with no conflict.
+pub const RESULTS_GITIGNORE: &str = "# The index is generated from the runs where it is read, by every run and\n\
+     # `mock bench index`, and is in no commit.\n\
+     /INDEX.md\n";
 /// Crash-borne runs, quarantined by the harness.
 pub const VOID_DIR: &str = "void";
 /// A run in progress, staged until it completes.
@@ -403,7 +417,7 @@ pub fn place(rel: &Path, exists: impl Fn(&Path) -> bool) -> Placement {
 
 fn place_in_results(parts: &[&str]) -> Placement {
     match parts {
-        [_, file] if *file == INDEX_FILE => Placement::InLayout,
+        [_, file] if *file == INDEX_FILE || *file == GITIGNORE_FILE => Placement::InLayout,
         [_, dir, ..] if *dir == VOID_DIR || *dir == INFLIGHT_DIR => Placement::InLayout,
         [_, bench, dir, machine, run, arm, file]
             if *dir == DISASM_DIR
