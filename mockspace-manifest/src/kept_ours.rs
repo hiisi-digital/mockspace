@@ -11,7 +11,8 @@
 //! an older engine may ignore the flags and exit 0 having generated nothing. So
 //! the driver writes a file and only a regeneration the engine has verified
 //! removes it. While it stands, a commit and a push are refused and the follow-up
-//! hooks say the files may be stale.
+//! hooks say the files may be stale. The generated hook lets by a push of nothing
+//! but deleted refs, which publishes no file.
 
 /// The file's name under the git directory. Asked for with
 /// `git rev-parse --git-path`, which resolves it per working tree, so a

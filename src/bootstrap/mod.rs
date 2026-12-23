@@ -93,6 +93,8 @@ mod hooks_kept_ours_refusal_tests;
 #[cfg(test)]
 mod hooks_lint_packs_tests;
 #[cfg(test)]
+mod hooks_push_verdict_tests;
+#[cfg(test)]
 mod hooks_refusal_names_tests;
 #[cfg(test)]
 mod hooks_rows_gate_tests;

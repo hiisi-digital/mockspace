@@ -370,13 +370,33 @@ if [ -n "${{MOCKSPACE_DATA_REF:-}}" ]; then
     fi
 fi
 
+# How many refs the push names, and how many of them it deletes. A deleted ref has
+# a local sha of all zeros, whatever the hash width, and publishes no commit.
+PUSH_REFS=0
+PUSH_DELETES=0
+while IFS=' ' read -r _ ms_count_sha _; do
+    if [ -z "$ms_count_sha" ]; then
+        continue
+    fi
+    PUSH_REFS=$((PUSH_REFS + 1))
+    if [ -z "${{ms_count_sha//0/}}" ]; then
+        PUSH_DELETES=$((PUSH_DELETES + 1))
+    fi
+done <<< "$PREPUSH_STDIN"
+# Every ref named is a deletion. A push that names none is not that: it says nothing
+# of what it is, so it is held to all a push is held to.
+ms_only_deletes() {{ [ "$PUSH_REFS" -gt 0 ] && [ "$PUSH_REFS" -eq "$PUSH_DELETES" ]; }}
+
 # Generated files the merge driver kept one side of, with nothing having
-# regenerated them since, are a stale document, and a push would publish it.
+# regenerated them since, are a stale document, and a push would publish it
+# unless it publishes nothing.
 {KEPT_OURS_SHELL}
-if ms_kept_live; then
-    echo "blocked: pre-push" >&2
-    ms_kept_say
-    exit 1
+if ! ms_only_deletes; then
+    if ms_kept_live; then
+        echo "blocked: pre-push" >&2
+        ms_kept_say
+        exit 1
+    fi
 fi
 
 # Byline safety net (runs first, before any launcher work, so it holds
@@ -398,17 +418,17 @@ ms_say "pre-push: running mockspace validation..."
 # use explicit `if` blocks for every short-circuit.
 #
 # Empty stdin is what git feeds the hook for a push that is already up to
-# date (it runs the hook all the same): the loop does not run, PUSH_REFS stays
-# 0, and the push takes the full scope below. With no ref there is no range to
-# scope by, and a hook that is fed nothing for another reason must not stand
-# down, so an empty push runs everything. A push of deleted refs is told apart
-# from it by PUSH_REFS, which counts the lines it was given.
+# date (it runs the hook all the same): the loop does not run, PUSH_REFS is 0,
+# and the push takes the full scope under a reason of its own. With no ref there
+# is no range to scope by, and a hook that is fed nothing for another reason must
+# not stand down, so an empty push runs everything.
 FULL_REASON=""
+if [ "$PUSH_REFS" -eq 0 ]; then
+    FULL_REASON="no ref given"
+fi
 CHANGED_CRATES=""
 PUSH_REPO_ONLY=""
 PUSH_NOT_REGISTRY=""
-PUSH_REFS=0
-PUSH_DELETES=0
 PUSH_ROWS_GATED=0
 # The trees `mock rows-gate` passed at commit, one to a line, in this worktree's git directory.
 MS_ROWS_RECORD=$(git rev-parse --git-path mockspace/gated-rows 2>/dev/null || true)
@@ -430,11 +450,8 @@ while IFS=' ' read -r _local_ref local_sha _remote_ref remote_sha; do
     if [ -z "$local_sha" ]; then
         continue
     fi
-    PUSH_REFS=$((PUSH_REFS + 1))
-    # A deleted ref (local_sha all zeros, whatever the hash width) publishes no commit, so it adds nothing to lint.
-    # It is counted, because a push of nothing but deletions has no scope at all (below).
+    # A deleted ref publishes no commit, so it adds nothing to lint.
     if [ -z "${{local_sha//0/}}" ]; then
-        PUSH_DELETES=$((PUSH_DELETES + 1))
         continue
     fi
     if [ -n "$remote_sha" ] && [ -z "${{remote_sha//0/}}" ]; then
@@ -510,7 +527,7 @@ fi
 # lint. Without this the loop above leaves every scope variable empty, which is what a push
 # with no crate changes looks like too, and the push ran the full project to delete a branch.
 # A deletion beside a ref that publishes a commit leaves the scope to that ref.
-if [ "$PUSH_REFS" -gt 0 ] && [ "$PUSH_REFS" -eq "$PUSH_DELETES" ]; then
+if ms_only_deletes; then
     ms_say "  scope: none (the push deletes refs and publishes no commit)"
     ms_say "pre-push: validation passed."
     ms_chain "$@"

@@ -99,6 +99,16 @@ fn stub_bin() -> std::path::PathBuf {
 
 /// What the hook printed, and the arguments of each `cargo` call it made.
 pub(super) fn run_full(hook_text: &str, root: &Path, stdin: &str) -> (String, Vec<String>) {
+    let (_, printed, calls) = run_status(hook_text, root, stdin);
+    (printed, calls)
+}
+
+/// As `run_full`, with the exit status of the hook first.
+pub(super) fn run_status(
+    hook_text: &str,
+    root: &Path,
+    stdin: &str,
+) -> (Option<i32>, String, Vec<String>) {
     let args_file = root.join("cargo.args");
     let hook = root.join("hook.sh");
     fs::write(&hook, hook_text).unwrap();
@@ -142,7 +152,7 @@ pub(super) fn run_full(hook_text: &str, root: &Path, stdin: &str) -> (String, Ve
         .lines()
         .map(str::to_string)
         .collect();
-    (printed, calls)
+    (out.status.code(), printed, calls)
 }
 
 /// The arguments of the call that carries the scope decision.

@@ -140,6 +140,31 @@ fn a_push_of_commits_the_rows_gate_passed_lints_nothing() {
 }
 
 #[test]
+fn a_deleted_ref_beside_commits_the_rows_gate_passed_adds_no_lint() {
+    let tmp = fixture();
+    let root = tmp.path();
+    let (base, heads) = base_and_head(root, &[&[ROW]]);
+    record_gated(root, &heads[0]);
+    let hook = gen_pre_push("mock", &HookLayout::of(KASKI), &root.join("no-user-hook"));
+    let gated = format!("refs/heads/m {} refs/heads/m {base}\n", heads[0]);
+    let gone = format!(
+        "(delete) {} refs/heads/gone {base}\n",
+        "0".repeat(base.len())
+    );
+    for lines in [format!("{gated}{gone}"), format!("{gone}{gated}")] {
+        let (out, calls) = run_full(&hook, root, &lines);
+        assert!(
+            lint_passes(&calls).is_empty(),
+            "a lint pass ran for {lines:?}: {calls:?}\n{out}"
+        );
+        assert!(
+            out.contains("every pushed commit passed the rows gate"),
+            "{lines:?}: hook said:\n{out}"
+        );
+    }
+}
+
+#[test]
 fn a_push_with_one_commit_the_rows_gate_did_not_pass_lints_as_before() {
     let tmp = fixture();
     let root = tmp.path();
