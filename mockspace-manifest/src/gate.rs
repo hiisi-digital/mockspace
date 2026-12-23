@@ -57,7 +57,7 @@ use crate::kept_ours::KEPT_OURS_SHELL;
 /// held until a change is ready to ship rather than done as it is developed. A change
 /// of the text of the hooks without a bump has two revisions writing one directory; a
 /// test holds the version to a recorded digest of the text, one row a version.
-pub const HOOK_VERSION: u32 = 4;
+pub const HOOK_VERSION: u32 = 5;
 
 /// The hooks a repo's gate consists of.
 pub const HOOK_NAMES: &[&str] = &["pre-commit", "pre-push", "commit-msg"];
@@ -118,6 +118,9 @@ pub fn durable_hooks_dir(hook_version: u32) -> Option<PathBuf> {
 /// carries this text defines that function above it (under `set -u` an undefined
 /// one stops the script): a gating hook's prints `blocked: <hook>`, a follow-up
 /// hook's prints nothing, since nothing it does blocks.
+///
+/// Also defines `ms_unread`, which refuses with what a program did not read. A key
+/// that is not read is not one that is not set.
 pub const DISCOVERY: &str = r##"# resolve the repo root (MOCK_ROOT wins, else the .git ancestor)
 root="${MOCK_ROOT:-}"
 if [ -z "$root" ] || [ ! -d "$root" ]; then
@@ -141,13 +144,21 @@ ms_read_key() {
         }' "$1" 2>/dev/null
 }
 
+# A step that fails is no answer, so it refuses and says what was not read.
+ms_unread() {
+    ms_blocked
+    echo "mockspace gate: $1, and what the gate cannot read it refuses. Run it again." >&2
+    exit 1
+}
+
 # Locate the one mockspace.toml + the mock dir (root first, then subdirs).
 cfg=""; mockdir=""; cfgcount=0; cfglist=""
 if [ -f "$root/mockspace.toml" ]; then
     cfgcount=$((cfgcount + 1)); cfglist="${cfglist}  $root/mockspace.toml
 "
     cfg="$root/mockspace.toml"
-    md=$(ms_read_key "$cfg" mock_dir); [ -z "$md" ] && md="mock"
+    md=$(ms_read_key "$cfg" mock_dir) || ms_unread "awk does not read $cfg"
+    [ -z "$md" ] && md="mock"
     mockdir="$root/$md"
 fi
 for d in "$root"/.*/ "$root"/*/; do
@@ -161,7 +172,8 @@ for d in "$root"/.*/ "$root"/*/; do
 "
         if [ -z "$cfg" ]; then
             cfg="${d}mockspace.toml"
-            md=$(ms_read_key "$cfg" mock_dir); [ -z "$md" ] && md="."
+            md=$(ms_read_key "$cfg" mock_dir) || ms_unread "awk does not read $cfg"
+            [ -z "$md" ] && md="."
             if [ "$md" = "." ]; then mockdir="${d%/}"; else mockdir="${d%/}/$md"; fi
         fi
     fi
@@ -252,6 +264,27 @@ pub const SHOOK_KEEPS: &str = r##"ms_shook_ran() { # <git-common-dir> <hook> <fi
 ms_shook_keeps() { ms_shook_ran "$1" "$2" "$1/hooks/$2"; }
 ms_shook_keeps_chained() { ms_shook_ran "$1" "$2" "$1/hooks/$2.chained"; }"##;
 
+/// The shell that says whether a push only deletes refs, from the lines git feeds the hook in
+/// `PREPUSH_STDIN`. The durable gate and the generated hook both carry it, so the two answer
+/// alike. `PUSH_REFS` and `PUSH_DELETES` are the counts it reads.
+pub const ONLY_DELETES_SHELL: &str = r##"# How many refs the push names, and how many of them it deletes. A deleted ref has
+# a local sha of all zeros, whatever the hash width, and publishes no commit.
+PUSH_REFS=0
+PUSH_DELETES=0
+while IFS=' ' read -r _ ms_count_sha _; do
+    if [ -z "$ms_count_sha" ]; then
+        continue
+    fi
+    PUSH_REFS=$((PUSH_REFS + 1))
+    if [ -z "${ms_count_sha//0/}" ]; then
+        PUSH_DELETES=$((PUSH_DELETES + 1))
+    fi
+done <<< "$PREPUSH_STDIN"
+# Every ref named is a deletion. A push that names none is not that: it says nothing
+# of what it is, so it is held to all a push is held to.
+ms_only_deletes() { [ "$PUSH_REFS" -gt 0 ] && [ "$PUSH_REFS" -eq "$PUSH_DELETES" ]; }
+"##;
+
 /// The full script for one durable hook.
 ///
 /// Discover, then delegate to the generated per-repo hook when one exists, or
@@ -265,7 +298,11 @@ pub fn durable_hook(name: &str, hook_version: u32) -> String {
     if FOLLOW_UP_HOOKS.contains(&name) {
         return durable_follow_up_hook(name, hook_version);
     }
-    let stdin_capture = if name == "pre-push" { "PREPUSH_STDIN=$(cat)\n" } else { "" };
+    let stdin_capture = if name == "pre-push" {
+        "PREPUSH_STDIN=$(cat) || { ms_blocked; echo \"mockspace gate: the refs of the push do not come through\" >&2; exit 1; }\n"
+    } else {
+        ""
+    };
     let stdin_replay = if name == "pre-push" { "printf '%s\\n' \"$PREPUSH_STDIN\" | " } else { "" };
     // A file the merge driver left says some generated files were kept from one
     // side on the promise of a regeneration. With no generated hook here to make
@@ -286,9 +323,16 @@ pub fn durable_hook(name: &str, hook_version: u32) -> String {
     } else {
         String::new()
     };
+    // A push of nothing but deleted refs publishes no file, so the record holds it back no more here
+    // than in the generated hook.
+    let (counts, unless) = if name == "pre-push" {
+        (ONLY_DELETES_SHELL, "! ms_only_deletes && ")
+    } else {
+        ("", "")
+    };
     let kept_ours = if matches!(name, "pre-commit" | "pre-push") {
         format!(
-            "\n{builds}if ms_kept_live; then\n    echo \"blocked: {name}\" >&2\n    ms_kept_say\n    exit 1\nfi\n\n"
+            "\n{builds}{counts}if {unless}ms_kept_live; then\n    echo \"blocked: {name}\" >&2\n    ms_kept_say\n    exit 1\nfi\n\n"
         )
     } else {
         format!("\n{builds}")
@@ -321,16 +365,18 @@ if [ -x "$generated" ]; then
 fi
 {kept_ours}
 # --- not initialised: block at the configured scope ---
-scope=$(ms_read_key "$cfg" uninitialised_blocks)
+scope=$(ms_read_key "$cfg" uninitialised_blocks) || ms_unread "awk does not read $cfg"
 [ -z "$scope" ] && scope="surface"
 
 if [ "$scope" != "all" ]; then
     # `surface` scope: only changes to the design surface are the gate's
     # business. Work elsewhere in the repo passes untouched.
     surface=""
-    [ -n "$mockrel" ] && surface=$(git diff --cached --name-only --no-renames -- "$mockrel" 2>/dev/null || true)
+    if [ -n "$mockrel" ]; then
+        surface=$(git diff --cached --name-only --no-renames -- "$mockrel" 2>/dev/null) || ms_unread "git does not say what is staged"
+    fi
     if [ -z "$surface" ] && [ -n "$cfgrel" ]; then
-        surface=$(git diff --cached --name-only --no-renames -- "$cfgrel" 2>/dev/null || true)
+        surface=$(git diff --cached --name-only --no-renames -- "$cfgrel" 2>/dev/null) || ms_unread "git does not say what is staged"
     fi
     [ -z "$surface" ] && ms_chain "$@"
 fi
@@ -521,5 +567,7 @@ pub fn is_shook_directory(path: &str) -> bool {
 mod ownership_tests;
 #[cfg(test)]
 mod refusal_tests;
+#[cfg(test)]
+mod unread_tests;
 #[cfg(test)]
 mod version_tests;

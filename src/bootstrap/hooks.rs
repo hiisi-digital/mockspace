@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: MPL-2.0     https://mozilla.org/MPL/2.0        contact@hiisi.digital
 //--------------------------------------------------------------------------------------------------
 
+use mockspace_manifest::gate::ONLY_DELETES_SHELL;
 use mockspace_manifest::kept_ours::KEPT_OURS_SHELL;
 
 use super::*;
@@ -376,23 +377,7 @@ if [ -n "${{MOCKSPACE_DATA_REF:-}}" ]; then
     fi
 fi
 
-# How many refs the push names, and how many of them it deletes. A deleted ref has
-# a local sha of all zeros, whatever the hash width, and publishes no commit.
-PUSH_REFS=0
-PUSH_DELETES=0
-while IFS=' ' read -r _ ms_count_sha _; do
-    if [ -z "$ms_count_sha" ]; then
-        continue
-    fi
-    PUSH_REFS=$((PUSH_REFS + 1))
-    if [ -z "${{ms_count_sha//0/}}" ]; then
-        PUSH_DELETES=$((PUSH_DELETES + 1))
-    fi
-done <<< "$PREPUSH_STDIN"
-# Every ref named is a deletion. A push that names none is not that: it says nothing
-# of what it is, so it is held to all a push is held to.
-ms_only_deletes() {{ [ "$PUSH_REFS" -gt 0 ] && [ "$PUSH_REFS" -eq "$PUSH_DELETES" ]; }}
-
+{ONLY_DELETES_SHELL}
 # Generated files the merge driver kept one side of, with nothing having
 # regenerated them since, are a stale document, and a push would publish it
 # unless it publishes nothing.

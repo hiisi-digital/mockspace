@@ -16,7 +16,11 @@ use super::*;
 /// A row follows the text until the version lands on the trunk, and not after: every clone pins the
 /// trunk, so a version on it has shipped. From then on its row is never edited. A change of the
 /// text of the hooks is a new version with a new row.
-const RECORDED: &[(u32, u64)] = &[(3, 0x1E0E_F16F_2E7E_8D51), (4, 0xA5B4_C78A_6DD6_01C7)];
+const RECORDED: &[(u32, u64)] = &[
+    (3, 0x1E0E_F16F_2E7E_8D51),
+    (4, 0xA5B4_C78A_6DD6_01C7),
+    (5, 0x733E_D8A3_10DC_857C),
+];
 
 /// The digest of every durable hook's text, written with a placeholder for the version, so that
 /// the version alone does not move it.
