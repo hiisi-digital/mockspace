@@ -42,7 +42,10 @@ fn the_round_is_named_from_the_path() {
         round_of("mock/design_rounds/202610221529/.meta"),
         Some("202610221529")
     );
-    assert_eq!(round_of("design_rounds/202610221529-kx3f/.meta"), Some("202610221529-kx3f"));
+    assert_eq!(
+        round_of("design_rounds/202610221529-kx3f/.meta"),
+        Some("202610221529-kx3f")
+    );
     assert_eq!(round_of("mock/design_rounds/202610221529/.history"), None);
 }
 
@@ -50,7 +53,13 @@ fn the_round_is_named_from_the_path() {
 fn the_message_names_the_id_and_the_one_command() {
     // Mutant: the message loses the id, or the command.
     let msg = collision_message("mock/design_rounds/202610221529/.meta");
-    assert!(msg.contains("`202610221529` was closed on both branches"), "{msg}");
-    assert!(msg.contains("cargo mock rename-round 202610221529"), "{msg}");
+    assert!(
+        msg.contains("`202610221529` was closed on both branches"),
+        "{msg}"
+    );
+    assert!(
+        msg.contains("cargo mock rename-round 202610221529"),
+        "{msg}"
+    );
     assert!(msg.contains("git merge --abort"), "{msg}");
 }

@@ -23,7 +23,11 @@ fn git(dir: &Path, args: &[&str]) -> String {
         git.env("PATH", joined);
     }
     let out = git.args(args).current_dir(dir).output().expect("git");
-    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
@@ -42,7 +46,11 @@ fn the_events_the_data_refs_chain_are_the_gates_chain_hooks_alone() {
 
     assert!(!MANAGED.is_empty(), "control: there are managed events");
     for managed in &MANAGED {
-        assert!(CHAIN_HOOKS.contains(&managed.event), "{} is chained here and is no chain hook of the gate", managed.event);
+        assert!(
+            CHAIN_HOOKS.contains(&managed.event),
+            "{} is chained here and is no chain hook of the gate",
+            managed.event
+        );
         assert!(
             !HOOK_NAMES.contains(&managed.event) && !FOLLOW_UP_HOOKS.contains(&managed.event),
             "{} is a hook whose chain compares against the event's own hook alone",
@@ -59,9 +67,16 @@ fn a_durable_hook_file_that_is_not_the_engines_is_said_by_the_data_refs_writer()
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     let root = tmp.path();
     git(root, &["init", "-q"]);
-    let gate = root.join("mockspace").join(format!("hooks-v{}", mockspace_manifest::gate::HOOK_VERSION));
+    let gate = root
+        .join("mockspace")
+        .join(format!("hooks-v{}", mockspace_manifest::gate::HOOK_VERSION));
     std::fs::create_dir_all(&gate).unwrap();
-    git(root, &["config", "--local", "core.hooksPath", &gate.to_string_lossy()]);
+    git(root, &[
+        "config",
+        "--local",
+        "core.hooksPath",
+        &gate.to_string_lossy(),
+    ]);
     let foreign = gate.join("pre-commit");
     std::fs::write(&foreign, "#!/bin/sh\necho somebody else's\n").unwrap();
     let mut cfg = Config::from_dir(Path::new("/nonexistent-mock-dir"));
@@ -71,12 +86,20 @@ fn a_durable_hook_file_that_is_not_the_engines_is_said_by_the_data_refs_writer()
     let mut said = Vec::new();
     write_in(plan(&cfg).unwrap(), &mut |l| said.push(l.to_string())).unwrap();
 
-    assert_eq!(std::fs::read_to_string(&foreign).unwrap(), "#!/bin/sh\necho somebody else's\n", "left as it is");
+    assert_eq!(
+        std::fs::read_to_string(&foreign).unwrap(),
+        "#!/bin/sh\necho somebody else's\n",
+        "left as it is"
+    );
     assert!(
-        said.iter().any(|l| l.contains("pre-commit") && l.contains("left as it is")),
+        said.iter()
+            .any(|l| l.contains("pre-commit") && l.contains("left as it is")),
         "and said: {said:?}"
     );
-    assert!(gate.join("reference-transaction").is_file(), "control: the hand-over that was missing is written");
+    assert!(
+        gate.join("reference-transaction").is_file(),
+        "control: the hand-over that was missing is written"
+    );
     assert!(
         !said.iter().any(|l| l.contains("wrote")),
         "a file written is not said, as the engine's run does not say it: {said:?}"
@@ -95,14 +118,24 @@ fn clone(root: &Path) -> (PathBuf, PathBuf) {
     git(root, &["init", "-q"]);
     git(root, &["config", "user.email", "t@t"]);
     git(root, &["config", "user.name", "t"]);
-    std::fs::write(root.join("shook.toml"), "[hooks.pre-commit]\nrun = [\"true\"]\n").unwrap();
+    std::fs::write(
+        root.join("shook.toml"),
+        "[hooks.pre-commit]\nrun = [\"true\"]\n",
+    )
+    .unwrap();
     git(root, &["add", "shook.toml"]);
     git(root, &["commit", "-q", "-m", "one"]);
     git(root, &["commit", "-q", "--allow-empty", "-m", "two"]);
     let log = root.join("events.log");
-    script(&root.join(".git/hooks/post-checkout"), format!("#!/bin/sh\necho PERSON >> '{}'\n", log.display()));
+    script(
+        &root.join(".git/hooks/post-checkout"),
+        format!("#!/bin/sh\necho PERSON >> '{}'\n", log.display()),
+    );
     let stub = root.join("engine-stub");
-    script(&stub, format!("#!/bin/sh\necho ENGINE >> '{}'\nexit 0\n", log.display()));
+    script(
+        &stub,
+        format!("#!/bin/sh\necho ENGINE >> '{}'\nexit 0\n", log.display()),
+    );
     (log, stub)
 }
 
@@ -118,7 +151,13 @@ fn write_data_refs_hooks(root: &Path, stub: &Path) {
         let text = std::fs::read_to_string(&path).unwrap();
         let swapped: Vec<String> = text
             .lines()
-            .map(|l| if l.starts_with("engine=") { format!("engine={}", sh_quote(&stub.to_string_lossy())) } else { l.to_string() })
+            .map(|l| {
+                if l.starts_with("engine=") {
+                    format!("engine={}", sh_quote(&stub.to_string_lossy()))
+                } else {
+                    l.to_string()
+                }
+            })
             .collect();
         script(&path, format!("{}\n", swapped.join("\n")));
     }
@@ -128,13 +167,20 @@ fn write_data_refs_hooks(root: &Path, stub: &Path) {
 /// does before this module's.
 fn adopt_and_register(root: &Path) {
     let hooks = root.join("durable");
-    let _ = mockspace_manifest::gate::install_durable_hooks(&hooks, mockspace_manifest::gate::HOOK_VERSION);
+    let _ = mockspace_manifest::gate::install_durable_hooks(
+        &hooks,
+        mockspace_manifest::gate::HOOK_VERSION,
+    );
     git(root, &["shook", "install", "--yes"]);
     register_gate_with_shook_on(root, &hooks, test_shook_dir().as_deref()).unwrap();
 }
 
 fn count(log: &Path, who: &str) -> usize {
-    std::fs::read_to_string(log).unwrap_or_default().lines().filter(|l| *l == who).count()
+    std::fs::read_to_string(log)
+        .unwrap_or_default()
+        .lines()
+        .filter(|l| *l == who)
+        .count()
 }
 
 // Mutation: leave `ms_shook_keeps` comparing the kept copy with `hooks/<event>` alone. The engine's
@@ -153,14 +199,33 @@ fn a_hook_git_shook_adopted_before_the_data_refs_chained_it_runs_once_per_checko
     adopt_and_register(root);
     write_data_refs_hooks(root, &stub);
     let sd = root.join(".git/shook");
-    assert!(sd.join("entries/post-checkout/00-existing").is_file(), "control: git-shook kept the person's hook as an entry");
-    assert!(root.join(".git/hooks/post-checkout.chained").is_file(), "control: the data refs chained it");
-    assert!(std::fs::read_to_string(root.join(".git/hooks/post-checkout")).unwrap().contains("# chains: post-checkout.chained"));
+    assert!(
+        sd.join("entries/post-checkout/00-existing").is_file(),
+        "control: git-shook kept the person's hook as an entry"
+    );
+    assert!(
+        root.join(".git/hooks/post-checkout.chained").is_file(),
+        "control: the data refs chained it"
+    );
+    assert!(
+        std::fs::read_to_string(root.join(".git/hooks/post-checkout"))
+            .unwrap()
+            .contains("# chains: post-checkout.chained")
+    );
 
     git(root, &["checkout", "-q", "--detach", "HEAD~1"]);
 
-    assert_eq!(count(&log, "PERSON"), 1, "the person's hook, once: {}", std::fs::read_to_string(&log).unwrap_or_default());
-    assert_eq!(count(&log, "ENGINE"), 1, "and the engine's own copy still runs, once");
+    assert_eq!(
+        count(&log, "PERSON"),
+        1,
+        "the person's hook, once: {}",
+        std::fs::read_to_string(&log).unwrap_or_default()
+    );
+    assert_eq!(
+        count(&log, "ENGINE"),
+        1,
+        "and the engine's own copy still runs, once"
+    );
 }
 
 // The control: a hook that arrived after git-shook took the clone is no entry, and the engine's
@@ -180,14 +245,27 @@ fn a_hook_that_arrived_after_the_adoption_still_runs_once_through_the_engines_ho
     let held = std::fs::read(&own).unwrap();
     std::fs::remove_file(&own).unwrap();
     adopt_and_register(root);
-    assert!(!root.join(".git/shook/entries/post-checkout/00-existing").exists(), "control: nothing was kept");
+    assert!(
+        !root
+            .join(".git/shook/entries/post-checkout/00-existing")
+            .exists(),
+        "control: nothing was kept"
+    );
     // the person's hook arrives, where the engine's would go, and is chained
     mockspace_manifest::write_executable(&own, String::from_utf8(held).unwrap()).unwrap();
     write_data_refs_hooks(root, &stub);
-    assert!(root.join(".git/hooks/post-checkout.chained").is_file(), "control: chained");
+    assert!(
+        root.join(".git/hooks/post-checkout.chained").is_file(),
+        "control: chained"
+    );
 
     git(root, &["checkout", "-q", "--detach", "HEAD~1"]);
 
-    assert_eq!(count(&log, "PERSON"), 1, "{}", std::fs::read_to_string(&log).unwrap_or_default());
+    assert_eq!(
+        count(&log, "PERSON"),
+        1,
+        "{}",
+        std::fs::read_to_string(&log).unwrap_or_default()
+    );
     assert_eq!(count(&log, "ENGINE"), 1);
 }

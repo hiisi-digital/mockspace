@@ -25,7 +25,9 @@ pub(super) enum Names {
     NoneLeft,
     /// Fewer names than variants: a worker failed or was killed, or two
     /// variants export one name. The samples cannot tell the two apart.
-    Fewer { names: usize },
+    Fewer {
+        names: usize,
+    },
 }
 
 /// Read the distinct names off `labels` against `variants` variants run.
@@ -35,7 +37,11 @@ pub(super) fn names(labels: &[&str], variants: usize) -> Names {
     distinct.dedup();
     match distinct.len() {
         0 => Names::NoneLeft,
-        k if k < variants => Names::Fewer { names: k },
+        k if k < variants => {
+            Names::Fewer {
+                names: k,
+            }
+        },
         _ => Names::Whole,
     }
 }

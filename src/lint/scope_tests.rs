@@ -51,23 +51,16 @@ fn run(cfg: &Config, mode: LintMode, scope: Option<&[&str]>, doc_only: bool) -> 
     let crates = crate::parse::discover_crates_in(&cfg.src_dirs, &cfg.crate_prefix);
     let scope: Option<Vec<String>> = scope.map(|s| s.iter().map(|c| (*c).to_string()).collect());
     crate::lint::run_lints(
-        &crates,
-        &cfg.src_dirs,
-        &cfg.mock_dir,
-        &cfg.repo_root,
-        mode,
-        scope.as_deref(),
-        doc_only,
-        &cfg.proc_macro_crates,
-        cfg.lint_proc_macro_source,
-        &cfg.crate_prefix,
-        &cfg.lint_overrides,
-        &RegistryView::default(),
-        &[],
-        &[],
-        &mockspace_lint_rules::src_layout::NO_REF_FILES,
-        &cfg.primitive_introductions,
-        &LintPack::default(),
+        &crate::lint::Linted::of(cfg, &crates, &LintPack::default()),
+        &crate::lint::Run {
+            mode,
+            scope: scope.as_deref(),
+            doc_only,
+            registry: &RegistryView::default(),
+            canon_paths: &[],
+            open_panels: &[],
+            ref_files: &mockspace_lint_rules::src_layout::NO_REF_FILES,
+        },
     )
 }
 

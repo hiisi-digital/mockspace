@@ -140,6 +140,56 @@ fn a_push_of_commits_the_rows_gate_passed_lints_nothing() {
 }
 
 #[test]
+fn a_deleted_ref_beside_commits_the_rows_gate_passed_adds_no_lint() {
+    let tmp = fixture();
+    let root = tmp.path();
+    let (base, heads) = base_and_head(root, &[&[ROW]]);
+    record_gated(root, &heads[0]);
+    let hook = gen_pre_push("mock", &HookLayout::of(KASKI), &root.join("no-user-hook"));
+    let gated = format!("refs/heads/m {} refs/heads/m {base}\n", heads[0]);
+    let gone = format!(
+        "(delete) {} refs/heads/gone {base}\n",
+        "0".repeat(base.len())
+    );
+    for lines in [format!("{gated}{gone}"), format!("{gone}{gated}")] {
+        let (out, calls) = run_full(&hook, root, &lines);
+        assert!(
+            lint_passes(&calls).is_empty(),
+            "a lint pass ran for {lines:?}: {calls:?}\n{out}"
+        );
+        assert!(
+            out.contains("every pushed commit passed the rows gate"),
+            "{lines:?}: hook said:\n{out}"
+        );
+    }
+}
+
+#[test]
+fn a_ref_the_rows_gate_passed_is_named_in_the_claim_of_the_one_beside_it() {
+    let tmp = fixture();
+    let root = tmp.path();
+    let second: (&str, &str) = (
+        "mock/registry/ticket/items/b.toml",
+        "[[ticket]]\nid = \"b\"\n",
+    );
+    let (base, heads) = base_and_head(root, &[&[ROW], &[second]]);
+    record_gated(root, &heads[0]);
+    let hook = gen_pre_push("mock", &HookLayout::of(KASKI), &root.join("no-user-hook"));
+    let (one, two) = (&heads[0], &heads[1]);
+    let (out, calls) = run_full(
+        &hook,
+        root,
+        &format!("refs/heads/a {one} refs/heads/a {base}\nrefs/heads/b {two} refs/heads/b {one}\n"),
+    );
+    let passes = lint_passes(&calls);
+    assert_eq!(passes.len(), 1, "{calls:?}\n{out}");
+    assert!(
+        passes[0].ends_with(&format!("--deps-unchanged={base}..{one},{one}..{two}")),
+        "{passes:?}\n{out}"
+    );
+}
+
+#[test]
 fn a_push_with_one_commit_the_rows_gate_did_not_pass_lints_as_before() {
     let tmp = fixture();
     let root = tmp.path();
@@ -153,6 +203,27 @@ fn a_push_with_one_commit_the_rows_gate_did_not_pass_lints_as_before() {
     let passes = lint_passes(&calls);
     assert_eq!(passes.len(), 1, "{calls:?}\n{out}");
     assert!(passes[0].contains("--scope infra"), "{passes:?}");
+}
+
+#[test]
+fn a_push_that_is_no_fast_forward_is_not_let_by_on_the_commits_the_rows_gate_passed() {
+    // The remote end changes a manifest and the local one, beside it, only a row the gate passed.
+    // No new commit touches the manifest, and the two ends differ in it.
+    let tmp = fixture();
+    let root = tmp.path();
+    let (base, heads) = base_and_head(root, &[&[("Cargo.toml", "x = 1\n")]]);
+    git(root, &["switch", "-q", "-c", "beside", &base]);
+    stage(root, &[ROW]);
+    git(root, &["commit", "-q", "-m", "row"]);
+    let local = git(root, &["rev-parse", "HEAD"]);
+    record_gated(root, &local);
+    let (out, calls) = pre_push(root, &heads[0], &local);
+    let passes = lint_passes(&calls);
+    assert_eq!(passes, ["mock --lint-only --strict"], "{calls:?}\n{out}");
+    // The control: the same commit pushed over the one it stands on.
+    let (out, calls) = pre_push(root, &base, &local);
+    let again = lint_passes(&calls).len() - passes.len();
+    assert_eq!(again, 0, "a lint pass ran: {calls:?}\n{out}");
 }
 
 #[test]

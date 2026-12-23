@@ -337,11 +337,18 @@ fn the_run_refuses_a_live_changelist_with_no_comparison_and_owes_nothing_otherwi
     let live = "202612020900_changelist.doc.md";
 
     assert!(run(&[(live, "## Overview\nText.\n")], None).is_empty());
-    assert!(run(&[(dep, OLD_DOC)], None).is_empty(), "no live changelist, no violation");
+    assert!(
+        run(&[(dep, OLD_DOC)], None).is_empty(),
+        "no live changelist, no violation"
+    );
 
     let errors = run(&[(dep, OLD_DOC), (live, "## Changes\nNew.\n")], None);
     assert_eq!(errors.len(), 1, "{:?}", said(&errors));
-    assert!(errors[0].message.contains("Comparison to deprecated changelist"));
+    assert!(
+        errors[0]
+            .message
+            .contains("Comparison to deprecated changelist")
+    );
 
     let errors = run(&[(dep, OLD_DOC), (live, ANSWERS_OLD_DOC)], None);
     assert!(errors.is_empty(), "{:?}", said(&errors));
@@ -362,7 +369,10 @@ fn the_run_reads_the_deprecated_changelists_by_number_and_not_by_listing() {
     let answers = format!(
         "{ANSWERS_OLD_DOC_2}\n### Comparison to deprecated changelist\n`Alpha` and `Marker` were answered.\n"
     );
-    let errors = run(&[(first, OLD_DOC), (second, &second_text), (live, &answers)], None);
+    let errors = run(
+        &[(first, OLD_DOC), (second, &second_text), (live, &answers)],
+        None,
+    );
     assert!(errors.is_empty(), "{:?}", said(&errors));
 
     // Control: the same two texts with the second answering nothing owe the first as well.
@@ -371,7 +381,11 @@ fn the_run_reads_the_deprecated_changelists_by_number_and_not_by_listing() {
         None,
     );
     assert!(!errors.is_empty());
-    assert!(errors.iter().all(|e| e.message.contains(first)), "{:?}", said(&errors));
+    assert!(
+        errors.iter().all(|e| e.message.contains(first)),
+        "{:?}",
+        said(&errors)
+    );
 }
 
 /// Each kind has its own live changelist, the active one before the locked one, and each is
@@ -396,7 +410,9 @@ fn the_run_answers_each_kind_by_its_own_live_changelist() {
     );
     assert_eq!(errors.len(), 1, "{:?}", said(&errors));
     assert!(
-        errors[0].message.starts_with(&format!("src changelist `{src_lock}`")),
+        errors[0]
+            .message
+            .starts_with(&format!("src changelist `{src_lock}`")),
         "{:?}",
         said(&errors)
     );
@@ -414,7 +430,9 @@ fn the_run_answers_each_kind_by_its_own_live_changelist() {
     );
     assert_eq!(errors.len(), 1, "{:?}", said(&errors));
     assert!(
-        errors[0].message.starts_with(&format!("doc changelist `{doc_live}`")),
+        errors[0]
+            .message
+            .starts_with(&format!("doc changelist `{doc_live}`")),
         "{:?}",
         said(&errors)
     );
@@ -458,7 +476,11 @@ fn a_shame_entry_keyed_by_the_live_changelist_waives_its_own_kind_only() {
 
     let errors = run(&files, Some(&shame));
     assert_eq!(errors.len(), 1, "{:?}", said(&errors));
-    assert!(errors[0].message.starts_with("src changelist"), "{:?}", said(&errors));
+    assert!(
+        errors[0].message.starts_with("src changelist"),
+        "{:?}",
+        said(&errors)
+    );
 
     // The key is the whole of a heading: an entry under a longer name that begins with it, or under
     // a deeper heading that holds it, waives nothing.

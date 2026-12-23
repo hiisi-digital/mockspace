@@ -72,7 +72,13 @@ fn changed(root: &Path) -> Vec<(String, Differs)> {
 fn changed_in(root: &Path, dirs: &[&str], keep: impl Fn(&str) -> bool) -> Vec<(String, Differs)> {
     let abs: Vec<PathBuf> = dirs.iter().map(|d| root.join(d)).collect();
     let layout = SrcLayout::new(root, &abs);
-    changed_files(&crate::Reading::new(root).view(), root, &layout, &crate::src_layout::NO_REF_FILES, keep)
+    changed_files(
+        &crate::Reading::new(root).view(),
+        root,
+        &layout,
+        &crate::src_layout::NO_REF_FILES,
+        keep,
+    )
 }
 
 fn move_to_new(root: &Path, name: &str) {
@@ -379,24 +385,51 @@ fn a_file_a_ref_holds_is_judged_by_its_instance_and_not_by_git() {
     // the migration: the template leaves the index and stays on disk
     git(root, &["rm", "-q", "--cached", "crates/old/DESIGN.md.tmpl"]);
     let layout = SrcLayout::new(root, &[root.join("crates")]);
-    let walk = |refs: &RefFiles| changed_files(&crate::Reading::new(root).view(), root, &layout, refs, |_| true);
+    let walk = |refs: &RefFiles| {
+        changed_files(
+            &crate::Reading::new(root).view(),
+            root,
+            &layout,
+            refs,
+            |_| true,
+        )
+    };
 
     let held: std::collections::BTreeSet<String> = ["crates/old/DESIGN.md.tmpl".to_string()].into();
     let clean = RefFiles {
         held:    held.clone(),
         changed: Default::default(),
     };
-    assert_eq!(walk(&clean), Vec::new(), "letting go of a held file was read as a change to it");
+    assert_eq!(
+        walk(&clean),
+        Vec::new(),
+        "letting go of a held file was read as a change to it"
+    );
 
     let edited = RefFiles {
         held:    held.clone(),
         changed: held,
     };
-    assert_eq!(walk(&edited), [("crates/old/DESIGN.md.tmpl".to_string(), Differs::OnItsRef)]);
+    assert_eq!(walk(&edited), [(
+        "crates/old/DESIGN.md.tmpl".to_string(),
+        Differs::OnItsRef
+    )]);
     // the filter the caller gives still decides
-    assert_eq!(changed_files(&crate::Reading::new(root).view(), root, &layout, &edited, |f| f.ends_with(".rs")), Vec::new());
+    assert_eq!(
+        changed_files(
+            &crate::Reading::new(root).view(),
+            root,
+            &layout,
+            &edited,
+            |f| f.ends_with(".rs")
+        ),
+        Vec::new()
+    );
 
     // the control: with no ref holding it, git's view stands and the removal is a change
     let seen = walk(&super::NO_REF_FILES);
-    assert!(seen.iter().any(|(f, _)| f == "crates/old/DESIGN.md.tmpl"), "{seen:?}");
+    assert!(
+        seen.iter().any(|(f, _)| f == "crates/old/DESIGN.md.tmpl"),
+        "{seen:?}"
+    );
 }

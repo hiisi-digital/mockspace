@@ -54,18 +54,19 @@ fn arg_value(args: &[String], flag: &str) -> Option<String> {
 }
 
 /// Which way the pre-push dependency gate goes for this invocation: the mode the
-/// run is in, `deny_check` from the config, and whether `--deps-unchanged` was
-/// passed, which is the generated pre-push hook's claim about the pushed range
-/// (`deny::Claim`). `--scope infra` is not that claim: a crate can be called
+/// run is in, `deny_check` from the config, and `--deps-unchanged`, which says no
+/// dependency input changes in the ranges it names and is checked here
+/// (`deny::claim`). `--scope infra` says nothing of the kind: a crate can be called
 /// `infra`, and a hook generated before the flag existed sends `--scope infra`
 /// for ranges that do change a manifest.
-fn deny_gate(args: &[String], mode: LintMode, enabled: bool) -> crate::deny::Gate {
-    let claim = if args.iter().any(|a| a == "--deps-unchanged") {
-        crate::deny::Claim::DepsUnchanged
-    } else {
-        crate::deny::Claim::None
-    };
-    crate::deny::gate(mode == LintMode::Push, enabled, claim)
+fn deny_gate(
+    args: &[String],
+    mode: LintMode,
+    enabled: bool,
+    repo_root: &Path,
+) -> crate::deny::Gate {
+    let claim = crate::deny::claim::Claim::of(args);
+    crate::deny::gate(mode == LintMode::Push, enabled, &claim, repo_root)
 }
 
 /// Whether this invocation is one that repairs or inspects rather than gates.
@@ -1152,21 +1153,25 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
     // Pre-push dependency gate: cargo-deny (advisories, license compatibility
     // across the transitive graph, bans, sources). Blocks on a real violation;
     // skipped when deny.toml or cargo-deny is absent. Config-gated (deny_check,
-    // default true). Stands down on `--deps-unchanged`, which the generated
-    // pre-push hook sends for a range it found to change no manifest, lockfile,
-    // deny config or cargo config, and which this takes from any caller without
-    // checking it (see `deny::Claim`), so a push of registry rows alone does not
-    // pay for a check of a dependency graph it did not touch.
-    match deny_gate(&args, mode, cfg.deny_check) {
+    // default true). Stands down where `--deps-unchanged` says no dependency input
+    // changes in the ranges it names and the diff of each agrees, so a push of
+    // registry rows alone does not pay for a check of a dependency graph it did
+    // not touch.
+    match deny_gate(&args, mode, cfg.deny_check, &cfg.repo_root) {
         crate::deny::Gate::Off => {},
         crate::deny::Gate::StandDown => {
             if crate::deny::has_config(&cfg.repo_root) {
                 eprintln!(
-                    "--- deny: skipped, --deps-unchanged (the caller says the pushed range holds no manifest, lockfile, deny config or cargo config) ---"
+                    "--- deny: skipped, --deps-unchanged (no dependency input changes in the ranges it names) ---"
                 );
             }
         },
-        crate::deny::Gate::Run => {
+        crate::deny::Gate::Run(refuted) => {
+            if let Some(why) = refuted
+                && crate::deny::has_config(&cfg.repo_root)
+            {
+                eprintln!("--- deny: --deps-unchanged is not taken, {why} ---");
+            }
             match crate::deny::check(&cfg.repo_root, cfg.deny_check) {
                 Ok(actions) => {
                     for action in actions {
@@ -1372,6 +1377,17 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
             }
         }
 
+        let project = lint::Linted::of(&cfg, &crates, pack);
+        let run = lint::Run {
+            mode,
+            scope: None,
+            doc_only,
+            registry: &lint_registry_view,
+            canon_paths: &cfg.canon_paths,
+            open_panels: &open_panels,
+            ref_files: &ref_files,
+        };
+
         match scope_arg {
             Some("") => {
                 eprintln!(
@@ -1390,25 +1406,10 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
                 // reintroduced.
                 eprintln!("  scope: infra (repo lints only)");
                 let empty: Vec<String> = Vec::new();
-                let violations = lint::run_lints(
-                    &crates,
-                    &cfg.src_dirs,
-                    &cfg.mock_dir,
-                    &cfg.repo_root,
-                    mode,
-                    Some(&empty),
-                    doc_only,
-                    &cfg.proc_macro_crates,
-                    cfg.lint_proc_macro_source,
-                    &cfg.crate_prefix,
-                    &cfg.lint_overrides,
-                    &lint_registry_view,
-                    &cfg.canon_paths,
-                    &open_panels,
-                    &ref_files,
-                    &cfg.primitive_introductions,
-                    pack,
-                );
+                let violations = lint::run_lints(&project, &lint::Run {
+                    scope: Some(&empty),
+                    ..run
+                });
                 if violations > 0 {
                     eprintln!("lint check failed: {violations} violation(s)");
                     return ExitCode::FAILURE;
@@ -1432,25 +1433,10 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
                         names.join(", ")
                     );
                 }
-                let violations = lint::run_lints(
-                    &crates,
-                    &cfg.src_dirs,
-                    &cfg.mock_dir,
-                    &cfg.repo_root,
-                    mode,
-                    Some(&names),
-                    doc_only,
-                    &cfg.proc_macro_crates,
-                    cfg.lint_proc_macro_source,
-                    &cfg.crate_prefix,
-                    &cfg.lint_overrides,
-                    &lint_registry_view,
-                    &cfg.canon_paths,
-                    &open_panels,
-                    &ref_files,
-                    &cfg.primitive_introductions,
-                    pack,
-                );
+                let violations = lint::run_lints(&project, &lint::Run {
+                    scope: Some(&names),
+                    ..run
+                });
                 if violations > 0 {
                     eprintln!("lint check failed: {violations} violation(s)");
                     return ExitCode::FAILURE;
@@ -1458,25 +1444,7 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
                 eprintln!("  all lints passed");
             },
             None => {
-                let violations = lint::run_lints(
-                    &crates,
-                    &cfg.src_dirs,
-                    &cfg.mock_dir,
-                    &cfg.repo_root,
-                    mode,
-                    None,
-                    doc_only,
-                    &cfg.proc_macro_crates,
-                    cfg.lint_proc_macro_source,
-                    &cfg.crate_prefix,
-                    &cfg.lint_overrides,
-                    &lint_registry_view,
-                    &cfg.canon_paths,
-                    &open_panels,
-                    &ref_files,
-                    &cfg.primitive_introductions,
-                    pack,
-                );
+                let violations = lint::run_lints(&project, &run);
                 if violations > 0 {
                     eprintln!("lint check failed: {violations} violation(s)");
                     return ExitCode::FAILURE;
@@ -1857,11 +1825,17 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
     // the caller's flag.
     if let Err(what) = bootstrap::finish_generation(
         &cfg.repo_root,
-        &cfg.docs_dir,
-        &cfg.mock_dir.join("registry"),
-        &crate::suite::history::History::dir(&cfg.mock_dir),
-        &bootstrap::append_attribute_lines(&cfg.repo_root, &cfg.src_dirs, &cfg.append_only),
-        &bootstrap::lockfile_paths(&cfg.repo_root, &cfg.mock_dir, &cfg.lockfiles),
+        &bootstrap::Attributed {
+            docs_dir:     &cfg.docs_dir,
+            registry_dir: &cfg.mock_dir.join("registry"),
+            history_dir:  &crate::suite::history::History::dir(&cfg.mock_dir),
+            append_lines: &bootstrap::append_attribute_lines(
+                &cfg.repo_root,
+                &cfg.src_dirs,
+                &cfg.append_only,
+            ),
+            lockfiles:    &bootstrap::lockfile_paths(&cfg.repo_root, &cfg.mock_dir, &cfg.lockfiles),
+        },
         &generated,
         commit_regenerated,
         stage_generated,
@@ -2667,6 +2641,7 @@ mod scoped_tool_law_tests {
 mod deny_gate_tests {
     use super::*;
     use crate::deny::Gate;
+    use crate::deny::claim::Refuted;
 
     fn args(rest: &[&str]) -> Vec<String> {
         std::iter::once("mock".to_string())
@@ -2675,50 +2650,31 @@ mod deny_gate_tests {
     }
 
     #[test]
-    fn only_the_hooks_claim_stands_the_dependency_gate_down() {
+    fn a_claim_is_read_off_the_arguments_of_a_push_and_no_scope_is_one() {
         // The call site in `run` goes through this function and nothing else, so the
-        // decision the engine makes for a push is the one pinned here: the claim in
-        // a push stands it down, and each way of not making it keeps it.
+        // decision the engine makes for a push is the one pinned here.
+        let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+        let of = |rest: &[&str], mode, enabled| deny_gate(&args(rest), mode, enabled, tmp.path());
         let push = LintMode::Push;
         assert_eq!(
-            deny_gate(
-                &args(&["--lint-only", "--strict", "--deps-unchanged"]),
+            of(
+                &["--lint-only", "--strict", "--scope", "infra", "--deps-unchanged"],
                 push,
                 true
             ),
-            Gate::StandDown
-        );
-        assert_eq!(
-            deny_gate(
-                &args(&["--lint-only", "--strict", "--scope", "infra", "--deps-unchanged"]),
-                push,
-                true
-            ),
-            Gate::StandDown
+            Gate::Run(Some(Refuted::NoRange))
         );
         // `--scope infra` alone is what a hook generated before the claim sends for
         // a range that may change a manifest, and what a crate named `infra` gives.
-        assert_eq!(
-            deny_gate(
-                &args(&["--lint-only", "--strict", "--scope", "infra"]),
-                push,
-                true
-            ),
-            Gate::Run
-        );
-        assert_eq!(
-            deny_gate(&args(&["--lint-only", "--strict"]), push, true),
-            Gate::Run
-        );
+        for rest in [&["--lint-only", "--strict", "--scope", "infra"][..], &[
+            "--lint-only",
+            "--strict",
+        ]] {
+            assert_eq!(of(rest, push, true), Gate::Run(None));
+        }
         // The claim is the push's: a commit or a build is not for this gate at all,
         // and `deny_check = false` switches it off whatever is claimed.
-        assert_eq!(
-            deny_gate(&args(&["--deps-unchanged"]), LintMode::Commit, true),
-            Gate::Off
-        );
-        assert_eq!(
-            deny_gate(&args(&["--deps-unchanged"]), push, false),
-            Gate::Off
-        );
+        assert_eq!(of(&["--deps-unchanged"], LintMode::Commit, true), Gate::Off);
+        assert_eq!(of(&["--deps-unchanged"], push, false), Gate::Off);
     }
 }

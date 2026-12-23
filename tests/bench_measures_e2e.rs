@@ -13,6 +13,10 @@
 //! and a run told to measure the first block again adds no seed and finds no
 //! conflict. An arm whose value moves between two calls at one seed is refused.
 
+/// Takes the machine's git environment out of this process before `main`.
+#[path = "common/ambient.rs"]
+mod ambient;
+
 use std::path::{Path, PathBuf};
 
 fn write(path: &Path, contents: &str) {
@@ -210,14 +214,21 @@ seeds = 4
 
     let cfg = mockspace::config::Config::from_dir(&mock_dir);
     let code = mockspace::bench::cmd(&cfg, &["run"]);
-    assert_eq!(format!("{code:?}"), format!("{:?}", std::process::ExitCode::SUCCESS));
+    assert_eq!(
+        format!("{code:?}"),
+        format!("{:?}", std::process::ExitCode::SUCCESS)
+    );
 
     // ── the experiment's run: its record, its values and its history, and no
     // samples or time summary, since nothing was timed ──
     let pi = runs_of(&bench_dir, "pi");
     assert_eq!(pi.len(), 1, "{pi:?}");
     for file in ["meta.json", "measures.csv", "measures.tsv", "report.md"] {
-        assert!(pi[0].join(file).is_file(), "missing {file} in {}", pi[0].display());
+        assert!(
+            pi[0].join(file).is_file(),
+            "missing {file} in {}",
+            pi[0].display()
+        );
     }
     for file in ["samples.csv", "summary.tsv"] {
         assert!(!pi[0].join(file).exists(), "an experiment writes no {file}");
@@ -226,7 +237,11 @@ seeds = 4
     let m = &rec["measures"];
     assert_eq!(m["timed"], false, "{rec}");
     assert_eq!(m["harness"], serde_json::json!([]), "{rec}");
-    assert_eq!(m["seeds"], serde_json::json!({"master": 7, "start": 0, "count": 6}), "{rec}");
+    assert_eq!(
+        m["seeds"],
+        serde_json::json!({"master": 7, "start": 0, "count": 6}),
+        "{rec}"
+    );
     assert_eq!(
         m["catalogue"]["measures"]["abs_error"],
         serde_json::json!({"name": "abs_error", "unit": "1", "depends": "seed", "better": "lower"}),
@@ -243,37 +258,70 @@ seeds = 4
     );
     let values = std::fs::read_to_string(pi[0].join("measures.csv")).unwrap();
     let rows = mockspace_bench_harness::measure::parse_csv(&values).unwrap();
-    assert_eq!(rows.len(), 2 * 6 * 2, "two arms, six seeds, two measures: {values}");
+    assert_eq!(
+        rows.len(),
+        2 * 6 * 2,
+        "two arms, six seeds, two measures: {values}"
+    );
     assert!(rows.iter().all(|r| r.index < 6));
     let history = std::fs::read_to_string(pi[0].join("measures.tsv")).unwrap();
     let summary = mockspace_bench_harness::measure::parse_summary(&history).unwrap();
     assert_eq!(summary.len(), 4, "{history}");
     let report = std::fs::read_to_string(pi[0].join("report.md")).unwrap();
-    assert!(report.contains("### `abs_error` (1, depends on the seed, lower is better)"), "{report}");
+    assert!(
+        report.contains("### `abs_error` (1, depends on the seed, lower is better)"),
+        "{report}"
+    );
     assert!(report.contains("| stratified | 6 |"), "{report}");
 
     // ── the timed bench's run: time as before, its measure beside it ──
     let plus = runs_of(&bench_dir, "plus");
     for file in ["samples.csv", "summary.tsv", "measures.csv", "measures.tsv", "report.md"] {
-        assert!(plus[0].join(file).is_file(), "missing {file} in {}", plus[0].display());
+        assert!(
+            plus[0].join(file).is_file(),
+            "missing {file} in {}",
+            plus[0].display()
+        );
     }
     let rec = record(&plus[0]);
     assert_eq!(rec["measures"]["timed"], true, "{rec}");
-    assert_eq!(rec["measures"]["harness"][0]["name"], "time", "time is a measure the harness reads: {rec}");
-    assert!(rec["analysis"]["plusone"]["warm"]["median_ns"].is_number(), "{rec}");
-    let ones = mockspace_bench_harness::measure::parse_csv(&std::fs::read_to_string(plus[0].join("measures.csv")).unwrap())
-        .unwrap();
+    assert_eq!(
+        rec["measures"]["harness"][0]["name"], "time",
+        "time is a measure the harness reads: {rec}"
+    );
+    assert!(
+        rec["analysis"]["plusone"]["warm"]["median_ns"].is_number(),
+        "{rec}"
+    );
+    let ones = mockspace_bench_harness::measure::parse_csv(
+        &std::fs::read_to_string(plus[0].join("measures.csv")).unwrap(),
+    )
+    .unwrap();
     for r in &ones {
-        assert_eq!(r.value, f64::from(r.seed.count_ones()), "the value is the arm's for its seed");
-        assert_eq!(r.seed, mockspace_bench_harness::measure::seed_at(7, r.index));
+        assert_eq!(
+            r.value,
+            f64::from(r.seed.count_ones()),
+            "the value is the arm's for its seed"
+        );
+        assert_eq!(
+            r.seed,
+            mockspace_bench_harness::measure::seed_at(7, r.index)
+        );
     }
 
     // ── a second run measures the next block, and the index pools both ──
     let code = mockspace::bench::cmd(&cfg, &["run", "pi"]);
-    assert_eq!(format!("{code:?}"), format!("{:?}", std::process::ExitCode::SUCCESS));
+    assert_eq!(
+        format!("{code:?}"),
+        format!("{:?}", std::process::ExitCode::SUCCESS)
+    );
     let pi = runs_of(&bench_dir, "pi");
     assert_eq!(pi.len(), 2);
-    assert_eq!(record(&pi[1])["measures"]["seeds"]["start"], 6, "the next free block");
+    assert_eq!(
+        record(&pi[1])["measures"]["seeds"]["start"],
+        6,
+        "the next free block"
+    );
     let index = std::fs::read_to_string(bench_dir.join("results/INDEX.md")).unwrap();
     let row = |arm: &str| -> String {
         index
@@ -282,12 +330,19 @@ seeds = 4
             .unwrap_or_else(|| panic!("no pooled row for {arm}: {index}"))
             .to_string()
     };
-    assert!(row("uniform").contains("| 1 class(es) | 12 | 2 |"), "{}", row("uniform"));
+    assert!(
+        row("uniform").contains("| 1 class(es) | 12 | 2 |"),
+        "{}",
+        row("uniform")
+    );
 
     // ── a run told to measure the first block again adds no seed, and the
     // same values at the same seeds are no conflict ──
     let code = mockspace::bench::cmd(&cfg, &["run", "pi", "--seed-block", "0"]);
-    assert_eq!(format!("{code:?}"), format!("{:?}", std::process::ExitCode::SUCCESS));
+    assert_eq!(
+        format!("{code:?}"),
+        format!("{:?}", std::process::ExitCode::SUCCESS)
+    );
     let pi = runs_of(&bench_dir, "pi");
     assert_eq!(record(&pi[2])["measures"]["seeds"]["start"], 0);
     let index = std::fs::read_to_string(bench_dir.join("results/INDEX.md")).unwrap();
@@ -296,7 +351,10 @@ seeds = 4
         .find(|l| l.starts_with("| uniform | abs_error |"))
         .unwrap()
         .to_string();
-    assert!(uniform.contains("| 12 | 3 |") && uniform.ends_with("| 0 |"), "{uniform}");
+    assert!(
+        uniform.contains("| 12 | 3 |") && uniform.ends_with("| 0 |"),
+        "{uniform}"
+    );
 
     // ── an arm whose value moves at one seed is refused, and fails the run ──
     write(
@@ -318,7 +376,10 @@ seeds = 3
         "a measure of the seed that moves between two calls refuses its arm"
     );
     for run in runs_of(&bench_dir, "wobble") {
-        assert!(!run.join("measures.csv").exists(), "nothing of the refused arm is recorded");
+        assert!(
+            !run.join("measures.csv").exists(),
+            "nothing of the refused arm is recorded"
+        );
     }
 
     // ── two timed arms declaring one name differently refuse the whole cell,
@@ -335,13 +396,18 @@ seeds = 3
 "#,
     );
     for (arm, depends) in [("seedy", "Seed"), ("machiny", "Machine")] {
-        let lib = TIMED
-            .replace("plusone", arm)
-            .replace(r#"Measure::new("ones", Unit::COUNT, Depends::Seed"#, &format!(
-                r#"Measure::new("ones", Unit::COUNT, Depends::{depends}"#
-            ));
-        assert!(lib.contains(&format!("Depends::{depends}")), "the arm declares its own dependence");
-        write(&bench_dir.join(format!("clash/arms/{arm}/src/lib.rs")), &lib);
+        let lib = TIMED.replace("plusone", arm).replace(
+            r#"Measure::new("ones", Unit::COUNT, Depends::Seed"#,
+            &format!(r#"Measure::new("ones", Unit::COUNT, Depends::{depends}"#),
+        );
+        assert!(
+            lib.contains(&format!("Depends::{depends}")),
+            "the arm declares its own dependence"
+        );
+        write(
+            &bench_dir.join(format!("clash/arms/{arm}/src/lib.rs")),
+            &lib,
+        );
     }
     let code = mockspace::bench::cmd(&cfg, &["run", "clash"]);
     assert_eq!(
@@ -351,7 +417,10 @@ seeds = 3
     );
     for run in runs_of(&bench_dir, "clash") {
         for file in ["meta.json", "samples.csv", "measures.csv", "summary.tsv"] {
-            assert!(!run.join(file).exists(), "the refused cell records no {file}");
+            assert!(
+                !run.join(file).exists(),
+                "the refused cell records no {file}"
+            );
         }
     }
 }

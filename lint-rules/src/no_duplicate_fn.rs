@@ -103,7 +103,7 @@ impl WorkspaceLint for NoDuplicateFn {
             by_sig.entry(key).or_default().push(sig);
         }
 
-        for (_sig_key, sigs) in &by_sig {
+        for sigs in by_sig.values() {
             if sigs.len() < 2 {
                 continue;
             }
@@ -167,48 +167,6 @@ fn is_line_suppressed(source: &str, line_number: usize) -> bool {
         None => return false,
     };
     crate::line_lint_allowed(line, "no-duplicate-fn")
-}
-
-#[cfg(test)]
-mod is_line_suppressed_tests {
-    use super::is_line_suppressed;
-
-    const SAMPLE: &str = "\
-pub extern \"C\" fn rust_eh_personality() {}  // lint:allow(no-duplicate-fn) -- linker contract
-pub fn plain() {}
-pub fn other_marker() {}  // lint:allow(some-lint)
-pub fn comma_list_match() {}  // lint:allow(no-bare-result, no-duplicate-fn)
-";
-
-    #[test]
-    fn suppresses_when_marker_present() {
-        assert!(is_line_suppressed(SAMPLE, 1));
-    }
-
-    #[test]
-    fn does_not_suppress_unmarked_line() {
-        assert!(!is_line_suppressed(SAMPLE, 2));
-    }
-
-    #[test]
-    fn does_not_suppress_marker_for_other_rule() {
-        assert!(!is_line_suppressed(SAMPLE, 3));
-    }
-
-    #[test]
-    fn suppresses_comma_list_with_no_duplicate_fn() {
-        assert!(is_line_suppressed(SAMPLE, 4));
-    }
-
-    #[test]
-    fn handles_line_zero_safely() {
-        assert!(!is_line_suppressed(SAMPLE, 0));
-    }
-
-    #[test]
-    fn handles_out_of_range_line_safely() {
-        assert!(!is_line_suppressed(SAMPLE, 9999));
-    }
 }
 
 struct FnSig {
@@ -346,4 +304,46 @@ fn is_type_node(kind: &str) -> bool {
             | "primitive_type"
             | "unit_type"
     )
+}
+
+#[cfg(test)]
+mod is_line_suppressed_tests {
+    use super::is_line_suppressed;
+
+    const SAMPLE: &str = "\
+pub extern \"C\" fn rust_eh_personality() {}  // lint:allow(no-duplicate-fn) -- linker contract
+pub fn plain() {}
+pub fn other_marker() {}  // lint:allow(some-lint)
+pub fn comma_list_match() {}  // lint:allow(no-bare-result, no-duplicate-fn)
+";
+
+    #[test]
+    fn suppresses_when_marker_present() {
+        assert!(is_line_suppressed(SAMPLE, 1));
+    }
+
+    #[test]
+    fn does_not_suppress_unmarked_line() {
+        assert!(!is_line_suppressed(SAMPLE, 2));
+    }
+
+    #[test]
+    fn does_not_suppress_marker_for_other_rule() {
+        assert!(!is_line_suppressed(SAMPLE, 3));
+    }
+
+    #[test]
+    fn suppresses_comma_list_with_no_duplicate_fn() {
+        assert!(is_line_suppressed(SAMPLE, 4));
+    }
+
+    #[test]
+    fn handles_line_zero_safely() {
+        assert!(!is_line_suppressed(SAMPLE, 0));
+    }
+
+    #[test]
+    fn handles_out_of_range_line_safely() {
+        assert!(!is_line_suppressed(SAMPLE, 9999));
+    }
 }

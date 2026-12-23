@@ -6,6 +6,7 @@
 use mockspace_manifest::kept_ours::KEPT_OURS_SHELL;
 
 use super::*;
+use crate::shell_word::sh_quote;
 
 /// Where generated hooks live. Build artifact, gitignored.
 pub(crate) fn generated_hooks_dir(mock_dir: &Path) -> PathBuf {
@@ -328,6 +329,11 @@ pub(crate) fn gen_pre_push(mock_rel: &str, layout: &HookLayout, user_hook: &Path
     let layout = src_layout_shell(layout);
     let gate = gate_shell();
     let byline = message_prepush_scan_body();
+    let deps_unchanged = crate::deny::claim::FLAG;
+    let deny_inputs = crate::deny::claim::INPUTS.map(sh_quote).join(" ");
+    let pathspec_variables = crate::deny::claim::PATHSPEC_VARIABLES
+        .map(|v| format!("-u {v}"))
+        .join(" ");
 
     format!(
         r##"#!/usr/bin/env bash
@@ -370,13 +376,33 @@ if [ -n "${{MOCKSPACE_DATA_REF:-}}" ]; then
     fi
 fi
 
+# How many refs the push names, and how many of them it deletes. A deleted ref has
+# a local sha of all zeros, whatever the hash width, and publishes no commit.
+PUSH_REFS=0
+PUSH_DELETES=0
+while IFS=' ' read -r _ ms_count_sha _; do
+    if [ -z "$ms_count_sha" ]; then
+        continue
+    fi
+    PUSH_REFS=$((PUSH_REFS + 1))
+    if [ -z "${{ms_count_sha//0/}}" ]; then
+        PUSH_DELETES=$((PUSH_DELETES + 1))
+    fi
+done <<< "$PREPUSH_STDIN"
+# Every ref named is a deletion. A push that names none is not that: it says nothing
+# of what it is, so it is held to all a push is held to.
+ms_only_deletes() {{ [ "$PUSH_REFS" -gt 0 ] && [ "$PUSH_REFS" -eq "$PUSH_DELETES" ]; }}
+
 # Generated files the merge driver kept one side of, with nothing having
-# regenerated them since, are a stale document, and a push would publish it.
+# regenerated them since, are a stale document, and a push would publish it
+# unless it publishes nothing.
 {KEPT_OURS_SHELL}
-if ms_kept_live; then
-    echo "blocked: pre-push" >&2
-    ms_kept_say
-    exit 1
+if ! ms_only_deletes; then
+    if ms_kept_live; then
+        echo "blocked: pre-push" >&2
+        ms_kept_say
+        exit 1
+    fi
 fi
 
 # Byline safety net (runs first, before any launcher work, so it holds
@@ -398,23 +424,29 @@ ms_say "pre-push: running mockspace validation..."
 # use explicit `if` blocks for every short-circuit.
 #
 # Empty stdin is what git feeds the hook for a push that is already up to
-# date (it runs the hook all the same): the loop does not run, PUSH_REFS stays
-# 0, and the push takes the full scope below. With no ref there is no range to
-# scope by, and a hook that is fed nothing for another reason must not stand
-# down, so an empty push runs everything. A push of deleted refs is told apart
-# from it by PUSH_REFS, which counts the lines it was given.
+# date (it runs the hook all the same): the loop does not run, PUSH_REFS is 0,
+# and the push takes the full scope under a reason of its own. With no ref there
+# is no range to scope by, and a hook that is fed nothing for another reason must
+# not stand down, so an empty push runs everything.
 FULL_REASON=""
+if [ "$PUSH_REFS" -eq 0 ]; then
+    FULL_REASON="no ref given"
+fi
 CHANGED_CRATES=""
 PUSH_REPO_ONLY=""
 PUSH_NOT_REGISTRY=""
-PUSH_REFS=0
-PUSH_DELETES=0
 PUSH_ROWS_GATED=0
+# The range of every ref that publishes commits, which `--deps-unchanged` below speaks of.
+PUSH_RANGES=""
 # The trees `mock rows-gate` passed at commit, one to a line, in this worktree's git directory.
 MS_ROWS_RECORD=$(git rev-parse --git-path mockspace/gated-rows 2>/dev/null || true)
 ms_rows_gated() {{
     local c n=0
     if [ -z "$MS_ROWS_RECORD" ] || [ ! -f "$MS_ROWS_RECORD" ]; then
+        return 1
+    fi
+    # On a push that is no fast-forward the ends may differ in what no new commit changed.
+    if ! git merge-base --is-ancestor "$1" "$2" 2>/dev/null; then
         return 1
     fi
     if [ -n "$(git rev-list --min-parents=2 "$1..$2" 2>/dev/null)" ]; then
@@ -430,11 +462,8 @@ while IFS=' ' read -r _local_ref local_sha _remote_ref remote_sha; do
     if [ -z "$local_sha" ]; then
         continue
     fi
-    PUSH_REFS=$((PUSH_REFS + 1))
-    # A deleted ref (local_sha all zeros, whatever the hash width) publishes no commit, so it adds nothing to lint.
-    # It is counted, because a push of nothing but deletions has no scope at all (below).
+    # A deleted ref publishes no commit, so it adds nothing to lint.
     if [ -z "${{local_sha//0/}}" ]; then
-        PUSH_DELETES=$((PUSH_DELETES + 1))
         continue
     fi
     if [ -n "$remote_sha" ] && [ -z "${{remote_sha//0/}}" ]; then
@@ -449,6 +478,7 @@ while IFS=' ' read -r _local_ref local_sha _remote_ref remote_sha; do
         FULL_REASON="remote sha not fetched"
         break
     fi
+    PUSH_RANGES="${{PUSH_RANGES:+$PUSH_RANGES,}}$remote_sha..$local_sha"
     # Every commit of the range passed `rows-gate` at commit on the very tree it carries, and
     # none is a merge: the range is console-direct rows alone, already held to the registry
     # check on each tree, so the push lints none of it again.
@@ -465,15 +495,15 @@ while IFS=' ' read -r _local_ref local_sha _remote_ref remote_sha; do
     PUSH_FILES=$(git diff --name-only --no-renames "$remote_sha".."$local_sha" -- "$MOCK_DIR/" 2>/dev/null || true)
     PUSH_CHANGED=$(ms_union "$(ms_crates_of "$PUSH_FILES")" "$(ms_ws_crates_of "$PUSH_FILES")")
     # A dependency input anywhere in the repository, not only under the mock
-    # directory the diff above is limited to: cargo-deny reads manifests,
-    # lockfiles, its own config and cargo's (`[source]` and `[patch]` sit in
-    # `.cargo/config`). A push free of them in every ref is what `--deps-unchanged`
-    # below claims, and what lets the dependency gate stand down, so a ref that
-    # touches one is not for it. A diff that fails to run counts as a change,
+    # directory the diff above is limited to: what cargo-deny reads. A push free of
+    # them in every ref is what `--deps-unchanged` below says, and what lets the
+    # dependency gate stand down once the engine has checked it, so a ref that
+    # touches one is not for it. The variables taken off would have git read the
+    # patterns as something else. A diff that fails to run counts as a change,
     # which keeps the gate. What cargo-deny reads from outside the repository, the
     # advisory database and the yank state of a crate, moves with no push at all.
     PUSH_DEPS=""
-    if ! git diff --quiet "$remote_sha".."$local_sha" -- '*Cargo.toml' '*Cargo.lock' '*deny.toml' '*.cargo/config*' 2>/dev/null; then
+    if ! env {pathspec_variables} git --no-replace-objects diff --quiet "$remote_sha".."$local_sha" -- {deny_inputs} 2>/dev/null; then
         PUSH_DEPS=1
     fi
     if [ -z "$PUSH_CHANGED" ]; then
@@ -510,7 +540,7 @@ fi
 # lint. Without this the loop above leaves every scope variable empty, which is what a push
 # with no crate changes looks like too, and the push ran the full project to delete a branch.
 # A deletion beside a ref that publishes a commit leaves the scope to that ref.
-if [ "$PUSH_REFS" -gt 0 ] && [ "$PUSH_REFS" -eq "$PUSH_DELETES" ]; then
+if ms_only_deletes; then
     ms_say "  scope: none (the push deletes refs and publishes no commit)"
     ms_say "pre-push: validation passed."
     ms_chain "$@"
@@ -534,7 +564,7 @@ elif [ -z "$FULL_REASON" ] && [ -z "$CHANGED_CRATES" ] && [ -n "$PUSH_REPO_ONLY"
     # The flag is checked against whatever is staged when the push runs, not against the pushed commits, so it
     # would also vouch for nothing about them.
     ms_say "  scope: repo lints only (the push changes nothing a crate's lints read)"
-    ARGS=(--lint-only --strict --scope infra --deps-unchanged)
+    ARGS=(--lint-only --strict --scope infra "{deps_unchanged}=$PUSH_RANGES")
 elif [ -n "$FULL_REASON" ] || [ -z "$CHANGED_CRATES" ]; then
     ms_say "  scope: full project (${{FULL_REASON:-no crate changes}})"
     ARGS=(--lint-only --strict)

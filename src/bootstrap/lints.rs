@@ -63,18 +63,18 @@ pub(crate) fn discover_custom_lint_files(lints_dir: &Path) -> Vec<String> {
     if let Ok(entries) = fs::read_dir(lints_dir) {
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.extension().map(|e| e == "rs").unwrap_or(false) {
-                if let Some(stem) = path.file_stem() {
-                    let stem_str = stem.to_string_lossy().to_string();
-                    if is_valid_rust_ident(&stem_str) {
-                        files.push(stem_str);
-                    } else {
-                        eprintln!(
-                            "warning: skipping custom lint file `{}`: stem `{}` is not a valid Rust identifier (only [a-z0-9_] allowed)",
-                            path.display(),
-                            stem_str,
-                        );
-                    }
+            if path.extension().map(|e| e == "rs").unwrap_or(false)
+                && let Some(stem) = path.file_stem()
+            {
+                let stem_str = stem.to_string_lossy().to_string();
+                if is_valid_rust_ident(&stem_str) {
+                    files.push(stem_str);
+                } else {
+                    eprintln!(
+                        "warning: skipping custom lint file `{}`: stem `{}` is not a valid Rust identifier (only [a-z0-9_] allowed)",
+                        path.display(),
+                        stem_str,
+                    );
                 }
             }
         }

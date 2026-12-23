@@ -49,9 +49,11 @@ pub(super) fn worker_args(args: &[String]) -> Result<WorkerArgs, String> {
     let get = |flag: &str| -> Result<Option<&str>, String> {
         match args.iter().position(|a| a == flag) {
             None => Ok(None),
-            Some(pos) => match args.get(pos + 1) {
-                Some(v) => Ok(Some(v.as_str())),
-                None => Err(format!("`{flag}` wants a value after it")),
+            Some(pos) => {
+                match args.get(pos + 1) {
+                    Some(v) => Ok(Some(v.as_str())),
+                    None => Err(format!("`{flag}` wants a value after it")),
+                }
             },
         }
     };
@@ -61,11 +63,16 @@ pub(super) fn worker_args(args: &[String]) -> Result<WorkerArgs, String> {
     {
         match v {
             None => Ok(default),
-            Some(s) => s.parse().map_err(|e| format!("`{flag} {s}` is not a number: {e}")),
+            Some(s) => {
+                s.parse()
+                    .map_err(|e| format!("`{flag} {s}` is not a number: {e}"))
+            },
         }
     }
 
-    let dylib_path = get("--worker")?.ok_or("--worker requires a dylib path")?.to_string();
+    let dylib_path = get("--worker")?
+        .ok_or("--worker requires a dylib path")?
+        .to_string();
     let seed = match get("--seed")? {
         None => 0,
         Some(s) => parse_seed(s).map_err(|e| format!("`--seed`: {e}"))?,
@@ -74,16 +81,24 @@ pub(super) fn worker_args(args: &[String]) -> Result<WorkerArgs, String> {
     let seeds = if mode == "validate" {
         match get("--seeds")? {
             Some(s) => Some(parse_seeds(s).map_err(|e| format!("`--seeds`: {e}"))?),
-            None => return Err("a validate worker wants `--seeds`, and without one it checks nothing".into()),
+            None => {
+                return Err(
+                    "a validate worker wants `--seeds`, and without one it checks nothing".into(),
+                );
+            },
         }
     } else {
         None
     };
     let measure = if mode == "measure" {
-        let count: u64 = match get("--seed-count")? {
-            Some(_) => number("--seed-count", get("--seed-count")?, 0)?,
-            None => return Err("a measure worker wants `--seed-count`, and without one it measures nothing".into()),
-        };
+        let count: u64 =
+            match get("--seed-count")? {
+                Some(_) => number("--seed-count", get("--seed-count")?, 0)?,
+                None => return Err(
+                    "a measure worker wants `--seed-count`, and without one it measures nothing"
+                        .into(),
+                ),
+            };
         if count == 0 {
             return Err("`--seed-count 0` measures nothing".into());
         }
@@ -105,7 +120,8 @@ pub(super) fn worker_args(args: &[String]) -> Result<WorkerArgs, String> {
         batch: number("--batch", get("--batch")?, 1)?,
         n: number("--n", get("--n")?, 64)?,
         batch_k: number("--batch-k", get("--batch-k")?, 1)?,
-        max_call_us: number("--max-call-us", get("--max-call-us")?, 0u64).map(|v| (v != 0).then_some(v))?,
+        max_call_us: number("--max-call-us", get("--max-call-us")?, 0u64)
+            .map(|v| (v != 0).then_some(v))?,
         threaded: args.iter().any(|a| a == "--threaded"),
         seeds,
         measure,

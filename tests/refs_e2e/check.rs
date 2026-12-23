@@ -62,7 +62,12 @@ pub fn held_on_remote_at(w: &World, refs: &[Held], mock: &str) -> Manifest {
 
 /// Every path of `before` is, identical, in exactly one of the branch and the refs, and nothing
 /// that was not before is held by a ref. Returns every violation at once.
-pub fn no_loss(before: &Manifest, branch: &Manifest, held: &Manifest, except: &[&str]) -> Result<(), String> {
+pub fn no_loss(
+    before: &Manifest,
+    branch: &Manifest,
+    held: &Manifest,
+    except: &[&str],
+) -> Result<(), String> {
     let mut bad = Vec::new();
     for (path, want) in before.iter().filter(|(p, _)| !except.contains(&p.as_str())) {
         match (branch.get(path), held.get(path)) {
@@ -70,8 +75,14 @@ pub fn no_loss(before: &Manifest, branch: &Manifest, held: &Manifest, except: &[
             (None, Some(h)) if h == want => {},
             (Some(_), Some(_)) => bad.push(format!("{path}: on the branch and on a ref both")),
             (None, None) => bad.push(format!("{path}: on neither the branch nor a ref")),
-            (Some(b), None) => bad.push(format!("{path}: changed on the branch, {want:?} became {b:?}")),
-            (None, Some(h)) => bad.push(format!("{path}: changed on the ref, {want:?} became {h:?}")),
+            (Some(b), None) => {
+                bad.push(format!(
+                    "{path}: changed on the branch, {want:?} became {b:?}"
+                ))
+            },
+            (None, Some(h)) => {
+                bad.push(format!("{path}: changed on the ref, {want:?} became {h:?}"))
+            },
         }
     }
     if bad.is_empty() { Ok(()) } else { Err(bad.join("\n")) }
@@ -102,9 +113,18 @@ pub fn instance_matches(c: &Clone, held: &Manifest, modes: bool) -> Result<(), S
         if modes && exec != (mode == "100755") {
             bad.push(format!("{path}: executable bit is {exec}, ref mode {mode}"));
         }
-        let got = c.w.sh(&c.root, "git", &["hash-object", "--no-filters", p.to_str().unwrap()]).stdout;
+        let got =
+            c.w.sh(&c.root, "git", &[
+                "hash-object",
+                "--no-filters",
+                p.to_str().unwrap(),
+            ])
+            .stdout;
         if got.trim() != oid {
-            bad.push(format!("{path}: content differs from the ref ({} vs {oid})", got.trim()));
+            bad.push(format!(
+                "{path}: content differs from the ref ({} vs {oid})",
+                got.trim()
+            ));
         }
     }
     if bad.is_empty() { Ok(()) } else { Err(bad.join("\n")) }
@@ -112,18 +132,36 @@ pub fn instance_matches(c: &Clone, held: &Manifest, modes: bool) -> Result<(), S
 
 /// A file's id as git would store it, for comparing a disk file with a recorded one.
 pub fn blob_id(c: &Clone, rel: &str) -> String {
-    c.w.sh(&c.root, "git", &["hash-object", "--no-filters", c.path(rel).to_str().unwrap()]).stdout.trim().to_string()
+    c.w.sh(&c.root, "git", &[
+        "hash-object",
+        "--no-filters",
+        c.path(rel).to_str().unwrap(),
+    ])
+    .stdout
+    .trim()
+    .to_string()
 }
 
 /// The same manifest with the executable bit folded away, for the checks that are about content
 /// and paths and must not be hidden behind the one about modes.
 pub fn content_only(m: &Manifest) -> Manifest {
     m.iter()
-        .map(|(p, (mode, oid))| (p.clone(), (if mode == "100755" { "100644".to_string() } else { mode.clone() }, oid.clone())))
+        .map(|(p, (mode, oid))| {
+            (
+                p.clone(),
+                (
+                    if mode == "100755" { "100644".to_string() } else { mode.clone() },
+                    oid.clone(),
+                ),
+            )
+        })
         .collect()
 }
 
 /// Paths a ref holds that the branch never tracked: ignored or untracked files swept in.
 pub fn strays(before: &Manifest, held: &Manifest) -> Vec<String> {
-    held.keys().filter(|p| !before.contains_key(*p)).cloned().collect()
+    held.keys()
+        .filter(|p| !before.contains_key(*p))
+        .cloned()
+        .collect()
 }

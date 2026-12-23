@@ -24,11 +24,17 @@ fn refusal_block(hook: &str) -> Vec<String> {
         lines.any(|l| l == "if ms_kept_live; then"),
         "control: the hook has a kept-ours refusal"
     );
-    lines.take_while(|l| *l != "fi").map(str::to_string).collect()
+    lines
+        .take_while(|l| *l != "fi")
+        .map(str::to_string)
+        .collect()
 }
 
 fn refusal_run(block: &[String], repo: &Path) -> (i32, Vec<String>) {
-    let script = format!("{KEPT_OURS_SHELL}\nif ms_kept_live; then\n{}\nfi\nexit 0\n", block.join("\n"));
+    let script = format!(
+        "{KEPT_OURS_SHELL}\nif ms_kept_live; then\n{}\nfi\nexit 0\n",
+        block.join("\n")
+    );
     let out = Command::new("bash")
         .arg("-c")
         .arg(script)
@@ -37,7 +43,10 @@ fn refusal_run(block: &[String], repo: &Path) -> (i32, Vec<String>) {
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .output()
         .unwrap();
-    let err = String::from_utf8_lossy(&out.stderr).lines().map(str::to_string).collect();
+    let err = String::from_utf8_lossy(&out.stderr)
+        .lines()
+        .map(str::to_string)
+        .collect();
     (out.status.code().unwrap(), err)
 }
 
@@ -55,8 +64,16 @@ fn repo_with_a_kept_record() -> tempfile::TempDir {
     };
     git(&["init", "-q", "-b", "main"]);
     let dir = tmp.path().join(".git");
-    std::fs::write(dir.join("MERGE_HEAD"), "0000000000000000000000000000000000000000\n").unwrap();
-    std::fs::write(dir.join(KEPT_OURS_FILE), "HEAD-NOT-YET\nmock/generated/a.md\n").unwrap();
+    std::fs::write(
+        dir.join("MERGE_HEAD"),
+        "0000000000000000000000000000000000000000\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join(KEPT_OURS_FILE),
+        "HEAD-NOT-YET\nmock/generated/a.md\n",
+    )
+    .unwrap();
     tmp
 }
 
@@ -69,7 +86,11 @@ fn both_gating_hooks_refuse_a_kept_record_in_one_blocked_line_and_the_one_say_li
         let block = refusal_block(&hook);
         let (code, err) = refusal_run(&block, tmp.path());
         assert_eq!(code, 1, "{gate}: the record refuses");
-        assert_eq!(err.len(), 2, "{gate}: one blocked line and one say line, got {err:?}");
+        assert_eq!(
+            err.len(),
+            2,
+            "{gate}: one blocked line and one say line, got {err:?}"
+        );
         assert_eq!(err[0], format!("blocked: {gate}"));
         assert!(
             err[1].starts_with("mockspace: generated files kept from one side")
@@ -86,5 +107,9 @@ fn the_refusal_run_prints_nothing_and_passes_when_no_record_stands() {
     std::fs::remove_file(tmp.path().join(".git").join(KEPT_OURS_FILE)).unwrap();
     let hook = gen_pre_push("mock", &HookLayout::of(&["crates"]), Path::new("none"));
     let (code, err) = refusal_run(&refusal_block(&hook), tmp.path());
-    assert_eq!((code, err), (0, Vec::new()), "control: the same block passes silently without the record");
+    assert_eq!(
+        (code, err),
+        (0, Vec::new()),
+        "control: the same block passes silently without the record"
+    );
 }

@@ -124,10 +124,13 @@ fn unlock_from_draft_impl_and_closed_lands_in_the_phase_it_lands_in_today() {
     }
 }
 
+/// The files of a round made for one case, each with its text.
+type Written = Vec<(&'static str, &'static str)>;
+
 /// A deprecate in DOC lands in TOPIC and one in IMPL lands in DRAFT, no text lost.
 #[test]
 fn deprecate_in_doc_and_in_impl_lands_in_the_phase_it_lands_in_today() {
-    let cases: [(&str, Vec<(&str, &str)>, Phase, Vec<(&str, &str)>); 2] = [
+    let cases: [(&str, Written, Phase, Written); 2] = [
         ("DOC", vec![(DOC, "D\n")], Phase::Topic, vec![(
             DOC_DEP, "D\n",
         )]),

@@ -91,7 +91,9 @@ fn a_text_only_at_another_path_than_its_own_is_lost() {
     let mut l = Ledger::default();
     l.write(&c, "notes/draft.md", b"written and never committed\n");
     std::fs::rename(c.path("notes/draft.md"), c.path("notes/elsewhere.md")).unwrap();
-    let e = l.kept(&w, &[&c]).expect_err("a text at a path nothing named is not where the person finds it");
+    let e = l
+        .kept(&w, &[&c])
+        .expect_err("a text at a path nothing named is not where the person finds it");
     assert!(e.contains("notes/draft.md"), "{e}");
 }
 
@@ -112,13 +114,29 @@ fn nothing_done_is_nothing_seen() {
     let w = World::new();
     let c = committed(&w);
     c.git(&["config", "branch.dev.description", "the person's own words"]);
-    mockspace_manifest::write_executable(&c.root.join(".git/hooks/pre-push"), "#!/bin/sh\nexit 0\n").unwrap();
+    mockspace_manifest::write_executable(
+        &c.root.join(".git/hooks/pre-push"),
+        "#!/bin/sh\nexit 0\n",
+    )
+    .unwrap();
     c.git(&["sparse-checkout", "set", "--no-cone", "/*", "!/vendor/private/"]);
     c.write("notes/staged.md", b"staged and never committed\n");
     c.git(&["add", "notes/staged.md"]);
     let before = whole::capture(&c);
-    assert!(before.git.sparse.as_ref().is_some_and(|l| l.iter().any(|l| l == "!/vendor/private/")), "{:?}", before.git);
-    assert!(before.git.hooks.keys().any(|k| k == b"pre-push"), "{:?}", before.git.hooks.keys());
+    assert!(
+        before
+            .git
+            .sparse
+            .as_ref()
+            .is_some_and(|l| l.iter().any(|l| l == "!/vendor/private/")),
+        "{:?}",
+        before.git
+    );
+    assert!(
+        before.git.hooks.keys().any(|k| k == b"pre-push"),
+        "{:?}",
+        before.git.hooks.keys()
+    );
     whole::kept(&c, &before, &whole::capture(&c), &Allowed::default()).unwrap();
 }
 
@@ -165,7 +183,11 @@ fn head_moved_ahead_on_its_branch_where_a_commit_is_allowed_is_kept() {
     let c = committed(&w);
     let before = whole::capture(&c);
     c.git(&["commit", "-q", "--allow-empty", "-m", "chore: the person's commit"]);
-    whole::kept(&c, &before, &whole::capture(&c), &Allowed { commits: true, ..Allowed::default() }).unwrap();
+    whole::kept(&c, &before, &whole::capture(&c), &Allowed {
+        commits: true,
+        ..Allowed::default()
+    })
+    .unwrap();
 }
 
 #[test]
@@ -192,6 +214,8 @@ fn a_text_reachable_from_a_reflog_alone_is_lost() {
     c.commit_all("feat: a draft");
     // a fixture's own history, taken back: only the reflogs still name the commit
     c.git(&["reset", "-q", "--hard", "HEAD~1"]);
-    let e = l.kept(&w, &[&c]).expect_err("a text only a reflog holds is gone at the next expiry");
+    let e = l
+        .kept(&w, &[&c])
+        .expect_err("a text only a reflog holds is gone at the next expiry");
     assert!(e.contains("notes/draft.md"), "{e}");
 }

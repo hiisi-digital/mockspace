@@ -32,8 +32,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::View;
-use crate::merge;
+use crate::{View, merge};
 
 /// Why a `src_dirs` entry is not written the way git reports a path, or `None`
 /// when it is.
@@ -383,7 +382,9 @@ fn changed_path(line: &str) -> Option<&str> {
 
 pub(crate) fn run_git(view: &View<'_>, cwd: &Path, args: &[&str]) -> Option<String> {
     let answer = view.git_in(cwd, args);
-    answer.started().then(|| String::from_utf8_lossy(answer.stdout()).into_owned())
+    answer
+        .started()
+        .then(|| String::from_utf8_lossy(answer.stdout()).into_owned())
 }
 
 #[cfg(test)]
@@ -405,9 +406,8 @@ mod merge_walk_tests {
     }
 
     impl Repo {
-        fn new(name: &str) -> Self {
-            let root =
-                mockspace_manifest::scratch::held();
+        fn new(_name: &str) -> Self {
+            let root = mockspace_manifest::scratch::held();
             let _ = std::fs::remove_dir_all(&root);
             std::fs::create_dir_all(root.join("mock/crates/foo/src")).unwrap();
             let r = Repo {
@@ -448,7 +448,13 @@ mod merge_walk_tests {
         }
 
         fn walk(&self) -> Vec<(String, Differs)> {
-            changed_files(&crate::Reading::new(&self.root).view(), &self.mock(), &self.layout(), &NO_REF_FILES, |_| true)
+            changed_files(
+                &crate::Reading::new(&self.root).view(),
+                &self.mock(),
+                &self.layout(),
+                &NO_REF_FILES,
+                |_| true,
+            )
         }
     }
 
@@ -518,11 +524,17 @@ mod merge_walk_tests {
         r.write("crates/foo/DESIGN.md.tmpl", "base\nslot\n");
         r.commit("base");
         r.git(&["switch", "-q", "-c", "feature"]);
-        r.write("crates/foo/src/lib.rs", "pub fn a() {}\npub fn branch() {}\n");
+        r.write(
+            "crates/foo/src/lib.rs",
+            "pub fn a() {}\npub fn branch() {}\n",
+        );
         r.write("crates/foo/DESIGN.md.tmpl", "base\nbranch design\n");
         r.commit("on the branch");
         r.git(&["switch", "-q", "trunk"]);
-        r.write("crates/foo/src/lib.rs", "pub fn a() {}\npub fn trunk() {}\n");
+        r.write(
+            "crates/foo/src/lib.rs",
+            "pub fn a() {}\npub fn trunk() {}\n",
+        );
         r.write("crates/foo/DESIGN.md.tmpl", "base\ntrunk design\n");
         r.commit("on trunk");
         r.git(&["switch", "-q", "feature"]);
@@ -688,7 +700,16 @@ mod tests {
         // the real repo is this checkout, so a walk that ignored the guard would
         // return a great many files rather than none
         let cwd = std::env::current_dir().unwrap();
-        assert!(changed_files(&crate::Reading::new(&cwd).view(), &cwd, &l, &NO_REF_FILES, |_| true).is_empty());
+        assert!(
+            changed_files(
+                &crate::Reading::new(&cwd).view(),
+                &cwd,
+                &l,
+                &NO_REF_FILES,
+                |_| true
+            )
+            .is_empty()
+        );
     }
 
     #[test]
@@ -728,9 +749,7 @@ mod spelling_tests {
         for ok in ["crates", "a/b", "crates/", "a/b/"] {
             assert_eq!(src_dir_fault(ok), None, "{ok:?}");
         }
-        for bad in [
-            "", ".", "./a", "a/./b", "a//b", "../a", "a/../b", "/a", "/",
-        ] {
+        for bad in ["", ".", "./a", "a/./b", "a//b", "../a", "a/../b", "/a", "/"] {
             assert!(src_dir_fault(bad).is_some(), "{bad:?} was accepted");
         }
     }

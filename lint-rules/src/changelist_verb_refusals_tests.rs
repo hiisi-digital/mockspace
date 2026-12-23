@@ -79,7 +79,9 @@ fn a_refused_file_is_source_or_template_by_the_gate_that_refused_it() {
     // DOC takes templates and refuses source; IMPL takes source and refuses templates, DRAFT and
     // CLOSED refuse both.
     assert_eq!(refused_in(dir.path(), Phase::Doc), [source(Gate::Required)]);
-    assert_eq!(refused_in(dir.path(), Phase::Src), [template(Gate::DocGate)]);
+    assert_eq!(refused_in(dir.path(), Phase::Src), [template(
+        Gate::DocGate
+    )]);
     for phase in [Phase::SrcPlan, Phase::Done] {
         assert_eq!(
             refused_in(dir.path(), phase),

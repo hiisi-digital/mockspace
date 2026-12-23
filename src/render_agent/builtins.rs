@@ -48,6 +48,8 @@ pub(crate) fn builtin_check_message(cfg: &Config) -> String {
         "the message gate cannot run: no mockspace launcher on PATH. Policy is configured in {mock_rel}/agent/config.toml and enforced by the engine, so guessing a weaker rule here would contradict it. Install with: cargo install cargo-mock"
     ));
     let message_guard = message_guard_chain(cfg.agent.message_guard.as_deref());
+    let command_tree = super::command_tree::command_tree();
+    let command_message = super::command_message::COMMAND_MESSAGE;
     format!(
         r##"#!/usr/bin/env bash
 # @matchers: *
@@ -72,6 +74,10 @@ FILE_PATH=""
 # The entire tool input, serialised: a heredoc, a single-quoted body, `--body` and an MCP tool's fields are all visible to one check.
 INPUT_ALL=$(echo "$__INPUT" | jq -r '.tool_input | tostring' 2>/dev/null || echo "")
 
+{command_tree}
+{command_message}
+# What the reader finds is asked beside each pattern below, so a command either of them finds is checked.
+_STEPS=$(_message_steps)
 # Only this repo's business. A command naming a repository (`git -C <path>`, `--git-dir <path>`) beats the cwd. Every root comparison is made as written and as resolved (`pwd -P`), since a root under a symlink is ordinary.
 _root_resolved=$(cd "$__HOOK_REPO_ROOT" 2>/dev/null && pwd -P) || _root_resolved=""
 [ -n "$_root_resolved" ] || _root_resolved="$__HOOK_REPO_ROOT"
@@ -81,7 +87,11 @@ _is_this_repo() {{
         "$__HOOK_REPO_ROOT"|"$__HOOK_REPO_ROOT"/*) return 0 ;;
         "$_root_resolved"|"$_root_resolved"/*) return 0 ;;
     esac
-    return 1
+    # A linked worktree is this repository in another directory.
+    case "$1" in
+        /*) [ "$(_own_tree "$1/." "{mock_rel}")" != "$__HOOK_REPO_ROOT" ] ;;
+        *) return 1 ;;
+    esac
 }}
 
 # Merge control authors no message: `git merge --abort`, `--quit`, and the `--abort|--quit|--skip` forms of revert, cherry-pick and am (`--show-current-patch` for am) are cut from the command before the verb tests, so `git merge --abort && git commit -m x` keeps its commit.
@@ -94,19 +104,26 @@ _names_other_repo=0
 _bare_git_message=0
 if [ -n "$COMMAND" ]; then
     # A git message verb with no repository in front of it runs wherever the shell is, so an explicit path elsewhere says nothing about it.
-    if echo "$COMMAND_AUTHORING" | grep -qE '\bgit[[:space:]]+(commit|commit-tree|tag|notes|merge|revert|cherry-pick|am)([^[:alnum:]_-]|$)'; then
+    if echo "$COMMAND_AUTHORING" | grep -qE '\bgit[[:space:]]+(commit|commit-tree|tag|notes|merge|revert|cherry-pick|am)([^[:alnum:]_-]|$)' \
+        || printf '%s\n' "$_STEPS" | awk -F '\t' '$1 == "V" && !$3 {{ found = 1 }} END {{ exit !found }}'; then
         _bare_git_message=1
     fi
-    for _p in $(printf '%s\n' "$COMMAND" \
-        | grep -oE -- '(-C|--git-dir)[= ]+[^ "'"'"']+' \
-        | sed -E 's/^(-C|--git-dir)[= ]+//'); do
+    while IFS= read -r _p; do
         case "$_p" in
-            -*) continue ;;
+            -*|"") continue ;;
+            # One only the shell can tell may be this repository, so the commit in it is checked.
+            "?"*) _bare_git_message=1; continue ;;
         esac
         # A relative `-C` resolves against the cwd; one that resolves to nothing is compared as written.
         # `-C` is also taken by grep, make and tar; the unqualified-git test above keeps that harmless.
         _abs=$(cd "$_p" 2>/dev/null && pwd -P) || _abs=""
         [ -n "$_abs" ] || _abs="$_p"
+        # One that is not there yet may be a worktree the command puts there, and so may an empty one where a step adds one. One a step makes a repository of its own is not.
+        if [ ! -d "$_p" ]; then
+            printf '%s\n' "$_STEPS" | grep -qx 'I' || {{ _bare_git_message=1; continue; }}
+        elif printf '%s\n' "$_STEPS" | grep -qx 'T' && ! git -C "$_p" rev-parse --git-dir >/dev/null 2>&1; then
+            _bare_git_message=1; continue
+        fi
         if _is_this_repo "$_abs" || _is_this_repo "$_p"; then
             _names_this_repo=1
         else
@@ -114,7 +131,10 @@ if [ -n "$COMMAND" ]; then
                 /*) _names_other_repo=1 ;;
             esac
         fi
-    done
+    done <<< "$(printf '%s\n' "$COMMAND" \
+        | grep -oE -- '(-C|--git-dir)[= ]+[^ "'"'"']+' \
+        | sed -E 's/^(-C|--git-dir)[= ]+//'
+        printf '%s\n' "$_STEPS" | awk -F '\t' '$1 == "V" && $3 {{ print $2 }}' | tr '\034' '\n')"
 fi
 
 _in_scope=1
@@ -176,7 +196,8 @@ if [ -z "$DOMAIN" ] && [ -n "$COMMAND" ]; then
        || echo "$COMMAND" | grep -qE "$_GLAB_WRITE" \
        || _forge_api_write; then
         DOMAIN="pull-request-body"
-    elif echo "$COMMAND_AUTHORING" | grep -qE '\bgit[[:space:]]+(-C[[:space:]]+[^[:space:]]+[[:space:]]+)?(commit|commit-tree|tag|notes|merge|revert|cherry-pick|am)([^[:alnum:]_-]|$)'; then
+    elif echo "$COMMAND_AUTHORING" | grep -qE '\bgit[[:space:]]+(-C[[:space:]]+[^[:space:]]+[[:space:]]+)?(commit|commit-tree|tag|notes|merge|revert|cherry-pick|am)([^[:alnum:]_-]|$)' \
+        || printf '%s\n' "$_STEPS" | grep -q '^V'; then
         DOMAIN="commit-message"
     fi
 fi
@@ -197,7 +218,20 @@ fi
 # ---------------------------------------------------------------------------
 SUBMIT="$INPUT_ALL"
 
-# A message handed over by file (`-F`, `--file`, `--body-file`) is still a message.
+# A message handed over by file (`-F`, `--file`, `--body-file`) is still a message. A relative path is read from the directory of each step that is handed one, and from the hook's own where no step is.
+_MESSAGE_DIRS=$(_command_steps "$COMMAND" | awk -F '\t' '
+    $1 == "D" || $1 == "C" {{ dir = $2 }}
+    $1 == "W" && $2 ~ /^(-F|--file|--body-file)(=|$)/ && !seen[dir]++ {{ print dir }}' | tr '\034' '\n' | grep -v '^?')
+[ -n "$_MESSAGE_DIRS" ] || _MESSAGE_DIRS=$(pwd)
+_read_message_file() {{
+    local d path
+    while IFS= read -r d; do
+        case "$1" in /*) path=$1 ;; *) path=$d/$1 ;; esac
+        if [ -f "$path" ]; then
+            printf '\n%s\n' "$(cat "$path" 2>/dev/null || true)"
+        fi
+    done <<< "$_MESSAGE_DIRS"
+}}
 _read_referenced_files() {{
     local text="$1" f
     for f in $(printf '%s\n' "$text" \
@@ -206,13 +240,19 @@ _read_referenced_files() {{
         case "$f" in
             -*) continue ;;                 # another flag, not a path
         esac
-        if [ -f "$f" ]; then
-            printf '\n%s\n' "$(cat "$f" 2>/dev/null || true)"
-        fi
+        _read_message_file "$f"
     done
 }}
 SUBMIT="$SUBMIT$(_read_referenced_files "$COMMAND")"
 SUBMIT="$SUBMIT$(_read_referenced_files "$INPUT_ALL")"
+# The files the reader finds, each from the directories of its own step.
+while IFS=$(printf '\t') read -r _kind _dirs _file; do
+    [ "$_kind" = "F" ] || continue
+    _MESSAGE_DIRS=$(printf '%s\n' "$_dirs" | tr '\034' '\n' | grep -v '^?')
+    [ -n "$_MESSAGE_DIRS" ] || _MESSAGE_DIRS=$(pwd)
+    case "$_file" in "~/"*) _file=$HOME/${{_file#"~/"}} ;; esac
+    SUBMIT="$SUBMIT$(_read_message_file "$_file")"
+done <<< "$_STEPS"
 
 # Nothing substantive to check.
 if [ -z "$(printf '%s' "$SUBMIT" | tr -d '[:space:]')" ]; then allow; fi
@@ -224,9 +264,6 @@ if [ -z "$(printf '%s' "$SUBMIT" | tr -d '[:space:]')" ]; then allow; fi
 _CACHE_DIR="${{TMPDIR:-/tmp}}/mockspace-message-cache"
 _CACHE_TTL=30
 mkdir -p "$_CACHE_DIR" 2>/dev/null || true
-# Keyed on repo, policy, domain and text, so repos with different policy never share a verdict.
-_KEY=$({{ printf '%s\0%s\0%s\0' "$__HOOK_REPO_ROOT" "$DOMAIN" "$SUBMIT"; cat "$__HOOK_REPO_ROOT/{mock_rel}/agent/config.toml" 2>/dev/null || true; }} | cksum | tr -d ' ')
-_CACHE_FILE="$_CACHE_DIR/$_KEY"
 
 _cached_verdict() {{
     [ -f "$_CACHE_FILE" ] || return 1
@@ -245,30 +282,42 @@ _cached_verdict() {{
     esac
 }}
 
+# A commit is judged by the policy of the tree it is made in, one verdict a tree. A forge body is made in none.
+_TREES="$__HOOK_REPO_ROOT"
+if [ "$DOMAIN" = "commit-message" ]; then
+    _TREES=$(_commit_trees 'commit|commit-tree|tag|notes|merge|revert|cherry-pick|am' "{mock_rel}")
+fi
+while IFS= read -r _TREE; do
+# Keyed on repo, policy, domain and text, so repos with different policy never share a verdict.
+_KEY=$({{ printf '%s\0%s\0%s\0' "$_TREE" "$DOMAIN" "$SUBMIT"; cat "$_TREE/{mock_rel}/agent/config.toml" 2>/dev/null || true; }} | cksum | tr -d ' ')
+_CACHE_FILE="$_CACHE_DIR/$_KEY"
+
 if _V=$(_cached_verdict); then
-    if [ "$_V" = "pass" ]; then allow; fi
+    if [ "$_V" = "pass" ]; then continue; fi
     deny "message policy rejected this ${{DOMAIN}} (cached within ${{_CACHE_TTL}}s). Run the command again after fixing it to re-check."
 fi
 
 {launcher_lookup}
 
-# Run from the repository root: the engine finds its policy and pin from its cwd.
-[ -d "$__HOOK_REPO_ROOT" ] \
-    || deny "the message gate cannot run: its repository $__HOOK_REPO_ROOT is not there. Regenerate the hooks with cargo mock from where the repository now is."
-_OUT=$(cd "$__HOOK_REPO_ROOT" 2>/dev/null && printf '%s\n' "$SUBMIT" \
+# Run from the tree's root: the engine finds its policy and pin from its cwd.
+[ -d "$_TREE" ] \
+    || deny "the message gate cannot run: its repository $_TREE is not there. Regenerate the hooks with cargo mock from where the repository now is."
+_OUT=$(cd "$_TREE" 2>/dev/null && printf '%s\n' "$SUBMIT" \
     | "$launcher" check-message --domain "$DOMAIN" --gate commit \
         --command "$COMMAND" --tool "$TOOL_NAME" 2>&1)
 _RC=$?
 
 if [ "$_RC" -eq 0 ]; then
     printf 'pass' > "$_CACHE_FILE" 2>/dev/null || true
-    allow
+    continue
 fi
 
 printf 'fail' > "$_CACHE_FILE" 2>/dev/null || true
 # Raw: `deny` escapes it.
 _REASON=$_OUT
 deny "message policy rejected this ${{DOMAIN}}. $_REASON"
+done <<< "$_TREES"
+allow
 "##
     )
 }
@@ -286,7 +335,15 @@ pub(crate) fn builtin_write_guard(cfg: &Config) -> String {
         super::helpers::ask_check_edit("changelist-required", "changelist-required", "REPO_ROOT");
     let phase_detection = super::guard_phase::phase_detection();
     let name_flags = super::guard_phase::name_flags();
+    // a declaration that cannot be read holds nothing here, and the untracking is refused
+    let ref_lines = crate::data_refs::held_lines(cfg)
+        .unwrap_or_default()
+        .iter()
+        .map(|l| format!("-x {}", crate::shell_word::sh_word(l)))
+        .collect::<Vec<_>>()
+        .join(" ");
     let kind_patterns = super::guard_phase::kind_patterns();
+    let command_tree = super::command_tree::command_tree();
     format!(
         r##"#!/usr/bin/env bash
 # Built-in mockspace hook: phase gate enforcement
@@ -299,27 +356,52 @@ MOCK_ROOT="{mock_rel}"
 FILE_PATH=$(_extract file_path)
 COMMAND=$(_extract command)
 _scope_or_allow
-# --- Determine target path ---
-TARGET=""
+{command_tree}
+# --- Determine the paths to judge ---
+TARGETS=""
 if [[ -n "$FILE_PATH" ]]; then
-    TARGET="$FILE_PATH"
+    TARGETS="$FILE_PATH"
 elif [[ -n "$COMMAND" ]]; then
-    # Mutation-only detection: match commands that write to files. The
-    # patterns require either a leading space/start-of-string to avoid
-    # matching substrings in unrelated words, or a trailing space to
-    # avoid matching word-ending tokens. Shell FD redirects (`2>&1`,
-    # `&> file`) are intentionally NOT classified as file writes: they
-    # redirect descriptors, not mutate files. Actual file redirection
-    # (`> path`, `>> path`) goes through Write/Edit tools in the agent
-    # flow, not Bash; we accept the tradeoff.
-    WRITE_MARKERS='(^|[[:space:]])(tee|mv|cp|rm|dd|install|sed[[:space:]]+-i|perl[[:space:]]+-i)([[:space:]]|$)'
-    if ! echo "$COMMAND" | grep -qE "$WRITE_MARKERS"; then
-        allow
-    fi
-    if echo "$COMMAND" | grep -q "$MOCK_ROOT"; then
-        TARGET=$(echo "$COMMAND" | grep -oE "[^ ]*${{MOCK_ROOT}}[^ ]*" | head -1) || true
-    fi
+    # The reader says what a command writes, by its programs and their options.
+    TARGETS=$(_command_paths "$MOCK_ROOT")
+    [[ -n "$TARGETS" ]] || allow
 fi
+# --- Detect phase ---
+# The tree that holds a path, with its phase, read again only where the tree is another. A path in no tree at all is judged by the repository this hook was generated for, then by the cwd's.
+# Every git query runs with `-C "$REPO_ROOT"`, so phase detection is cwd-independent.
+# The queries and the table below are written from the phase table and the name grammar of the lint crate.
+REPO_ROOT=""
+PHASE=""
+__TREE_DIR=""
+__TAB=$(printf '\t')
+__NL='
+'
+# The phase of each tree read so far, a line for each.
+__PHASES="$__NL"
+_read_tree_of() {{
+    local dir tree
+    dir=$(dirname "$1")
+    [[ "$dir" != "$__TREE_DIR" ]] || return 0
+    __TREE_DIR="$dir"
+    tree=$(_tree_holding "$1")
+    [[ -n "$tree" ]] || tree=$(git -C "$__HOOK_REPO_ROOT" rev-parse --show-toplevel 2>/dev/null || echo "")
+    [[ -n "$tree" ]] || tree=$(git rev-parse --show-toplevel 2>/dev/null || echo "")
+    [[ "$tree" != "$REPO_ROOT" ]] || return 0
+    REPO_ROOT="$tree"
+    [[ -n "$REPO_ROOT" ]] || return 0
+    case "$__PHASES" in
+        *"$__NL$tree$__TAB"*)
+            PHASE=${{__PHASES#*"$__NL$tree$__TAB"}}
+            PHASE=${{PHASE%%"$__NL"*}}
+            return 0 ;;
+    esac
+{phase_detection}    __PHASES="$__PHASES$tree$__TAB$PHASE$__NL"
+DIRTY_DOCS=$(git -C "$REPO_ROOT" diff --name-only 2>/dev/null \
+    | grep -E "^${{MOCK_ROOT}}/{src_grep}/.*\.(md\.tmpl|md)$" | head -1) || true
+}}
+# One path's verdict in the tree read, in the words of `allow` and `deny`. Both end the shell they run in, so each path is judged in a shell of its own.
+_judge() {{
+TARGET="$1"
 # Not targeting the mock subdir? Allow (scope-to-repo already passed).
 if [[ -z "$TARGET" ]] || ! echo "$TARGET" | grep -q "$MOCK_ROOT"; then
     allow
@@ -332,14 +414,6 @@ fi
 # --- Always allowed: root-level mockspace templates ---
 if echo "$REL_PATH" | grep -qE '^[^/]+\.md\.tmpl$'; then
     allow
-fi
-# The repository this hook is about is the one it was generated for. Addressing a member repository by absolute path is the convention, so the cwd's repository may be the workspace, with no design rounds. The phase is read from the target's own repository, then the hook's, then the cwd, each a narrower claim than the next about which repository the write is in.
-REPO_ROOT=$(git -C "$(dirname "$TARGET")" rev-parse --show-toplevel 2>/dev/null || echo "")
-if [[ -z "$REPO_ROOT" ]]; then
-    REPO_ROOT=$(git -C "$__HOOK_REPO_ROOT" rev-parse --show-toplevel 2>/dev/null || echo "")
-fi
-if [[ -z "$REPO_ROOT" ]]; then
-    REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || echo "")
 fi
 if [[ -z "$REPO_ROOT" ]]; then
     allow
@@ -388,11 +462,6 @@ if [[ -z "$FILE_PATH" ]] && [[ "$(printf '%s' "$COMMAND" | tr -d "$__RM_META")" 
         fi
     fi
 fi
-# --- Detect phase ---
-# Every git query runs with `-C "$REPO_ROOT"`, so phase detection is cwd-independent.
-# The queries and the table below are written from the phase table and the name grammar of the lint crate.
-{phase_detection}DIRTY_DOCS=$(git -C "$REPO_ROOT" diff --name-only 2>/dev/null \
-    | grep -E "^${{MOCK_ROOT}}/{src_grep}/.*\.(md\.tmpl|md)$" | head -1) || true
 # Whether this edit to a committed file only adds to it. A Write has to begin
 # with the whole committed text; an Edit, and every edit of a MultiEdit, has to
 # keep its old string at the start of its new one, which inserts after it and
@@ -459,6 +528,10 @@ if echo "$REL_PATH" | grep -qE '^design_rounds/'; then
         if $IS_SRC_CHANGELIST && ! $IS_LOCKED && ! $IS_DEPRECATED; then
             if [[ "$PHASE" == "IMPL" ]]; then allow; fi
             deny "BLOCKED: cannot edit source changelist '${{BASENAME}}' -- not in IMPL phase.\\n\\nPhase: ${{PHASE}}.\\nLint: changelist-immutability (HARD_ERROR)"
+        fi
+        # A pattern written to is every tracked file it matches, and a round holds what it has.
+        if [[ -n "$__PATTERN" ]]; then
+            deny "BLOCKED: '${{REL_PATH}}' matches files the rounds hold, which are committed and FROZEN.\\n\\nName the one file this is about.\\n\\nCurrent phase: ${{PHASE}}"
         fi
         # Committed means in HEAD, not in the index. Frozen against rewriting, not accretion: an edit keeping every committed byte in place goes on to the phase check.
         if ! $IS_CHANGELIST && [[ -n "$(git -C "$REPO_ROOT" ls-tree --name-only HEAD -- "$FULL_GIT_PATH" 2>/dev/null)" ]]; then
@@ -537,6 +610,72 @@ if echo "$REL_PATH" | grep -qE '^Cargo\.toml$'; then
     allow
 fi
 allow
+}}
+# Leaves the refusal of a path in `__REFUSAL`, empty where it passes.
+_verdict_on() {{
+    _read_tree_of "$1"
+    __REFUSAL=$(_judge "$1")
+    case "$__REFUSAL" in
+        *'"permissionDecision":"deny"'*) return 1 ;;
+    esac
+    __REFUSAL=""
+}}
+# The working trees a path may be in where only the shell can tell: the repository's own, and the one the call starts in.
+_every_tree() {{
+    {{
+        git -C "$__HOOK_REPO_ROOT" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p'
+        git -C "$__CALL_DIR" rev-parse --show-toplevel 2>/dev/null
+    }} | awk '!seen[$0]++' | while IFS= read -r __tree; do
+        [[ -d "$__tree/$MOCK_ROOT" ]] && printf '%s\n' "$__tree"
+    done
+}}
+# Taking a file off the index leaves the file. What a declared data ref holds is none of the branch's, so a branch that tracks it all the same loses nothing where it stops. The patterns are the ones the refs are declared with, and no other ignore rule is asked: a file of the branch's own may match one.
+_REF_LINES=({ref_lines})
+_is_none_of_the_branchs() {{
+    local tree tracked held
+    [[ ${{#_REF_LINES[@]}} -gt 0 ]] || return 1
+    tree=$(_tree_holding "$1/.")
+    [[ -n "$tree" ]] || return 1
+    tracked=$(git -C "$tree" --literal-pathspecs ls-files -z -- "$1" 2>/dev/null | tr -cd "\0" | wc -c)
+    held=$(git -C "$tree" --literal-pathspecs ls-files -z -c -i "${{_REF_LINES[@]}}" -- "$1" 2>/dev/null | tr -cd "\0" | wc -c)
+    [[ "$tracked" -gt 0 && "$tracked" -eq "$held" ]]
+}}
+# The first refusal is the answer.
+__TREES=""
+while IFS= read -r __target; do
+    # A pattern the command writes to is marked, since one it only reads is no write.
+    __PATTERN=""
+    case "$__target" in "="*)
+        __target=${{__target#=}}
+        if _is_none_of_the_branchs "$__target"; then continue; fi ;;
+    esac
+    case "$__target" in "!"*) __PATTERN=yes; __target=${{__target#!}} ;; esac
+    case "$__target" in
+        "?"*) ;;
+        *)
+            _verdict_on "$__target" || {{ printf '%s\n' "$__REFUSAL"; exit 0; }}
+            continue ;;
+    esac
+    __under=${{__target##*"$MOCK_ROOT/"}}
+    __refused=""
+    __passed=""
+    [[ -n "$__TREES" ]] || __TREES=$(_every_tree)
+    while IFS= read -r __tree; do
+        if _verdict_on "${{__tree:-$__HOOK_REPO_ROOT}}/$MOCK_ROOT/$__under"; then
+            __passed=yes
+        else
+            __refused="$__REFUSAL"
+        fi
+        [[ -z "$__passed" || -z "$__refused" ]] || break
+    done <<< "$__TREES"
+    [[ -n "$__refused" ]] || continue
+    if [[ -n "$__passed" ]]; then
+        deny "BLOCKED: '$MOCK_ROOT/$__under' may be written in one working tree of this repository and not in another, and only the shell can tell which one this command means.\\n\\nGive the absolute path, or write the directory out in the \`cd\`, and run it again."
+    fi
+    printf '%s\n' "$__refused"
+    exit 0
+done <<< "$TARGETS"
+allow
 "##
     )
 }
@@ -611,19 +750,21 @@ FILE_PATH=""
 COMMAND=$(_extract "command")
 _scope_or_allow
 
+[ -n "$COMMAND" ] || allow
+{{COMMAND_TREE}}
 # Only gate git commit / git push; everything else passes through. Anchor
 # the verb to the git subcommand position (allowing a leading `-C <dir>`)
 # so read-only commands like `git log --grep=commit` or `git help commit`
-# are not mistaken for a write.
+# are not mistaken for a write. The reader is asked beside the patterns, since it
+# finds the verb whatever options stand before it and whatever the path is.
 if ! echo "$COMMAND" | grep -qE '\bgit[[:space:]]+(commit|push)([^[:alnum:]_-]|$)' \
-   && ! echo "$COMMAND" | grep -qE '\bgit[[:space:]]+-C[[:space:]]+[^[:space:]]+[[:space:]]+(commit|push)([^[:alnum:]_-]|$)'; then
+   && ! echo "$COMMAND" | grep -qE '\bgit[[:space:]]+-C[[:space:]]+[^[:space:]]+[[:space:]]+(commit|push)([^[:alnum:]_-]|$)' \
+   && [ -z "$(_commit_dirs 'commit|push')" ]; then
     allow
 fi
 
-root="$__HOOK_REPO_ROOT"
-mockdir=$(git -C "$root" config --local mockspace.mockdir 2>/dev/null || true)
+mockdir=$(git -C "$__HOOK_REPO_ROOT" config --local mockspace.mockdir 2>/dev/null || true)
 [ -z "$mockdir" ] && mockdir="mock"
-validator="$root/$mockdir/target/hooks/pre-commit"
 
 _gate_intact() {
     [ -x "$validator" ] || return 1
@@ -645,7 +786,10 @@ _gate_intact() {
     return 1
 }
 
-if _gate_intact; then allow; fi
+# Git runs the validator of the tree a commit is made in, so each such tree is read, and repaired, for itself.
+while IFS= read -r root; do
+validator="$root/$mockdir/target/hooks/pre-commit"
+if _gate_intact; then continue; fi
 
 # Gate broken: validator cleaned away, or neither core.hooksPath wired to
 # mockspace nor the gate registered as an entry where git-shook holds the key.
@@ -655,14 +799,16 @@ if _gate_intact; then allow; fi
 # because this runs while a commit is in flight. Only if that is not enough
 # (the validator itself is missing, which activate refuses to paper over) do
 # we fall back to a full run, which also regenerates docs and agent rules.
-( cd "$root" && cargo mock activate ) >/dev/null 2>&1 || true
-if _gate_intact; then allow; fi
-( cd "$root" && cargo mock ) >/dev/null 2>&1 || true
-if _gate_intact; then allow; fi
+( cd "$root" && cargo mock activate ) </dev/null >/dev/null 2>&1 || true
+if _gate_intact; then continue; fi
+( cd "$root" && cargo mock ) </dev/null >/dev/null 2>&1 || true
+if _gate_intact; then continue; fi
 
 deny "mockspace gate is broken and self-heal failed: the git validator at $validator is missing, or core.hooksPath is not wired to mockspace (or, where git-shook holds it, the gate is not registered with it). Agent commits and pushes are blocked. Run 'cargo mock' from $root, then retry."
+done <<< "$(_commit_trees 'commit|push' "$mockdir")"
+allow
 "##
-    .to_string()
+    .replace("{{COMMAND_TREE}}", &super::command_tree::command_tree())
 }
 
 /// Generate the no-yagni-guard.sh hook content.
@@ -676,7 +822,9 @@ FILE_PATH=""
 COMMAND=$(_extract "command")
 _scope_or_allow
 # Only check git commit commands
-if ! echo "$COMMAND" | grep -q "git commit"; then allow; fi
+[ -n "$COMMAND" ] || allow
+{{COMMAND_TREE}}
+if ! echo "$COMMAND" | grep -q "git commit" && [ -z "$(_commit_dirs commit)" ]; then allow; fi
 # Check for YAGNI-like keywords in the commit message
 YAGNI_PATTERNS="yagni|premature|over-engineer|overkill|good enough for now|not needed yet|too early|unnecessary complexity|keep it simple"
 if echo "$COMMAND" | grep -qiE "$YAGNI_PATTERNS"; then
@@ -684,7 +832,7 @@ if echo "$COMMAND" | grep -qiE "$YAGNI_PATTERNS"; then
 fi
 allow
 "##
-    .to_string()
+    .replace("{{COMMAND_TREE}}", &super::command_tree::command_tree())
 }
 
 #[cfg(test)]

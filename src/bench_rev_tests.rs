@@ -31,14 +31,21 @@ fn a_git_resolution_of_bench_core_is_read_and_nothing_else_is() {
     let git = lock_with(&format!(
         "git+https://github.com/hiisi-digital/mockspace?branch=dev#{A}"
     ));
-    assert_eq!(locked_rev(&git).as_deref(), Some(A), "and not the other package's");
-    let pinned = lock_with(&format!("git+https://github.com/hiisi-digital/mockspace?rev={A}#{A}"));
+    assert_eq!(
+        locked_rev(&git).as_deref(),
+        Some(A),
+        "and not the other package's"
+    );
+    let pinned = lock_with(&format!(
+        "git+https://github.com/hiisi-digital/mockspace?rev={A}#{A}"
+    ));
     assert_eq!(locked_rev(&pinned).as_deref(), Some(A));
     for source in ["registry+https://github.com/rust-lang/crates.io-index", ""] {
         assert_eq!(locked_rev(&lock_with(source)), None, "{source:?}");
     }
     // A path dependency has no source line at all.
-    let path = format!("version = 4\n\n[[package]]\nname = \"{BENCH_CORE}\"\nversion = \"0.1.0\"\n");
+    let path =
+        format!("version = 4\n\n[[package]]\nname = \"{BENCH_CORE}\"\nversion = \"0.1.0\"\n");
     assert_eq!(locked_rev(&path), None);
     assert_eq!(locked_rev("not a lockfile ["), None);
     assert_eq!(locked_rev_at(Path::new("/nonexistent-lock-dir")), None);
@@ -47,7 +54,9 @@ fn a_git_resolution_of_bench_core_is_read_and_nothing_else_is() {
 // --- which commit a run is on ---------------------------------------------------
 
 fn arms(revs: &[(&str, Option<&str>)]) -> Vec<(String, Option<String>)> {
-    revs.iter().map(|(a, r)| (a.to_string(), r.map(str::to_string))).collect()
+    revs.iter()
+        .map(|(a, r)| (a.to_string(), r.map(str::to_string)))
+        .collect()
 }
 
 #[test]
@@ -58,7 +67,11 @@ fn the_arms_locks_decide_and_the_remote_is_not_asked() {
         arms(&[("h/x", Some(A)), ("h/y", Some(A))]),
         arms(&[("h/x", Some(A)), ("h/y", None)]),
     ] {
-        assert_eq!(run_rev(&set, DEV, cache.path(), &never), Ok(Some(A.into())), "{set:?}");
+        assert_eq!(
+            run_rev(&set, DEV, cache.path(), &never),
+            Ok(Some(A.into())),
+            "{set:?}"
+        );
     }
 }
 
@@ -70,7 +83,10 @@ fn arms_locked_at_two_commits_are_refused_naming_each() {
     for part in [&format!("h/x at {A}"), &format!("h/y at {B}"), "cargo update -p"] {
         assert!(err.contains(part), "{part} missing from {err}");
     }
-    assert!(!err.contains("h/z"), "an arm with no lock took no side: {err}");
+    assert!(
+        !err.contains("h/z"),
+        "an arm with no lock took no side: {err}"
+    );
 }
 
 /// Arms on disk, each with a lock at the commit given, or with no manifest of
@@ -81,12 +97,13 @@ fn on_disk(root: &Path, arms: &[(&str, &str, Option<&str>)]) -> Vec<ArmSource> {
             let dir = root.join(bench).join("arms").join(arm);
             std::fs::create_dir_all(&dir).unwrap();
             if let Some(rev) = rev {
-                let source = format!("git+https://github.com/hiisi-digital/mockspace?branch=dev#{rev}");
+                let source =
+                    format!("git+https://github.com/hiisi-digital/mockspace?branch=dev#{rev}");
                 std::fs::write(dir.join("Cargo.lock"), lock_with(&source)).unwrap();
             }
             ArmSource {
-                bench:        (*bench).into(),
-                arm:          (*arm).into(),
+                bench: (*bench).into(),
+                arm: (*arm).into(),
                 dir,
                 has_manifest: rev.is_some(),
             }
@@ -109,19 +126,33 @@ fn a_run_settles_on_the_locks_of_the_benches_it_selects_and_no_others() {
     ]);
     let settle = |names: &[&str]| {
         let wanted = wanted(names);
-        run_rev(&arm_locks(&all, wanted.as_deref()), DEV, cache.path(), &never)
+        run_rev(
+            &arm_locks(&all, wanted.as_deref()),
+            DEV,
+            cache.path(),
+            &never,
+        )
     };
     assert_eq!(settle(&["old"]), Ok(Some(A.into())));
     assert_eq!(settle(&["new"]), Ok(Some(B.into())));
-    assert_eq!(settle(&["new/sweep"]), Ok(Some(B.into())), "a sweep selects its bench");
+    assert_eq!(
+        settle(&["new/sweep"]),
+        Ok(Some(B.into())),
+        "a sweep selects its bench"
+    );
     for names in [&[][..], &["old", "new"][..]] {
         let err = settle(names).unwrap_err();
-        assert!(err.contains("old/a at") && err.contains("new/a at"), "{names:?}: {err}");
+        assert!(
+            err.contains("old/a at") && err.contains("new/a at"),
+            "{names:?}: {err}"
+        );
     }
     // An arm with no manifest of its own has no lock to give, and a name no
     // bench answers to selects nothing.
-    let locked: Vec<String> =
-        arm_locks(&all, wanted(&["new"]).as_deref()).into_iter().map(|(a, _)| a).collect();
+    let locked: Vec<String> = arm_locks(&all, wanted(&["new"]).as_deref())
+        .into_iter()
+        .map(|(a, _)| a)
+        .collect();
     assert_eq!(locked, ["new/a"]);
     assert!(arm_locks(&all, wanted(&["none"]).as_deref()).is_empty());
 }
@@ -132,12 +163,21 @@ fn with_no_arm_locked_the_tip_is_taken_and_kept() {
     let asked = Cell::new(0);
     let resolve = |url: &str, branch: &str| {
         asked.set(asked.get() + 1);
-        assert_eq!((url, branch), ("https://github.com/hiisi-digital/mockspace", "dev"));
+        assert_eq!(
+            (url, branch),
+            ("https://github.com/hiisi-digital/mockspace", "dev")
+        );
         Ok(B.to_string())
     };
     let none = arms(&[("h/x", None)]);
-    assert_eq!(run_rev(&none, DEV, cache.path(), &resolve), Ok(Some(B.into())));
-    assert_eq!(run_rev(&[], DEV, cache.path(), &resolve), Ok(Some(B.into())));
+    assert_eq!(
+        run_rev(&none, DEV, cache.path(), &resolve),
+        Ok(Some(B.into()))
+    );
+    assert_eq!(
+        run_rev(&[], DEV, cache.path(), &resolve),
+        Ok(Some(B.into()))
+    );
     assert_eq!(asked.get(), 1, "a second run within the hour asked again");
 }
 
@@ -159,7 +199,11 @@ fn a_spec_the_consumer_pinned_is_left_to_the_consumer() {
         "{ git = \"https://github.com/hiisi-digital/mockspace\", tag = \"v1\" }",
         "{ path = \"/repo/mockspace\" }",
     ] {
-        assert_eq!(run_rev(&split, spec, cache.path(), &never), Ok(None), "{spec}");
+        assert_eq!(
+            run_rev(&split, spec, cache.path(), &never),
+            Ok(None),
+            "{spec}"
+        );
     }
 }
 
@@ -176,7 +220,9 @@ fn a_lock_elsewhere_or_missing_is_moved_and_one_already_there_is_not() {
     align(dir.path(), B, &update).unwrap();
     std::fs::write(
         dir.path().join("Cargo.lock"),
-        lock_with(&format!("git+https://github.com/hiisi-digital/mockspace?branch=dev#{A}")),
+        lock_with(&format!(
+            "git+https://github.com/hiisi-digital/mockspace?branch=dev#{A}"
+        )),
     )
     .unwrap();
     align(dir.path(), B, &update).unwrap();
@@ -199,8 +245,16 @@ fn a_failed_move_is_the_run_failing() {
 // --- against cargo, over a git source on disk -----------------------------------
 
 fn git(dir: &Path, args: &[&str]) -> String {
-    let out = std::process::Command::new("git").args(args).current_dir(dir).output().unwrap();
-    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    let out = std::process::Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
@@ -260,7 +314,13 @@ fn tree() -> Tree {
         ),
     );
     write(&driver.join("src/main.rs"), "fn main() {}\n");
-    Tree { _root: root, old, new, url, driver }
+    Tree {
+        _root: root,
+        old,
+        new,
+        url,
+        driver,
+    }
 }
 
 fn bench_core_sources(lock_dir: &Path) -> Vec<String> {
@@ -304,16 +364,26 @@ fn rewriting_the_driver_spec_to_a_rev_splits_the_framework_in_two() {
     let text = std::fs::read_to_string(&manifest).unwrap();
     let first = text.find("branch = \"dev\"").unwrap();
     let mut respelled = text.clone();
-    respelled.replace_range(first .. first + "branch = \"dev\"".len(), &format!("rev = \"{}\"", t.new));
+    respelled.replace_range(
+        first .. first + "branch = \"dev\"".len(),
+        &format!("rev = \"{}\"", t.new),
+    );
     std::fs::write(&manifest, respelled).unwrap();
     let out = std::process::Command::new("cargo")
         .args(["metadata", "--format-version", "1", "--manifest-path"])
         .arg(&manifest)
         .output()
         .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let mut sources = bench_core_sources(&t.driver);
     sources.sort();
     assert_eq!(sources.len(), 2, "{sources:?}");
-    assert!(sources.contains(&format!("git+{}?branch=dev#{}", t.url, t.old)), "{sources:?}");
+    assert!(
+        sources.contains(&format!("git+{}?branch=dev#{}", t.url, t.old)),
+        "{sources:?}"
+    );
 }

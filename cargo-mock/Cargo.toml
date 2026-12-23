@@ -5,7 +5,7 @@ edition = "2024"
 # The engine (`mockspace`) does not publish. This thin launcher git-installs
 # whichever engine a repository pins, so it needs no version relationship to it.
 publish = true
-description = "Launcher for the mockspace design-round workflow engine: resolves the per-repo pinned mockspace, builds it once per version into a shared cache, and runs it from any working directory."
+description = "The launcher for the mockspace design-round workflow engine."
 # The repository's own, since this crate is the whole of what an operator
 # installs and there is nothing narrower to say. Cargo ships whatever `readme`
 # names whether or not `include` mentions it.

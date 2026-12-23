@@ -13,14 +13,31 @@ use crate::config::Config;
 use crate::data_refs::DataRefDecl;
 
 pub(super) fn plan_directory_to_ref(cfg: &Config, args: &[&str]) -> Result<Plan, Vec<String>> {
-    let given = flags(args, &["--namespace", "--path", "--include", "--form", "--remote"])?;
-    let one = |name: &str| given.iter().rev().find(|(n, _)| *n == name).map(|(_, v)| (*v).to_string());
-    let include: Vec<String> =
-        given.iter().filter(|(n, _)| *n == "--include").map(|(_, v)| (*v).to_string()).collect();
+    let given = flags(args, &[
+        "--namespace",
+        "--path",
+        "--include",
+        "--form",
+        "--remote",
+    ])?;
+    let one = |name: &str| {
+        given
+            .iter()
+            .rev()
+            .find(|(n, _)| *n == name)
+            .map(|(_, v)| (*v).to_string())
+    };
+    let include: Vec<String> = given
+        .iter()
+        .filter(|(n, _)| *n == "--include")
+        .map(|(_, v)| (*v).to_string())
+        .collect();
     let mut why = Vec::new();
     for required in ["--namespace", "--path"] {
         if one(required).is_none() {
-            why.push(format!("migrate: `{required}` is not given, and it is never guessed"));
+            why.push(format!(
+                "migrate: `{required}` is not given, and it is never guessed"
+            ));
         }
     }
     if !why.is_empty() {
@@ -40,8 +57,13 @@ pub(super) fn plan_directory_to_ref(cfg: &Config, args: &[&str]) -> Result<Plan,
     // A run that stopped part way is finished by the same call. What it left is read off what
     // each step leaves behind: the seed leaves this clone an instance of the ref, the config
     // step leaves the table, and the last step leaves nothing tracked.
-    let declared = cfg.data_refs.iter().any(|d| *d == decl);
-    if !declared && cfg.data_refs.iter().any(|d| d.namespace() == ns || d.path.as_deref() == Some(path.as_str())) {
+    let declared = cfg.data_refs.contains(&decl);
+    if !declared
+        && cfg
+            .data_refs
+            .iter()
+            .any(|d| d.namespace() == ns || d.path.as_deref() == Some(path.as_str()))
+    {
         return Err(vec![format!(
             "migrate: mockspace.toml already declares another `[[data_ref]]` for the namespace `{ns}` or the path \
              `{path}`"
@@ -51,12 +73,17 @@ pub(super) fn plan_directory_to_ref(cfg: &Config, args: &[&str]) -> Result<Plan,
         let mut all = cfg.data_refs.clone();
         all.push(decl.clone());
         if let Err(mut bad) = crate::data_refs::validate_against(&all, &cfg.data_ref_taken) {
-            bad.insert(0, "migrate: the declaration this would write is one the engine refuses:".to_string());
+            bad.insert(
+                0,
+                "migrate: the declaration this would write is one the engine refuses:".to_string(),
+            );
             return Err(bad);
         }
     }
 
-    let tracked = decl.tracked(&cfg.repo_root, &cfg.mock_dir).map_err(|e| vec![format!("migrate: {e}")])?;
+    let tracked = decl
+        .tracked(&cfg.repo_root, &cfg.mock_dir)
+        .map_err(|e| vec![format!("migrate: {e}")])?;
     // the last step left undone: everything is moved, the seed ran in this clone and left it its
     // instance, and git is not kept off the instance yet. A clone the seed did not run in was never
     // part of the run, whatever record of an instance it holds: a fresh clone of a repository
@@ -77,7 +104,7 @@ pub(super) fn plan_directory_to_ref(cfg: &Config, args: &[&str]) -> Result<Plan,
     }
     if tracked.is_empty() {
         return Err(vec![if declared {
-            format!("migrate: mockspace.toml already declares this ref and the branch tracks none of its files, so this migration was made here before")
+            "migrate: mockspace.toml already declares this ref and the branch tracks none of its files, so this migration was made here before".to_string()
         } else {
             format!(
                 "migrate: the branch tracks no file under `{path}` that the ref would hold, so there is nothing to \
@@ -87,7 +114,8 @@ pub(super) fn plan_directory_to_ref(cfg: &Config, args: &[&str]) -> Result<Plan,
     }
     // A held file that differs from what the branch has committed would reach the ref in a form
     // no commit of the branch ever held, and an untracked one would reach it unseen.
-    let mut pathspec = vec!["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--"];
+    let mut pathspec =
+        vec!["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--"];
     let dir = decl.instance_dir(&cfg.mock_dir);
     let dir_text = dir.to_string_lossy().into_owned();
     pathspec.push(&dir_text);
@@ -114,12 +142,24 @@ pub(super) fn plan_directory_to_ref(cfg: &Config, args: &[&str]) -> Result<Plan,
             "migrate: {} file(s) the ref would hold differ from the branch or are not tracked ({}); commit or remove \
              them first, so the ref starts from what the branch holds",
             changed.len(),
-            changed.iter().take(5).cloned().collect::<Vec<_>>().join(", ")
+            changed
+                .iter()
+                .take(5)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(", ")
         )]);
     }
-    let store = decl.open(&cfg.repo_root).map_err(|e| vec![format!("migrate: {e}")])?;
-    let inst = decl.instance(&store, &cfg.mock_dir).map_err(|e| vec![format!("migrate: {e}")])?;
-    let recorded = inst.base().map_err(|e| vec![format!("migrate: {e}")])?.is_some();
+    let store = decl
+        .open(&cfg.repo_root)
+        .map_err(|e| vec![format!("migrate: {e}")])?;
+    let inst = decl
+        .instance(&store, &cfg.mock_dir)
+        .map_err(|e| vec![format!("migrate: {e}")])?;
+    let recorded = inst
+        .base()
+        .map_err(|e| vec![format!("migrate: {e}")])?
+        .is_some();
     // made here by a run that was stopped inside the seed: the ref has the files, no record says so
     let mut unrecorded = false;
     if recorded {
@@ -144,7 +184,10 @@ pub(super) fn plan_directory_to_ref(cfg: &Config, args: &[&str]) -> Result<Plan,
                 )]);
             },
             Ok(_) => {
-                if inst.is_the_tip().map_err(|e| vec![format!("migrate: {e}")])? {
+                if inst
+                    .is_the_tip()
+                    .map_err(|e| vec![format!("migrate: {e}")])?
+                {
                     unrecorded = true;
                 } else {
                     return Err(vec![format!(
@@ -155,7 +198,9 @@ pub(super) fn plan_directory_to_ref(cfg: &Config, args: &[&str]) -> Result<Plan,
                 }
             },
             Err(e) => {
-                return Err(vec![format!("migrate: the remote could not be asked about the ref of `{ns}`: {e}")]);
+                return Err(vec![format!(
+                    "migrate: the remote could not be asked about the ref of `{ns}`: {e}"
+                )]);
             },
         }
     }
@@ -164,20 +209,29 @@ pub(super) fn plan_directory_to_ref(cfg: &Config, args: &[&str]) -> Result<Plan,
     let decl_for_after = decl.clone();
     let (mut lines, mut steps) = (Vec::new(), Vec::new());
     if recorded {
-        lines.push(format!("an earlier run of this migration made the ref of `{ns}`; finishing it"));
+        lines.push(format!(
+            "an earlier run of this migration made the ref of `{ns}`; finishing it"
+        ));
     } else if unrecorded {
         lines.push(format!(
             "an earlier run of this migration made the ref of `{ns}` and did not record the directory; finishing it"
         ));
         steps.push(Step::Adopt(decl));
     } else {
-        lines.push(format!("make the ref of `{ns}` from {} file(s) and push it", tracked.len()));
+        lines.push(format!(
+            "make the ref of `{ns}` from {} file(s) and push it",
+            tracked.len()
+        ));
         steps.push(Step::Seed(decl, tracked.clone()));
     }
     // a file a `.gitignore` matches stays where it is and out of the ref, as it stayed out of the branch
     let ignored = inst.ignored().map_err(|e| vec![format!("migrate: {e}")])?;
     let from_root = |p: &str| if lead.is_empty() { p.to_owned() } else { format!("{lead}/{p}") };
-    lines.extend(ignored.iter().map(|p| format!("leave {}: ignored, not held", from_root(p))));
+    lines.extend(
+        ignored
+            .iter()
+            .map(|p| format!("leave {}: ignored, not held", from_root(p))),
+    );
     if !declared {
         lines.push(format!("append to {}:", cfg.config_path.display()));
         lines.extend(table.lines().map(|l| format!("  {l}")));
@@ -200,7 +254,12 @@ pub(super) fn plan_directory_to_ref(cfg: &Config, args: &[&str]) -> Result<Plan,
 /// The path of `dir` from the repository root, `/`-separated.
 pub(super) fn tracked_lead(cfg: &Config, dir: &Path) -> String {
     dir.strip_prefix(&cfg.repo_root)
-        .map(|rel| rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/"))
+        .map(|rel| {
+            rel.components()
+                .map(|c| c.as_os_str().to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("/")
+        })
         .unwrap_or_default()
 }
 

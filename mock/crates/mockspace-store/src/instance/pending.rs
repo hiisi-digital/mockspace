@@ -60,7 +60,10 @@ impl Instance<'_> {
             Err(e) => return Err(self.io("reading the copy kept beside the record of", e)),
         };
         let commit = Oid::parse(text.trim())?;
-        let out = self.store.git.run(&["cat-file", "-e", commit.as_str()], &[], None)?;
+        let out = self
+            .store
+            .git
+            .run(&["cat-file", "-e", commit.as_str()], &[], None)?;
         // `cat-file -e` says a missing object by exit 1 with nothing on stderr; anything else is git
         // failing, which is no answer that the copy is gone
         let held = match (out.code, out.stderr.is_empty()) {
@@ -81,7 +84,8 @@ impl Instance<'_> {
     pub(super) fn keep_pending(&self, commit: &Oid) -> Result<(), StoreError> {
         let file = self.pending_file()?;
         let staged = file.with_extension(format!("guard.{}.tmp", std::process::id()));
-        let done = std::fs::write(&staged, format!("{commit}\n")).and_then(|()| std::fs::rename(&staged, &file));
+        let done = std::fs::write(&staged, format!("{commit}\n"))
+            .and_then(|()| std::fs::rename(&staged, &file));
         if done.is_err() {
             let _ = std::fs::remove_file(&staged);
         }

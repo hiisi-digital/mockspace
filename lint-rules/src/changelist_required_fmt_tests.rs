@@ -12,13 +12,7 @@ mod fmt_only_exemption {
 
     /// A mock dir in CLOSED phase (both changelists locked) with one
     /// committed, deliberately unformatted source file.
-    fn frozen_repo(name: &str, committed: &str) -> std::path::PathBuf {
-        // A process-wide counter, not a clock. SystemTime here has microsecond
-        // resolution at best (twenty back-to-back samples yield four distinct
-        // values on this host), and `create_dir_all` succeeds silently on an
-        // existing directory, so two tests starting in the same tick shared a
-        // scratch directory and overwrote each other's fixtures.
-        static SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    fn frozen_repo(_name: &str, committed: &str) -> std::path::PathBuf {
         let root = mockspace_manifest::scratch::held();
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("crates/x/src")).unwrap();
@@ -61,7 +55,7 @@ mod fmt_only_exemption {
             invocation:  None,
             canon_paths: &[],
             open_panels: &[],
-            ref_files: &crate::src_layout::NO_REF_FILES,
+            ref_files:   &crate::src_layout::NO_REF_FILES,
             registry:    &Default::default(),
         };
         crate::testkit::check_repo(&ChangelistRequired, ctx)
@@ -136,13 +130,7 @@ mod fmt_only_judges_the_committed_content {
     use super::super::*;
 
     /// A mock dir in CLOSED phase with one committed, misformatted source file.
-    fn frozen(name: &str, committed: &str) -> std::path::PathBuf {
-        // A process-wide counter, not a clock. SystemTime here has microsecond
-        // resolution at best (twenty back-to-back samples yield four distinct
-        // values on this host), and `create_dir_all` succeeds silently on an
-        // existing directory, so two tests starting in the same tick shared a
-        // scratch directory and overwrote each other's fixtures.
-        static SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    fn frozen(_name: &str, committed: &str) -> std::path::PathBuf {
         let root = mockspace_manifest::scratch::held();
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("crates/x/src")).unwrap();
@@ -178,7 +166,7 @@ mod fmt_only_judges_the_committed_content {
             invocation:  None,
             canon_paths: &[],
             open_panels: &[],
-            ref_files: &crate::src_layout::NO_REF_FILES,
+            ref_files:   &crate::src_layout::NO_REF_FILES,
             registry:    &Default::default(),
         })
     }

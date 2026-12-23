@@ -28,6 +28,9 @@ pub struct Migration {
     plan:        fn(&Config, &[&str]) -> Result<Plan, Vec<String>>,
 }
 
+/// A file of a registry ref by its path, with its new text, or none where it goes.
+type Change = (String, Option<Vec<u8>>);
+
 /// Every migration there is. A call names one of these or moves nothing.
 pub const MIGRATIONS: &[Migration] = &[
     Migration {
@@ -275,8 +278,7 @@ fn carry_out(cfg: &Config, step: &Step) -> Result<(), String> {
             )
             .map_err(|e| e.to_string())?;
             let writer = mockspace_registry::RegistryWriter::new(cfg, &stores);
-            let mut groups: std::collections::BTreeMap<String, Vec<(String, Option<Vec<u8>>)>> =
-                Default::default();
+            let mut groups: std::collections::BTreeMap<String, Vec<Change>> = Default::default();
             for (rel, text) in files {
                 let dir = cfg
                     .registry_stores

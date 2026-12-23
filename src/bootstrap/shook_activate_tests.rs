@@ -44,7 +44,11 @@ fn commit(dir: &Path, name: &str) {
 }
 
 fn runs_of(log: &Path, who: &str) -> usize {
-    fs::read_to_string(log).unwrap_or_default().lines().filter(|l| *l == who).count()
+    fs::read_to_string(log)
+        .unwrap_or_default()
+        .lines()
+        .filter(|l| *l == who)
+        .count()
 }
 
 fn key(dir: &Path) -> String {
@@ -68,11 +72,19 @@ fn a_clone_with_no_key_is_registered_through_git_shook_and_keeps_its_hook() {
 
     activate_say(&dir, &mock, shook.as_deref());
 
-    assert!(is_shook_path(&dir, &key(&dir)), "git-shook took the key: {}", key(&dir));
+    assert!(
+        is_shook_path(&dir, &key(&dir)),
+        "git-shook took the key: {}",
+        key(&dir)
+    );
     assert!(is_active(&dir));
     assert!(has_manifest(&dir));
     commit(&dir, "a.txt");
-    assert_eq!(runs_of(&log, "USER"), 1, "the hook that was in `.git/hooks` runs, once");
+    assert_eq!(
+        runs_of(&log, "USER"),
+        1,
+        "the hook that was in `.git/hooks` runs, once"
+    );
 }
 
 #[test]
@@ -86,19 +98,38 @@ fn a_clone_whose_key_the_gate_held_is_moved_over_and_every_event_still_runs_once
     // the way it was: the gate took the key itself
     let old = no_shook(&dir);
     activate_say(&dir, &mock, Some(&old));
-    assert!(mockspace_manifest::gate::is_ours(&key(&dir)), "control: the gate holds the key: {}", key(&dir));
+    assert!(
+        mockspace_manifest::gate::is_ours(&key(&dir)),
+        "control: the gate holds the key: {}",
+        key(&dir)
+    );
     commit(&dir, "before.txt");
-    assert_eq!(runs_of(&log, "USER"), 1, "control: the person's hook ran through the gate's chain");
+    assert_eq!(
+        runs_of(&log, "USER"),
+        1,
+        "control: the person's hook ran through the gate's chain"
+    );
 
     activate_say(&dir, &mock, shook.as_deref());
 
-    assert!(is_shook_path(&dir, &key(&dir)), "git-shook holds it now: {}", key(&dir));
+    assert!(
+        is_shook_path(&dir, &key(&dir)),
+        "git-shook holds it now: {}",
+        key(&dir)
+    );
     assert!(is_active(&dir));
     // the gate's own hooks are an entry, not also a kept hook beside it
     let kept = shook_dir(&dir).join("entries/pre-commit/00-existing");
-    assert!(!kept.exists(), "the gate's own hook is not kept as an existing one");
+    assert!(
+        !kept.exists(),
+        "the gate's own hook is not kept as an existing one"
+    );
     commit(&dir, "after.txt");
-    assert_eq!(runs_of(&log, "USER"), 2, "the same hook ran once more, not twice");
+    assert_eq!(
+        runs_of(&log, "USER"),
+        2,
+        "the same hook ran once more, not twice"
+    );
 }
 
 #[test]
@@ -110,13 +141,25 @@ fn a_clone_on_another_tools_hooks_path_is_moved_over_and_its_hook_still_runs_onc
     let (_g, dir, mock, log) = clone_with_hook(".husky", "HUSKY");
     git(&dir, &["config", "--local", "core.hooksPath", ".husky"]);
     commit(&dir, "before.txt");
-    assert_eq!(runs_of(&log, "HUSKY"), 1, "control: the other tool's hook runs on its own key");
+    assert_eq!(
+        runs_of(&log, "HUSKY"),
+        1,
+        "control: the other tool's hook runs on its own key"
+    );
 
     activate_say(&dir, &mock, test_shook_dir().as_deref());
 
-    assert!(is_shook_path(&dir, &key(&dir)), "git-shook holds it now: {}", key(&dir));
+    assert!(
+        is_shook_path(&dir, &key(&dir)),
+        "git-shook holds it now: {}",
+        key(&dir)
+    );
     commit(&dir, "after.txt");
-    assert_eq!(runs_of(&log, "HUSKY"), 2, "the adopted hook runs once more, not twice and not never");
+    assert_eq!(
+        runs_of(&log, "HUSKY"),
+        2,
+        "the adopted hook runs once more, not twice and not never"
+    );
 }
 
 #[test]
@@ -126,7 +169,11 @@ fn where_git_shook_does_not_run_the_gate_takes_the_key_and_says_so_in_one_line()
 
     let said = activate_say(&dir, &mock, Some(&none));
 
-    assert!(mockspace_manifest::gate::is_ours(&key(&dir)), "the gate took the key: {}", key(&dir));
+    assert!(
+        mockspace_manifest::gate::is_ours(&key(&dir)),
+        "the gate took the key: {}",
+        key(&dir)
+    );
     assert!(!has_manifest(&dir), "nothing was registered with git-shook");
     let line: Vec<_> = said.iter().filter(|l| l.contains("git shook")).collect();
     assert_eq!(line.len(), 1, "one line says why: {said:?}");

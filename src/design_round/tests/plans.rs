@@ -173,7 +173,10 @@ fn a_lock_without_a_plan_is_refused_where_a_src_changelist_stands_beside_the_doc
     };
     let tree = CheckedTree::<Draft>::check(&agreeing.cfg(), Act::Lock, Phase::Doc).unwrap();
     let landed = doc_round(&agreeing).lock_without_plan(none, &tree);
-    assert!(landed.is_ok(), "the directory agrees with the plan: {landed:?}");
+    assert!(
+        landed.is_ok(),
+        "the directory agrees with the plan: {landed:?}"
+    );
 
     let scratch = bare_doc();
     let none = match doc_round(&scratch).plan() {

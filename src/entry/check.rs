@@ -159,7 +159,7 @@ pub(crate) fn cmd_check(cfg: &Config) -> ExitCode {
         .current_dir(&cfg.repo_root)
         .output()
         .ok()
-        .and_then(|o| if o.status.success() { Some(o) } else { None })
+        .filter(|o| o.status.success())
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
         .unwrap_or_else(|| "(unknown)".into());
 

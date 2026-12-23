@@ -53,13 +53,13 @@ pub fn declared_types(crate_name: &str, sources: &[(&std::path::Path, &str)]) ->
             let Item::Type(ty) = def.item else { return None };
             Some(DeclaredType {
                 crate_name: def.crate_name,
-                path: def.path,
-                line: def.line,
-                name: def.name,
-                kind: ty.kind,
-                vis: def.vis,
-                shape: ty.shape,
-                parts: ty.parts,
+                path:       def.path,
+                line:       def.line,
+                name:       def.name,
+                kind:       ty.kind,
+                vis:        def.vis,
+                shape:      ty.shape,
+                parts:      ty.parts,
             })
         })
         .collect()

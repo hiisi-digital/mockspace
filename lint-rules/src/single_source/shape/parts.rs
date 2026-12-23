@@ -9,7 +9,14 @@
 use tree_sitter::Node;
 
 use super::{
-    Class, GENERIC_PARAMETERS, Rename, Shape, UNORDERED_LISTS, is_closing_comma, is_noise, supertraits,
+    Class,
+    GENERIC_PARAMETERS,
+    Rename,
+    Shape,
+    UNORDERED_LISTS,
+    is_closing_comma,
+    is_noise,
+    supertraits,
     variants_are_numbered_by_place,
 };
 
@@ -27,7 +34,9 @@ pub struct Member {
 impl Member {
     /// The member as one comparable string, name and body together.
     pub fn whole(&self) -> String {
-        format!("{} {}", self.name, self.body).trim_end().to_string()
+        format!("{} {}", self.name, self.body)
+            .trim_end()
+            .to_string()
     }
 }
 
@@ -78,7 +87,8 @@ impl<'s> Shape<'s> {
                 members.push(self.member(member, body.kind(), &mut place));
             }
             let sorted = UNORDERED_LISTS.contains(&body.kind())
-                || (body.kind() == "enum_variant_list" && !variants_are_numbered_by_place(node, self.source));
+                || (body.kind() == "enum_variant_list"
+                    && !variants_are_numbered_by_place(node, self.source));
             if sorted {
                 members.sort_by_key(Member::whole);
             }
@@ -112,7 +122,9 @@ impl<'s> Shape<'s> {
             }
             if Some(child) == body {
                 parts.push(child.kind().to_string());
-                if child.kind() == "enum_variant_list" && variants_are_numbered_by_place(node, self.source) {
+                if child.kind() == "enum_variant_list"
+                    && variants_are_numbered_by_place(node, self.source)
+                {
                     let order: Vec<&str> = members.iter().map(|m| m.name.as_str()).collect();
                     parts.push(format!("in order {}", order.join(",")));
                 }
@@ -133,7 +145,10 @@ impl<'s> Shape<'s> {
                     .child_by_field_name("type")
                     .map(|ty| self.node(ty))
                     .unwrap_or_default();
-                Member { name, body }
+                Member {
+                    name,
+                    body,
+                }
             },
             "enum_variant" => {
                 let name = text(member.child_by_field_name("name")).unwrap_or_default();
@@ -144,16 +159,25 @@ impl<'s> Shape<'s> {
                 if let Some(value) = member.child_by_field_name("value") {
                     body = format!("{body} = {}", self.node(value));
                 }
-                Member { name, body }
+                Member {
+                    name,
+                    body,
+                }
             },
             _ if list == "ordered_field_declaration_list" => {
                 let name = place.to_string();
                 *place += 1;
-                Member { name, body: self.node(member) }
+                Member {
+                    name,
+                    body: self.node(member),
+                }
             },
             _ => {
                 let name = text(member.child_by_field_name("name")).unwrap_or_default();
-                Member { name, body: self.node(member) }
+                Member {
+                    name,
+                    body: self.node(member),
+                }
             },
         }
     }

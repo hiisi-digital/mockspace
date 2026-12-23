@@ -5,10 +5,9 @@
 mod ambient;
 mod refs_e2e;
 
-use refs_e2e::{World, fixture};
-
 use refs_e2e::fixture::NOTES;
 use refs_e2e::whole::Ledger;
+use refs_e2e::{World, fixture};
 
 // Mutation: drop the sparse block, so the checkout of the old branch writes its bytes over the
 // instance file; or drop the copy the hooks take on the checkout and on the move of `ORIG_HEAD`.
@@ -30,15 +29,30 @@ fn a_rebase_of_a_branch_cut_before_the_migration_keeps_the_edited_instance_file(
     let edit = b"edited in the instance\n";
     a.write(NOTES, edit);
     a.git(&["checkout", "-q", "feat"]);
-    assert_eq!(a.read(NOTES), edit, "the checkout of the old branch wrote over the instance file");
+    assert_eq!(
+        a.read(NOTES),
+        edit,
+        "the checkout of the old branch wrote over the instance file"
+    );
     let rb = a.git_out(&["rebase", "dev"]);
     if !rb.ok {
         let _ = a.git_out(&["rebase", "--abort"]);
     }
     a.git(&["checkout", "-q", "-f", "dev"]);
-    refs_e2e::daily::edit_back_after_forced_way_back(&a, "research", "20261001_alpha/NOTES.md", NOTES, edit, "a rebase of an old branch");
+    refs_e2e::daily::edit_back_after_forced_way_back(
+        &a,
+        "research",
+        "20261001_alpha/NOTES.md",
+        NOTES,
+        edit,
+        "a rebase of an old branch",
+    );
     a.ok(&["data-refs", "commit", "research"]);
-    assert_eq!(w.remote_git(&["show", "refs/heads/mock/research:20261001_alpha/NOTES.md"]).as_bytes(), edit);
+    assert_eq!(
+        w.remote_git(&["show", "refs/heads/mock/research:20261001_alpha/NOTES.md"])
+            .as_bytes(),
+        edit
+    );
 }
 
 // Mutation: write through a symlink in `update`; the file lands outside the instance.
@@ -54,9 +68,20 @@ fn update_refuses_a_symlink_in_the_instance_and_writes_nothing() {
     b.ok(&["data-refs", "commit", "research"]);
     let before = a.read(NOTES);
     let o = a.fails(&["data-refs", "update", "research"]);
-    assert!(o.all().contains("symlink") && o.all().contains("jump"), "the refusal names the link: {}", o.all());
-    assert!(std::fs::read_dir(&outside).unwrap().next().is_none(), "a write went through the link");
-    assert_eq!(a.read(NOTES), before, "the update wrote part of the tip before it refused");
+    assert!(
+        o.all().contains("symlink") && o.all().contains("jump"),
+        "the refusal names the link: {}",
+        o.all()
+    );
+    assert!(
+        std::fs::read_dir(&outside).unwrap().next().is_none(),
+        "a write went through the link"
+    );
+    assert_eq!(
+        a.read(NOTES),
+        before,
+        "the update wrote part of the tip before it refused"
+    );
 }
 
 // Mutation: write through a symlink in `restore`.
@@ -70,9 +95,19 @@ fn restore_refuses_a_symlink_where_a_directory_was_and_writes_nothing() {
     std::os::unix::fs::symlink(&outside, a.path("mock/research/20261001_alpha")).unwrap();
     a.remove("mock/research/empty.txt");
     let o = a.fails(&["data-refs", "restore", "research"]);
-    assert!(o.all().contains("symlink") && o.all().contains("20261001_alpha"), "the refusal names the link: {}", o.all());
-    assert!(std::fs::read_dir(&outside).unwrap().next().is_none(), "a write went through the link");
-    assert!(!a.exists("mock/research/empty.txt"), "the restore wrote part of the base before it refused");
+    assert!(
+        o.all().contains("symlink") && o.all().contains("20261001_alpha"),
+        "the refusal names the link: {}",
+        o.all()
+    );
+    assert!(
+        std::fs::read_dir(&outside).unwrap().next().is_none(),
+        "a write went through the link"
+    );
+    assert!(
+        !a.exists("mock/research/empty.txt"),
+        "the restore wrote part of the base before it refused"
+    );
 }
 
 // Mutation: treat `path = "."` as a plain directory; the patterns then reach the instance's own
@@ -96,12 +131,19 @@ fn a_ref_on_the_mock_directory_itself_round_trips_to_a_second_clone() {
     assert_eq!(b.read(NOTES), b"changed in the second clone\n");
     assert_eq!(b.read("mock/research/new.md"), b"new\n");
     b.ok(&["data-refs", "verify"]);
-    assert!(b.tracked().iter().all(|p| !p.starts_with("mock/research/")), "{:?}", b.tracked());
+    assert!(
+        b.tracked().iter().all(|p| !p.starts_with("mock/research/")),
+        "{:?}",
+        b.tracked()
+    );
 }
 
 fn declare_extra(a: &refs_e2e::Clone<'_>) {
     let cfg = String::from_utf8(a.read("mock/mockspace.toml")).unwrap();
-    a.write("mock/mockspace.toml", format!("{cfg}\n[[data_ref]]\nnamespace = \"extra\"\npath = \"extra\"\n").as_bytes());
+    a.write(
+        "mock/mockspace.toml",
+        format!("{cfg}\n[[data_ref]]\nnamespace = \"extra\"\npath = \"extra\"\n").as_bytes(),
+    );
     a.git(&["add", "-f", "--", "mock/mockspace.toml"]);
     a.commit_all("chore: declare `extra`");
     a.push();
@@ -123,10 +165,16 @@ fn a_declared_ref_not_born_yet_instantiates_empty_and_passes_the_gate() {
     a.ok(&["data-refs", "verify", "extra"]);
     // the standing gate takes it: a command that reads the mock directory runs
     a.ok(&["data-refs", "status", "extra"]);
-    assert!(w.remote_tip("refs/heads/mock/extra").is_none(), "instantiate creates no ref");
+    assert!(
+        w.remote_tip("refs/heads/mock/extra").is_none(),
+        "instantiate creates no ref"
+    );
     a.write("mock/extra/first.md", b"first\n");
     a.ok(&["data-refs", "commit", "extra"]);
-    assert!(w.remote_git(&["ls-tree", "-r", "--name-only", "refs/heads/mock/extra"]).contains("first.md"));
+    assert!(
+        w.remote_git(&["ls-tree", "-r", "--name-only", "refs/heads/mock/extra"])
+            .contains("first.md")
+    );
     a.ok(&["data-refs", "verify", "extra"]);
 }
 
@@ -151,15 +199,33 @@ fn two_clones_making_the_same_new_ref_lose_neither_file() {
     l.write(&a, "mock/extra/both.md", b"both, as a wrote it\n");
     l.write(&b, "mock/extra/both.md", b"both, as b wrote it\n");
     a.ok(&["data-refs", "commit", "extra"]);
-    let born = w.remote_tip("refs/heads/mock/extra").expect("the early commit makes the ref");
+    let born = w
+        .remote_tip("refs/heads/mock/extra")
+        .expect("the early commit makes the ref");
 
     // the late push is rejected and fetches; the file both made is changed on both sides
     let late = b.fails(&["data-refs", "commit", "extra"]);
-    assert!(late.all().contains("data-refs update"), "the refusal names the way on: {}", late.all());
-    assert_eq!(w.remote_tip("refs/heads/mock/extra").as_deref(), Some(born.as_str()), "the late commit pushed over the ref");
+    assert!(
+        late.all().contains("data-refs update"),
+        "the refusal names the way on: {}",
+        late.all()
+    );
+    assert_eq!(
+        w.remote_tip("refs/heads/mock/extra").as_deref(),
+        Some(born.as_str()),
+        "the late commit pushed over the ref"
+    );
     let u = b.fails(&["data-refs", "update", "extra"]);
-    assert!(u.all().contains("both.md"), "the refusal names the file both made: {}", u.all());
-    assert_eq!(b.read("mock/extra/both.md"), b"both, as b wrote it\n", "the refused update wrote over the late file");
+    assert!(
+        u.all().contains("both.md"),
+        "the refusal names the file both made: {}",
+        u.all()
+    );
+    assert_eq!(
+        b.read("mock/extra/both.md"),
+        b"both, as b wrote it\n",
+        "the refused update wrote over the late file"
+    );
     assert_eq!(b.read("mock/extra/from-b.md"), b"b\n");
     l.kept(&w, &[&a, &b]).unwrap();
 
@@ -170,10 +236,20 @@ fn two_clones_making_the_same_new_ref_lose_neither_file() {
     b.ok(&["data-refs", "commit", "extra"]);
     a.ok(&["data-refs", "update", "extra"]);
     let tree = w.remote_git(&["ls-tree", "-r", "--name-only", "refs/heads/mock/extra"]);
-    for (p, text) in [("from-a.md", &b"a\n"[..]), ("from-b.md", b"b\n"), ("both.md", b"both, as a wrote it\n"), ("both-b.md", b"both, as b wrote it\n")] {
+    for (p, text) in [
+        ("from-a.md", &b"a\n"[..]),
+        ("from-b.md", b"b\n"),
+        ("both.md", b"both, as a wrote it\n"),
+        ("both-b.md", b"both, as b wrote it\n"),
+    ] {
         assert!(tree.lines().any(|l| l == p), "{p} is on the ref: {tree}");
         for c in [&a, &b] {
-            assert_eq!(c.read(&format!("mock/extra/{p}")), text, "{p} in {}", c.root.display());
+            assert_eq!(
+                c.read(&format!("mock/extra/{p}")),
+                text,
+                "{p} in {}",
+                c.root.display()
+            );
         }
     }
     l.kept(&w, &[&a, &b]).unwrap();
@@ -189,6 +265,11 @@ fn a_ref_absent_from_the_declarations_is_still_refused_by_instantiate() {
     fixture::build_tracked(&a);
     fixture::migrate_one(&a, "research", "research", &[]);
     let out = a.fails(&["data-refs", "instantiate", "nowhere"]);
-    assert!(out.all().contains("no [[data_ref]] has the namespace `nowhere`"), "{}", out.all());
+    assert!(
+        out.all()
+            .contains("no [[data_ref]] has the namespace `nowhere`"),
+        "{}",
+        out.all()
+    );
     assert!(!a.exists("mock/nowhere"));
 }

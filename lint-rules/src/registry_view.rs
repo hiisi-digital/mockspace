@@ -231,14 +231,14 @@ mod namespace_of_a_key_tests {
     // the root of a reference, so its rows are under it. A hyphen past the root is no slug, and a
     // key whose root is no name under either reading is under no namespace.
     //
-    // Mutation: reading every key under the standard alone drops `ikiuni-renderer::a_row` from the
+    // Mutation: reading every key under the standard alone drops `ember-renderer::a_row` from the
     // namespaces and leaves the namespace unfound by `rows_in`.
     #[test]
     fn a_hyphenated_namespace_key_is_filed_under_its_directory_name() {
         let rows: BTreeMap<String, RowFields> = [
-            "ikiuni-renderer::a_row",
-            "ikiuni-renderer::another_row",
-            "ikiuni-renderer::c-one",
+            "ember-renderer::a_row",
+            "ember-renderer::another_row",
+            "ember-renderer::c-one",
             "slot::display",
             "Bad-Root::x",
         ]
@@ -246,10 +246,13 @@ mod namespace_of_a_key_tests {
         .map(|k| (k.to_string(), RowFields::new()))
         .collect();
         let view = RegistryView::new(rows, BTreeMap::new());
-        assert_eq!(view.namespaces().collect::<Vec<_>>(), ["ikiuni-renderer", "slot"]);
+        assert_eq!(view.namespaces().collect::<Vec<_>>(), [
+            "ember-renderer",
+            "slot"
+        ]);
         assert_eq!(
-            view.rows_in("ikiuni-renderer"),
-            ["ikiuni-renderer::a_row", "ikiuni-renderer::another_row"],
+            view.rows_in("ember-renderer"),
+            ["ember-renderer::a_row", "ember-renderer::another_row"],
             "a hyphen past the root is no slug, so `c-one` is under no namespace"
         );
         assert_eq!(view.len(), 5, "no row is dropped for it");

@@ -9,8 +9,20 @@ use mockspace_store::{Base, Oid};
 // commit, an option or a path then reaches git as a name.
 #[test]
 fn only_the_hex_of_an_object_is_an_oid() {
-    for text in ["-", "--all", "HEAD", "refs/mock/research", "", "4b825dc642cb6eb9a060e54bf8d69288fbee490", "4B825DC642CB6EB9A060E54BF8D69288FBEE4904", "4b825dc642cb6eb9a060e54bf8d69288fbee4904+x"] {
-        assert!(Oid::parse(text).is_err(), "{text:?} was taken for an object id");
+    for text in [
+        "-",
+        "--all",
+        "HEAD",
+        "refs/mock/research",
+        "",
+        "4b825dc642cb6eb9a060e54bf8d69288fbee490",
+        "4B825DC642CB6EB9A060E54BF8D69288FBEE4904",
+        "4b825dc642cb6eb9a060e54bf8d69288fbee4904+x",
+    ] {
+        assert!(
+            Oid::parse(text).is_err(),
+            "{text:?} was taken for an object id"
+        );
     }
     let sha1 = Oid::parse("4b825dc642cb6eb9a060e54bf8d69288fbee4904").unwrap();
     assert_eq!(sha1.as_str(), "4b825dc642cb6eb9a060e54bf8d69288fbee4904");

@@ -104,18 +104,17 @@ fn check_macro_def(node: Node, ctx: &LintContext, errors: &mut Vec<LintError>) {
 
     // check for lint:allow suppression
     let line_idx = node.start_position().row;
-    if line_idx > 0 {
-        if let Some(prev_line) = ctx.source().lines().nth(line_idx - 1) {
-            if crate::line_lint_allowed(prev_line, "registrable_completeness") {
-                errors.push(LintError::warning(
-                    ctx.crate_name.to_string(),
-                    line_idx + 1,
-                    LINT_NAME,
-                    format!("`{macro_name}!` suppressed by lint:allow: review periodically",),
-                ));
-                return;
-            }
-        }
+    if line_idx > 0
+        && let Some(prev_line) = ctx.source().lines().nth(line_idx - 1)
+        && crate::line_lint_allowed(prev_line, "registrable_completeness")
+    {
+        errors.push(LintError::warning(
+            ctx.crate_name.to_string(),
+            line_idx + 1,
+            LINT_NAME,
+            format!("`{macro_name}!` suppressed by lint:allow: review periodically",),
+        ));
+        return;
     }
 
     // get the full macro body text

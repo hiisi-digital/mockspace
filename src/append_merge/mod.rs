@@ -332,7 +332,10 @@ mod tests {
     fn the_same_key_given_two_values_stays_twice_and_is_not_valid_toml() {
         let out = merged("[t]\n", "[t]\nk = 1\n", "[t]\nk = 2\n").unwrap();
         assert_eq!(out, "[t]\nk = 1\nk = 2\n");
-        assert!(out.parse::<toml_edit::DocumentMut>().is_err(), "the file would have parsed");
+        assert!(
+            out.parse::<toml_edit::DocumentMut>().is_err(),
+            "the file would have parsed"
+        );
     }
 
     #[test]

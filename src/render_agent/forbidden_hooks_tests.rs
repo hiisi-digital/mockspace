@@ -125,6 +125,12 @@ fn generated_hook(repo: &Path) -> String {
         .name
 }
 
+/// The text of the hook as it is written for `repo`.
+pub(super) fn hook_text(repo: &Path) -> String {
+    let name = generated_hook(repo);
+    fs::read_to_string(repo.join(".claude/hooks").join(name)).unwrap()
+}
+
 #[test]
 fn one_hook_is_written_however_many_scopes_the_rules_name() {
     // The lint holds the scopes, so a hook per scope ran the whole lint once for
@@ -189,19 +195,12 @@ fn repo_with_crates(repo: &Path, forbidden: &str) -> Config {
 fn edit_verdict(cfg: &Config, file: &Path, text: &str) -> Vec<mockspace_lint_rules::LintError> {
     let crates = crate::parse::discover_crates_in(&cfg.src_dirs, &cfg.crate_prefix);
     crate::lint::lint_edit(
-        &crates,
-        &cfg.src_dirs,
-        &cfg.mock_dir,
-        &cfg.repo_root,
-        &cfg.proc_macro_crates,
-        cfg.lint_proc_macro_source,
-        &cfg.crate_prefix,
-        &cfg.lint_overrides,
-        &cfg.primitive_introductions,
-        &LintPack::default(),
-        "forbidden-imports",
-        file,
-        text,
+        &crate::lint::Linted::of(cfg, &crates, &LintPack::default()),
+        &crate::lint::Edit {
+            lint_name: "forbidden-imports",
+            file,
+            text,
+        },
     )
     // No verdict at all, a file in no crate the gate reads, comes back as no findings.
     .unwrap_or_default()
@@ -213,23 +212,16 @@ fn gate_verdict(cfg: &Config, krate: &str, file: &Path, text: &str) -> usize {
     fs::write(file, text).unwrap();
     let crates = crate::parse::discover_crates_in(&cfg.src_dirs, &cfg.crate_prefix);
     crate::lint::run_lints(
-        &crates,
-        &cfg.src_dirs,
-        &cfg.mock_dir,
-        &cfg.repo_root,
-        mockspace_lint_rules::LintMode::Commit,
-        Some(&[krate.to_string()]),
-        false,
-        &cfg.proc_macro_crates,
-        cfg.lint_proc_macro_source,
-        &cfg.crate_prefix,
-        &cfg.lint_overrides,
-        &mockspace_lint_rules::RegistryView::default(),
-        &[],
-        &[],
-        &mockspace_lint_rules::src_layout::NO_REF_FILES,
-        &cfg.primitive_introductions,
-        &LintPack::default(),
+        &crate::lint::Linted::of(cfg, &crates, &LintPack::default()),
+        &crate::lint::Run {
+            mode:        mockspace_lint_rules::LintMode::Commit,
+            scope:       Some(&[krate.to_string()]),
+            doc_only:    false,
+            registry:    &mockspace_lint_rules::RegistryView::default(),
+            canon_paths: &[],
+            open_panels: &[],
+            ref_files:   &mockspace_lint_rules::src_layout::NO_REF_FILES,
+        },
     )
 }
 
@@ -301,19 +293,12 @@ fn a_file_that_is_not_a_crate_source_is_in_no_lints_view() {
     let crates = crate::parse::discover_crates_in(&cfg.src_dirs, &cfg.crate_prefix);
     let verdict = |file: &Path| {
         crate::lint::lint_edit(
-            &crates,
-            &cfg.src_dirs,
-            &cfg.mock_dir,
-            &cfg.repo_root,
-            &cfg.proc_macro_crates,
-            cfg.lint_proc_macro_source,
-            &cfg.crate_prefix,
-            &cfg.lint_overrides,
-            &cfg.primitive_introductions,
-            &LintPack::default(),
-            "forbidden-imports",
-            file,
-            "use std::fmt;\n",
+            &crate::lint::Linted::of(&cfg, &crates, &LintPack::default()),
+            &crate::lint::Edit {
+                lint_name: "forbidden-imports",
+                file,
+                text: "use std::fmt;\n",
+            },
         )
     };
     assert!(verdict(&tmp.path().join("mock/crates/sim-core/Cargo.toml")).is_none());

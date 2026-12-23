@@ -98,14 +98,14 @@ impl LintFixture {
                 deps:       Vec::new(),
                 dir:        Path::new(ROOT).join("test-crate"),
             },
-            ws: WorkspaceInput {
+            ws:    WorkspaceInput {
                 workspace_root: PathBuf::from("/nonexistent"),
                 crate_prefix: "test".to_string(),
                 ..WorkspaceInput::default()
             },
-            root: source.to_string(),
+            root:  source.to_string(),
             files: vec![(PathBuf::from("src/lib.rs"), source.to_string())],
-            docs: BTreeMap::new(),
+            docs:  BTreeMap::new(),
         }
     }
 
@@ -204,7 +204,10 @@ impl LintFixture {
 
     /// Declare the primitives a crate legitimately introduces.
     #[must_use]
-    pub fn with_primitive_introductions(self, introductions: BTreeMap<String, Vec<String>>) -> Self {
+    pub fn with_primitive_introductions(
+        self,
+        introductions: BTreeMap<String, Vec<String>>,
+    ) -> Self {
         self.change(|f| f.ws.primitive_introductions = introductions)
     }
 
@@ -218,7 +221,8 @@ impl LintFixture {
     #[must_use]
     pub fn ctx(&self) -> LintContext<'_> {
         let built = self.built();
-        LintContext::new(&built.view, &self.krate, &self.ws, Path::new("src/lib.rs")).narrowed_to(&built.sources)
+        LintContext::new(&built.view, &self.krate, &self.ws, Path::new("src/lib.rs"))
+            .narrowed_to(&built.sources)
     }
 
     /// `reading` with this fixture's files laid over it. A context reads the root from `src/lib.rs`
@@ -290,7 +294,11 @@ pub fn check_repo(lint: &dyn RepoLint, input: RepoInput<'_>) -> Vec<LintError> {
 /// `all_crates`. A fixture's `all_sources` is what the reading finds under its `src/`, root
 /// included, since the runner walks the crate as the engine does.
 #[must_use]
-pub fn run(fixtures: &[LintFixture], overrides: Option<&crate::LintConfig>, pack: Option<&crate::LintPack>) -> Vec<LintError> {
+pub fn run(
+    fixtures: &[LintFixture],
+    overrides: Option<&crate::LintConfig>,
+    pack: Option<&crate::LintPack>,
+) -> Vec<LintError> {
     let mut reading = Reading::new(ROOT);
     let mut crates = Vec::with_capacity(fixtures.len());
     let mut ws = fixtures.first().map(|f| f.ws.clone()).unwrap_or_default();
@@ -316,7 +324,11 @@ pub fn run(fixtures: &[LintFixture], overrides: Option<&crate::LintConfig>, pack
 /// Every repo lint, built-in and from `pack`, over `input`, through the runner with no crates and
 /// no store, the reading rooted at `input.repo_root`.
 #[must_use]
-pub fn run_repo(input: RepoInput<'_>, overrides: Option<&crate::LintConfig>, pack: Option<&crate::LintPack>) -> Vec<LintError> {
+pub fn run_repo(
+    input: RepoInput<'_>,
+    overrides: Option<&crate::LintConfig>,
+    pack: Option<&crate::LintPack>,
+) -> Vec<LintError> {
     let reading = Reading::new(input.repo_root);
     let ws = WorkspaceInput::default();
     let input = crate::RunInput {
@@ -395,14 +407,17 @@ mod tests {
         assert!(!ctx.source().contains("use std::"), "the root is untouched");
         assert_eq!(ctx.all_sources().len(), 2);
         assert!(
-            ctx.all_sources().iter().any(|f| f.text.contains("use std::")),
+            ctx.all_sources()
+                .iter()
+                .any(|f| f.text.contains("use std::")),
             "the module carries it"
         );
     }
 
     #[test]
     fn with_sources_replaces_rather_than_appends() {
-        let fixture = LintFixture::new("fn a() {}\n").with_sources(&[("src/only.rs", "fn b() {}\n")]);
+        let fixture =
+            LintFixture::new("fn a() {}\n").with_sources(&[("src/only.rs", "fn b() {}\n")]);
         let ctx = fixture.ctx();
         assert_eq!(ctx.all_sources().len(), 1);
         assert_eq!(ctx.all_sources()[0].rel_path, PathBuf::from("src/only.rs"));
@@ -476,7 +491,11 @@ mod tests {
             .with_doc("README.md.tmpl", "# Readme\n");
         assert_eq!(filled.ctx().design_doc(), Some("# Design\n"));
         assert_eq!(filled.ctx().shame_doc(), Some("# Shame\n"));
-        assert_eq!(filled.ctx().doc_templates(), ["# Readme\n", "# Design\n"], "readme, then design, and never shame");
+        assert_eq!(
+            filled.ctx().doc_templates(),
+            ["# Readme\n", "# Design\n"],
+            "readme, then design, and never shame"
+        );
     }
 
     #[test]

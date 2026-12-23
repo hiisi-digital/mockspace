@@ -8,7 +8,10 @@ mod refs_e2e;
 use refs_e2e::{Held, World, check, content_only, fixture, held_on_remote, no_loss, tip};
 
 const CONFIG: &[&str] = &["mock/mockspace.toml"];
-const RESEARCH: Held = Held { ns: "research", path: "research" };
+const RESEARCH: Held = Held {
+    ns:   "research",
+    path: "research",
+};
 const RES: [&str; 5] = ["directory-to-ref", "--namespace", "research", "--path", "research"];
 
 fn research(a: &refs_e2e::Clone) -> refs_e2e::Out {
@@ -20,7 +23,13 @@ fn research(a: &refs_e2e::Clone) -> refs_e2e::Out {
 fn settled(w: &World, a: &refs_e2e::Clone, before: &refs_e2e::Manifest) {
     a.commit_all("chore: settle the migration");
     let held = held_on_remote(w, &[RESEARCH]);
-    no_loss(&content_only(before), &content_only(&check::branch(a)), &content_only(&held), CONFIG).unwrap();
+    no_loss(
+        &content_only(before),
+        &content_only(&check::branch(a)),
+        &content_only(&held),
+        CONFIG,
+    )
+    .unwrap();
     refs_e2e::instance_matches(a, &held, false).unwrap();
 }
 
@@ -35,7 +44,11 @@ fn an_unreachable_remote_stops_the_migration_before_it_changes_anything() {
     a.git(&["remote", "set-url", "origin", "/nonexistent/remote.git"]);
     let o = research(&a);
     assert!(!o.ok, "{}", o.all());
-    assert_eq!(a.read("mock/mockspace.toml"), cfg, "the config is untouched");
+    assert_eq!(
+        a.read("mock/mockspace.toml"),
+        cfg,
+        "the config is untouched"
+    );
     assert_eq!(a.tracked(), tracked, "the index is untouched");
     // and once the remote is back the same call goes through
     a.git(&["remote", "set-url", "origin", w.remote.to_str().unwrap()]);
@@ -52,14 +65,28 @@ fn a_migration_run_twice_changes_nothing_the_second_time() {
     fixture::build_tracked(&a);
     let before = check::at(&a, "HEAD");
     a.ok(&["migrate", RES[0], RES[1], RES[2], RES[3], RES[4]]);
-    let (cfg, t, index) = (a.read("mock/mockspace.toml"), tip(&w, "research"), a.tracked());
+    let (cfg, t, index) = (
+        a.read("mock/mockspace.toml"),
+        tip(&w, "research"),
+        a.tracked(),
+    );
     let o = research(&a);
     assert!(!o.ok && o.all().contains("made here before"), "{}", o.all());
-    assert_eq!((a.read("mock/mockspace.toml"), tip(&w, "research"), a.tracked()), (cfg.clone(), t.clone(), index));
+    assert_eq!(
+        (
+            a.read("mock/mockspace.toml"),
+            tip(&w, "research"),
+            a.tracked()
+        ),
+        (cfg.clone(), t.clone(), index)
+    );
     settled(&w, &a, &before);
     let o = research(&a);
     assert!(!o.ok, "{}", o.all());
-    assert_eq!((a.read("mock/mockspace.toml"), tip(&w, "research")), (cfg, t));
+    assert_eq!(
+        (a.read("mock/mockspace.toml"), tip(&w, "research")),
+        (cfg, t)
+    );
 }
 
 // Mutation: let the migration read the held set off the disk instead of the index, or skip the
@@ -77,7 +104,10 @@ fn a_changed_or_untracked_file_in_the_directory_refuses_with_nothing_written() {
         let (cfg, tracked) = (a.read("mock/mockspace.toml"), a.tracked());
         let o = research(&a);
         assert!(!o.ok && o.all().contains(path), "{what}: {}", o.all());
-        assert!(w.remote_tip("refs/heads/mock/research").is_none(), "{what}: no ref was pushed");
+        assert!(
+            w.remote_tip("refs/heads/mock/research").is_none(),
+            "{what}: no ref was pushed"
+        );
         assert_eq!(a.read("mock/mockspace.toml"), cfg, "{what}");
         assert_eq!(a.tracked(), tracked, "{what}");
         assert_eq!(a.read(path), bytes, "{what}: the file is as it was");
@@ -92,7 +122,10 @@ fn a_dirty_file_outside_the_directory_neither_blocks_nor_is_touched() {
     let before = check::at(&a, "HEAD");
     a.write("mock/crates/alpha/src/lib.rs", b"edited, not committed\n");
     a.ok(&["migrate", RES[0], RES[1], RES[2], RES[3], RES[4]]);
-    assert_eq!(a.read("mock/crates/alpha/src/lib.rs"), b"edited, not committed\n");
+    assert_eq!(
+        a.read("mock/crates/alpha/src/lib.rs"),
+        b"edited, not committed\n"
+    );
     a.git(&["checkout", "-q", "HEAD", "--", "mock/crates/alpha/src/lib.rs"]);
     settled(&w, &a, &before);
 }
@@ -109,7 +142,11 @@ fn a_tracked_symlink_stops_the_migration_with_everything_still_tracked_and_the_w
     let (cfg, tracked) = (a.read("mock/mockspace.toml"), a.tracked());
     let o = research(&a);
     assert!(!o.ok && o.all().contains("symlink"), "{}", o.all());
-    assert_eq!((a.read("mock/mockspace.toml"), a.tracked()), (cfg, tracked), "a stop leaves the branch whole");
+    assert_eq!(
+        (a.read("mock/mockspace.toml"), a.tracked()),
+        (cfg, tracked),
+        "a stop leaves the branch whole"
+    );
     assert!(a.exists("mock/research/latest"));
     // the way out the message points to: take the link away and run the same call again
     a.git(&["rm", "-q", "mock/research/latest"]);
@@ -168,10 +205,16 @@ fn a_stopped_migration_is_not_finished_over_a_directory_changed_since() {
     a.ok(&["migrate", RES[0], RES[1], RES[2], RES[3], RES[4]]);
     a.write("mock/mockspace.toml", &cfg);
     a.git(&["read-tree", "HEAD"]);
-    a.write("mock/research/notes with spaces.md", b"changed since the ref was made\n");
+    a.write(
+        "mock/research/notes with spaces.md",
+        b"changed since the ref was made\n",
+    );
     let o = research(&a);
     assert!(!o.ok, "{}", o.all());
-    assert_eq!(a.read("mock/research/notes with spaces.md"), b"changed since the ref was made\n");
+    assert_eq!(
+        a.read("mock/research/notes with spaces.md"),
+        b"changed since the ref was made\n"
+    );
 }
 
 // A fresh clone of a repository the migration was made in has no instance and no sparse block
@@ -194,7 +237,7 @@ fn a_fresh_clone_of_a_migrated_repository_refuses_the_migration_as_made() {
     assert!(!sparse.ok, "no sparse block is written: {}", sparse.all());
     assert!(!b.exists("mock/research"), "no instance is made");
     assert_eq!(check::at(&b, "HEAD"), before);
-    for _ in 0..2 {
+    for _ in 0 .. 2 {
         let again = research(&b);
         assert!(!again.ok, "a second run is refused too: {}", again.all());
     }
@@ -218,7 +261,10 @@ fn a_fresh_clone_that_instantiated_and_fell_out_of_keep_off_refuses_the_migratio
     let ways: [(&str, Break); 3] = [
         ("a second ref declared", |b| {
             let cfg = String::from_utf8(b.read("mock/mockspace.toml")).unwrap();
-            b.write("mock/mockspace.toml", format!("{cfg}\n[[data_ref]]\nnamespace = \"lore\"\npath = \"lore\"\n").as_bytes());
+            b.write(
+                "mock/mockspace.toml",
+                format!("{cfg}\n[[data_ref]]\nnamespace = \"lore\"\npath = \"lore\"\n").as_bytes(),
+            );
         }),
         ("the sparse checkout turned off", |b| {
             b.git(&["sparse-checkout", "disable"]);
@@ -242,12 +288,30 @@ fn a_fresh_clone_that_instantiated_and_fell_out_of_keep_off_refuses_the_migratio
         let sparse = std::fs::read(b.root.join(".git/info/sparse-checkout")).ok();
         let own = b.w.base().join("own-hooks");
         let o = research(&b);
-        assert!(!o.ok, "{way}: a migration no run went through here is refused: {}\nverify said: {}", o.all(), kept_off.all());
+        assert!(
+            !o.ok,
+            "{way}: a migration no run went through here is refused: {}\nverify said: {}",
+            o.all(),
+            kept_off.all()
+        );
         assert!(o.all().contains("made here before"), "{way}: {}", o.all());
         assert_eq!(check::at(&b, "HEAD"), before, "{way}");
-        assert_eq!(b.git(&["config", "--list", "--local"]), config, "{way}: the clone's config is as it was");
-        assert_eq!(std::fs::read(b.root.join(".git/info/sparse-checkout")).ok(), sparse, "{way}: the sparse block is as it was");
-        let own_hooks: Vec<_> = std::fs::read_dir(&own).map(|d| d.flatten().map(|e| e.file_name()).collect()).unwrap_or_default();
-        assert!(own_hooks.is_empty(), "{way}: nothing is written into the person's own hooks: {own_hooks:?}");
+        assert_eq!(
+            b.git(&["config", "--list", "--local"]),
+            config,
+            "{way}: the clone's config is as it was"
+        );
+        assert_eq!(
+            std::fs::read(b.root.join(".git/info/sparse-checkout")).ok(),
+            sparse,
+            "{way}: the sparse block is as it was"
+        );
+        let own_hooks: Vec<_> = std::fs::read_dir(&own)
+            .map(|d| d.flatten().map(|e| e.file_name()).collect())
+            .unwrap_or_default();
+        assert!(
+            own_hooks.is_empty(),
+            "{way}: nothing is written into the person's own hooks: {own_hooks:?}"
+        );
     }
 }

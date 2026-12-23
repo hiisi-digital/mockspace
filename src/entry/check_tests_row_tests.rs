@@ -139,7 +139,7 @@ fn a_verb_that_could_not_run_names_no_failure_of_an_earlier_report() {
     let script = tmp.path().join("engine-that-lists.sh");
     crate::test_exec::write_executable(
         &script,
-        &format!(
+        format!(
             "#!/bin/sh\necho 'test this_bin tests::this_case' > '{}'\nexit 1\n",
             crate::suite::read_only::path(&cfg.mock_dir).display()
         ),

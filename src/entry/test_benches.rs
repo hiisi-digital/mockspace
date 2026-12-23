@@ -87,11 +87,7 @@ pub(crate) fn entries(
     Ok(named(repo_root, &files, generated))
 }
 
-fn named(
-    repo_root: &Path,
-    files: &[PathBuf],
-    generated: Vec<Generated>,
-) -> Vec<(String, Vec<u8>)> {
+fn named(repo_root: &Path, files: &[PathBuf], generated: Vec<Generated>) -> Vec<(String, Vec<u8>)> {
     let mut out: Vec<(String, Vec<u8>)> = files
         .iter()
         .map(|f| (label(repo_root, f), std::fs::read(f).unwrap_or_default()))
@@ -176,6 +172,7 @@ fn workspace_files(repo_root: &Path, mock_dir: &Path) -> Vec<PathBuf> {
 }
 
 /// [`own_entries_of`] with the files every build in the workspace reads.
+#[cfg(test)]
 pub(crate) fn entries_of(
     repo_root: &Path,
     mock_dir: &Path,
@@ -183,7 +180,11 @@ pub(crate) fn entries_of(
     bench: &str,
 ) -> Result<Vec<(String, Vec<u8>)>, String> {
     let mut out = own_entries_of(repo_root, mock_dir, tree_dir, bench)?;
-    out.extend(named(repo_root, &workspace_files(repo_root, mock_dir), Vec::new()));
+    out.extend(named(
+        repo_root,
+        &workspace_files(repo_root, mock_dir),
+        Vec::new(),
+    ));
     Ok(out)
 }
 
@@ -211,6 +212,7 @@ fn own_inputs(
 
 /// [`own_inputs`] for the one bench `bench` of the tree at `tree_dir`: its files and crates, and
 /// the manifests generated for its arms.
+#[cfg(test)]
 pub(crate) fn own_entries_of(
     repo_root: &Path,
     mock_dir: &Path,
@@ -432,7 +434,11 @@ fn path_included(files: &BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
             }
         })
         .collect();
-    while let Some(Source { file, modules }) = queue.pop() {
+    while let Some(Source {
+        file,
+        modules,
+    }) = queue.pop()
+    {
         let (Some(dir), Ok(text)) = (file.parent(), std::fs::read_to_string(&file)) else {
             continue;
         };

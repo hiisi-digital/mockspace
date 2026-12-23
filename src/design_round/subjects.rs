@@ -112,7 +112,7 @@ mod tests {
             deprecate_doc(&cl("doc"), true),
             deprecate_src(&cl("src")),
             unlock_round(),
-            rename_round(&format!("202610221530-ab12-abandoned-10")),
+            rename_round("202610221530-ab12-abandoned-10"),
             rename_round(id),
         ];
         // one, two and many strays are one shape

@@ -176,8 +176,8 @@ fn project(remote: &mockspace_store::test_support::Remote, mounted: bool) -> cra
     let root = remote.clone_dir("p");
     let decl = if mounted { "\n[[registry.store]]\ndir = \"ticket\"\n" } else { "" };
     std::fs::write(root.join("mock/mockspace.toml"), format!("{CONFIG}{decl}")).unwrap();
-    let cfg = crate::Env::from_dir(&root.join("mock")).unwrap();
-    cfg
+
+    crate::Env::from_dir(&root.join("mock")).unwrap()
 }
 
 #[test]

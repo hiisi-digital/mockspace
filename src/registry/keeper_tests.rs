@@ -51,7 +51,10 @@ fn a_named_run_hands_a_keeper_to_a_directory() {
         handed(Some(RUN_OF_THE_DIRECTORY), Mount::Directory, || Some(1)),
         Some(1)
     );
-    assert_eq!(handed(Some(RUN_OF_BOTH), Mount::Directory, || Some(1)), Some(1));
+    assert_eq!(
+        handed(Some(RUN_OF_BOTH), Mount::Directory, || Some(1)),
+        Some(1)
+    );
 }
 
 #[test]

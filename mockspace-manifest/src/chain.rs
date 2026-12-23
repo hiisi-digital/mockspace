@@ -70,14 +70,28 @@ mod tests {
     fn the_chain_hook_hands_over_and_names_no_repository() {
         for name in CHAIN_HOOKS {
             let h = chain_hook(name, 3);
-            assert!(h.contains(MANAGED_MARKER), "the installer cannot tell it is its own");
+            assert!(
+                h.contains(MANAGED_MARKER),
+                "the installer cannot tell it is its own"
+            );
             assert!(h.contains("exec \"$own\" \"$@\""), "{h}");
-            assert!(!h.contains("data-refs"), "the shared hook carries a repository's policy: {h}");
+            assert!(
+                !h.contains("data-refs"),
+                "the shared hook carries a repository's policy: {h}"
+            );
             let f = std::env::temp_dir().join(format!("ms_chain_{name}_{}.sh", std::process::id()));
             std::fs::write(&f, &h).unwrap();
-            let out = std::process::Command::new("sh").arg("-n").arg(&f).output().unwrap();
+            let out = std::process::Command::new("sh")
+                .arg("-n")
+                .arg(&f)
+                .output()
+                .unwrap();
             let _ = std::fs::remove_file(&f);
-            assert!(out.status.success(), "sh -n rejected {name}: {}", String::from_utf8_lossy(&out.stderr));
+            assert!(
+                out.status.success(),
+                "sh -n rejected {name}: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
         }
     }
 
@@ -88,15 +102,28 @@ mod tests {
         let tmp = crate::scratch::tempdir().unwrap();
         let repo = tmp.path();
         let git = |args: &[&str]| {
-            let out = std::process::Command::new("git").args(args).current_dir(repo).output().unwrap();
-            assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+            let out = std::process::Command::new("git")
+                .args(args)
+                .current_dir(repo)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "git {args:?}: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
         };
         git(&["init", "-q"]);
         let shook = repo.join(".git/shook");
         for dir in ["hooks", "entries/post-checkout", "kept"] {
             std::fs::create_dir_all(shook.join(dir)).unwrap();
         }
-        git(&["config", "--local", "core.hooksPath", &shook.join("hooks").display().to_string()]);
+        git(&[
+            "config",
+            "--local",
+            "core.hooksPath",
+            &shook.join("hooks").display().to_string(),
+        ]);
         std::fs::write(shook.join("entries/post-checkout/00-existing"), "").unwrap();
         std::fs::write(shook.join("kept/post-checkout"), "the person's hook\n").unwrap();
         let hooks = repo.join(".git/hooks");
@@ -108,9 +135,20 @@ mod tests {
         let script = repo.join("durable-post-checkout");
         crate::exec::write_executable(&script, chain_hook("post-checkout", 3)).unwrap();
 
-        let out = std::process::Command::new("sh").arg(&script).args(["a", "b", "1"]).current_dir(repo).output().unwrap();
-        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-        std::fs::read_to_string(&log).map(|t| t.trim().to_string()).unwrap_or_else(|_| "none".to_string())
+        let out = std::process::Command::new("sh")
+            .arg(&script)
+            .args(["a", "b", "1"])
+            .current_dir(repo)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        std::fs::read_to_string(&log)
+            .map(|t| t.trim().to_string())
+            .unwrap_or_else(|_| "none".to_string())
     }
 
     // Mutation: set the variable without asking whether `hooks/<event>` is the engine's hook; a hook
@@ -139,8 +177,14 @@ mod tests {
             "  # chains: post-checkout.chained",
             "# chains: pre-commit.chained",
         ] {
-            let own = format!("#!/bin/sh\n{line}\necho \"seen=${{MOCKSPACE_CHAINED_RAN:-unset}}\" >> 'LOG'\n");
-            assert_eq!(seen_by_the_hook_at_the_event(&own), "seen=unset", "{line:?} is not the engine's line");
+            let own = format!(
+                "#!/bin/sh\n{line}\necho \"seen=${{MOCKSPACE_CHAINED_RAN:-unset}}\" >> 'LOG'\n"
+            );
+            assert_eq!(
+                seen_by_the_hook_at_the_event(&own),
+                "seen=unset",
+                "{line:?} is not the engine's line"
+            );
         }
     }
 }

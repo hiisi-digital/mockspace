@@ -26,7 +26,7 @@ struct Repo {
 }
 
 impl Repo {
-    fn new(tag: &str) -> Repo {
+    fn new(_tag: &str) -> Repo {
         let root = mockspace_manifest::scratch::held();
         let r = Repo {
             root,

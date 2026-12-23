@@ -6,8 +6,8 @@
 mod ambient;
 mod refs_e2e;
 
-use refs_e2e::{Clone, World, fixture};
 use fixture::{NOTES, dirty_instance_and_an_old_branch};
+use refs_e2e::{Clone, World, fixture};
 const IN_REF: &str = "20261001_alpha/NOTES.md";
 
 /// Every blob the latest copy holds at a path ending in `rel`, by content.
@@ -31,21 +31,49 @@ fn an_edit_a_merge_wrote_over_is_said_refused_and_restored() {
     let a = dirty_instance_and_an_old_branch(&w);
     let _ = a.git_out(&["merge", "--no-edit", "feat"]);
     let _ = a.git_out(&["merge", "--abort"]);
-    assert_ne!(a.exists(NOTES).then(|| a.read(NOTES)), Some(b"DIRTY instance edit\n".to_vec()), "the control: git wrote over the edit");
+    assert_ne!(
+        a.exists(NOTES).then(|| a.read(NOTES)),
+        Some(b"DIRTY instance edit\n".to_vec()),
+        "the control: git wrote over the edit"
+    );
     let restore = format!("data-refs restore research {IN_REF}");
     let s = a.ok(&["data-refs", "status", "research"]);
-    assert!(s.all().contains("written over") && s.all().contains(&restore), "status says nothing of it: {}", s.all());
+    assert!(
+        s.all().contains("written over") && s.all().contains(&restore),
+        "status says nothing of it: {}",
+        s.all()
+    );
     // said again on the next look, not only the first
     let s = a.ok(&["data-refs", "status", "research"]);
-    assert!(s.all().contains(&restore), "the second status forgot it: {}", s.all());
+    assert!(
+        s.all().contains(&restore),
+        "the second status forgot it: {}",
+        s.all()
+    );
     let before = w.remote_tip("refs/heads/mock/research");
     let c = a.fails(&["data-refs", "commit", "research"]);
-    assert!(c.all().contains("written over") && c.all().contains("--accept-overwritten"), "{}", c.all());
-    assert_eq!(w.remote_tip("refs/heads/mock/research"), before, "the refusal pushed");
+    assert!(
+        c.all().contains("written over") && c.all().contains("--accept-overwritten"),
+        "{}",
+        c.all()
+    );
+    assert_eq!(
+        w.remote_tip("refs/heads/mock/research"),
+        before,
+        "the refusal pushed"
+    );
     a.ok(&["data-refs", "restore", "research", IN_REF]);
-    assert_eq!(a.read(NOTES), b"DIRTY instance edit\n", "restore did not bring the edit back");
+    assert_eq!(
+        a.read(NOTES),
+        b"DIRTY instance edit\n",
+        "restore did not bring the edit back"
+    );
     let s = a.ok(&["data-refs", "status", "research"]);
-    assert!(!s.all().contains("written over"), "still said after the restore: {}", s.all());
+    assert!(
+        !s.all().contains("written over"),
+        "still said after the restore: {}",
+        s.all()
+    );
     a.ok(&["data-refs", "commit", "research"]);
     let on_remote = w.remote_git(&["show", &format!("refs/heads/mock/research:{IN_REF}")]);
     assert_eq!(on_remote, "DIRTY instance edit\n");
@@ -61,7 +89,10 @@ fn the_flag_commits_the_bytes_on_disk_and_ends_the_warning() {
     let _ = a.git_out(&["merge", "--abort"]);
     a.write(NOTES, b"what the person means now\n");
     a.ok(&["data-refs", "commit", "research", "--accept-overwritten"]);
-    assert_eq!(w.remote_git(&["show", &format!("refs/heads/mock/research:{IN_REF}")]), "what the person means now\n");
+    assert_eq!(
+        w.remote_git(&["show", &format!("refs/heads/mock/research:{IN_REF}")]),
+        "what the person means now\n"
+    );
     let s = a.ok(&["data-refs", "status", "research"]);
     assert!(!s.all().contains("written over"), "{}", s.all());
 }
@@ -83,18 +114,40 @@ fn two_worktrees_copying_at_once_both_keep_their_edits() {
         wt.write(&extra, b"wt\n");
         let spawn = |c: &Clone| {
             let mut cmd = c.w.command(refs_e2e::world::BIN, &c.root);
-            cmd.arg("--dir").arg(c.mock()).args(["data-refs", "snapshot", "research"]);
-            cmd.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap()
+            cmd.arg("--dir")
+                .arg(c.mock())
+                .args(["data-refs", "snapshot", "research"]);
+            cmd.stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .unwrap()
         };
         let (p, q) = (spawn(&a), spawn(&wt));
-        for (who, out) in [("first", p.wait_with_output().unwrap()), ("second", q.wait_with_output().unwrap())] {
-            assert!(out.status.success(), "round {round}, {who}: {}", String::from_utf8_lossy(&out.stderr));
-            assert!(out.stderr.is_empty(), "round {round}, {who} said: {}", String::from_utf8_lossy(&out.stderr));
+        for (who, out) in [
+            ("first", p.wait_with_output().unwrap()),
+            ("second", q.wait_with_output().unwrap()),
+        ] {
+            assert!(
+                out.status.success(),
+                "round {round}, {who}: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            assert!(
+                out.stderr.is_empty(),
+                "round {round}, {who} said: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
         }
     }
     let held = copies_of(&a, IN_REF);
-    assert!(held.contains(&"the edit of the first worktree\n".to_string()), "{held:?}");
-    assert!(held.contains(&"the edit of the second worktree\n".to_string()), "{held:?}");
+    assert!(
+        held.contains(&"the edit of the first worktree\n".to_string()),
+        "{held:?}"
+    );
+    assert!(
+        held.contains(&"the edit of the second worktree\n".to_string()),
+        "{held:?}"
+    );
 }
 
 // Mutation: let a copy that cannot be written fail the command; a status, a verify or a gated run
@@ -110,9 +163,17 @@ fn a_copy_that_cannot_be_made_fails_no_command_that_only_reads() {
     std::fs::write(&lock, b"").unwrap();
     let s = a.ok(&["data-refs", "status", "research"]);
     assert!(s.stdout.trim_end().ends_with("changed"), "{}", s.all());
-    assert!(s.stderr.contains("copy"), "the failed copy is not said: {}", s.all());
+    assert!(
+        s.stderr.contains("copy"),
+        "the failed copy is not said: {}",
+        s.all()
+    );
     let v = a.fails(&["data-refs", "verify", "research"]);
-    assert!(v.all().contains("`commit`"), "verify fails for the edit, its own reason: {}", v.all());
+    assert!(
+        v.all().contains("`commit`"),
+        "verify fails for the edit, its own reason: {}",
+        v.all()
+    );
 }
 
 // Mutation: copy only the edited files before git writes; a merge that writes an old branch's bytes
@@ -132,16 +193,33 @@ fn a_clean_file_a_merge_wrote_over_is_said_and_not_pushed() {
     let instance = a.read(NOTES);
     let _ = a.git_out(&["merge", "--no-edit", "feat"]);
     let _ = a.git_out(&["merge", "--abort"]);
-    assert_ne!(a.exists(NOTES).then(|| a.read(NOTES)), Some(instance.clone()), "the control: git wrote over the file");
+    assert_ne!(
+        a.exists(NOTES).then(|| a.read(NOTES)),
+        Some(instance.clone()),
+        "the control: git wrote over the file"
+    );
     let s = a.ok(&["data-refs", "status", "research"]);
-    assert!(s.all().contains(&format!("data-refs restore research {IN_REF}")), "{}", s.all());
+    assert!(
+        s.all()
+            .contains(&format!("data-refs restore research {IN_REF}")),
+        "{}",
+        s.all()
+    );
     let before = w.remote_tip("refs/heads/mock/research");
     a.fails(&["data-refs", "commit", "research"]);
-    assert_eq!(w.remote_tip("refs/heads/mock/research"), before, "the old bytes were pushed");
+    assert_eq!(
+        w.remote_tip("refs/heads/mock/research"),
+        before,
+        "the old bytes were pushed"
+    );
     a.ok(&["data-refs", "restore", "research", IN_REF]);
     assert_eq!(a.read(NOTES), instance);
     let s = a.ok(&["data-refs", "status", "research"]);
-    assert!(s.stdout.trim_end().ends_with("clean") && !s.all().contains("written over"), "{}", s.all());
+    assert!(
+        s.stdout.trim_end().ends_with("clean") && !s.all().contains("written over"),
+        "{}",
+        s.all()
+    );
 }
 
 // Mutation: take every file that differs from the copy made before a git command for one git wrote
@@ -157,13 +235,23 @@ fn an_edit_made_after_a_merge_is_not_said_to_be_written_over() {
     a.git(&["checkout", "-q", "dev"]);
     a.write(NOTES, b"before the merge\n");
     a.git(&["merge", "-q", "--no-edit", "side"]);
-    assert!(copies_of(&a, IN_REF).contains(&"before the merge\n".to_string()), "the control: the hook kept the file");
+    assert!(
+        copies_of(&a, IN_REF).contains(&"before the merge\n".to_string()),
+        "the control: the hook kept the file"
+    );
     a.write(NOTES, b"after the merge\n");
     let s = a.ok(&["data-refs", "status", "research"]);
-    assert!(!s.all().contains("written over"), "an edit of the person's read as git's: {}", s.all());
+    assert!(
+        !s.all().contains("written over"),
+        "an edit of the person's read as git's: {}",
+        s.all()
+    );
     assert!(s.stdout.trim_end().ends_with("changed"), "{}", s.all());
     a.ok(&["data-refs", "commit", "research"]);
-    assert_eq!(w.remote_git(&["show", &format!("refs/heads/mock/research:{IN_REF}")]), "after the merge\n");
+    assert_eq!(
+        w.remote_git(&["show", &format!("refs/heads/mock/research:{IN_REF}")]),
+        "after the merge\n"
+    );
 }
 
 // Mutation: leave `sparse.expectFilesOutsideOfPatterns` unset; at the commit from before the
@@ -176,13 +264,28 @@ fn an_edit_a_hard_reset_there_and_back_leaves_on_disk_and_commits() {
     let dev = a.git(&["rev-parse", "HEAD"]);
     let o = a.git_out(&["reset", "-q", "--hard", "feat"]);
     assert!(o.ok, "{}", o.all());
-    assert_eq!(a.read(NOTES), b"DIRTY instance edit\n", "the sparse checkout left the edit in place");
+    assert_eq!(
+        a.read(NOTES),
+        b"DIRTY instance edit\n",
+        "the sparse checkout left the edit in place"
+    );
     a.git(&["reset", "-q", "--hard", dev.trim()]);
-    assert_eq!(a.read(NOTES), b"DIRTY instance edit\n", "the reset back left the edit in place");
+    assert_eq!(
+        a.read(NOTES),
+        b"DIRTY instance edit\n",
+        "the reset back left the edit in place"
+    );
     let s = a.ok(&["data-refs", "status", "research"]);
-    assert!(!s.all().contains("written over") && s.stdout.trim_end().ends_with("changed"), "{}", s.all());
+    assert!(
+        !s.all().contains("written over") && s.stdout.trim_end().ends_with("changed"),
+        "{}",
+        s.all()
+    );
     a.ok(&["data-refs", "commit", "research"]);
-    assert_eq!(w.remote_git(&["show", &format!("refs/heads/mock/research:{IN_REF}")]), "DIRTY instance edit\n");
+    assert_eq!(
+        w.remote_git(&["show", &format!("refs/heads/mock/research:{IN_REF}")]),
+        "DIRTY instance edit\n"
+    );
 }
 
 // Mutation: leave `sparse.expectFilesOutsideOfPatterns` unset. A reset writes the work tree before
@@ -197,9 +300,16 @@ fn an_edit_made_at_a_commit_from_before_the_migration_is_kept_by_the_reset_back(
     a.git(&["reset", "-q", "--hard", "feat"]);
     a.write(NOTES, b"edited at the old commit\n");
     a.git(&["reset", "-q", "--hard", dev.trim()]);
-    assert_eq!(a.read(NOTES), b"edited at the old commit\n", "the reset back dropped the edit made at the old commit");
+    assert_eq!(
+        a.read(NOTES),
+        b"edited at the old commit\n",
+        "the reset back dropped the edit made at the old commit"
+    );
     a.ok(&["data-refs", "commit", "research"]);
-    assert_eq!(w.remote_git(&["show", &format!("refs/heads/mock/research:{IN_REF}")]), "edited at the old commit\n");
+    assert_eq!(
+        w.remote_git(&["show", &format!("refs/heads/mock/research:{IN_REF}")]),
+        "edited at the old commit\n"
+    );
 }
 
 /// Holds the lock of the backup ref, as another writer, or the transaction a hook runs inside of
@@ -217,7 +327,9 @@ fn history_holds(c: &Clone, text: &str) -> bool {
     let commits = c.git(&["rev-list", "refs/mock-backup/research"]);
     commits.lines().any(|commit| {
         let tree = c.git(&["ls-tree", "-r", "--name-only", commit]);
-        tree.lines().filter(|p| p.ends_with(IN_REF)).any(|p| c.git(&["show", &format!("{commit}:{p}")]) == text)
+        tree.lines()
+            .filter(|p| p.ends_with(IN_REF))
+            .any(|p| c.git(&["show", &format!("{commit}:{p}")]) == text)
     })
 }
 
@@ -230,15 +342,27 @@ fn restore_refuses_where_the_bytes_on_disk_cannot_be_copied_first() {
     let _ = a.git_out(&["merge", "--no-edit", "feat"]);
     let _ = a.git_out(&["merge", "--abort"]);
     let s = a.ok(&["data-refs", "status", "research"]);
-    assert!(s.all().contains("written over"), "the control: the merge wrote over the edit: {}", s.all());
+    assert!(
+        s.all().contains("written over"),
+        "the control: the merge wrote over the edit: {}",
+        s.all()
+    );
     a.write(NOTES, b"written since, in no copy yet\n");
     let lock = lock_backup_ref(&a);
     let r = a.fails(&["data-refs", "restore", "research", IN_REF]);
-    assert_eq!(a.read(NOTES), b"written since, in no copy yet\n", "restore wrote over bytes no copy holds: {}", r.all());
+    assert_eq!(
+        a.read(NOTES),
+        b"written since, in no copy yet\n",
+        "restore wrote over bytes no copy holds: {}",
+        r.all()
+    );
     std::fs::remove_file(&lock).unwrap();
     a.ok(&["data-refs", "restore", "research", IN_REF]);
     assert_eq!(a.read(NOTES), b"DIRTY instance edit\n");
-    assert!(history_holds(&a, "written since, in no copy yet\n"), "the bytes written over by the restore are in no copy");
+    assert!(
+        history_holds(&a, "written since, in no copy yet\n"),
+        "the bytes written over by the restore are in no copy"
+    );
 }
 
 // Mutation: take a guarded edit that holds new bytes for one the person made, whatever git did; an
@@ -249,13 +373,26 @@ fn an_edit_git_wrote_over_and_edited_again_before_any_engine_command_is_said() {
     let w = World::new();
     let a = dirty_instance_and_an_old_branch(&w);
     let _ = a.git_out(&["merge", "--no-edit", "feat"]);
-    assert_eq!(a.read(NOTES), b"edited on the old branch\n", "the control: git wrote the branch's bytes over the edit");
+    assert_eq!(
+        a.read(NOTES),
+        b"edited on the old branch\n",
+        "the control: git wrote the branch's bytes over the edit"
+    );
     a.write(NOTES, b"edited again while the merge stands\n");
     let s = a.ok(&["data-refs", "status", "research"]);
-    assert!(s.all().contains(&format!("data-refs restore research {IN_REF}")), "{}", s.all());
+    assert!(
+        s.all()
+            .contains(&format!("data-refs restore research {IN_REF}")),
+        "{}",
+        s.all()
+    );
     let before = w.remote_tip("refs/heads/mock/research");
     a.fails(&["data-refs", "commit", "research"]);
-    assert_eq!(w.remote_tip("refs/heads/mock/research"), before, "the second edit was pushed over the first");
+    assert_eq!(
+        w.remote_tip("refs/heads/mock/research"),
+        before,
+        "the second edit was pushed over the first"
+    );
     a.ok(&["data-refs", "restore", "research", IN_REF]);
     assert_eq!(a.read(NOTES), b"DIRTY instance edit\n");
     assert!(history_holds(&a, "edited again while the merge stands\n"));
@@ -278,9 +415,18 @@ fn a_file_git_wrote_through_a_filter_is_said() {
     a.push();
     let instance = a.read(NOTES);
     let _ = a.git_out(&["merge", "--no-edit", "feat"]);
-    assert_eq!(a.read(NOTES), b"edited on the old branch\r\n", "the control: git wrote the file through the filter");
+    assert_eq!(
+        a.read(NOTES),
+        b"edited on the old branch\r\n",
+        "the control: git wrote the file through the filter"
+    );
     let s = a.ok(&["data-refs", "status", "research"]);
-    assert!(s.all().contains(&format!("data-refs restore research {IN_REF}")), "{}", s.all());
+    assert!(
+        s.all()
+            .contains(&format!("data-refs restore research {IN_REF}")),
+        "{}",
+        s.all()
+    );
     a.ok(&["data-refs", "restore", "research", IN_REF]);
     assert_eq!(a.read(NOTES), instance);
 }
@@ -297,10 +443,22 @@ fn a_copy_before_git_writes_that_the_ref_cannot_take_is_kept_and_taken_by_the_ne
     let _ = a.git_out(&["merge", "--abort"]);
     std::fs::remove_file(&lock).unwrap();
     let held = a.git_out(&["rev-parse", "--verify", "-q", "refs/mock-backup/research"]);
-    assert!(!held.ok, "the control: the ref took a copy while it was locked: {}", m.all());
+    assert!(
+        !held.ok,
+        "the control: the ref took a copy while it was locked: {}",
+        m.all()
+    );
     let s = a.ok(&["data-refs", "status", "research"]);
-    assert!(s.all().contains(&format!("data-refs restore research {IN_REF}")), "{}", s.all());
-    assert!(history_holds(&a, "DIRTY instance edit\n"), "the copy is not in the ref after the look");
+    assert!(
+        s.all()
+            .contains(&format!("data-refs restore research {IN_REF}")),
+        "{}",
+        s.all()
+    );
+    assert!(
+        history_holds(&a, "DIRTY instance edit\n"),
+        "the copy is not in the ref after the look"
+    );
     a.ok(&["data-refs", "restore", "research", IN_REF]);
     assert_eq!(a.read(NOTES), b"DIRTY instance edit\n");
 }
@@ -313,13 +471,21 @@ fn under_the_reftable_backend_the_copy_before_git_writes_is_kept() {
     let a = dirty_instance_and_an_old_branch(&w);
     let moved = a.git_out(&["refs", "migrate", "--ref-format=reftable"]);
     if !moved.ok {
-        eprintln!("skipped: this git cannot move a repository to the reftable backend: {}", moved.all());
+        eprintln!(
+            "skipped: this git cannot move a repository to the reftable backend: {}",
+            moved.all()
+        );
         return;
     }
     let _ = a.git_out(&["merge", "--no-edit", "feat"]);
     let _ = a.git_out(&["merge", "--abort"]);
     let s = a.ok(&["data-refs", "status", "research"]);
-    assert!(s.all().contains(&format!("data-refs restore research {IN_REF}")), "{}", s.all());
+    assert!(
+        s.all()
+            .contains(&format!("data-refs restore research {IN_REF}")),
+        "{}",
+        s.all()
+    );
     a.ok(&["data-refs", "restore", "research", IN_REF]);
     assert_eq!(a.read(NOTES), b"DIRTY instance edit\n");
 }
@@ -333,10 +499,21 @@ fn an_edit_written_over_then_taken_off_the_index_and_edited_again_is_the_window_
     let w = World::new();
     let a = dirty_instance_and_an_old_branch(&w);
     let _ = a.git_out(&["merge", "--no-edit", "feat"]);
-    assert_eq!(a.read(NOTES), b"edited on the old branch\n", "the control: git wrote the branch's bytes over the edit");
+    assert_eq!(
+        a.read(NOTES),
+        b"edited on the old branch\n",
+        "the control: git wrote the branch's bytes over the edit"
+    );
     a.git(&["rm", "-q", "--cached", "--sparse", "--", NOTES]);
     a.write(NOTES, b"edited again off the index\n");
     let s = a.ok(&["data-refs", "status", "research"]);
-    assert!(!s.all().contains("written over"), "it is named now; close the window in the design text: {}", s.all());
-    assert!(history_holds(&a, "DIRTY instance edit\n"), "the edit from before is in no copy");
+    assert!(
+        !s.all().contains("written over"),
+        "it is named now; close the window in the design text: {}",
+        s.all()
+    );
+    assert!(
+        history_holds(&a, "DIRTY instance edit\n"),
+        "the edit from before is in no copy"
+    );
 }

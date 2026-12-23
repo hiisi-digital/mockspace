@@ -6,6 +6,10 @@
 //! The query and the links of a registry load through the keeper they are handed, as any other load
 //! does, and from nothing where they are handed none.
 
+/// Takes the machine's git environment out of this process before `main`.
+#[path = "../../../../tests/common/ambient.rs"]
+mod ambient;
+
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 

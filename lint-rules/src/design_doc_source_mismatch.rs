@@ -82,7 +82,10 @@ impl CrateLint for DesignDocSourceMismatch {
         }
         let in_any_file = |name: &str| {
             source_contains_name(ctx.source(), name)
-                || ctx.all_sources().iter().any(|f| source_contains_name(f.text, name))
+                || ctx
+                    .all_sources()
+                    .iter()
+                    .any(|f| source_contains_name(f.text, name))
         };
 
         // Extract type names from DESIGN.md.tmpl tables
@@ -98,8 +101,7 @@ impl CrateLint for DesignDocSourceMismatch {
 
             // Check if the name appears in source (as a defined item or
             // inside a macro invocation that would generate it)
-            let found =
-                source_names.iter().any(|s| s == name) || in_any_file(name);
+            let found = source_names.iter().any(|s| s == name) || in_any_file(name);
 
             if found {
                 continue;
@@ -108,24 +110,24 @@ impl CrateLint for DesignDocSourceMismatch {
             // Escape hatch: SHAME.md.tmpl entry with a 50+ word explanation.
             // Mirrors the `undocumented-type` lint's SHAME handling so
             // consumers have one consistent way to document known gaps.
-            if let Some(shame) = ctx.shame_doc() {
-                if let Some(explanation) = find_shame_entry(shame, name) {
-                    let word_count = explanation.split_whitespace().count();
-                    if word_count >= 50 {
-                        continue; // sufficient SHAME entry: silenced
-                    }
-                    errors.push(LintError::push_error(
-                        ctx.crate_name.to_string(),
-                        *line,
-                        LINT_NAME,
-                        format!(
-                            "`{name}` documented in DESIGN.md.tmpl but not found in source; \
+            if let Some(shame) = ctx.shame_doc()
+                && let Some(explanation) = find_shame_entry(shame, name)
+            {
+                let word_count = explanation.split_whitespace().count();
+                if word_count >= 50 {
+                    continue; // sufficient SHAME entry: silenced
+                }
+                errors.push(LintError::push_error(
+                    ctx.crate_name.to_string(),
+                    *line,
+                    LINT_NAME,
+                    format!(
+                        "`{name}` documented in DESIGN.md.tmpl but not found in source; \
                              SHAME.md.tmpl entry only {word_count}/50 words: expand it or \
                              remove `{name}` from DESIGN.md.tmpl."
-                        ),
-                    ));
-                    continue;
-                }
+                    ),
+                ));
+                continue;
             }
 
             errors.push(LintError::push_error(
@@ -147,10 +149,10 @@ impl CrateLint for DesignDocSourceMismatch {
 /// Collect all named items from the AST.
 fn collect_names(node: Node, source: &str, out: &mut Vec<String>) {
     for &kind in NAMED_ITEM_KINDS {
-        if node.kind() == kind {
-            if let Some(name) = find_item_name(node, source) {
-                out.push(name);
-            }
+        if node.kind() == kind
+            && let Some(name) = find_item_name(node, source)
+        {
+            out.push(name);
         }
     }
 
@@ -188,7 +190,7 @@ fn collect_macro_generated_names(source: &str, out: &mut Vec<String>) {
                     .split(|c: char| !c.is_alphanumeric() && c != '_')
                     .next()
                     .unwrap_or("");
-                if !name.is_empty() && name.chars().next().map_or(false, |c| c.is_uppercase()) {
+                if !name.is_empty() && name.chars().next().is_some_and(|c| c.is_uppercase()) {
                     out.push(name.to_string());
                 }
             }
@@ -235,7 +237,7 @@ fn extract_design_type_names(doc: &str) -> Vec<(String, usize)> {
         // Extract name from backticks
         if let Some(name) = extract_backtick_name(first_cell) {
             // Filter: must start with uppercase (type/trait names)
-            if name.chars().next().map_or(false, |c| c.is_uppercase()) {
+            if name.chars().next().is_some_and(|c| c.is_uppercase()) {
                 names.push((name, line_num + 1));
             }
         }
@@ -298,13 +300,18 @@ mod whole_crate_tests {
 
     /// A crate whose root declares a module and whose module defines the type the design names.
     fn ctx(root: &'static str, module: &'static str) -> LintContext<'static> {
-        let fixture = LintFixture::new(root).with_module("src/chest.rs", module).with_design_doc(DESIGN);
+        let fixture = LintFixture::new(root)
+            .with_module("src/chest.rs", module)
+            .with_design_doc(DESIGN);
         Box::leak(Box::new(fixture)).ctx()
     }
 
     #[test]
     fn a_type_defined_in_a_module_file_is_found() {
-        let c = ctx("pub mod chest;\n", "pub struct OpenChest(pub Option<u8>);\n");
+        let c = ctx(
+            "pub mod chest;\n",
+            "pub struct OpenChest(pub Option<u8>);\n",
+        );
         assert!(DesignDocSourceMismatch.check(&c).is_empty());
     }
 

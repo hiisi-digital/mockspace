@@ -293,6 +293,7 @@ fn a_macro_is_not_held_when_a_crate_of_the_tree_it_uses_can_read_a_file() {
     ])]));
 }
 
+#[test]
 fn a_macro_is_not_held_without_sources_or_with_one_it_cannot_read() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     assert!(

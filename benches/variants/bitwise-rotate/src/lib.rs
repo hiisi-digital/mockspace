@@ -19,6 +19,12 @@ fn mix(input: u64) -> u64 {
     x ^ x.rotate_left(13)
 }
 
+/// One call of the variant, timed.
+///
+/// # Safety
+///
+/// `input_ptr` points at a readable `u64` and `output_ptr` at a writable one, both aligned, for the
+/// whole call. The harness hands buffers of the sizes the bench declares.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bench_entry(
     input_ptr: *const u8,
@@ -34,7 +40,7 @@ pub unsafe extern "C" fn bench_entry(
 
 #[unsafe(no_mangle)]
 pub extern "C" fn bench_name() -> *const u8 {
-    b"bitwise-rotate\0".as_ptr()
+    c"bitwise-rotate".as_ptr().cast()
 }
 
 #[unsafe(no_mangle)]

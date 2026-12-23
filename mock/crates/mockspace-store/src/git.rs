@@ -83,7 +83,10 @@ impl Git {
                 _ => None,
             };
             let out = child.wait_with_output();
-            let wrote = writer.map_or(Ok(()), |w| w.join().unwrap_or_else(|_| Err(std::io::Error::other("the writer panicked"))));
+            let wrote = writer.map_or(Ok(()), |w| {
+                w.join()
+                    .unwrap_or_else(|_| Err(std::io::Error::other("the writer panicked")))
+            });
             // a git that failed stopped reading, so its own words say more than the broken pipe
             match (out, wrote) {
                 (Ok(out), Err(e)) if out.status.success() => Err(e),
@@ -127,7 +130,8 @@ impl Git {
             return Ok(Some(out.text()));
         }
         let none = out.code == Some(128)
-            && (out.stderr.contains("must be run in a work tree") || out.stderr.contains("not a git repository"));
+            && (out.stderr.contains("must be run in a work tree")
+                || out.stderr.contains("not a git repository"));
         if none {
             return Ok(None);
         }

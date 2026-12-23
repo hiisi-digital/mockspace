@@ -8,11 +8,11 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use mockspace_store::test_support::{Remote, git};
 use mockspace_store::{Edit, Reapply, RefPair, RefStore, Store};
 
 use super::*;
 use crate::pairing::{DEFAULT_WINDOW_SECS, tree_digest};
-use mockspace_store::test_support::{Remote, git};
 
 const T1: &str = "id = \"t1\"\n";
 const T2: &str = "id = \"t2\"\n";

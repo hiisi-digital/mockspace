@@ -17,13 +17,21 @@ use std::process::Command;
 fn binaries_of_this_checkout(integration: &[&str]) -> Vec<(String, PathBuf)> {
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
     let mut cmd = Command::new(cargo);
-    cmd.current_dir(env!("CARGO_MANIFEST_DIR"))
-        .args(["test", "--no-run", "--message-format=json", "--lib"]);
+    cmd.current_dir(env!("CARGO_MANIFEST_DIR")).args([
+        "test",
+        "--no-run",
+        "--message-format=json",
+        "--lib",
+    ]);
     for t in integration {
         cmd.args(["--test", t]);
     }
     let out = cmd.output().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
@@ -62,11 +70,17 @@ fn a_test_run_leaves_nothing_in_its_scratch_root() {
     let mut expect: Vec<&str> = wanted.to_vec();
     expect.push("mockspace");
     expect.sort();
-    assert_eq!(names, expect, "the lib binary and each named test binary were found");
+    assert_eq!(
+        names, expect,
+        "the lib binary and each named test binary were found"
+    );
 
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
     for (name, exe) in &found {
-        let out = Command::new(exe).env("TMPDIR", tmp.path()).output().unwrap();
+        let out = Command::new(exe)
+            .env("TMPDIR", tmp.path())
+            .output()
+            .unwrap();
         let tail = String::from_utf8_lossy(&out.stdout);
         assert!(
             out.status.success(),

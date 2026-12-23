@@ -175,8 +175,14 @@ struct FileTable {
 fn lines_of(text: &str, range: &std::ops::Range<usize>) -> (u32, u32) {
     let line = |at: usize| {
         let end = at.min(text.len());
-        u32::try_from(text.as_bytes()[.. end].iter().filter(|b| **b == b'\n').count() + 1)
-            .unwrap_or(u32::MAX)
+        u32::try_from(
+            text.as_bytes()[.. end]
+                .iter()
+                .filter(|b| **b == b'\n')
+                .count()
+                + 1,
+        )
+        .unwrap_or(u32::MAX)
     };
     (line(range.start), line(range.end.saturating_sub(1)))
 }
@@ -271,7 +277,9 @@ fn a_file_that_gave_neither_a_row_nor_a_refusal_is_named() {
         &a.to_string_lossy(),
         row.as_bytes(),
     );
-    assert_eq!(files_read_silently(&stores, &only_a.close()), ["b/c.toml: law at line 1"]);
+    assert_eq!(files_read_silently(&stores, &only_a.close()), [
+        "b/c.toml: law at line 1"
+    ]);
 }
 
 /// The run judges per table: a file whose first table was read and whose second table the gather
@@ -317,7 +325,10 @@ fn a_header_inside_a_comment_or_a_string_is_no_table() {
     let reg = mockspace::registry::load_registry_for(&cfg).unwrap();
     assert_eq!(files_read_silently(&stores, &reg), Vec::<String>::new());
 
-    let dir = fixture(LAW, &[("notes.toml", "# a comment\n[[law]]\nid = \"one\"\nname = \"x\"\n")]);
+    let dir = fixture(LAW, &[(
+        "notes.toml",
+        "# a comment\n[[law]]\nid = \"one\"\nname = \"x\"\n",
+    )]);
     let cfg = mockspace::config::Config::from_dir(dir.path());
     let stores = mockspace::registry::RegistryEnv::registry_stores(&cfg).unwrap();
     let none = mockspace::registry::Registry::new(cfg.registry_kinds.clone()).close();

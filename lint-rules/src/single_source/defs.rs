@@ -102,7 +102,10 @@ pub(super) fn collect_crate(crate_name: &str, ctx: &LintContext) -> Vec<Def> {
     let files: Vec<File> = if sources.is_empty() {
         vec![File::new(Path::new("src/lib.rs"), ctx.source(), ctx.tree())]
     } else {
-        sources.iter().map(|s| File::new(s.rel_path, s.text, s.tree())).collect()
+        sources
+            .iter()
+            .map(|s| File::new(s.rel_path, s.text, s.tree()))
+            .collect()
     };
     collect_files(crate_name, files)
 }
@@ -116,7 +119,13 @@ pub(super) fn collect_sources(crate_name: &str, sources: &[(&Path, &str)]) -> Ve
         .iter()
         .filter_map(|&(rel, text)| Some((rel, text, parser.parse(text, None)?)))
         .collect();
-    collect_files(crate_name, parsed.iter().map(|(rel, text, tree)| File::new(rel, text, tree)).collect())
+    collect_files(
+        crate_name,
+        parsed
+            .iter()
+            .map(|(rel, text, tree)| File::new(rel, text, tree))
+            .collect(),
+    )
 }
 
 fn collect_files(crate_name: &str, files: Vec<File<'_>>) -> Vec<Def> {

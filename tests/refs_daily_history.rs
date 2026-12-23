@@ -9,7 +9,15 @@ mod refs_e2e;
 
 use refs_e2e::consumer;
 use refs_e2e::daily::{
-    NOTES, S, SRC, TMPL, before_the_migration, edit_back_after_forced_way_back, migrated, nothing_lost_or_wrongly_committed, seat,
+    NOTES,
+    S,
+    SRC,
+    TMPL,
+    before_the_migration,
+    edit_back_after_forced_way_back,
+    migrated,
+    nothing_lost_or_wrongly_committed,
+    seat,
 };
 use refs_e2e::whole::Ledger;
 
@@ -21,7 +29,11 @@ fn a_cherry_pick_and_a_hard_reset_across_the_migration_and_back_lose_no_edit() {
     let a = seat(&w, "a");
     let mut l = Ledger::default();
     a.git(&["checkout", "-q", "-b", "side"]);
-    l.write(&a, "mock/crates/beta/src/lib.rs", b"pub fn beta() { let side = 3; }\n");
+    l.write(
+        &a,
+        "mock/crates/beta/src/lib.rs",
+        b"pub fn beta() { let side = 3; }\n",
+    );
     a.commit_all("feat: a source on the side");
     a.git(&["checkout", "-q", "dev"]);
     l.write(&a, NOTES, b"a: edited before the cherry-pick\n");
@@ -35,9 +47,16 @@ fn a_cherry_pick_and_a_hard_reset_across_the_migration_and_back_lose_no_edit() {
     nothing_lost_or_wrongly_committed(&w, &l, &base, &[&a]);
     let s = a.run(&["data-refs", "status"]);
     a.ok(&["data-refs", "restore"]);
-    for (p, text) in [(NOTES, &b"a: edited before the cherry-pick\n"[..]), (TMPL, b"a: the template edited before the cherry-pick\n")] {
+    for (p, text) in [
+        (NOTES, &b"a: edited before the cherry-pick\n"[..]),
+        (TMPL, b"a: the template edited before the cherry-pick\n"),
+    ] {
         if a.read(p) != text {
-            let (ns, lead) = if p == NOTES { ("research", "mock/research/") } else { ("templates", "mock/crates/") };
+            let (ns, lead) = if p == NOTES {
+                ("research", "mock/research/")
+            } else {
+                ("templates", "mock/crates/")
+            };
             a.ok(&["data-refs", "restore", ns, p.strip_prefix(lead).unwrap()]);
         }
         assert_eq!(a.read(p), text, "{p}: {}", s.all());
@@ -56,7 +75,8 @@ fn a_cherry_pick_and_a_hard_reset_across_the_migration_and_back_lose_no_edit() {
 // tracks, the edited one among them. The `post-checkout` hook copied them on the way there, so the
 // engine names what git took and `restore` brings every file back with the edit.
 #[test]
-fn a_checkout_of_a_commit_from_before_the_migration_keeps_the_edit_and_the_plain_way_back_restores_it() {
+fn a_checkout_of_a_commit_from_before_the_migration_keeps_the_edit_and_the_plain_way_back_restores_it()
+ {
     let (w, base) = migrated();
     let a = seat(&w, "a");
     let mut l = Ledger::default();
@@ -67,9 +87,19 @@ fn a_checkout_of_a_commit_from_before_the_migration_keeps_the_edit_and_the_plain
     assert_eq!(a.read(NOTES), text);
     let back = a.git_out(&["checkout", "-q", "dev"]);
     assert!(back.ok, "the plain way back goes: {}", back.all());
-    assert!(history_holds(&a, "research", text), "the copy taken on the way there holds the edit");
+    assert!(
+        history_holds(&a, "research", text),
+        "the copy taken on the way there holds the edit"
+    );
     l.kept(&w, &[&a]).unwrap();
-    edit_back_after_forced_way_back(&a, "research", "20261001_alpha/NOTES.md", NOTES, text, "a plain checkout back");
+    edit_back_after_forced_way_back(
+        &a,
+        "research",
+        "20261001_alpha/NOTES.md",
+        NOTES,
+        text,
+        "a plain checkout back",
+    );
     a.ok(&["data-refs", "commit", "research"]);
     a.ok(&["data-refs", "verify"]);
     nothing_lost_or_wrongly_committed(&w, &l, &base, &[&a]);
@@ -80,7 +110,11 @@ fn a_checkout_of_a_commit_from_before_the_migration_keeps_the_edit_and_the_plain
     let back = b.git_out(&["checkout", "-q", "dev"]);
     assert!(back.ok, "{}", back.all());
     b.ok(&["data-refs", "restore"]);
-    assert_eq!(b.read(TMPL), tmpl, "the rewritten template is back as the ref holds it");
+    assert_eq!(
+        b.read(TMPL),
+        tmpl,
+        "the rewritten template is back as the ref holds it"
+    );
     b.ok(&["data-refs", "verify"]);
 }
 
@@ -94,7 +128,9 @@ fn history_holds_at(c: &refs_e2e::Clone, ns: &str, name: &str, text: &[u8]) -> b
     let commits = c.git_out(&["rev-list", &format!("refs/mock-backup/{ns}")]);
     commits.stdout.lines().any(|commit| {
         let tree = c.git(&["ls-tree", "-r", "-z", "--name-only", commit]);
-        tree.split('\0').filter(|p| p.ends_with(name)).any(|p| c.git(&["show", &format!("{commit}:{p}")]).as_bytes() == text)
+        tree.split('\0')
+            .filter(|p| p.ends_with(name))
+            .any(|p| c.git(&["show", &format!("{commit}:{p}")]).as_bytes() == text)
     })
 }
 
@@ -108,7 +144,8 @@ fn history_holds_at(c: &refs_e2e::Clone, ns: &str, name: &str, text: &[u8]) -> b
 // leave it on disk, and the plain way back deletes it, which the copy the `post-checkout` hook took
 // on the way there holds.
 #[test]
-fn an_edit_taken_to_an_old_commit_by_checkout_with_no_engine_command_since_is_kept_on_every_way_back() {
+fn an_edit_taken_to_an_old_commit_by_checkout_with_no_engine_command_since_is_kept_on_every_way_back()
+ {
     there_and_back(false);
 }
 
@@ -137,8 +174,12 @@ fn there_and_back(edit_there: bool) {
         (&["checkout", "-q", "old"], &["checkout", "-q", "dev"]),
         (&["checkout", "-q", "old"], &["checkout", "-q", "-f", "dev"]),
         // a hard reset of the branch itself there, and back to the commit it was at (`TIP`)
-        (&["reset", "-q", "--hard"], &["reset", "-q", "--hard", "TIP"]),
-        (&["reset", "-q", "--hard"], &["checkout", "-q", "-B", "dev", "TIP"]),
+        (&["reset", "-q", "--hard"], &[
+            "reset", "-q", "--hard", "TIP",
+        ]),
+        (&["reset", "-q", "--hard"], &[
+            "checkout", "-q", "-B", "dev", "TIP",
+        ]),
     ];
     let mut lost = Vec::new();
     for (there, back) in ways {
@@ -164,17 +205,32 @@ fn there_and_back(edit_there: bool) {
         if edit_there {
             l.write(&a, NOTES, last);
         }
-        let back: Vec<&str> = back.iter().map(|arg| if *arg == "TIP" { tip.as_str() } else { arg }).collect();
+        let back: Vec<&str> = back
+            .iter()
+            .map(|arg| if *arg == "TIP" { tip.as_str() } else { arg })
+            .collect();
         let b = a.git_out(&back);
         if !b.ok {
-            lost.push(format!("{there:?} then {back:?}: the way back was refused: {}", b.all()));
+            lost.push(format!(
+                "{there:?} then {back:?}: the way back was refused: {}",
+                b.all()
+            ));
             continue;
         }
         let _ = a.git_out(&["checkout", "-q", "dev"]);
         let what = format!("{there:?} then {back:?}");
         match l.kept(&w, &[&a]) {
             Err(e) => lost.push(format!("{what}: {e}")),
-            Ok(()) => edit_back_after_forced_way_back(&a, "research", "20261001_alpha/NOTES.md", NOTES, last, &what),
+            Ok(()) => {
+                edit_back_after_forced_way_back(
+                    &a,
+                    "research",
+                    "20261001_alpha/NOTES.md",
+                    NOTES,
+                    last,
+                    &what,
+                )
+            },
         }
     }
     assert!(lost.is_empty(), "the edit is lost:\n{}", lost.join("\n"));
@@ -187,7 +243,11 @@ fn there_and_back(edit_there: bool) {
 // the hook does, so the way back is said as git writing over the file, and `restore` brings it back.
 #[test]
 fn the_forced_way_back_from_a_commit_from_before_the_migration_keeps_an_edit_carried_there() {
-    for (way, looked) in [(&["checkout", "-q", "-f", "dev"][..], false), (&["reset", "-q", "--hard", "dev"], false), (&["checkout", "-q", "-f", "dev"], true)] {
+    for (way, looked) in [
+        (&["checkout", "-q", "-f", "dev"][..], false),
+        (&["reset", "-q", "--hard", "dev"], false),
+        (&["checkout", "-q", "-f", "dev"], true),
+    ] {
         let (w, _) = migrated();
         let a = seat(&w, "a");
         let mut l = Ledger::default();
@@ -199,12 +259,27 @@ fn the_forced_way_back_from_a_commit_from_before_the_migration_keeps_an_edit_car
         let pre = before_the_migration(&a);
         a.git(&["checkout", "-q", &pre]);
         let at_old = a.run(&["data-refs", "status"]);
-        assert!(at_old.all().contains("no [[data_ref]] is declared"), "{}", at_old.all());
+        assert!(
+            at_old.all().contains("no [[data_ref]] is declared"),
+            "{}",
+            at_old.all()
+        );
         a.git(way);
         let _ = a.git_out(&["checkout", "-q", "dev"]);
-        assert!(history_holds(&a, "research", text), "{way:?}: a copy holds the edit: {}", at_old.all());
+        assert!(
+            history_holds(&a, "research", text),
+            "{way:?}: a copy holds the edit: {}",
+            at_old.all()
+        );
         l.kept(&w, &[&a]).unwrap();
-        edit_back_after_forced_way_back(&a, "research", "20261001_alpha/NOTES.md", NOTES, text, &format!("{way:?}"));
+        edit_back_after_forced_way_back(
+            &a,
+            "research",
+            "20261001_alpha/NOTES.md",
+            NOTES,
+            text,
+            &format!("{way:?}"),
+        );
         a.ok(&["data-refs", "commit", "research"]);
         l.kept(&w, &[&a]).unwrap();
     }
@@ -220,7 +295,11 @@ fn a_linked_worktree_edits_and_commits_beside_the_main_one() {
     let wt = a.at(a.worktree_add("wt", "work/wt"));
     wt.ok(&["data-refs", "instantiate"]);
     l.write(&wt, NOTES, b"wt: notes\n");
-    l.write(&wt, "mock/crates/beta/src/lib.rs", b"pub fn beta() { let wt = 4; }\n");
+    l.write(
+        &wt,
+        "mock/crates/beta/src/lib.rs",
+        b"pub fn beta() { let wt = 4; }\n",
+    );
     l.write(&a, TMPL, b"a: the template\n");
     wt.commit_all("feat: the worktree's source");
     wt.ok(&["data-refs", "commit", "research"]);
@@ -251,17 +330,32 @@ fn a_stash_of_everything_takes_the_instances_and_its_pop_gives_them_back() {
     a.git(&["stash", "push", "-q", "--include-untracked"]);
     assert_eq!(a.read(NOTES), b"a: before a stash\n");
     a.git(&["stash", "pop", "-q"]);
-    let tips = || -> Vec<Option<String>> { ["research", "templates"].iter().map(|ns| w.remote_tip(&format!("refs/heads/mock/{ns}"))).collect() };
+    let tips = || -> Vec<Option<String>> {
+        ["research", "templates"]
+            .iter()
+            .map(|ns| w.remote_tip(&format!("refs/heads/mock/{ns}")))
+            .collect()
+    };
     let before = tips();
     a.git(&["stash", "push", "-q", "--all"]);
-    assert!(!a.exists(NOTES), "the control: a stash of everything takes the ignored files too");
+    assert!(
+        !a.exists(NOTES),
+        "the control: a stash of everything takes the ignored files too"
+    );
     let c = a.run(&["data-refs", "commit"]);
     assert!(!c.ok, "a commit over instances the stash took: {}", c.all());
     assert_eq!(tips(), before, "nothing was pushed");
     let pop = a.git_out(&["stash", "pop", "-q"]);
-    assert!(!pop.ok && pop.all().contains("mock/target/"), "the pop goes through now; drop this pin: {}", pop.all());
+    assert!(
+        !pop.ok && pop.all().contains("mock/target/"),
+        "the pop goes through now; drop this pin: {}",
+        pop.all()
+    );
     nothing_lost_or_wrongly_committed(&w, &l, &base, &[&a]);
-    assert!(a.git_out(&["rev-parse", "-q", "--verify", "refs/stash"]).ok, "the stash is kept");
+    assert!(
+        a.git_out(&["rev-parse", "-q", "--verify", "refs/stash"]).ok,
+        "the stash is kept"
+    );
     assert_eq!(a.read(NOTES), b"a: before a stash\n");
     assert_eq!(a.read(SRC), b"pub fn alpha() { let stashed = 5; }\n");
     nothing_lost_or_wrongly_committed(&w, &l, &base, &[&a]);
@@ -301,8 +395,15 @@ fn a_clone_made_before_the_migration_pulls_it_with_an_edit_and_loses_nothing() {
     // what the directories still hold is build output and a secret a `.gitignore` keeps out, which an
     // instance never reads, so it is no reason to refuse
     old.ok(&["data-refs", "instantiate"]);
-    assert_eq!(old.read("mock/research/.env"), env, "the ignored secret is left as it was");
-    assert!(old.exists("mock/benches/hot/target/debug/out.o"), "the build output is left as it was");
+    assert_eq!(
+        old.read("mock/research/.env"),
+        env,
+        "the ignored secret is left as it was"
+    );
+    assert!(
+        old.exists("mock/benches/hot/target/debug/out.o"),
+        "the build output is left as it was"
+    );
     l.write(&old, NOTES, &notes);
     l.write(&old, TMPL, &tmpl);
     old.ok(&["data-refs", "commit"]);
@@ -326,7 +427,11 @@ fn a_copy_named_by_a_file_only(w: &refs_e2e::World) -> refs_e2e::Clone<'_> {
     let _ = a.git_out(&["merge", "--no-edit", "feat"]);
     let _ = a.git_out(&["merge", "--abort"]);
     std::fs::remove_file(&lock).unwrap();
-    assert!(!a.git_out(&["rev-parse", "-q", "--verify", "refs/mock-backup/research"]).ok, "the control: the ref took the copy");
+    assert!(
+        !a.git_out(&["rev-parse", "-q", "--verify", "refs/mock-backup/research"])
+            .ok,
+        "the control: the ref took the copy"
+    );
     a
 }
 
@@ -346,7 +451,10 @@ fn gc_keeps_every_copy_of_an_edit_git_wrote_over() {
     a.write(refs_e2e::fixture::NOTES, b"edited once more\n");
     let _ = a.run(&["data-refs", "status"]);
     a.git(&["gc", "-q", "--prune=now"]);
-    assert!(history_holds(&a, "research", DIRTY) && history_holds(&a, "research", b"edited once more\n"));
+    assert!(
+        history_holds(&a, "research", DIRTY)
+            && history_holds(&a, "research", b"edited once more\n")
+    );
 }
 
 // Mutation: none; this pins the window the design names: until the next engine command the objects
@@ -367,7 +475,11 @@ fn gc_that_prunes_at_once_takes_a_copy_no_engine_command_has_taken_yet() {
     a.git(&["gc", "-q", "--prune=now"]);
     let s = a.run(&["data-refs", "status", "research"]);
     let r = a.run(&["data-refs", "restore", "research", IN_REF]);
-    assert!(!r.ok, "the copy outlived the prune; drop this pin: {}", r.all());
+    assert!(
+        !r.ok,
+        "the copy outlived the prune; drop this pin: {}",
+        r.all()
+    );
     let notes = refs_e2e::fixture::NOTES;
     assert!(!a.exists(notes) || a.read(notes) != DIRTY);
     let all = format!("{}\n{}", s.all(), r.all());
@@ -377,13 +489,35 @@ fn gc_that_prunes_at_once_takes_a_copy_no_engine_command_has_taken_yet() {
     // the lost copy is said, and `commit` fails with or without `--accept-overwritten`, naming the
     // file that names the copy, and changes nothing
     assert!(all.contains("no longer holds"), "{all}");
-    let tip = a.git_out(&["rev-parse", "-q", "--verify", "refs/heads/mock/research"]).stdout;
-    for args in [&["data-refs", "commit", "research"][..], &["data-refs", "commit", "research", "--accept-overwritten"]] {
+    let tip = a
+        .git_out(&["rev-parse", "-q", "--verify", "refs/heads/mock/research"])
+        .stdout;
+    for args in [&["data-refs", "commit", "research"][..], &[
+        "data-refs",
+        "commit",
+        "research",
+        "--accept-overwritten",
+    ]] {
         let before = refs_e2e::whole::capture(&a);
         let c = a.fails(args);
-        assert!(c.all().contains("no longer holds") && c.all().contains(".guard"), "{args:?} names the lost copy: {}", c.all());
-        refs_e2e::whole::kept(&a, &before, &refs_e2e::whole::capture(&a), &refs_e2e::whole::Allowed::default()).unwrap();
+        assert!(
+            c.all().contains("no longer holds") && c.all().contains(".guard"),
+            "{args:?} names the lost copy: {}",
+            c.all()
+        );
+        refs_e2e::whole::kept(
+            &a,
+            &before,
+            &refs_e2e::whole::capture(&a),
+            &refs_e2e::whole::Allowed::default(),
+        )
+        .unwrap();
     }
-    assert_eq!(a.git_out(&["rev-parse", "-q", "--verify", "refs/heads/mock/research"]).stdout, tip, "nothing was committed");
+    assert_eq!(
+        a.git_out(&["rev-parse", "-q", "--verify", "refs/heads/mock/research"])
+            .stdout,
+        tip,
+        "nothing was committed"
+    );
     l.kept(&w, &[&a]).unwrap();
 }

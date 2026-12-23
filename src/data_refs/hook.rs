@@ -69,13 +69,22 @@ pub(super) struct Engine {
 impl Engine {
     /// The engine of this run, and the mock directory of `cfg`.
     pub(super) fn of(cfg: &Config) -> Result<Self, String> {
-        let exe = std::env::current_exe().map_err(|e| format!("the path of the engine that is running is not known: {e}"))?;
+        let exe = std::env::current_exe()
+            .map_err(|e| format!("the path of the engine that is running is not known: {e}"))?;
         let exe = exe.canonicalize().unwrap_or(exe);
         let mock_rel = match cfg.mock_dir.strip_prefix(&cfg.repo_root) {
-            Ok(rel) => rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/"),
+            Ok(rel) => {
+                rel.components()
+                    .map(|c| c.as_os_str().to_string_lossy())
+                    .collect::<Vec<_>>()
+                    .join("/")
+            },
             Err(_) => cfg.mock_dir.to_string_lossy().into_owned(),
         };
-        Ok(Engine { exe, mock_rel })
+        Ok(Engine {
+            exe,
+            mock_rel,
+        })
     }
 
     /// The engine's path, as text.
@@ -85,7 +94,10 @@ impl Engine {
 
     /// The same mock directory, run by the engine at `exe`.
     fn at(&self, exe: PathBuf) -> Self {
-        Engine { exe, mock_rel: self.mock_rel.clone() }
+        Engine {
+            exe,
+            mock_rel: self.mock_rel.clone(),
+        }
     }
 
     /// The lines of shell that run the copy and never stop git: the engine by its path, and where
@@ -129,10 +141,7 @@ exit 0
     }
 }
 
-/// `s` as one word of shell: in single quotes, each single quote spelled `'\''`.
-pub(super) fn sh_quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', r"'\''"))
-}
+pub(super) use crate::shell_word::sh_quote;
 
 /// The word [`sh_quote`] wrote, `None` where `s` is not one.
 pub(super) fn sh_unquote(s: &str) -> Option<String> {
@@ -145,14 +154,23 @@ pub(super) fn sh_unquote(s: &str) -> Option<String> {
 /// gives for this run's engine, or for the engine it names on its `engine=` line where that engine
 /// is still there. Two engines installing in turn, as two worktrees on two pins do, each leave a
 /// program that works.
-pub(super) fn current_or_live(text: &str, mark: &str, now: &Engine, write: impl Fn(&Engine) -> String) -> bool {
+pub(super) fn current_or_live(
+    text: &str,
+    mark: &str,
+    now: &Engine,
+    write: impl Fn(&Engine) -> String,
+) -> bool {
     if !text.contains(mark) {
         return false;
     }
     if text == write(now) {
         return true;
     }
-    let named = text.lines().find_map(|l| l.strip_prefix("engine=")).and_then(sh_unquote).map(PathBuf::from);
+    let named = text
+        .lines()
+        .find_map(|l| l.strip_prefix("engine="))
+        .and_then(sh_unquote)
+        .map(PathBuf::from);
     named.is_some_and(|exe| is_executable(&exe) && text == write(&now.at(exe)))
 }
 
@@ -191,7 +209,9 @@ const MANAGED: [Managed; 2] = [
     Managed {
         event:     "reference-transaction",
         mark:      "# mockspace data refs: copies the files of each instance before git writes over them (managed, do not edit)",
-        old_marks: &["# mockspace data refs: copies an edited instance file before git writes over it (managed, do not edit)"],
+        old_marks: &[
+            "# mockspace data refs: copies an edited instance file before git writes over it (managed, do not edit)",
+        ],
         when:      "[ \"$1\" = prepared ] || exit 0\nmoved=\nwhile read -r _ _ ref; do\n    [ \"$ref\" = ORIG_HEAD ] && moved=1\ndone\n[ -n \"$moved\" ] || exit 0\n",
         wanted:    "have its `prepared` case run `mock data-refs snapshot` when a line of its input ends in ` ORIG_HEAD`",
         input:     true,
@@ -220,7 +240,14 @@ impl Managed {
         }
         let name = self.chained_name();
         // the input is read once and given to each; the `.` keeps its last newline through `$(...)`
-        let (take, feed) = if self.input { ("input=$(cat; echo .)\ninput=${input%.}\n", "printf '%s' \"$input\" | ") } else { ("", "") };
+        let (take, feed) = if self.input {
+            (
+                "input=$(cat; echo .)\ninput=${input%.}\n",
+                "printf '%s' \"$input\" | ",
+            )
+        } else {
+            ("", "")
+        };
         format!(
             "#!/bin/sh\n{mark}\n# chains: {name}\n# Runs {name}, the hook that stood here before, first, and exits with its status. The copy after it \
              never stops the git command it runs in: every way out of it is exit 0.\n{take}status=0\n\
@@ -247,7 +274,11 @@ impl Managed {
     fn state(&self, common: &std::path::Path) -> Result<(PathBuf, Hook), String> {
         let path = common.join("hooks").join(self.event);
         let state = match std::fs::read_to_string(&path) {
-            Ok(text) if text.contains(self.mark) || self.old_marks.iter().any(|m| text.contains(m)) => Hook::Ours(text),
+            Ok(text)
+                if text.contains(self.mark) || self.old_marks.iter().any(|m| text.contains(m)) =>
+            {
+                Hook::Ours(text)
+            },
             Ok(text) => Hook::Foreign(text),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Hook::Absent,
             Err(e) => return Err(format!("reading {}: {e}", path.display())),
@@ -257,12 +288,22 @@ impl Managed {
 }
 
 fn git(cfg: &Config, args: &[&str]) -> Result<mockspace_store::Out, String> {
-    Git::new(cfg.repo_root.clone()).run(args, &[], None).map_err(|e| e.to_string())
+    Git::new(cfg.repo_root.clone())
+        .run(args, &[], None)
+        .map_err(|e| e.to_string())
 }
 
 fn common_dir(cfg: &Config) -> Result<PathBuf, String> {
-    let out = git(cfg, &["rev-parse", "--path-format=absolute", "--git-common-dir"])?;
-    if out.ok() { Ok(PathBuf::from(out.text())) } else { Err(format!("git rev-parse --git-common-dir: {}", out.stderr)) }
+    let out = git(cfg, &[
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-common-dir",
+    ])?;
+    if out.ok() {
+        Ok(PathBuf::from(out.text()))
+    } else {
+        Err(format!("git rev-parse --git-common-dir: {}", out.stderr))
+    }
 }
 
 /// What stands where a hook belongs.
@@ -328,7 +369,11 @@ pub(super) fn plan(cfg: &Config) -> Result<Planned, String> {
     let gate = hooks_path(cfg)?
         .filter(|d| mockspace_manifest::gate::is_ours(&d.to_string_lossy()))
         .filter(|d| MANAGED.iter().any(|m| !d.join(m.event).is_file()));
-    Ok(Planned { engine, write, gate })
+    Ok(Planned {
+        engine,
+        write,
+        gate,
+    })
 }
 
 /// Writes the hooks [`plan`] decided into the repository's own hooks directory, each kept in the
@@ -340,18 +385,40 @@ pub(super) fn write(planned: Planned) -> Result<(), String> {
 
 /// [`write`], with every line it would print handed to `say`.
 pub(super) fn write_in(planned: Planned, say: &mut dyn FnMut(&str)) -> Result<(), String> {
-    for Step { m, path, chain, chains } in planned.write {
+    for Step {
+        m,
+        path,
+        chain,
+        chains,
+    } in planned.write
+    {
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| format!("creating {}: {e}", parent.display()))?;
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("creating {}: {e}", parent.display()))?;
         }
-        mockspace_store::kept::keep(&path).map_err(|e| format!("keeping a copy of {} before writing over it: {e}", path.display()))?;
+        mockspace_store::kept::keep(&path).map_err(|e| {
+            format!(
+                "keeping a copy of {} before writing over it: {e}",
+                path.display()
+            )
+        })?;
         if let Some(to) = chain {
-            std::fs::rename(&path, &to).map_err(|e| format!("moving {} to {} to chain it: {e}", path.display(), to.display()))?;
+            std::fs::rename(&path, &to).map_err(|e| {
+                format!(
+                    "moving {} to {} to chain it: {e}",
+                    path.display(),
+                    to.display()
+                )
+            })?;
         }
-        mockspace_manifest::write_executable(&path, m.text(&planned.engine, chains)).map_err(|e| format!("writing {}: {e}", path.display()))?;
+        mockspace_manifest::write_executable(&path, m.text(&planned.engine, chains))
+            .map_err(|e| format!("writing {}: {e}", path.display()))?;
     }
     if let Some(dir) = planned.gate {
-        for action in mockspace_manifest::gate::install_durable_hooks(&dir, mockspace_manifest::gate::HOOK_VERSION) {
+        for action in mockspace_manifest::gate::install_durable_hooks(
+            &dir,
+            mockspace_manifest::gate::HOOK_VERSION,
+        ) {
             // the same lines a run of the engine says: what could not be done, never what was written
             if crate::bootstrap::reports_what_was_not_done(&action) {
                 say(&action);
@@ -365,12 +432,23 @@ pub(super) fn write_in(planned: Planned, say: &mut dyn FnMut(&str)) -> Result<()
 fn hooks_path(cfg: &Config) -> Result<Option<PathBuf>, String> {
     // a failed read is an error, never read as `core.hooksPath` being unset: the hand-over would
     // be neither made nor checked
-    let set = Git::new(cfg.repo_root.clone()).config_get(&[], "core.hooksPath").map_err(|e| e.to_string())?;
+    let set = Git::new(cfg.repo_root.clone())
+        .config_get(&[], "core.hooksPath")
+        .map_err(|e| e.to_string())?;
     if set.is_none_or(|s| s.is_empty()) {
         return Ok(None);
     }
-    let out = git(cfg, &["rev-parse", "--path-format=absolute", "--git-path", "hooks"])?;
-    if out.ok() { Ok(Some(PathBuf::from(out.text()))) } else { Err(format!("git rev-parse --git-path hooks: {}", out.stderr)) }
+    let out = git(cfg, &[
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-path",
+        "hooks",
+    ])?;
+    if out.ok() {
+        Ok(Some(PathBuf::from(out.text())))
+    } else {
+        Err(format!("git rev-parse --git-path hooks: {}", out.stderr))
+    }
 }
 
 /// Whether every hook is there and git runs it: where `core.hooksPath` is set, the directory it
@@ -383,7 +461,8 @@ pub(super) fn check(cfg: &Config) -> Result<(), String> {
         let (path, state) = m.state(&common)?;
         let chains = m.chained(&common).symlink_metadata().is_ok();
         match state {
-            Hook::Ours(text) if current_or_live(&text, m.mark, &engine, |e| m.text(e, chains)) => {},
+            Hook::Ours(text) if current_or_live(&text, m.mark, &engine, |e| m.text(e, chains)) => {
+            },
             Hook::Foreign(_) => {
                 let then = if chains {
                     "`cargo mock data-refs instantiate` writes the engine's again where it is the one chained beside \
@@ -407,10 +486,16 @@ pub(super) fn check(cfg: &Config) -> Result<(), String> {
             },
         }
         let Some(dir) = &dir else { continue };
-        let shook_entry = common.join("shook").join("entries").join(m.event).join("00-mockspace");
+        let shook_entry = common
+            .join("shook")
+            .join("entries")
+            .join(m.event)
+            .join("00-mockspace");
         let at = dir.join(m.event);
-        let hands_over = std::fs::read_to_string(&at).is_ok_and(|t| t.contains("exec \"$own\" \"$@\"") || t.contains(m.mark));
-        let shook = dir.canonicalize().ok() == common.join("shook").join("hooks").canonicalize().ok();
+        let hands_over = std::fs::read_to_string(&at)
+            .is_ok_and(|t| t.contains("exec \"$own\" \"$@\"") || t.contains(m.mark));
+        let shook =
+            dir.canonicalize().ok() == common.join("shook").join("hooks").canonicalize().ok();
         if !(hands_over || (shook && shook_entry.is_file())) {
             return Err(format!(
                 "core.hooksPath points at {}, which has no `{}` hook that runs {}, so git never copies the files of an \

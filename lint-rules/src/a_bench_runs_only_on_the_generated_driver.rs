@@ -65,7 +65,8 @@ pub fn bench_runners(view: &View<'_>, bench_dir: &Path) -> Vec<Runner> {
     // Dot directories hold nothing a run reads, except `.cargo/`, whose
     // config can declare aliases that run a bench by another name.
     let files = view.walk(bench_dir, |_, e| {
-        Entry::is_dir(e) && (e.name() == "target" || (e.name().starts_with('.') && e.name() != ".cargo"))
+        Entry::is_dir(e)
+            && (e.name() == "target" || (e.name().starts_with('.') && e.name() != ".cargo"))
     });
     let mut found = Vec::new();
     for file in files {
@@ -82,7 +83,9 @@ pub fn bench_runners(view: &View<'_>, bench_dir: &Path) -> Vec<Runner> {
         };
         if name == "Cargo.toml" {
             if at_root {
-                say("is a driver crate at the bench root, which takes the run away from the generated driver");
+                say(
+                    "is a driver crate at the bench root, which takes the run away from the generated driver",
+                );
                 continue;
             }
             let dir = file.parent().unwrap_or(bench_dir);
@@ -99,8 +102,13 @@ pub fn bench_runners(view: &View<'_>, bench_dir: &Path) -> Vec<Runner> {
             say("is a make or just file, a way to run the benches outside the harness");
         } else if SCRIPT_EXTENSIONS.iter().any(|ext| name.ends_with(ext)) {
             say("is a script beside the benches, a way to run them outside the harness");
-        } else if view.bytes(&file).is_some_and(|b| b.starts_with(b"#!") && !b.starts_with(b"#![")) {
-            say("is a script with a shebang beside the benches, a way to run them outside the harness");
+        } else if view
+            .bytes(&file)
+            .is_some_and(|b| b.starts_with(b"#!") && !b.starts_with(b"#!["))
+        {
+            say(
+                "is a script with a shebang beside the benches, a way to run them outside the harness",
+            );
         }
     }
     found.sort_by(|a, b| a.path.cmp(&b.path));
@@ -108,7 +116,8 @@ pub fn bench_runners(view: &View<'_>, bench_dir: &Path) -> Vec<Runner> {
 }
 
 /// File names that run things by name: make and just.
-const RUNNER_FILES: [&str; 6] = ["Makefile", "makefile", "GNUmakefile", "justfile", "Justfile", ".justfile"];
+const RUNNER_FILES: [&str; 6] =
+    ["Makefile", "makefile", "GNUmakefile", "justfile", "Justfile", ".justfile"];
 
 /// Script extensions, every one of them a way to run a bench outside the harness.
 const SCRIPT_EXTENSIONS: [&str; 5] = [".sh", ".bash", ".zsh", ".py", ".nu"];
@@ -117,7 +126,9 @@ const SCRIPT_EXTENSIONS: [&str; 5] = [".sh", ".bash", ".zsh", ".py", ".nu"];
 /// older `.cargo/config`.
 fn is_cargo_config(rel: &Path) -> bool {
     let name = rel.file_name().and_then(|n| n.to_str()).unwrap_or("");
-    rel.parent().and_then(|p| p.file_name()).is_some_and(|d| d == ".cargo")
+    rel.parent()
+        .and_then(|p| p.file_name())
+        .is_some_and(|d| d == ".cargo")
         && (name == "config.toml" || name == "config")
 }
 
@@ -126,13 +137,21 @@ fn is_cargo_config(rel: &Path) -> bool {
 /// table, which wraps every binary cargo runs.
 fn cargo_config_runs(view: &View<'_>, file: &Path) -> Option<&'static str> {
     let doc = view.toml(file).and_then(Result::ok)?;
-    if doc.get("alias").and_then(toml::Value::as_table).is_some_and(|t| !t.is_empty()) {
+    if doc
+        .get("alias")
+        .and_then(toml::Value::as_table)
+        .is_some_and(|t| !t.is_empty())
+    {
         return Some("declares cargo aliases, a way to run the benches by another name");
     }
     let runner = doc
         .get("target")
         .and_then(toml::Value::as_table)
-        .is_some_and(|t| t.values().filter_map(toml::Value::as_table).any(|t| t.contains_key("runner")));
+        .is_some_and(|t| {
+            t.values()
+                .filter_map(toml::Value::as_table)
+                .any(|t| t.contains_key("runner"))
+        });
     runner.then_some("declares a target `runner`, which runs every binary cargo starts through it")
 }
 
@@ -259,7 +278,10 @@ mod tests {
             ("src/lib.rs", "pub fn hooks() {}\n"),
             ("hash/bench.toml", "arms = [\"fnv\"]\n"),
             ("hash/arms/fnv/src/lib.rs", ""),
-            ("hash/arms/own/Cargo.toml", "[package]\nname = \"own\"\nversion = \"0.0.0\"\n[lib]\ncrate-type = [\"cdylib\"]\n"),
+            (
+                "hash/arms/own/Cargo.toml",
+                "[package]\nname = \"own\"\nversion = \"0.0.0\"\n[lib]\ncrate-type = [\"cdylib\"]\n",
+            ),
             ("hash/arms/own/src/lib.rs", "#![no_std]\n"),
             ("support/mix/Cargo.toml", LIB),
             ("support/mix/src/lib.rs", ""),
@@ -281,11 +303,17 @@ mod tests {
     #[test]
     fn every_runner_shape_is_found() {
         let tmp = tree(&[
-            ("Cargo.toml", "[package]\nname = \"benches\"\nversion = \"0.0.0\"\n"),
+            (
+                "Cargo.toml",
+                "[package]\nname = \"benches\"\nversion = \"0.0.0\"\n",
+            ),
             ("src/main.rs", "fn main() {}\n"),
             ("engine_vs_std/Cargo.toml", LIB),
             ("engine_vs_std/src/main.rs", "fn main() {}\n"),
-            ("declared/Cargo.toml", "[package]\nname = \"d\"\nversion = \"0.0.0\"\n[[bin]]\nname = \"x\"\npath = \"x.rs\"\n"),
+            (
+                "declared/Cargo.toml",
+                "[package]\nname = \"d\"\nversion = \"0.0.0\"\n[[bin]]\nname = \"x\"\npath = \"x.rs\"\n",
+            ),
             ("bins/Cargo.toml", LIB),
             ("bins/src/bin/x.rs", "fn main() {}\n"),
             ("crit/Cargo.toml", LIB),
@@ -299,9 +327,18 @@ mod tests {
             ("member/justfile", "run:\n"),
             ("ex/Cargo.toml", LIB),
             ("ex/examples/e.rs", "fn main() {}\n"),
-            ("tabled/Cargo.toml", "[package]\nname = \"t\"\nversion = \"0.0.0\"\n[[example]]\nname = \"e\"\npath = \"e.rs\"\n"),
-            (".cargo/config.toml", "[alias]\nbench-all = \"run --bin x\"\n"),
-            ("member/.cargo/config.toml", "[target.x86_64-unknown-linux-gnu]\nrunner = \"taskset -c 2\"\n"),
+            (
+                "tabled/Cargo.toml",
+                "[package]\nname = \"t\"\nversion = \"0.0.0\"\n[[example]]\nname = \"e\"\npath = \"e.rs\"\n",
+            ),
+            (
+                ".cargo/config.toml",
+                "[alias]\nbench-all = \"run --bin x\"\n",
+            ),
+            (
+                "member/.cargo/config.toml",
+                "[target.x86_64-unknown-linux-gnu]\nrunner = \"taskset -c 2\"\n",
+            ),
             ("tools/run.fish", "#!/usr/bin/env fish\n"),
             ("tools/bench.pl", "#!/usr/bin/perl\n"),
         ]);
@@ -333,7 +370,10 @@ mod tests {
     #[test]
     fn autobins_off_and_an_absent_tree_find_nothing() {
         let tmp = tree(&[
-            ("lib/Cargo.toml", "[package]\nname = \"l\"\nversion = \"0.0.0\"\nautobins = false\n"),
+            (
+                "lib/Cargo.toml",
+                "[package]\nname = \"l\"\nversion = \"0.0.0\"\nautobins = false\n",
+            ),
             ("lib/src/main.rs", ""),
         ]);
         assert_eq!(runners(&tmp), Vec::<String>::new());

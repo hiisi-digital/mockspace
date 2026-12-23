@@ -82,10 +82,10 @@ fn a_non_project_hands_over_to_the_repositorys_own_hook() {
         let mut blocks = 0;
         for (at, _) in h.match_indices("BLOCKED:") {
             blocks += 1;
-            let rest = &h[at..];
+            let rest = &h[at ..];
             let exit = rest.find("exit 1").expect("a block exits");
             assert!(
-                rest[..exit].find("ms_chain").is_none(),
+                rest[.. exit].find("ms_chain").is_none(),
                 "{name}: a block never chains"
             );
         }
@@ -199,15 +199,25 @@ fn install_durable_hooks_leaves_a_file_it_did_not_write() {
         "a file with no marker is not ours to write over"
     );
     assert!(
-        actions.iter().any(|a| a.contains("pre-commit") && a.contains("left as it is")),
+        actions
+            .iter()
+            .any(|a| a.contains("pre-commit") && a.contains("left as it is")),
         "and it is said: {actions:?}"
     );
     // control: the hooks around it are written, and a file of ours is rewritten
     assert!(dir.path().join("pre-push").is_file());
     let stale = dir.path().join("pre-push");
-    std::fs::write(&stale, format!("#!/bin/sh\n{MANAGED_MARKER} v2 fp:0000000000000000\n")).unwrap();
+    std::fs::write(
+        &stale,
+        format!("#!/bin/sh\n{MANAGED_MARKER} v2 fp:0000000000000000\n"),
+    )
+    .unwrap();
     install_durable_hooks(dir.path(), 3);
-    assert!(std::fs::read_to_string(&stale).unwrap().contains("durable gate (pre-push)"));
+    assert!(
+        std::fs::read_to_string(&stale)
+            .unwrap()
+            .contains("durable gate (pre-push)")
+    );
 }
 
 /// Runs the discovery text over `root` and prints what it resolved, or `chained` where the
@@ -225,7 +235,13 @@ fn discovered(root: &std::path::Path) -> String {
         .output()
         .unwrap();
     let _ = std::fs::remove_file(&file);
-    format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)).trim().to_string()
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    )
+    .trim()
+    .to_string()
 }
 
 // Mutation: drop the line that passes over a subdirectory holding a `.git`; a repository's own
@@ -237,7 +253,11 @@ fn discovery_stops_at_a_nested_repository() {
     let nested = root.join("member");
     std::fs::create_dir_all(nested.join(".git")).unwrap();
     std::fs::write(nested.join("mockspace.toml"), "").unwrap();
-    assert_eq!(discovered(root), "chained", "a repository below the root governs nothing here");
+    assert_eq!(
+        discovered(root),
+        "chained",
+        "a repository below the root governs nothing here"
+    );
 
     // and beside the root's own config it is not a second one
     std::fs::write(root.join("mockspace.toml"), "").unwrap();
@@ -259,7 +279,11 @@ fn discovery_stops_at_a_nested_repository_whose_git_is_a_file() {
     std::fs::create_dir_all(&nested).unwrap();
     std::fs::write(nested.join(".git"), "gitdir: ../elsewhere\n").unwrap();
     std::fs::write(nested.join("mockspace.toml"), "").unwrap();
-    assert_eq!(discovered(root), "chained", "a repository below the root governs nothing here");
+    assert_eq!(
+        discovered(root),
+        "chained",
+        "a repository below the root governs nothing here"
+    );
 
     // control: the same directory without the file is a plain subdirectory, and its config is found
     std::fs::remove_file(nested.join(".git")).unwrap();
@@ -275,7 +299,9 @@ fn install_durable_hooks_says_a_file_it_could_not_read() {
     let actions = install_durable_hooks(dir.path(), 3);
 
     assert!(
-        actions.iter().any(|a| a.contains("could not read") && a.contains("pre-commit") && a.contains("left as it is")),
+        actions.iter().any(|a| {
+            a.contains("could not read") && a.contains("pre-commit") && a.contains("left as it is")
+        }),
         "it is said: {actions:?}"
     );
     assert!(dir.path().join("pre-commit").is_dir(), "and left as it is");

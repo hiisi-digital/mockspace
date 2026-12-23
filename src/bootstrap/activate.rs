@@ -17,7 +17,9 @@ use super::*;
 /// kept entries, and the gate is one more entry beside them. Where it does not
 /// run, the gate takes the key itself and says so in one line.
 pub fn activate(repo_root: &Path, mock_dir: &Path) -> Result<(), String> {
-    activate_with(repo_root, mock_dir, None, &mut |line| eprintln!("--- gate: {line} ---"))
+    activate_with(repo_root, mock_dir, None, &mut |line| {
+        eprintln!("--- gate: {line} ---")
+    })
 }
 
 /// [`activate`], with `on_path` put at the front of the `PATH` of the `git shook` it runs, and
@@ -67,7 +69,10 @@ pub(crate) fn activate_with(
         match shook::register_with(repo_root, &hooks_dir, on_path) {
             Ok(()) => {
                 let key = local_config(repo_root, "core.hooksPath");
-                if key.as_deref().is_some_and(|k| shook::is_shook_path(repo_root, k)) {
+                if key
+                    .as_deref()
+                    .is_some_and(|k| shook::is_shook_path(repo_root, k))
+                {
                     say("registered with git-shook, which took core.hooksPath");
                     return record_mock_dir(repo_root, mock_dir);
                 }
@@ -77,10 +82,16 @@ pub(crate) fn activate_with(
             },
             Err(e) => {
                 let key = local_config(repo_root, "core.hooksPath");
-                if key.as_deref().is_some_and(|k| shook::is_shook_path(repo_root, k)) {
+                if key
+                    .as_deref()
+                    .is_some_and(|k| shook::is_shook_path(repo_root, k))
+                {
                     return Err(e);
                 }
-                say(&format!("git shook refused ({}), so mockspace takes core.hooksPath itself", e.replace('\n', " ")));
+                say(&format!(
+                    "git shook refused ({}), so mockspace takes core.hooksPath itself",
+                    e.replace('\n', " ")
+                ));
             },
         }
     } else {
@@ -110,16 +121,17 @@ pub(crate) fn activate_with(
     // repository's, and `deactivate` then restores the gate while reporting that
     // it handed the repository back. `is_active` agrees it is still on, so
     // nothing downstream contradicts it either.
-    if let Some(existing) = local_config(repo_root, "core.hooksPath") {
-        if !existing.is_empty() && !mockspace_manifest::gate::is_ours(&existing) {
-            let _ = std::process::Command::new("git")
-                .args(["config", "--local", PREVIOUS_HOOKS_PATH, &existing])
-                .current_dir(repo_root)
-                .status();
-            say(&format!(
-                "core.hooksPath was {existing}; saved, and `mock deactivate` puts it back"
-            ));
-        }
+    if let Some(existing) = local_config(repo_root, "core.hooksPath")
+        && !existing.is_empty()
+        && !mockspace_manifest::gate::is_ours(&existing)
+    {
+        let _ = std::process::Command::new("git")
+            .args(["config", "--local", PREVIOUS_HOOKS_PATH, &existing])
+            .current_dir(repo_root)
+            .status();
+        say(&format!(
+            "core.hooksPath was {existing}; saved, and `mock deactivate` puts it back"
+        ));
     }
 
     let status = std::process::Command::new("git")
@@ -192,23 +204,23 @@ pub fn deactivate(repo_root: &Path) -> Result<(), String> {
         shook::unregister(repo_root)?;
         eprintln!("--- gate: removed from git-shook ---");
     }
-    if let Some(previous) = local_config(repo_root, PREVIOUS_HOOKS_PATH) {
-        if !previous.is_empty() {
-            let status = std::process::Command::new("git")
-                .args(["config", "--local", "core.hooksPath", &previous])
-                .current_dir(repo_root)
-                .status()
-                .map_err(|e| format!("git config failed: {e}"))?;
-            if !status.success() {
-                return Err(format!("could not restore core.hooksPath to {previous}"));
-            }
-            let _ = std::process::Command::new("git")
-                .args(["config", "--local", "--unset", PREVIOUS_HOOKS_PATH])
-                .current_dir(repo_root)
-                .status();
-            eprintln!("--- gate: core.hooksPath restored to {previous} ---");
-            return Ok(());
+    if let Some(previous) = local_config(repo_root, PREVIOUS_HOOKS_PATH)
+        && !previous.is_empty()
+    {
+        let status = std::process::Command::new("git")
+            .args(["config", "--local", "core.hooksPath", &previous])
+            .current_dir(repo_root)
+            .status()
+            .map_err(|e| format!("git config failed: {e}"))?;
+        if !status.success() {
+            return Err(format!("could not restore core.hooksPath to {previous}"));
         }
+        let _ = std::process::Command::new("git")
+            .args(["config", "--local", "--unset", PREVIOUS_HOOKS_PATH])
+            .current_dir(repo_root)
+            .status();
+        eprintln!("--- gate: core.hooksPath restored to {previous} ---");
+        return Ok(());
     }
 
     let status = std::process::Command::new("git")
@@ -244,7 +256,10 @@ fn local_config(repo_root: &Path, key: &str) -> Option<String> {
 
 /// Check if mockspace hooks are currently active.
 pub fn is_active(repo_root: &Path) -> bool {
-    if shook::is_live(repo_root, local_config(repo_root, "core.hooksPath").as_deref()) {
+    if shook::is_live(
+        repo_root,
+        local_config(repo_root, "core.hooksPath").as_deref(),
+    ) {
         return true;
     }
     let output = std::process::Command::new("git")
@@ -268,13 +283,13 @@ pub fn is_active(repo_root: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     use super::{PREVIOUS_HOOKS_PATH, deactivate, local_config};
 
     /// `activate`, in a place where `git shook` does not run: a directory whose `git-shook`
     /// refuses, in front of the `PATH`, so these hold on a machine that has git-shook too.
-    fn activate_without_shook(dir: &PathBuf, mock: &PathBuf) {
+    fn activate_without_shook(dir: &Path, mock: &Path) {
         let bin = dir.join("no-shook-bin");
         std::fs::create_dir_all(&bin).unwrap();
         crate::test_exec::write_executable(&bin.join("git-shook"), "#!/bin/sh\nexit 1\n");

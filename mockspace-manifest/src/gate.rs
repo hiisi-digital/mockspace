@@ -63,9 +63,9 @@ pub const HOOK_VERSION: u32 = 4;
 pub const HOOK_NAMES: &[&str] = &["pre-commit", "pre-push", "commit-msg"];
 
 // The hooks that follow an event live beside their script, in `follow_up`.
-pub use crate::follow_up::FOLLOW_UP_HOOKS;
 // The hooks that only pass an event on to the repository's own live in `chain`.
 pub use crate::chain::{CHAIN_HOOKS, chain_hook};
+pub use crate::follow_up::FOLLOW_UP_HOOKS;
 use crate::follow_up::{CAN_GENERATE_SHELL, durable_follow_up_hook};
 
 /// Marks a file as generated, so a reader knows not to edit it and the installer
@@ -404,7 +404,10 @@ pub fn install_durable_hooks(dir: &Path, hook_version: u32) -> Vec<String> {
                 continue;
             },
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                actions.push(format!("could not read {}: {e}; left as it is", path.display()));
+                actions.push(format!(
+                    "could not read {}: {e}; left as it is",
+                    path.display()
+                ));
                 continue;
             },
             _ => {},

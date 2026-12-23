@@ -1,0 +1,50 @@
+d26e5184 chore: lock src changelist 202612222035-j4vb
+bb835c7d fix: let a closed round off the branch only where a data ref holds it
+3669f0a6 fix: judge a held round file however a command names it
+34524b18 docs: write the src changelist of the held files round
+ae8067df chore: lock doc changelist 202612222035-j4vb
+0618f01f docs: say how a path is read and what untracking a closed round takes
+c160ff4c docs: write the doc changelist of the held files round
+1364a443 docs: open the round on the files a round holds
+8aad400a chore: close design round 202612221957-fnkl
+1d2e3ddf chore: lock src changelist 202612221957-fnkl
+05681595 fix: end a sample file at an error and not at a line it cannot read
+e8b25a22 fix: clear every finding of the release gate's clippy
+df81c282 docs: write the src changelist of the release gate round
+d23f9d92 chore: lock doc changelist 202612221957-fnkl
+48be1eb0 docs: write the doc changelist of the release gate round
+f89f83ba docs: open the round on a tree the release gate passes
+3eb3d4c0 chore: close design round 202612221917-oo9m
+7ca3c97c chore: lock src changelist 202612221917-oo9m
+0f65a10b fix: keep a side under git-shook only where the hook runs first
+8964330c fix: suggest a command only for a word near one
+b2e79544 fix: find the regenerating hook where git-shook holds the hooks
+8ea6f234 fix: sweep the intermediates of a build directory apart
+15e2623b test: name the machine each scenario runs on
+c4a88b98 docs: write the src changelist of the machine round
+5d9b71f4 chore: lock doc changelist 202612221917-oo9m
+aac799b3 docs: name the example of a hyphenated kind after nothing real
+83f9ed95 docs: write the doc changelist of the machine round
+9e93f3c1 docs: open the round on a suite that says what machine it is on
+36327c75 chore: close design round 202612221748-ounx
+f23d725a chore: lock src changelist 202612221748-ounx
+cfbbce92 fix: cross more values and tell a read pattern from a written one
+4b283678 fix: judge every way a branch, a value and a directory may combine
+5ddbd699 fix: keep every place and value a command may have
+c727dced fix: read what a command writes and where from its steps
+80b3b1eb test: show the writers, moves and git commands the hooks misread
+cf6a0947 docs: write the src changelist of the written paths round
+b4a6bfab chore: lock doc changelist 202612221748-ounx
+f06b146d docs: say which writers the guard sees and where a move may not hold
+b36c6b73 docs: write the doc changelist of the written paths round
+f4d1d19e docs: open the round on what a command writes and where
+90a03ddf fix: read the tree a command works in for every generated hook
+a7ef432d test: write the hook tests' scripts through the one writer
+e86ab861 chore: close design round 202612221505-e9qt
+c4446ef8 chore: lock src changelist 202612221505-e9qt
+e577343a fix: read a here-document with the command it is given to
+b6d6466d test: show a script and a message in a here-document judged apart
+3e63c447 docs: write the src changelist of the here-document round
+a8b51ebb chore: lock doc changelist 202612221505-e9qt
+fb10721d docs: say what the write guard judges of scripts, copies and loops
+73526037 docs: write the doc changelist of the here-document round

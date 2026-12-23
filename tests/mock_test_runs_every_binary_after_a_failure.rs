@@ -10,7 +10,8 @@
 //! The members run under `--plain` here, which is `cargo test`; the tool crate
 //! runs under `cargo test` whichever runner the members have.
 
-#[path = "common/ambient.rs"] mod ambient;
+#[path = "common/ambient.rs"]
+mod ambient;
 mod common;
 
 use std::fs;
@@ -36,7 +37,10 @@ fn fixture(root: &Path, tag: &str, first: &str) {
         &root.join("mock/Cargo.toml"),
         &format!("[workspace]\nresolver = \"2\"\nmembers = [\"crates/m{tag}\"]\n"),
     );
-    write(&root.join("mockspace.toml"), "[project]\nname = \"fixture\"\n");
+    write(
+        &root.join("mockspace.toml"),
+        "[project]\nname = \"fixture\"\n",
+    );
     fs::create_dir_all(root.join(".git")).unwrap();
     let member = root.join(format!("mock/crates/m{tag}"));
     write(
@@ -91,7 +95,12 @@ fn a_failing_binary_does_not_stop_the_next_under_plain() {
     let o = mock_test(tmp.path(), &["--plain"]);
     let t = text(&o);
     assert!(!o.status.success(), "the first binaries fail:\n{t}");
-    for ran in ["tests/m_a_first.rs", "tests/m_b_second.rs", "tests/t_a_first.rs", "tests/t_b_second.rs"] {
+    for ran in [
+        "tests/m_a_first.rs",
+        "tests/m_b_second.rs",
+        "tests/t_a_first.rs",
+        "tests/t_b_second.rs",
+    ] {
         assert!(
             t.contains(&format!("Running {ran}")),
             "{ran} did not run after a failure before it:\n{t}"
@@ -120,14 +129,23 @@ fn a_flag_given_by_the_caller_is_not_given_twice() {
     // Cargo refuses `--no-fail-fast` twice, so the verb's own is left out.
     let o = mock_test(tmp.path(), &["--plain", "--no-fail-fast"]);
     let t = text(&o);
-    assert!(o.status.success(), "plain, `--no-fail-fast` given by the caller:\n{t}");
+    assert!(
+        o.status.success(),
+        "plain, `--no-fail-fast` given by the caller:\n{t}"
+    );
     assert!(!t.contains("cannot be used multiple times"), "{t}");
     // Cargo has no `--fail-fast`: the word is nextest's and goes to no `cargo test`, so
     // where no tree is under nextest it is refused, naming it, before anything runs.
     let o = mock_test(tmp.path(), &["--plain", "--fail-fast"]);
     let t = text(&o);
-    assert!(!o.status.success(), "plain, `--fail-fast` has no tree to go to:\n{t}");
-    assert!(t.contains("--fail-fast") && !t.contains("Running"), "refused before anything ran:\n{t}");
+    assert!(
+        !o.status.success(),
+        "plain, `--fail-fast` has no tree to go to:\n{t}"
+    );
+    assert!(
+        t.contains("--fail-fast") && !t.contains("Running"),
+        "refused before anything ran:\n{t}"
+    );
     if !nextest_here() {
         eprintln!("cargo-nextest is not installed; the nextest half is not exercised here");
         return;
@@ -138,9 +156,15 @@ fn a_flag_given_by_the_caller_is_not_given_twice() {
     for args in [&["--no-fail-fast"][..], &["--fail-fast"], &["--max-fail", "1"]] {
         let o = mock_test(tmp.path(), args);
         let t = text(&o);
-        assert!(o.status.success(), "nextest, {args:?} given by the caller:\n{t}");
+        assert!(
+            o.status.success(),
+            "nextest, {args:?} given by the caller:\n{t}"
+        );
         if args[0] != "--no-fail-fast" {
-            assert!(t.contains("left out") && t.contains(args[0]), "the tool tree says so:\n{t}");
+            assert!(
+                t.contains("left out") && t.contains(args[0]),
+                "the tool tree says so:\n{t}"
+            );
         }
     }
 }

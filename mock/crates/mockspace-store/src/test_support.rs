@@ -33,6 +33,12 @@ pub struct Remote {
     pub bare: PathBuf,
 }
 
+impl Default for Remote {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Remote {
     pub fn new() -> Self {
         let tmp = mockspace_manifest::scratch::tempdir().unwrap();

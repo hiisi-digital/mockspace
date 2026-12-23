@@ -28,13 +28,23 @@ pub(super) fn seed_count(config: &BenchConfig) -> std::num::NonZeroU64 {
 /// same master seed measured, on any machine class. Refused where the block's
 /// indices do not fit a `u64`, or where an earlier run of the cell does not
 /// read.
-pub(super) fn seed_range(config: &BenchConfig, results_root: &Path, cell: &Cell, commit: &str) -> Result<Seeds, String> {
+pub(super) fn seed_range(
+    config: &BenchConfig,
+    results_root: &Path,
+    cell: &Cell,
+    commit: &str,
+) -> Result<Seeds, String> {
     let count = seed_count(config);
     let range = match config.seed_block {
         Some(block) => Seeds::block(config.master_seed, block, count),
         None => {
-            let measured =
-                measure::measured_indices(results_root, &config.bench, cell, commit, config.master_seed)?;
+            let measured = measure::measured_indices(
+                results_root,
+                &config.bench,
+                cell,
+                commit,
+                config.master_seed,
+            )?;
             Seeds::next_free(config.master_seed, count, &measured)
         },
     };
@@ -58,8 +68,8 @@ pub(super) fn declarations(config: &BenchConfig) -> Result<Vec<String>, String> 
         if config.timed && !measure::worker::exports_measures(&path) {
             continue;
         }
-        let (arm, decls) =
-            measure::worker::preflight_measures(&path).map_err(|e| format!("{path}: its measures: {e}"))?;
+        let (arm, decls) = measure::worker::preflight_measures(&path)
+            .map_err(|e| format!("{path}: its measures: {e}"))?;
         catalogue.add(&arm, &decls)?;
         declaring.push(path);
     }
@@ -88,11 +98,19 @@ fn harness_decls(timed: bool, samples: &[Sample]) -> Vec<Decl> {
 /// Run the measure pass over `arms`, the paths of the cell's arms that declare
 /// measures, and gather the group. Every arm the pass refused is printed with
 /// its reason. `None` where no arm declares any.
-pub(super) fn run_pass(config: &BenchConfig, arms: &[String], seeds: Seeds, samples: &[Sample]) -> Option<CellMeasures> {
+pub(super) fn run_pass(
+    config: &BenchConfig,
+    arms: &[String],
+    seeds: Seeds,
+    samples: &[Sample],
+) -> Option<CellMeasures> {
     if arms.is_empty() {
         return None;
     }
-    let check = config.tuning.determinism_check_seeds.min(config.measure_seeds.get());
+    let check = config
+        .tuning
+        .determinism_check_seeds
+        .min(config.measure_seeds.get());
     eprintln!(
         "  measures: {} arm(s) at seed indices {}..{} of {:#x}",
         arms.len(),
@@ -100,7 +118,14 @@ pub(super) fn run_pass(config: &BenchConfig, arms: &[String], seeds: Seeds, samp
         seeds.indices().end,
         seeds.master()
     );
-    let measured = match measure::worker::measure_arms(arms, &config.bench_name, config.n, seeds, check, config.threaded) {
+    let measured = match measure::worker::measure_arms(
+        arms,
+        &config.bench_name,
+        config.n,
+        seeds,
+        check,
+        config.threaded,
+    ) {
         Ok(m) => m,
         Err(e) => {
             eprintln!("  MEASURES: the pass did not run: {e}");
@@ -114,7 +139,12 @@ pub(super) fn run_pass(config: &BenchConfig, arms: &[String], seeds: Seeds, samp
         eprintln!("  MEASURES REFUSED: {path} :: {reason}");
     }
     let catalogue = measured.catalogue;
-    let better = |name: &str| catalogue.get(name).map(|d| d.better).unwrap_or(Better::Neither);
+    let better = |name: &str| {
+        catalogue
+            .get(name)
+            .map(|d| d.better)
+            .unwrap_or(Better::Neither)
+    };
     let analysis = Analysis::of(
         &measured.rows,
         config.normalise_baseline.as_deref(),
@@ -139,8 +169,11 @@ pub(super) fn write_values(dir: &Path, m: &CellMeasures) -> Result<(), String> {
     if m.rows.is_empty() {
         return Ok(());
     }
-    crate::harness::write_new(&dir.join(layout::MEASURES_FILE), measure::to_csv(&m.rows).as_bytes())
-        .map_err(|e| format!("writing {}: {e}", layout::MEASURES_FILE))
+    crate::harness::write_new(
+        &dir.join(layout::MEASURES_FILE),
+        measure::to_csv(&m.rows).as_bytes(),
+    )
+    .map_err(|e| format!("writing {}: {e}", layout::MEASURES_FILE))
 }
 
 /// Where one cell's run is written and what it is read against: its run
@@ -170,7 +203,11 @@ pub(super) struct Outcome {
 /// machine are withheld and those of measures of the seed alone written, since
 /// how busy the machine was moves a timing and never a value the seed decides.
 /// A row worse than the history is printed as a regression.
-pub(super) fn write_history(run: &CellRun<'_>, m: &CellMeasures, outcome: Outcome) -> Result<(), String> {
+pub(super) fn write_history(
+    run: &CellRun<'_>,
+    m: &CellMeasures,
+    outcome: Outcome,
+) -> Result<(), String> {
     let &CellRun {
         dir,
         results_root,
@@ -227,7 +264,10 @@ pub(super) fn experiment_report(title: &str, m: &CellMeasures) -> String {
 
 /// The measures section a timed cell's report ends with.
 pub(super) fn report_section(m: &CellMeasures) -> String {
-    format!("\n{}", measure::report::render_markdown(&m.group.analysis, &m.group.catalogue, m.group.seeds))
+    format!(
+        "\n{}",
+        measure::report::render_markdown(&m.group.analysis, &m.group.catalogue, m.group.seeds)
+    )
 }
 
 /// The terminal lines of a cell's measures.
@@ -247,15 +287,20 @@ mod tests {
 
     /// A cell whose arm reports one measure of the seed and one of the machine.
     fn cell_measures() -> CellMeasures {
-        let decl = |name: &str, depends| Decl {
-            name: name.into(),
-            unit: "1".into(),
-            depends,
-            better: Better::Lower,
+        let decl = |name: &str, depends| {
+            Decl {
+                name: name.into(),
+                unit: "1".into(),
+                depends,
+                better: Better::Lower,
+            }
         };
         let mut catalogue = Catalogue::default();
         catalogue
-            .add("arm", &[decl("error", Depends::Seed), decl("peak", Depends::Machine)])
+            .add("arm", &[
+                decl("error", Depends::Seed),
+                decl("peak", Depends::Machine),
+            ])
             .unwrap();
         let entry = Entry::of(&[1.0, 2.0, 3.0], 1).unwrap();
         let mut analysis = Analysis::default();
@@ -282,7 +327,10 @@ mod tests {
         let dir = root.join("run");
         std::fs::create_dir_all(&dir).unwrap();
         let config = BenchConfig::default();
-        let cell = Cell { sweep: "b".into(), n: 1 };
+        let cell = Cell {
+            sweep: "b".into(),
+            n:     1,
+        };
         let results_root = root.join("results");
         let run = CellRun {
             dir:          &dir,
@@ -292,9 +340,19 @@ mod tests {
             machine:      "m",
             commit:       "c",
         };
-        write_history(&run, &cell_measures(), Outcome { cell_failed, verdict }).unwrap();
+        write_history(&run, &cell_measures(), Outcome {
+            cell_failed,
+            verdict,
+        })
+        .unwrap();
         let out = match std::fs::read_to_string(dir.join(layout::MEASURE_SUMMARY_FILE)) {
-            Ok(text) => measure::parse_summary(&text).unwrap().into_iter().map(|r| r.measure).collect(),
+            Ok(text) => {
+                measure::parse_summary(&text)
+                    .unwrap()
+                    .into_iter()
+                    .map(|r| r.measure)
+                    .collect()
+            },
             Err(_) => Vec::new(),
         };
         std::fs::remove_dir_all(&root).ok();

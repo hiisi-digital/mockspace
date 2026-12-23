@@ -26,16 +26,24 @@ pub(crate) fn text_of(name: &OsStr) -> Cow<'_, str> {
 /// The path `text` is known by, the inverse of [`text_of`]. A text that opens with a NUL and does
 /// not decode, a store written elsewhere or damaged, is taken as it reads, a path no file has.
 pub(crate) fn path_of(text: &str) -> PathBuf {
-    text.strip_prefix('\0').and_then(unescaped).unwrap_or_else(|| PathBuf::from(text))
+    text.strip_prefix('\0')
+        .and_then(unescaped)
+        .unwrap_or_else(|| PathBuf::from(text))
 }
 
 /// The hex digits of `hex` in fours or twos as `width` says, or nothing where any does not decode.
 fn units(hex: &str, width: usize) -> Option<Vec<u32>> {
-    if hex.is_empty() || hex.len() % width != 0 || !hex.bytes().all(|c| c.is_ascii_hexdigit()) {
+    if hex.is_empty()
+        || !hex.len().is_multiple_of(width)
+        || !hex.bytes().all(|c| c.is_ascii_hexdigit())
+    {
         return None;
     }
     (0 .. hex.len() / width)
-        .map(|i| hex.get(width * i .. width * (i + 1)).and_then(|h| u32::from_str_radix(h, 16).ok()))
+        .map(|i| {
+            hex.get(width * i .. width * (i + 1))
+                .and_then(|h| u32::from_str_radix(h, 16).ok())
+        })
         .collect()
 }
 
@@ -43,7 +51,9 @@ fn units(hex: &str, width: usize) -> Option<Vec<u32>> {
 #[cfg(unix)]
 fn escaped(name: &OsStr) -> String {
     use std::os::unix::ffi::OsStrExt;
-    std::iter::once("\0".to_string()).chain(name.as_bytes().iter().map(|b| format!("{b:02x}"))).collect()
+    std::iter::once("\0".to_string())
+        .chain(name.as_bytes().iter().map(|b| format!("{b:02x}")))
+        .collect()
 }
 
 #[cfg(unix)]
@@ -58,7 +68,9 @@ fn unescaped(hex: &str) -> Option<PathBuf> {
 #[cfg(windows)]
 fn escaped(name: &OsStr) -> String {
     use std::os::windows::ffi::OsStrExt;
-    std::iter::once("\0".to_string()).chain(name.encode_wide().map(|u| format!("{u:04x}"))).collect()
+    std::iter::once("\0".to_string())
+        .chain(name.encode_wide().map(|u| format!("{u:04x}")))
+        .collect()
 }
 
 #[cfg(windows)]
@@ -95,7 +107,11 @@ mod tests {
         use std::os::unix::ffi::OsStrExt;
         let a = OsStr::from_bytes(b"dir/n\xfe");
         let b = OsStr::from_bytes(b"dir/n\xff");
-        assert_eq!(a.to_string_lossy(), b.to_string_lossy(), "the control: made into text, the two read alike");
+        assert_eq!(
+            a.to_string_lossy(),
+            b.to_string_lossy(),
+            "the control: made into text, the two read alike"
+        );
         assert_ne!(text_of(a), text_of(b));
         assert_eq!(path_of(&text_of(a)), PathBuf::from(a));
         assert_eq!(path_of(&text_of(b)), PathBuf::from(b));

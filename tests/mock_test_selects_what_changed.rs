@@ -816,11 +816,16 @@ fn profile_fixture(root: &Path, member_opt: &str, tool_tail: &str, tool_test: &s
             "{head}[package]\nname = \"{name}\"\nversion = \"0.0.0\"\nedition = \"2021\"\npublish = false\n{tail}"
         )
     };
-    write(&root.join("mock/crates/base/Cargo.toml"), &pkg("base", "", ""));
+    write(
+        &root.join("mock/crates/base/Cargo.toml"),
+        &pkg("base", "", ""),
+    );
     write(&root.join("mock/crates/base/build.rs"), build);
     write(
         &root.join("mock/crates/base/src/lib.rs"),
-        &format!("#[test]\nfn built_as_asked() {{ assert_eq!(env!(\"BUILT_AT\"), \"{member_opt}\"); }}\n"),
+        &format!(
+            "#[test]\nfn built_as_asked() {{ assert_eq!(env!(\"BUILT_AT\"), \"{member_opt}\"); }}\n"
+        ),
     );
     write(
         &root.join("mock/tools/tool1/Cargo.toml"),
@@ -870,15 +875,23 @@ fn a_cargo_profile_given_as_profile_is_built_under_nextest() {
     let root = tmp.path();
     profile_fixture(root, "1", "", "");
     let (ok, t) = mock(root, &["--profile", "fast", "-p", "base"]);
-    assert!(ok, "`--profile fast` is cargo's profile under nextest:\n{t}");
+    assert!(
+        ok,
+        "`--profile fast` is cargo's profile under nextest:\n{t}"
+    );
     assert!(
         t.contains("fast, cargo's") && t.contains("--cargo-profile"),
         "the plan says which flag the profile was given as and read as:\n{t}"
     );
     let paths = history_paths(root);
-    assert!(paths.contains("cargo-profile-fast"), "recorded under the profile's flavour:\n{paths}");
+    assert!(
+        paths.contains("cargo-profile-fast"),
+        "recorded under the profile's flavour:\n{paths}"
+    );
     // The three other spellings are the same flavour, so what stands is read.
-    for spelling in [&["--profile=fast"][..], &["--cargo-profile", "fast"], &["--cargo-profile=fast"]] {
+    for spelling in
+        [&["--profile=fast"][..], &["--cargo-profile", "fast"], &["--cargo-profile=fast"]]
+    {
         let mut args = spelling.to_vec();
         args.extend(["-p", "base"]);
         let (ok, t) = mock(root, &args);
@@ -908,7 +921,12 @@ fn a_named_profile_reaches_only_the_trees_that_declare_it() {
         // Declared by the workspace manifest and nowhere else: the members are
         // built in it, the tool crate runs in its own test profile and says so.
         let tmp = mockspace_manifest::scratch::tempdir().unwrap();
-        profile_fixture(tmp.path(), "1", "", "assert_eq!(env!(\"BUILT_AT\"), \"0\");");
+        profile_fixture(
+            tmp.path(),
+            "1",
+            "",
+            "assert_eq!(env!(\"BUILT_AT\"), \"0\");",
+        );
         let (ok, t) = run(tmp.path(), "fast");
         assert!(ok, "{mode:?}: the profile the workspace declares:\n{t}");
         assert!(
@@ -925,10 +943,18 @@ fn a_named_profile_reaches_only_the_trees_that_declare_it() {
         );
         let (ok, t) = run(tmp.path(), "fast");
         assert!(ok, "{mode:?}: the tool crate declares it:\n{t}");
-        assert!(!t.contains("profile fast not declared here"), "{mode:?}:\n{t}");
+        assert!(
+            !t.contains("profile fast not declared here"),
+            "{mode:?}:\n{t}"
+        );
         // Declared only by a cargo configuration file above the tool crate.
         let tmp = mockspace_manifest::scratch::tempdir().unwrap();
-        profile_fixture(tmp.path(), "2", "", "assert_eq!(env!(\"BUILT_AT\"), \"2\");");
+        profile_fixture(
+            tmp.path(),
+            "2",
+            "",
+            "assert_eq!(env!(\"BUILT_AT\"), \"2\");",
+        );
         write(
             &tmp.path().join("mock/.cargo/config.toml"),
             "[profile.fromconfig]\ninherits = \"dev\"\nopt-level = 2\n",
@@ -940,7 +966,10 @@ fn a_named_profile_reaches_only_the_trees_that_declare_it() {
         let tmp = mockspace_manifest::scratch::tempdir().unwrap();
         profile_fixture(tmp.path(), "3", "", "assert!(!cfg!(debug_assertions));");
         let (ok, t) = run(tmp.path(), "release");
-        assert!(ok, "{mode:?}: `--profile release` reaches the tool tree:\n{t}");
+        assert!(
+            ok,
+            "{mode:?}: `--profile release` reaches the tool tree:\n{t}"
+        );
     }
 }
 
@@ -950,20 +979,25 @@ fn a_named_profile_reaches_only_the_trees_that_declare_it() {
 #[test]
 fn a_word_only_nextest_reads_reaches_no_plain_cargo_test() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
-    profile_fixture(tmp.path(), "0", "", "assert_eq!(env!(\"BUILT_AT\"), \"0\");");
+    profile_fixture(
+        tmp.path(),
+        "0",
+        "",
+        "assert_eq!(env!(\"BUILT_AT\"), \"0\");",
+    );
     let (ok, t) = mock(tmp.path(), &["--plain", "--retries", "1"]);
     assert!(!ok, "under --plain no tree is under nextest:\n{t}");
     assert!(t.contains("--retries"), "the refusal names the word:\n{t}");
-    assert!(
-        !t.contains("=== "),
-        "refused before any tree started:\n{t}"
-    );
+    assert!(!t.contains("=== "), "refused before any tree started:\n{t}");
     if !nextest_here() {
         eprintln!("cargo-nextest is not installed; the nextest half is not exercised here");
         return;
     }
     let (ok, t) = mock(tmp.path(), &["--retries", "1"]);
-    assert!(ok, "the members under nextest and the tool tree under cargo test:\n{t}");
+    assert!(
+        ok,
+        "the members under nextest and the tool tree under cargo test:\n{t}"
+    );
     assert!(
         t.contains("left out") && t.contains("--retries"),
         "the tool tree says which word it left out:\n{t}"

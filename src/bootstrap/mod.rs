@@ -93,6 +93,8 @@ mod hooks_kept_ours_refusal_tests;
 #[cfg(test)]
 mod hooks_lint_packs_tests;
 #[cfg(test)]
+mod hooks_push_verdict_tests;
+#[cfg(test)]
 mod hooks_refusal_names_tests;
 #[cfg(test)]
 mod hooks_rows_gate_tests;
@@ -331,6 +333,14 @@ pub(crate) fn resolve_git_dir(repo_root: &Path) -> PathBuf {
     git_path
 }
 
+fn content_fingerprint(content: &str) -> u64 {
+    let mut hash: u64 = 5381;
+    for byte in content.bytes() {
+        hash = hash.wrapping_mul(33).wrapping_add(byte as u64);
+    }
+    hash
+}
+
 #[cfg(test)]
 mod git_dir_tests {
     use super::*;
@@ -378,12 +388,4 @@ mod git_dir_tests {
             from_wt.display()
         );
     }
-}
-
-fn content_fingerprint(content: &str) -> u64 {
-    let mut hash: u64 = 5381;
-    for byte in content.bytes() {
-        hash = hash.wrapping_mul(33).wrapping_add(byte as u64);
-    }
-    hash
 }

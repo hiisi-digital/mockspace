@@ -47,10 +47,7 @@ impl WorkspaceLint for DeprecationComparison {
         let design_rounds = workspace_root.join("design_rounds");
         let all_cls = changelist_helpers::find_changelists(view, &design_rounds);
 
-        if !all_cls
-            .iter()
-            .any(|cl| cl.name().status().is_deprecated())
-        {
+        if !all_cls.iter().any(|cl| cl.name().status().is_deprecated()) {
             return Vec::new();
         }
 
@@ -256,14 +253,10 @@ fn find_comparison_section(content: &str) -> Option<String> {
     let start = start?;
 
     // Find the end: next ## header or end of file
-    let mut end = lines.len();
-    for i in (start + 1) .. lines.len() {
-        let trimmed = lines[i].trim();
-        if trimmed.starts_with("## ") && !trimmed.starts_with("### ") {
-            end = i;
-            break;
-        }
-    }
+    let end = lines[start + 1 ..]
+        .iter()
+        .position(|l| l.trim().starts_with("## "))
+        .map_or(lines.len(), |n| start + 1 + n);
 
     Some(lines[start .. end].join("\n"))
 }
@@ -289,11 +282,9 @@ fn extract_h3_headers_lowercase(content: &str) -> Vec<String> {
         .lines()
         .filter_map(|line| {
             let trimmed = line.trim();
-            if trimmed.starts_with("### ") {
-                Some(trimmed[4 ..].trim().to_lowercase())
-            } else {
-                None
-            }
+            trimmed
+                .strip_prefix("### ")
+                .map(|rest| rest.trim().to_lowercase())
         })
         .collect()
 }

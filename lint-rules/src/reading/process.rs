@@ -87,29 +87,31 @@ pub(crate) fn spawn(program: &str, args: &[String], cwd: &Path, stdin: Option<&[
     let Ok(mut child) = cmd.spawn() else {
         return Answer::default();
     };
-    if let Some(input) = stdin {
-        if let Some(mut pipe) = child.stdin.take() {
-            // A writer thread, so a program that fills its output before reading all of its input
-            // does not deadlock against this one.
-            let input = input.to_vec();
-            let writer = std::thread::spawn(move || {
-                let _ = pipe.write_all(&input);
-            });
-            let out = child.wait_with_output();
-            let _ = writer.join();
-            return finish(out);
-        }
+    if let Some(input) = stdin
+        && let Some(mut pipe) = child.stdin.take()
+    {
+        // A writer thread, so a program that fills its output before reading all of its input
+        // does not deadlock against this one.
+        let input = input.to_vec();
+        let writer = std::thread::spawn(move || {
+            let _ = pipe.write_all(&input);
+        });
+        let out = child.wait_with_output();
+        let _ = writer.join();
+        return finish(out);
     }
     finish(child.wait_with_output())
 }
 
 fn finish(out: std::io::Result<std::process::Output>) -> Answer {
     match out {
-        Ok(out) => Answer {
-            started: true,
-            code:    out.status.code(),
-            stdout:  out.stdout,
-            stderr:  out.stderr,
+        Ok(out) => {
+            Answer {
+                started: true,
+                code:    out.status.code(),
+                stdout:  out.stdout,
+                stderr:  out.stderr,
+            }
         },
         Err(_) => Answer::default(),
     }

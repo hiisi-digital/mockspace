@@ -40,9 +40,15 @@ fn repo() -> (tempfile::TempDir, PathBuf, PathBuf) {
         "[package]\nname = \"mix\"\nversion = \"0.0.0\"\n\n[dependencies]\ncore = { path = \"../../../../crates/core\" }\n",
     );
     write(&bench.join("support/mix/src/lib.rs"), "pub fn m() {}\n");
-    write(&root.join("crates/core/Cargo.toml"), "[package]\nname = \"core\"\nversion = \"0.0.0\"\n");
+    write(
+        &root.join("crates/core/Cargo.toml"),
+        "[package]\nname = \"core\"\nversion = \"0.0.0\"\n",
+    );
     write(&root.join("crates/core/src/lib.rs"), "pub fn c() {}\n");
-    write(&root.join("crates/other/Cargo.toml"), "[package]\nname = \"other\"\nversion = \"0.0.0\"\n");
+    write(
+        &root.join("crates/other/Cargo.toml"),
+        "[package]\nname = \"other\"\nversion = \"0.0.0\"\n",
+    );
     write(&root.join("crates/other/src/lib.rs"), "pub fn o() {}\n");
     write(&bench.join(RUN).join("samples.csv"), "run\n");
     write(&bench.join("results/INDEX.md"), "# index\n");
@@ -75,12 +81,22 @@ fn outputs_untracked_files_and_unrelated_code_leave_the_mark_off() {
     write(&bench.join(RUN).join("samples.csv"), "changed\n");
     write(&bench.join("results/INDEX.md"), "# regenerated\n");
     write(&bench.join(".bench_history/hash_n64.tsv"), "# changed\n");
-    write(&bench.join("results/hash/hash_n64/linux-x86_64-c4-bare-amd/20261116T000000Z-b/samples.csv"), "new\n");
-    write(&bench.join("hash/arms/fnv/src/build.gen.rs"), "// ignored\n");
+    write(
+        &bench
+            .join("results/hash/hash_n64/linux-x86_64-c4-bare-amd/20261116T000000Z-b/samples.csv"),
+        "new\n",
+    );
+    write(
+        &bench.join("hash/arms/fnv/src/build.gen.rs"),
+        "// ignored\n",
+    );
     write(&root.join("crates/other/notes.txt"), "untracked\n");
     write(&root.join("crates/other/src/lib.rs"), "pub fn o2() {}\n");
     write(&root.join("README.md"), "changed\n");
-    assert!(!dirty(&mock, &bench), "nothing a variant is built from changed");
+    assert!(
+        !dirty(&mock, &bench),
+        "nothing a variant is built from changed"
+    );
 }
 
 /// The case that must mark: the code of an arm, the code of a crate the tree
@@ -90,23 +106,36 @@ fn outputs_untracked_files_and_unrelated_code_leave_the_mark_off() {
 fn a_change_to_an_arm_or_a_crate_it_reaches_marks_dirty() {
     let (_tmp, mock, bench) = repo();
     let root = mock.parent().unwrap().to_path_buf();
-    write(&bench.join("hash/arms/fnv/src/lib.rs"), "pub fn f() { () }\n");
+    write(
+        &bench.join("hash/arms/fnv/src/lib.rs"),
+        "pub fn f() { () }\n",
+    );
     assert!(dirty(&mock, &bench), "an arm's own source changed");
     git(&root, &["checkout", "-q", "--", "."]);
     assert!(!dirty(&mock, &bench));
     write(&root.join("crates/core/src/lib.rs"), "pub fn c() { () }\n");
     assert!(dirty(&mock, &bench), "a crate reached by path changed");
     git(&root, &["checkout", "-q", "--", "."]);
-    git(&root, &["mv", "mock/benches/hash/bench.toml", "mock/benches/hash/moved.toml"]);
+    git(&root, &[
+        "mv",
+        "mock/benches/hash/bench.toml",
+        "mock/benches/hash/moved.toml",
+    ]);
     assert!(dirty(&mock, &bench), "a rename of a bench file");
     git(&root, &["reset", "-q", "--hard"]);
     assert!(!dirty(&mock, &bench));
-    write(&bench.join("hash/arms/fnv/src/generated.rs"), "// untracked\n");
+    write(
+        &bench.join("hash/arms/fnv/src/generated.rs"),
+        "// untracked\n",
+    );
     assert!(dirty(&mock, &bench), "a new source beside an arm");
     std::fs::remove_file(bench.join("hash/arms/fnv/src/generated.rs")).unwrap();
     assert!(!dirty(&mock, &bench));
     write(&root.join("crates/core/notes.txt"), "untracked\n");
-    assert!(dirty(&mock, &bench), "a new file in a crate reached by path");
+    assert!(
+        dirty(&mock, &bench),
+        "a new file in a crate reached by path"
+    );
 }
 
 #[test]

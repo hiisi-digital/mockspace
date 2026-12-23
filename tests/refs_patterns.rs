@@ -8,7 +8,10 @@ mod refs_e2e;
 use refs_e2e::{Held, check, fixture, held_on_remote, instance_matches, status_of, tip};
 
 const GUIDE: &str = "mock/crates/alpha/docs/GUIDE.md.tmpl";
-const TEMPLATES: Held = Held { ns: "templates", path: "crates" };
+const TEMPLATES: Held = Held {
+    ns:   "templates",
+    path: "crates",
+};
 
 fn config(a: &refs_e2e::Clone) -> String {
     String::from_utf8(a.read("mock/mockspace.toml")).unwrap()
@@ -30,7 +33,11 @@ fn narrowing_the_patterns_refuses_and_deletes_nothing() {
     edit_config(&a, "**/*.md.tmpl", "*/README.md.tmpl");
     for verb in ["status", "verify"] {
         let o = a.run(&["data-refs", verb, "templates"]);
-        assert!(!o.ok && o.all().contains("GUIDE.md.tmpl"), "{verb}: {}", o.all());
+        assert!(
+            !o.ok && o.all().contains("GUIDE.md.tmpl"),
+            "{verb}: {}",
+            o.all()
+        );
     }
     assert!(a.exists(GUIDE) && a.exists("mock/crates/beta/docs/GUIDE.md.tmpl"));
     assert_eq!(tip(&w, "templates"), before);
@@ -90,7 +97,13 @@ fn a_file_goes_from_its_ref_back_to_the_branch_by_deleting_it_there_and_narrowin
     let bytes = a.read(crlf);
     a.remove(crlf);
     a.ok(&["data-refs", "commit", "research"]);
-    assert!(!held_on_remote(&w2, &[Held { ns: "research", path: "research" }]).contains_key(crlf));
+    assert!(
+        !held_on_remote(&w2, &[Held {
+            ns:   "research",
+            path: "research",
+        }])
+        .contains_key(crlf)
+    );
     edit_config(&a, "**/*.txt", "empty.txt");
     a.write(crlf, &bytes);
     a.git(&["add", "--sparse", "-f", crlf]);
@@ -103,7 +116,10 @@ fn a_file_goes_from_its_ref_back_to_the_branch_by_deleting_it_there_and_narrowin
     let b = w2.clone_of("b");
     b.ok(&["data-refs", "instantiate"]);
     assert_eq!(b.read(crlf), bytes, "the file arrives from the branch");
-    let held = held_on_remote(&w2, &[Held { ns: "research", path: "research" }]);
+    let held = held_on_remote(&w2, &[Held {
+        ns:   "research",
+        path: "research",
+    }]);
     let branch = check::branch(&a);
     refs_e2e::no_loss(&before, &branch, &held, &["mock/mockspace.toml"]).unwrap();
 }
@@ -119,11 +135,26 @@ fn two_namespaces_are_committed_and_updated_independently() {
     let benches = tip(&w, "benches");
     a.ok(&["data-refs", "commit", "research"]);
     assert_eq!(tip(&w, "benches"), benches, "the other ref is not written");
-    assert!(status_of(&a, "benches").ends_with("changed"), "{}", status_of(&a, "benches"));
-    assert!(status_of(&a, "research").ends_with("clean"), "{}", status_of(&a, "research"));
+    assert!(
+        status_of(&a, "benches").ends_with("changed"),
+        "{}",
+        status_of(&a, "benches")
+    );
+    assert!(
+        status_of(&a, "research").ends_with("clean"),
+        "{}",
+        status_of(&a, "research")
+    );
     b.ok(&["data-refs", "update", "research"]);
-    assert_eq!(b.read("mock/research/notes with spaces.md"), b"research edit\n");
-    assert_eq!(b.read("mock/benches/hot/baseline.json"), b"{\"ns\": 120}\n", "benches did not move");
+    assert_eq!(
+        b.read("mock/research/notes with spaces.md"),
+        b"research edit\n"
+    );
+    assert_eq!(
+        b.read("mock/benches/hot/baseline.json"),
+        b"{\"ns\": 120}\n",
+        "benches did not move"
+    );
     // without a namespace, every changed ref is committed
     a.ok(&["data-refs", "commit"]);
     assert_ne!(tip(&w, "benches"), benches);

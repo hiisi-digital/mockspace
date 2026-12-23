@@ -71,7 +71,10 @@ impl Stat {
 #[cfg(unix)]
 fn identity(meta: &std::fs::Metadata) -> Option<(i128, u64)> {
     use std::os::unix::fs::MetadataExt;
-    Some((i128::from(meta.ctime()) * 1_000_000_000 + i128::from(meta.ctime_nsec()), meta.ino()))
+    Some((
+        i128::from(meta.ctime()) * 1_000_000_000 + i128::from(meta.ctime_nsec()),
+        meta.ino(),
+    ))
 }
 
 #[cfg(not(unix))]
@@ -169,7 +172,9 @@ thread_local! {
 }
 
 fn parse(text: &str) -> Option<tree_sitter::Tree> {
-    crate::timing::time("parse:rust", || PARSER.with(|p| p.borrow_mut().parse(text, None)))
+    crate::timing::time("parse:rust", || {
+        PARSER.with(|p| p.borrow_mut().parse(text, None))
+    })
 }
 
 /// The tree of the empty source, for a file that has none. One for the process.
@@ -197,7 +202,10 @@ impl<'r> TreeCell<'r> {
     }
 
     /// The tree, parsed from `text` by whichever asker comes first; `None` where there is no text.
-    pub(crate) fn get<'t>(self, text: impl FnOnce() -> Option<&'t str>) -> Option<&'r tree_sitter::Tree> {
+    pub(crate) fn get<'t>(
+        self,
+        text: impl FnOnce() -> Option<&'t str>,
+    ) -> Option<&'r tree_sitter::Tree> {
         self.cell
             .get_or_init(|| {
                 let text = text()?;
@@ -232,12 +240,14 @@ impl Reading {
                 Counters::bump(&self.counters.stats);
                 match std::fs::metadata(abs) {
                     Ok(meta) => Some(Stat::of(&meta)),
-                    Err(_) if self.holds_overlay(abs) => Some(Stat {
-                        kind:     Kind::Dir,
-                        size:     0,
-                        modified: None,
-                        identity: None,
-                    }),
+                    Err(_) if self.holds_overlay(abs) => {
+                        Some(Stat {
+                            kind:     Kind::Dir,
+                            size:     0,
+                            modified: None,
+                            identity: None,
+                        })
+                    },
                     Err(_) => None,
                 }
             })
@@ -257,7 +267,11 @@ impl Reading {
                 let listed = found.is_ok();
                 for entry in found.into_iter().flatten().flatten() {
                     let Ok(ft) = entry.file_type() else { continue };
-                    let meta = if ft.is_symlink() { std::fs::metadata(entry.path()) } else { entry.metadata() };
+                    let meta = if ft.is_symlink() {
+                        std::fs::metadata(entry.path())
+                    } else {
+                        entry.metadata()
+                    };
                     let stat = meta.map_or(
                         Stat {
                             kind:     Kind::Other,
@@ -381,7 +395,9 @@ impl Reading {
     pub(crate) fn git_answer(&self, cwd: &str, args: &[String]) -> &Answer {
         self.git.get_or((cwd.to_string(), args.to_vec()), || {
             Counters::bump(&self.counters.spawns);
-            crate::timing::time("spawn:git", || process::spawn("git", args, &self.path_of(cwd), None))
+            crate::timing::time("spawn:git", || {
+                process::spawn("git", args, &self.path_of(cwd), None)
+            })
         })
     }
 
@@ -392,7 +408,12 @@ impl Reading {
         cwd: &str,
         stdin: Option<(&str, &[u8])>,
     ) -> &Answer {
-        let key = (program.to_string(), args.to_vec(), cwd.to_string(), stdin.map(|(k, _)| k.to_string()));
+        let key = (
+            program.to_string(),
+            args.to_vec(),
+            cwd.to_string(),
+            stdin.map(|(k, _)| k.to_string()),
+        );
         self.runs.get_or(key, || {
             Counters::bump(&self.counters.spawns);
             crate::timing::time(&format!("spawn:{program}"), || {
@@ -414,7 +435,8 @@ impl Reading {
         else {
             return None;
         };
-        self.runs.peek(&(program.clone(), args.clone(), cwd.clone(), stdin.clone()))
+        self.runs
+            .peek(&(program.clone(), args.clone(), cwd.clone(), stdin.clone()))
     }
 
     /// Every file under `dir` the walk keeps, depth first in name order, and every directory it
@@ -446,11 +468,14 @@ impl Reading {
         self.crate_files.get_or(crate_dir.to_path_buf(), || {
             let mut abs = Vec::new();
             let mut listed = Vec::new();
-            let not_rust = |p: &Path, e: &Entry| e.is_file() && p.extension().is_none_or(|x| x != "rs");
+            let not_rust =
+                |p: &Path, e: &Entry| e.is_file() && p.extension().is_none_or(|x| x != "rs");
             self.walk(&crate_dir.join("src"), &not_rust, &mut abs, &mut listed);
             let lib = Path::new("src/lib.rs");
-            let mut files: Vec<PathBuf> =
-                abs.iter().filter_map(|p| p.strip_prefix(crate_dir).ok().map(Path::to_path_buf)).collect();
+            let mut files: Vec<PathBuf> = abs
+                .iter()
+                .filter_map(|p| p.strip_prefix(crate_dir).ok().map(Path::to_path_buf))
+                .collect();
             files.sort_by(|a, b| (a.as_path() != lib, a).cmp(&(b.as_path() != lib, b)));
             CrateFiles {
                 files,
@@ -477,7 +502,9 @@ impl Reading {
                 // counter into the boxed counters. None points at the `Reading` itself, which may
                 // move after this call, so moving the reading leaves every one of them good. The
                 // lifetime is shortened back to the borrow of `self` before anything sees it.
-                out.push(unsafe { std::mem::transmute::<CrateSourceFile<'_>, CrateSourceFile<'static>>(file) });
+                out.push(unsafe {
+                    std::mem::transmute::<CrateSourceFile<'_>, CrateSourceFile<'static>>(file)
+                });
             }
             out
         });

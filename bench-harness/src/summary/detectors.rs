@@ -426,10 +426,8 @@ fn d_large_significant(s: &RunSummary) -> Option<Highlight> {
     for l in &s.lines {
         if let (Some(dn), true) = (l.delta_vs_base_ns, l.significant) {
             let pct = if base_med > 0.0 { dn / base_med } else { 0.0 };
-            if pct <= -0.20 {
-                if best.map(|(_, p)| pct < p).unwrap_or(true) {
-                    best = Some((l, pct));
-                }
+            if pct <= -0.20 && best.map(|(_, p)| pct < p).unwrap_or(true) {
+                best = Some((l, pct));
             }
         }
     }

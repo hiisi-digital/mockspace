@@ -16,7 +16,10 @@ const TABLE: &[(&str, Option<&str>)] = &[
     ("no_std", Some("no_std")),
     ("x2-Y3", Some("x2_y3")),
     ("2d_grid", Some("t2d_grid")),
-    ("202611011713_renderer-roadmap", Some("t202611011713_renderer_roadmap")),
+    (
+        "202611011713_renderer-roadmap",
+        Some("t202611011713_renderer_roadmap"),
+    ),
     ("1", Some("t1")),
     ("_private", None),
     ("-lead", None),
@@ -150,7 +153,10 @@ fn only_a_name_whose_fold_opens_on_the_lead_and_a_stamp_takes_a_led_stamp() {
 fn an_entry_is_named_by_its_whole_name_or_a_file_up_to_its_first_dot() {
     let named = |name: &str, is_dir: bool| entry(name, is_dir).map(|f| f.to_string());
     assert_eq!(named("DESIGN.md.tmpl", false).as_deref(), Some("design"));
-    assert_eq!(named("202611011713_a-b.md", false).as_deref(), Some("t202611011713_a_b"));
+    assert_eq!(
+        named("202611011713_a-b.md", false).as_deref(),
+        Some("t202611011713_a_b")
+    );
     assert_eq!(named("my-crate", true).as_deref(), Some("my_crate"));
     assert_eq!(named("v1.2", true), None);
     assert_eq!(named(".hidden", false), None);
@@ -169,7 +175,10 @@ fn an_extension_is_all_of_a_name_after_its_first_dot_folded_into_one_shape() {
         ("unblock_value.out", Some("out")),
         ("changelist.doc.lock.md", Some("doc_lock_md")),
         ("DESIGN.md.tmpl", Some("md_tmpl")),
-        ("p5_output.v1_overstated-reading.txt", Some("v1_overstated_reading_txt")),
+        (
+            "p5_output.v1_overstated-reading.txt",
+            Some("v1_overstated_reading_txt"),
+        ),
         ("archive.7z", Some("t7z")),
         ("README", None),
         ("trailing.", None),
@@ -180,13 +189,23 @@ fn an_extension_is_all_of_a_name_after_its_first_dot_folded_into_one_shape() {
         assert_eq!(ext(name).as_deref(), *want, "{name}");
         if let Some(shape) = want {
             let query = format!("probes::stem<{shape}>::1");
-            let step = Query::parse(&query).ok().and_then(Query::path).and_then(|p| p.steps().nth(1));
-            assert_eq!(step.map(|s| s.constraints.names().collect::<Vec<_>>()), Some(vec![*shape]), "{query}");
+            let step = Query::parse(&query)
+                .ok()
+                .and_then(Query::path)
+                .and_then(|p| p.steps().nth(1));
+            assert_eq!(
+                step.map(|s| s.constraints.names().collect::<Vec<_>>()),
+                Some(vec![*shape]),
+                "{query}"
+            );
         }
     }
     assert!(extension("x.doc.lock.md").is_some_and(|e| e == "doc_lock_md"));
     assert!(!extension("x.doc.lock.md").is_some_and(|e| e == "doc.lock.md"));
-    assert!(fold("design.md").is_none(), "a dot folds only in an extension");
+    assert!(
+        fold("design.md").is_none(),
+        "a dot folds only in an extension"
+    );
 }
 
 // A reference whose root is a namespace named after its directory is read with the hyphen kept in
@@ -201,10 +220,29 @@ fn a_root_alone_may_be_written_in_the_hosts_naming() {
         root_in_host_naming("ikiuni-renderer::a_row"),
         Some(vec!["ikiuni-renderer", "a_row"])
     );
-    assert_eq!(root_in_host_naming("ikiuni-renderer::c-one"), None, "a hyphen past the root");
-    assert_eq!(root_in_host_naming("ikiuni-renderer"), None, "a path of one name is a slug");
-    assert_eq!(root_in_host_naming("slot::display"), None, "nothing to fold");
-    assert_eq!(root_in_host_naming("Ikiuni-Renderer::a_row"), None, "the standard refuses the case");
+    assert_eq!(
+        root_in_host_naming("ikiuni-renderer::c-one"),
+        None,
+        "a hyphen past the root"
+    );
+    assert_eq!(
+        root_in_host_naming("ikiuni-renderer"),
+        None,
+        "a path of one name is a slug"
+    );
+    assert_eq!(
+        root_in_host_naming("slot::display"),
+        None,
+        "nothing to fold"
+    );
+    assert_eq!(
+        root_in_host_naming("Ikiuni-Renderer::a_row"),
+        None,
+        "the standard refuses the case"
+    );
     assert_eq!(standard_names("ikiuni-renderer::a_row"), None);
-    assert_eq!(standard_names("slot::display"), Some(vec!["slot", "display"]));
+    assert_eq!(
+        standard_names("slot::display"),
+        Some(vec!["slot", "display"])
+    );
 }

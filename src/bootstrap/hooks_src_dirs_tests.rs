@@ -99,6 +99,16 @@ fn stub_bin() -> std::path::PathBuf {
 
 /// What the hook printed, and the arguments of each `cargo` call it made.
 pub(super) fn run_full(hook_text: &str, root: &Path, stdin: &str) -> (String, Vec<String>) {
+    let (_, printed, calls) = run_status(hook_text, root, stdin);
+    (printed, calls)
+}
+
+/// As `run_full`, with the exit status of the hook first.
+pub(super) fn run_status(
+    hook_text: &str,
+    root: &Path,
+    stdin: &str,
+) -> (Option<i32>, String, Vec<String>) {
     let args_file = root.join("cargo.args");
     let hook = root.join("hook.sh");
     fs::write(&hook, hook_text).unwrap();
@@ -142,7 +152,7 @@ pub(super) fn run_full(hook_text: &str, root: &Path, stdin: &str) -> (String, Ve
         .lines()
         .map(str::to_string)
         .collect();
-    (printed, calls)
+    (out.status.code(), printed, calls)
 }
 
 /// The arguments of the call that carries the scope decision.
@@ -187,8 +197,15 @@ pub(super) fn commit_says(src_dirs: &[&str], files: &[(&str, &str)]) -> String {
     commit_run(src_dirs, files).0
 }
 
+/// `call` with each commit id in it put back as the name a test calls it by.
+pub(super) fn by_name(call: &str, ids: &[(&str, &str)]) -> String {
+    ids.iter()
+        .fold(call.to_string(), |said, (id, name)| said.replace(id, name))
+}
+
 /// What the pre-push hook for `src_dirs` prints for a push of `files` on top of
-/// a base commit, and the arguments it passes to `cargo mock`.
+/// a base commit, and the arguments it passes to `cargo mock`, the two commits in
+/// them as `{base}` and `{head}`.
 pub(super) fn push_run(src_dirs: &[&str], files: &[(&str, &str)]) -> (String, String) {
     push_run_on(src_dirs, &[], files)
 }
@@ -218,7 +235,8 @@ pub(super) fn push_run_on(
         root,
         &line,
     );
-    (printed, scope_call(&calls))
+    let call = by_name(&scope_call(&calls), &[(&base, "{base}"), (&head, "{head}")]);
+    (printed, call)
 }
 
 pub(super) fn push_says(src_dirs: &[&str], files: &[(&str, &str)]) -> String {

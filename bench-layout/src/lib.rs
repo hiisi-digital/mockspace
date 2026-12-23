@@ -62,8 +62,14 @@ pub const MEASURES_FILE: &str = "measures.csv";
 /// A run's per-arm, per-measure rows, which are the history of its measures.
 pub const MEASURE_SUMMARY_FILE: &str = "measures.tsv";
 /// Every file a run directory may hold.
-pub const RUN_FILES: [&str; 6] =
-    [SAMPLES_FILE, META_FILE, REPORT_FILE, SUMMARY_FILE, MEASURES_FILE, MEASURE_SUMMARY_FILE];
+pub const RUN_FILES: [&str; 6] = [
+    SAMPLES_FILE,
+    META_FILE,
+    REPORT_FILE,
+    SUMMARY_FILE,
+    MEASURES_FILE,
+    MEASURE_SUMMARY_FILE,
+];
 /// The index of every run, derived from the runs. Generated on the machine
 /// that reads it and ignored by git through the results directory's own
 /// ignore file ([`RESULTS_GITIGNORE`]), so it is in no commit and two branches
@@ -75,8 +81,7 @@ pub const GITIGNORE_FILE: &str = ".gitignore";
 /// directory, and nothing else. The harness writes it where it is missing and
 /// it is tracked, the same bytes on every branch, so two branches that each
 /// add it merge with no conflict.
-pub const RESULTS_GITIGNORE: &str =
-    "# The index is generated from the runs where it is read, by every run and\n\
+pub const RESULTS_GITIGNORE: &str = "# The index is generated from the runs where it is read, by every run and\n\
      # `mock bench index`, and is in no commit.\n\
      /INDEX.md\n";
 /// Crash-borne runs, quarantined by the harness.
@@ -89,8 +94,7 @@ pub const INFLIGHT_DIR: &str = ".inflight";
 /// cell, so no run reader takes it for one.
 pub const DISASM_DIR: &str = "disasm";
 /// The header line of a [`SUMMARY_FILE`], the schema the old ledger used.
-pub const SUMMARY_HEADER: &str =
-    "# schema_v1\ttimestamp\tgit_commit\tbenchmark\tvariant\tn\tmode\tmedian_ns\tci_lo_ns\tci_hi_ns";
+pub const SUMMARY_HEADER: &str = "# schema_v1\ttimestamp\tgit_commit\tbenchmark\tvariant\tn\tmode\tmedian_ns\tci_lo_ns\tci_hi_ns";
 /// The header line of a [`MEASURES_FILE`].
 pub const MEASURES_HEADER: &str = "variant,measure,seed_index,seed,value";
 /// The header line of a [`MEASURE_SUMMARY_FILE`]: one row per arm and measure,
@@ -141,7 +145,8 @@ impl Cell {
 pub fn is_name(s: &str) -> bool {
     !s.is_empty()
         && !s.starts_with('.')
-        && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
 }
 
 /// Whether `s` has the shape the harness gives a machine class,
@@ -149,7 +154,11 @@ pub fn is_name(s: &str) -> bool {
 #[must_use]
 pub fn is_machine_class(s: &str) -> bool {
     let parts: Vec<&str> = s.split('-').collect();
-    let token = |t: &str| !t.is_empty() && t.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+    let token = |t: &str| {
+        !t.is_empty()
+            && t.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+    };
     parts.len() == 5
         && token(parts[0])
         && token(parts[1])
@@ -189,7 +198,9 @@ pub fn is_run_id(s: &str) -> bool {
         && b[9 .. 15].iter().all(u8::is_ascii_digit)
         && b[15] == b'Z'
         && b[16] == b'-'
-        && s[17 ..].bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+        && s[17 ..]
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
 }
 
 /// Unix seconds as `YYYYMMDDTHHMMSSZ`, in UTC.
@@ -320,10 +331,9 @@ fn old_output(name: &str) -> Option<(&str, Cell, Part)> {
         (s, Part::Report)
     } else if let Some(s) = name.strip_suffix("_report.md") {
         (s, Part::Report)
-    } else if let Some(s) = name.strip_suffix(".csv") {
-        (s, Part::Samples)
     } else {
-        return None;
+        let s = name.strip_suffix(".csv")?;
+        (s, Part::Samples)
     };
     Some((stem, Cell::parse(stem)?, part))
 }
@@ -357,26 +367,28 @@ pub fn place(rel: &Path, exists: impl Fn(&Path) -> bool) -> Placement {
         return place_in_results(&parts);
     }
     if let Some(at) = parts.iter().position(|p| *p == ".bench_history") {
-        if at == 0 && parts.len() == 2 {
-            if let Some(cell) = name.strip_suffix(".tsv").and_then(Cell::parse) {
-                return Placement::Legacy(Legacy {
-                    bench: cell.sweep.clone(),
-                    cell,
-                    part: Part::History,
-                });
-            }
+        if at == 0
+            && parts.len() == 2
+            && let Some(cell) = name.strip_suffix(".tsv").and_then(Cell::parse)
+        {
+            return Placement::Legacy(Legacy {
+                bench: cell.sweep.clone(),
+                cell,
+                part: Part::History,
+            });
         }
         return Placement::Stray(Stray::Ledger);
     }
     if parts.first() == Some(&"history") && parts.len() > 1 {
-        if parts.len() == 3 && is_name(parts[1]) {
-            if let Some(cell) = name.strip_suffix(".tsv").and_then(Cell::parse) {
-                return Placement::Legacy(Legacy {
-                    bench: parts[1].to_string(),
-                    cell,
-                    part: Part::History,
-                });
-            }
+        if parts.len() == 3
+            && is_name(parts[1])
+            && let Some(cell) = name.strip_suffix(".tsv").and_then(Cell::parse)
+        {
+            return Placement::Legacy(Legacy {
+                bench: parts[1].to_string(),
+                cell,
+                part: Part::History,
+            });
         }
         return Placement::Stray(Stray::Ledger);
     }

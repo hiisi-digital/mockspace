@@ -11,7 +11,7 @@ A kind is declared as `[[registry.namespace]]` with its fields as `[[registry.na
 
 `fields_of` reads that list from what serde's derive hands to the deserializer, so no second list of keys is kept anywhere. A key neither type takes is the finding `unknown-config-key`, naming its layer, its kind, its field and the key, and is passed over: the kind is read without it. Every key but `key` and `name` may be left out, so a layer can leave a key to the layer below.
 
-A kind's key is folded as every name a reference reads is folded, by `mockspace-refnames`: a hyphen is an underscore, a capital its lower case, and a name opening on a digit is led as that fold leads one. The kinds table holds the folded key, and every lookup of a kind folds the same way, a row's header, a reference's root and a field's type among them, so a kind declared `ikiuni-renderer` is the kind `ikiuni_renderer`, its rows may be written `[[ikiuni-renderer]]`, and a reference may still name it as declared.
+A kind's key is folded as every name a reference reads is folded, by `mockspace-refnames`: a hyphen is an underscore, a capital its lower case, and a name opening on a digit is led as that fold leads one. The kinds table holds the folded key, and every lookup of a kind folds the same way, a row's header, a reference's root and a field's type among them, so a kind declared `ember-renderer` is the kind `ember_renderer`, its rows may be written `[[ember-renderer]]`, and a reference may still name it as declared.
 
 A `Layer` is a label and its text. The layers of a space, lowest first, are the kinds this crate ships, written as a layer of the same text, and those `RegistryEnv::declarations` hands over. `Env` hands over the config, which `Env::from_dir` reads.
 

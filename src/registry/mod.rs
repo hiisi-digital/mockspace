@@ -844,7 +844,7 @@ mod tests {
         cfg.docs_dir = docs.clone();
         cfg.repo_root = tmp.path().to_path_buf();
         cfg.crate_prefix = "proj".into();
-        with_kinds(&mut cfg, &vec![ns("law", None)]);
+        with_kinds(&mut cfg, &[ns("law", None)]);
 
         let reg = reg_with("keys", "law", &[("statement", "a key is closed")]);
         let crates = crate::parse::discover_crates_in(&cfg.src_dirs, &cfg.crate_prefix);

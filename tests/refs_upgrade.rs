@@ -6,14 +6,25 @@ mod refs_e2e;
 
 use std::collections::BTreeMap;
 
-use refs_e2e::{Held, World, fixture, held_on_remote, instance_matches, status_of};
-
 use refs_e2e::fixture::NOTES;
+use refs_e2e::{Held, World, fixture, held_on_remote, instance_matches, status_of};
 const ALL: [Held; 4] = [
-    Held { ns: "research", path: "research" },
-    Held { ns: "benches", path: "benches" },
-    Held { ns: "rounds", path: "design_rounds" },
-    Held { ns: "templates", path: "crates" },
+    Held {
+        ns:   "research",
+        path: "research",
+    },
+    Held {
+        ns:   "benches",
+        path: "benches",
+    },
+    Held {
+        ns:   "rounds",
+        path: "design_rounds",
+    },
+    Held {
+        ns:   "templates",
+        path: "crates",
+    },
 ];
 
 /// A remote on which `dev` is pre-migration, a clone `old` of it, and the migration then pushed.
@@ -33,7 +44,11 @@ fn the_migration_lands(w: &World) {
 
 /// Every file of the held directories as the clone has it on disk.
 fn snapshot(c: &refs_e2e::Clone, paths: &[String]) -> BTreeMap<String, Vec<u8>> {
-    paths.iter().filter(|p| c.exists(p)).map(|p| (p.clone(), c.read(p))).collect()
+    paths
+        .iter()
+        .filter(|p| c.exists(p))
+        .map(|p| (p.clone(), c.read(p)))
+        .collect()
 }
 
 // Mutation: have the migration's removal be a deletion git carries out on a pull without the data
@@ -46,7 +61,19 @@ fn a_clean_clone_pulls_the_migration_and_instantiates_every_file_it_had() {
     let held_paths: Vec<String> = old
         .tracked()
         .into_iter()
-        .filter(|p| ["mock/research/", "mock/benches/", "mock/design_rounds/2", "mock/crates/alpha/README.md.tmpl", "mock/crates/alpha/docs/", "mock/crates/beta/README.md.tmpl", "mock/crates/beta/docs/"].iter().any(|s| p.starts_with(s)))
+        .filter(|p| {
+            [
+                "mock/research/",
+                "mock/benches/",
+                "mock/design_rounds/2",
+                "mock/crates/alpha/README.md.tmpl",
+                "mock/crates/alpha/docs/",
+                "mock/crates/beta/README.md.tmpl",
+                "mock/crates/beta/docs/",
+            ]
+            .iter()
+            .any(|s| p.starts_with(s))
+        })
         .collect();
     let before = snapshot(&old, &held_paths);
     the_migration_lands(&w);
@@ -54,7 +81,11 @@ fn a_clean_clone_pulls_the_migration_and_instantiates_every_file_it_had() {
     let blocked = old.fails(&["--generate-only"]);
     assert!(blocked.all().contains("instantiate"), "{}", blocked.all());
     old.ok(&["data-refs", "instantiate"]);
-    assert_eq!(snapshot(&old, &held_paths), before, "every file the clone had is back, byte for byte");
+    assert_eq!(
+        snapshot(&old, &held_paths),
+        before,
+        "every file the clone had is back, byte for byte"
+    );
     instance_matches(&old, &held_on_remote(&w, &ALL), false).unwrap();
     old.ok(&["--generate-only"]);
 }
@@ -80,26 +111,46 @@ fn a_committed_local_edit_meets_the_migration_as_a_conflict_and_goes_on_to_the_r
     old.commit_all("docs: a local edit");
     the_migration_lands(&w);
     let o = old.git_out(&["pull", "-q", "--no-rebase", "--no-edit", "origin", "dev"]);
-    assert!(!o.ok, "a modify against a delete is a conflict: {}", o.all());
-    assert_eq!(old.read(NOTES), b"local committed edit\n", "the conflicted file keeps the edit");
+    assert!(
+        !o.ok,
+        "a modify against a delete is a conflict: {}",
+        o.all()
+    );
+    assert_eq!(
+        old.read(NOTES),
+        b"local committed edit\n",
+        "the conflicted file keeps the edit"
+    );
     // resolve as the migration did: the branch no longer tracks it, the file stays
     old.git(&["rm", "-q", "--cached", "--sparse", NOTES]);
     old.commit_staged("merge: take the migration");
     // the directory is not empty, so `instantiate` refuses it and touches nothing of it
     let o = old.run(&["data-refs", "instantiate", "research"]);
     assert!(!o.ok, "{}", o.all());
-    assert_eq!(old.read(NOTES), b"local committed edit\n", "the refusal leaves the edit: {}", o.all());
+    assert_eq!(
+        old.read(NOTES),
+        b"local committed edit\n",
+        "the refusal leaves the edit: {}",
+        o.all()
+    );
     // setting the edit aside and instantiating is the way through, and the edit goes back on top
     let aside = old.read(NOTES);
     old.remove("mock/research");
     old.ok(&["data-refs", "instantiate", "research"]);
-    assert!(old.exists("mock/research/crlf.txt"), "the other files arrive");
+    assert!(
+        old.exists("mock/research/crlf.txt"),
+        "the other files arrive"
+    );
     for ns in ["benches", "rounds", "templates"] {
         old.ok(&["data-refs", "instantiate", ns]);
     }
     old.write(NOTES, &aside);
     old.ok(&["data-refs", "commit", "research"]);
     let held = held_on_remote(&w, &ALL);
-    assert_eq!(refs_e2e::check::blob_id(&old, NOTES), held[NOTES].1, "the edit is on the ref");
+    assert_eq!(
+        refs_e2e::check::blob_id(&old, NOTES),
+        held[NOTES].1,
+        "the edit is on the ref"
+    );
     assert!(status_of(&old, "research").ends_with("clean"));
 }

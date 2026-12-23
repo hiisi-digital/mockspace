@@ -49,7 +49,9 @@ pub(crate) fn commit_marked(repo_root: &Path, mock_dir: &Path, bench_dir: &Path)
     let dirty = match crate::entry::test_benches::inputs(repo_root, mock_dir, bench_dir) {
         Ok((files, _)) => {
             let inputs: BTreeSet<PathBuf> = files.into_iter().collect();
-            changed(&status, repo_root).iter().any(|p| inputs.contains(p))
+            changed(&status, repo_root)
+                .iter()
+                .any(|p| inputs.contains(p))
         },
         // Inputs that cannot be listed are not a clean tree: any tracked
         // change git does not ignore marks it.
@@ -69,10 +71,10 @@ pub(crate) fn changed(porcelain_z: &[u8], repo_root: &Path) -> Vec<PathBuf> {
         }
         let (xy, path) = (&entry[.. 2], &entry[3 ..]);
         out.push(repo_root.join(String::from_utf8_lossy(path).as_ref()));
-        if xy.contains(&b'R') || xy.contains(&b'C') {
-            if let Some(from) = fields.next() {
-                out.push(repo_root.join(String::from_utf8_lossy(from).as_ref()));
-            }
+        if (xy.contains(&b'R') || xy.contains(&b'C'))
+            && let Some(from) = fields.next()
+        {
+            out.push(repo_root.join(String::from_utf8_lossy(from).as_ref()));
         }
     }
     out

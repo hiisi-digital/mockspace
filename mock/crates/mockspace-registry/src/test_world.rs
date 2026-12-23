@@ -43,6 +43,12 @@ pub struct World {
 
 pub const TICKET_REF: &str = "refs/heads/mock/registry/ticket";
 
+impl Default for World {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl World {
     pub fn new() -> Self {
         let remote = Remote::new();
@@ -65,8 +71,8 @@ impl World {
     /// Such a clone, as the registry reads it.
     pub fn env_of(&self, name: &str, mounted: bool) -> Env {
         let root = self.project(name, mounted);
-        let cfg = Env::from_dir(&root.join("mock")).unwrap();
-        cfg
+
+        Env::from_dir(&root.join("mock")).unwrap()
     }
 
     pub fn remote_ref(&self) -> Option<String> {

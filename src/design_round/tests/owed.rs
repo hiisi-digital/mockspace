@@ -10,17 +10,25 @@ use crate::design_round::owed::owed_note;
 
 #[test]
 fn a_deprecation_tells_the_author_what_the_replacement_owes() {
-    let note = owed_note("## Overview\nUses `StorageRecord` and `Behavior`.\n## Types\nThe `Marker` type.\n")
-        .expect("a changelist with content owes a comparison");
+    let note = owed_note(
+        "## Overview\nUses `StorageRecord` and `Behavior`.\n## Types\nThe `Marker` type.\n",
+    )
+    .expect("a changelist with content owes a comparison");
     for want in [
         "## Comparison to deprecated changelist",
         "### overview",
         "### types",
         "and the section must mention each of: `Behavior`, `Marker`, `StorageRecord`\n",
     ] {
-        assert!(note.contains(want), "the note must carry {want:?}, got: {note}");
+        assert!(
+            note.contains(want),
+            "the note must carry {want:?}, got: {note}"
+        );
     }
-    assert!(!note.contains("mentioned by the subheaders alone"), "nothing is met by the section here, got: {note}");
+    assert!(
+        !note.contains("mentioned by the subheaders alone"),
+        "nothing is met by the section here, got: {note}"
+    );
 }
 
 #[test]

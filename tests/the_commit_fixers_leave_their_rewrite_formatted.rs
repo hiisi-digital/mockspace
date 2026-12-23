@@ -34,7 +34,10 @@ fn a_file_clippy_rewrote_is_left_formatted() {
 
     let after = fs::read_to_string(root.join("src/lib.rs")).expect("the file after");
     // the control: clippy rewrote the nest, or the check below says nothing about its rewrite
-    assert_ne!(after, NESTED, "clippy --fix changed nothing, so the case did not arise");
+    assert_ne!(
+        after, NESTED,
+        "clippy --fix changed nothing, so the case did not arise"
+    );
     let check = Command::new("rustfmt")
         .args(["--check", "--edition", "2024", "src/lib.rs"])
         .current_dir(root)

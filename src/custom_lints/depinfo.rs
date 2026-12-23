@@ -56,10 +56,10 @@ impl Roots {
     /// is found by whichever spelling the compiler listed it under.
     pub(crate) fn add(&mut self, label: impl Into<String>, path: &Path) {
         let label = label.into();
-        if let Ok(resolved) = path.canonicalize() {
-            if resolved != path {
-                self.named.push((label.clone(), resolved));
-            }
+        if let Ok(resolved) = path.canonicalize()
+            && resolved != path
+        {
+            self.named.push((label.clone(), resolved));
         }
         self.named.push((label, path.to_path_buf()));
     }
@@ -214,7 +214,7 @@ pub(super) fn changed_at(meta: &std::fs::Metadata) -> Option<SystemTime> {
         let secs = u64::try_from(meta.ctime()).ok()?;
         let changed =
             SystemTime::UNIX_EPOCH + Duration::new(secs, u32::try_from(meta.ctime_nsec()).ok()?);
-        return Some(modified.max(changed));
+        Some(modified.max(changed))
     }
     #[cfg(not(unix))]
     Some(modified)

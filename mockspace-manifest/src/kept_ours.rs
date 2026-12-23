@@ -11,7 +11,8 @@
 //! an older engine may ignore the flags and exit 0 having generated nothing. So
 //! the driver writes a file and only a regeneration the engine has verified
 //! removes it. While it stands, a commit and a push are refused and the follow-up
-//! hooks say the files may be stale.
+//! hooks say the files may be stale. The generated hook lets by a push of nothing
+//! but deleted refs, which publishes no file.
 
 /// The file's name under the git directory. Asked for with
 /// `git rev-parse --git-path`, which resolves it per working tree, so a
@@ -54,8 +55,16 @@ mod tests {
         assert!(KEPT_OURS_SHELL.contains(KEPT_OURS_FILE));
         let f = crate::scratch::held().join("kept.sh");
         std::fs::write(&f, KEPT_OURS_SHELL).unwrap();
-        let out = std::process::Command::new("bash").arg("-n").arg(&f).output().unwrap();
+        let out = std::process::Command::new("bash")
+            .arg("-n")
+            .arg(&f)
+            .output()
+            .unwrap();
         let _ = std::fs::remove_file(&f);
-        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
     }
 }

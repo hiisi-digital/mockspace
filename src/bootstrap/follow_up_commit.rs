@@ -159,6 +159,15 @@ pub(crate) fn commit_follow_up(
     }
 }
 
+/// What the merge attributes are written for: the directories and files a driver settles.
+pub(crate) struct Attributed<'a> {
+    pub(crate) docs_dir:     &'a Path,
+    pub(crate) registry_dir: &'a Path,
+    pub(crate) history_dir:  &'a Path,
+    pub(crate) append_lines: &'a [String],
+    pub(crate) lockfiles:    &'a [String],
+}
+
 /// What the end of a generation run does about git: attach the documents
 /// directory to the merge driver, then bring the generated files to the tree
 /// the way the caller asked, in a follow-up commit with `commit` as its subject
@@ -166,15 +175,18 @@ pub(crate) fn commit_follow_up(
 /// has been looked at. Neither flag: the attribute is written and nothing else.
 pub(crate) fn finish_generation(
     repo_root: &Path,
-    docs_dir: &Path,
-    registry_dir: &Path,
-    history_dir: &Path,
-    append_lines: &[String],
-    lockfiles: &[String],
+    attributed: &Attributed,
     generated: &[PathBuf],
     commit: Option<&str>,
     stage_it: bool,
 ) -> Result<(), &'static str> {
+    let Attributed {
+        docs_dir,
+        registry_dir,
+        history_dir,
+        append_lines,
+        lockfiles,
+    } = *attributed;
     // Asked first: afterwards the file differs from HEAD by our line, whoever
     // else had edited it, and an edit of somebody's own is theirs to commit.
     let was_clean = attributes_clean(repo_root);
@@ -238,7 +250,11 @@ pub(crate) fn kept_lockfiles(repo_root: &Path, lockfiles: &[String]) -> Vec<Stri
         return Vec::new();
     };
     let recorded: Vec<&str> = record.lines().skip(1).collect();
-    lockfiles.iter().filter(|l| recorded.contains(&l.as_str())).cloned().collect()
+    lockfiles
+        .iter()
+        .filter(|l| recorded.contains(&l.as_str()))
+        .cloned()
+        .collect()
 }
 
 /// Remove the record the merge driver left, once the generated files are
@@ -412,9 +428,9 @@ mod tests {
     fn staging_clears_the_record_and_leaving_it_unstaged_does_not() {
         let (_dir, root, doc) = repo_with_record();
         fs::write(&doc, "two\n").unwrap();
-        clear_kept_ours(&root, &[doc.clone()], false);
+        clear_kept_ours(&root, std::slice::from_ref(&doc), false);
         assert!(root.join(".git/mockspace-kept-ours").exists(), "unstaged");
-        assert!(stage(&root, &[doc.clone()], None));
+        assert!(stage(&root, std::slice::from_ref(&doc), None));
         clear_kept_ours(&root, &[doc], false);
         assert!(!root.join(".git/mockspace-kept-ours").exists(), "staged");
     }

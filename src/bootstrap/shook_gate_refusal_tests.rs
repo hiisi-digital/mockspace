@@ -30,7 +30,11 @@ impl Gated {
             None => String::new(),
         };
         fs::write(dir.join("mockspace.toml"), config).unwrap();
-        fs::write(dir.join("shook.toml"), "[hooks.pre-commit]\nrun = [\"true\"]\n").unwrap();
+        fs::write(
+            dir.join("shook.toml"),
+            "[hooks.pre-commit]\nrun = [\"true\"]\n",
+        )
+        .unwrap();
         fs::create_dir_all(dir.join("mock")).unwrap();
         fs::write(dir.join("mock/design.md"), "one\n").unwrap();
         git(&dir, &["add", "."]);
@@ -42,11 +46,18 @@ impl Gated {
         let remote = dir.join("remote.git");
         git(&dir, &["init", "-q", "--bare", remote.to_str().unwrap()]);
         git(&dir, &["remote", "add", "origin", remote.to_str().unwrap()]);
-        Gated { _guard: guard, dir }
+        Gated {
+            _guard: guard,
+            dir,
+        }
     }
 
     fn run(&self, args: &[&str]) -> Output {
-        git_command().args(args).current_dir(&self.dir).output().expect("git")
+        git_command()
+            .args(args)
+            .current_dir(&self.dir)
+            .output()
+            .expect("git")
     }
 
     /// The generated hooks `<mock>/target/hooks/<event>`, each appending its name to `generated.log`.
@@ -88,11 +99,25 @@ fn a_commit_touching_the_design_surface_is_refused_without_the_generated_hook_an
 
     let out = c.run(&["commit", "-q", "-m", "two"]);
 
-    assert!(!out.status.success(), "the commit is refused: {}", said(&out));
+    assert!(
+        !out.status.success(),
+        "the commit is refused: {}",
+        said(&out)
+    );
     let err = said(&out);
-    assert!(err.contains("BLOCKED: mockspace is not initialised"), "{err}");
-    assert!(err.contains("to initialise:  mock"), "the message names the fix: {err}");
-    assert_eq!(git(&c.dir, &["rev-list", "--count", "HEAD"]), "1", "and nothing was committed");
+    assert!(
+        err.contains("BLOCKED: mockspace is not initialised"),
+        "{err}"
+    );
+    assert!(
+        err.contains("to initialise:  mock"),
+        "the message names the fix: {err}"
+    );
+    assert_eq!(
+        git(&c.dir, &["rev-list", "--count", "HEAD"]),
+        "1",
+        "and nothing was committed"
+    );
 }
 
 #[test]
@@ -103,7 +128,11 @@ fn a_commit_outside_the_design_surface_passes_without_the_generated_hook() {
 
     let out = c.run(&["commit", "-q", "-m", "two"]);
 
-    assert!(out.status.success(), "the default scope is the surface alone: {}", said(&out));
+    assert!(
+        out.status.success(),
+        "the default scope is the surface alone: {}",
+        said(&out)
+    );
 }
 
 #[test]
@@ -115,9 +144,19 @@ fn a_push_is_refused_without_the_generated_hook_where_the_scope_is_all_and_names
 
     assert!(!out.status.success(), "the push is refused: {}", said(&out));
     let err = said(&out);
-    assert!(err.contains("BLOCKED: mockspace is not initialised"), "{err}");
-    assert!(err.contains("to initialise:  mock"), "the message names the fix: {err}");
-    assert_eq!(git(&c.dir, &["ls-remote", "origin"]), "", "and nothing reached the remote");
+    assert!(
+        err.contains("BLOCKED: mockspace is not initialised"),
+        "{err}"
+    );
+    assert!(
+        err.contains("to initialise:  mock"),
+        "the message names the fix: {err}"
+    );
+    assert_eq!(
+        git(&c.dir, &["ls-remote", "origin"]),
+        "",
+        "and nothing reached the remote"
+    );
 }
 
 #[test]
@@ -131,7 +170,11 @@ fn a_commit_touching_the_design_surface_passes_with_the_generated_hook_and_it_ru
 
     assert!(out.status.success(), "the control passes: {}", said(&out));
     let ran = fs::read_to_string(&log).unwrap_or_default();
-    assert_eq!(ran.lines().filter(|l| *l == "pre-commit").count(), 1, "the generated hook ran, once: {ran}");
+    assert_eq!(
+        ran.lines().filter(|l| *l == "pre-commit").count(),
+        1,
+        "the generated hook ran, once: {ran}"
+    );
 }
 
 #[test]
@@ -144,6 +187,13 @@ fn a_push_passes_with_the_generated_hook_where_the_scope_is_all_and_it_runs() {
 
     assert!(out.status.success(), "the control passes: {}", said(&out));
     let ran = fs::read_to_string(&log).unwrap_or_default();
-    assert_eq!(ran.lines().filter(|l| *l == "pre-push").count(), 1, "the generated hook ran, once: {ran}");
-    assert!(!git(&c.dir, &["ls-remote", "origin"]).is_empty(), "and the push reached the remote");
+    assert_eq!(
+        ran.lines().filter(|l| *l == "pre-push").count(),
+        1,
+        "the generated hook ran, once: {ran}"
+    );
+    assert!(
+        !git(&c.dir, &["ls-remote", "origin"]).is_empty(),
+        "and the push reached the remote"
+    );
 }

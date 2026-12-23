@@ -294,12 +294,27 @@ mod kept_tests {
         let dir = mockspace_manifest::scratch::tempdir().unwrap();
         let root = dir.path();
         let ok = |a: &[&str]| {
-            assert!(Command::new("git").args(a).current_dir(root).output().unwrap().status.success());
+            assert!(
+                Command::new("git")
+                    .args(a)
+                    .current_dir(root)
+                    .output()
+                    .unwrap()
+                    .status
+                    .success()
+            );
         };
         ok(&["init", "-q"]);
         let lockfiles = ["mock/Cargo.lock", "tools/Cargo.lock"].map(String::from);
-        assert!(kept_lockfiles(root, &lockfiles).is_empty(), "no record, nothing owed");
-        fs::write(root.join(".git/mockspace-kept-ours"), "0123\ntools/Cargo.lock\ndocs/X.md\n").unwrap();
+        assert!(
+            kept_lockfiles(root, &lockfiles).is_empty(),
+            "no record, nothing owed"
+        );
+        fs::write(
+            root.join(".git/mockspace-kept-ours"),
+            "0123\ntools/Cargo.lock\ndocs/X.md\n",
+        )
+        .unwrap();
         assert_eq!(kept_lockfiles(root, &lockfiles), vec!["tools/Cargo.lock"]);
     }
 }

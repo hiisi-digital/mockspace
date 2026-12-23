@@ -66,7 +66,10 @@ fn materialize_refuses_a_directory_with_files_and_a_ref_that_is_not_there() {
     std::fs::write(busy.join("mine"), "x").unwrap();
     let err = Instance::new(&a, &busy).unwrap().materialize().unwrap_err();
     assert!(matches!(err, StoreError::Instance { .. }), "{err}");
-    assert!(err.to_string().contains("already holds files") && err.to_string().contains("mine"), "the refusal names the file: {err}");
+    assert!(
+        err.to_string().contains("already holds files") && err.to_string().contains("mine"),
+        "the refusal names the file: {err}"
+    );
     assert_eq!(
         std::fs::read_to_string(busy.join("mine")).unwrap(),
         "x",
@@ -263,7 +266,10 @@ fn a_pattern_of_the_exclude_file_does_not_keep_a_file_out() {
     let i = Instance::new(&a, &dir).unwrap();
     i.materialize().unwrap();
     std::fs::write(dir.join("ticket/run.log"), "x\n").unwrap();
-    assert!(i.is_dirty().unwrap(), "a name only the exclude file matches is data");
+    assert!(
+        i.is_dirty().unwrap(),
+        "a name only the exclude file matches is data"
+    );
     assert!(i.ignored().unwrap().is_empty());
     i.apply("log", &Reapply).unwrap();
     assert!(on_remote(&w).contains("ticket/run.log"));
@@ -287,8 +293,15 @@ fn a_file_a_gitignore_matches_is_not_data_and_is_named() {
     assert!(i.is_dirty().unwrap());
     i.apply("data", &Reapply).unwrap();
     let held = on_remote(&w);
-    assert!(held.contains("ticket/run.txt") && !held.contains("ticket/run.log"), "{held}");
-    assert_eq!(read(&dir, "ticket/run.log"), "x\n", "the ignored file was touched");
+    assert!(
+        held.contains("ticket/run.txt") && !held.contains("ticket/run.log"),
+        "{held}"
+    );
+    assert_eq!(
+        read(&dir, "ticket/run.log"),
+        "x\n",
+        "the ignored file was touched"
+    );
 }
 
 #[test]
@@ -421,7 +434,10 @@ fn two_instances_of_one_ref_in_one_clone_keep_their_own_bases() {
     let second = i2.materialize().unwrap();
     assert_ne!(first, second);
     assert_eq!(i1.base().unwrap().map(|b| b.to_string()), Some(first));
-    assert_eq!(i2.base().unwrap().map(|b| b.to_string()), Some(second.clone()));
+    assert_eq!(
+        i2.base().unwrap().map(|b| b.to_string()),
+        Some(second.clone())
+    );
     assert!(!i1.is_dirty().unwrap(), "behind the tip is not a change");
     i1.update().unwrap();
     assert_eq!(i1.base().unwrap().map(|b| b.to_string()), Some(second));
@@ -441,7 +457,8 @@ fn applying_nothing_touches_neither_the_store_nor_the_remote() {
 }
 
 #[test]
-fn seed_makes_the_first_commit_of_a_ref_from_the_files_of_a_directory_and_refuses_a_ref_with_a_tip() {
+fn seed_makes_the_first_commit_of_a_ref_from_the_files_of_a_directory_and_refuses_a_ref_with_a_tip()
+{
     let w = World::new();
     let a = store(&w, "a");
     let dir = inst_dir(&w, "a", "research");
@@ -453,7 +470,10 @@ fn seed_makes_the_first_commit_of_a_ref_from_the_files_of_a_directory_and_refuse
     let tip = applied.commit.expect("a commit was made");
     assert_eq!(a.local_tip().unwrap(), Some(tip.clone()));
     assert_eq!(i.base().unwrap().map(|b| b.to_string()), Some(tip));
-    assert!(!i.is_dirty().unwrap(), "the directory is what the ref holds");
+    assert!(
+        !i.is_dirty().unwrap(),
+        "the directory is what the ref holds"
+    );
     assert_eq!(
         git(&clone_path(&w, "a"), &["status", "--porcelain"]),
         "",
@@ -466,7 +486,10 @@ fn seed_makes_the_first_commit_of_a_ref_from_the_files_of_a_directory_and_refuse
     let empty = inst_dir(&w, "a", "empty");
     std::fs::create_dir_all(&empty).unwrap();
     let b = store(&w, "b");
-    let err = Instance::new(&b, &empty).unwrap().seed("x", &mockspace_store::Refuse).unwrap_err();
+    let err = Instance::new(&b, &empty)
+        .unwrap()
+        .seed("x", &mockspace_store::Refuse)
+        .unwrap_err();
     assert!(err.to_string().contains("no files"), "{err}");
 }
 
@@ -477,8 +500,12 @@ fn a_second_clone_with_its_own_files_cannot_seed_a_ref_another_clone_seeded() {
     let dir_a = inst_dir(&w, "a", "research");
     std::fs::create_dir_all(&dir_a).unwrap();
     std::fs::write(dir_a.join("note.md"), "findings\n").unwrap();
-    let seeded_tip =
-        Instance::new(&a, &dir_a).unwrap().seed("data: research", &mockspace_store::Refuse).unwrap().commit.unwrap();
+    let seeded_tip = Instance::new(&a, &dir_a)
+        .unwrap()
+        .seed("data: research", &mockspace_store::Refuse)
+        .unwrap()
+        .commit
+        .unwrap();
 
     // b holds files of its own for the same ref and no record of an instance
     let b = store(&w, "b");
@@ -486,7 +513,10 @@ fn a_second_clone_with_its_own_files_cannot_seed_a_ref_another_clone_seeded() {
     std::fs::create_dir_all(&dir_b).unwrap();
     std::fs::write(dir_b.join("other.md"), "mine\n").unwrap();
     b.refresh().unwrap();
-    let err = Instance::new(&b, &dir_b).unwrap().seed("again", &mockspace_store::Refuse).unwrap_err();
+    let err = Instance::new(&b, &dir_b)
+        .unwrap()
+        .seed("again", &mockspace_store::Refuse)
+        .unwrap_err();
     assert!(err.to_string().contains("already has a tip"), "{err}");
     // the control: without the fetch b sees no tip, so the refusal above is the tip branch and nothing else
     let c = store(&w, "c");

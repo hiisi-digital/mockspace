@@ -317,9 +317,12 @@ mod cfg_test_module_tests {
         );
     }
 
+    /// A crate of a fixture: its name, its source and its documents.
+    type Written<'a> = (&'a str, &'a str, &'a [(&'a str, &'a str)]);
+
     /// The findings over several crates, each `(name, source, documents)` with its documents
     /// `(file, text)`, as `(crate, message, severity)`.
-    fn across(crates: &[(&str, &str, &[(&str, &str)])]) -> Vec<(String, String, crate::Severity)> {
+    fn across(crates: &[Written]) -> Vec<(String, String, crate::Severity)> {
         let ctxs: Vec<(&str, LintContext<'static>)> = crates
             .iter()
             .map(|&(name, source, docs)| {
@@ -461,10 +464,14 @@ mod cfg_test_module_tests {
 
         // An entry ends at the next heading of its level, so the words of the entry after it are
         // not its own.
-        let found = verdict(format!("# shame\n\n## Old\n\nToo short.\n\n## Next\n\n{long}\n"));
+        let found = verdict(format!(
+            "# shame\n\n## Old\n\nToo short.\n\n## Next\n\n{long}\n"
+        ));
         assert!(found[0].1.contains("too short"), "{found:?}");
         // And a deeper heading inside the entry belongs to it.
-        let found = verdict(format!("# shame\n\n## Old\n\nBecause.\n\n### Why\n\n{long}\n"));
+        let found = verdict(format!(
+            "# shame\n\n## Old\n\nBecause.\n\n### Why\n\n{long}\n"
+        ));
         assert_eq!(found[0].2, crate::Severity::ADVISORY, "{found:?}");
     }
 

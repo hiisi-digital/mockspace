@@ -148,16 +148,16 @@ pub const fn is_unit(s: &[u8]) -> bool {
 pub struct Unit(Text);
 
 impl Unit {
-    /// Nanoseconds, the unit of the harness's own time.
-    pub const NANOSECONDS: Unit = Unit::new("ns");
-    /// Seconds.
-    pub const SECONDS: Unit = Unit::new("s");
     /// Bytes.
     pub const BYTES: Unit = Unit::new("B");
     /// A count of things.
     pub const COUNT: Unit = Unit::new("count");
+    /// Nanoseconds, the unit of the harness's own time.
+    pub const NANOSECONDS: Unit = Unit::new("ns");
     /// A dimensionless ratio or fraction.
     pub const RATIO: Unit = Unit::new("1");
+    /// Seconds.
+    pub const SECONDS: Unit = Unit::new("s");
 
     /// A unit of the given symbol. Refuses, at compile time in a `const`, a
     /// symbol [`is_unit`] refuses.

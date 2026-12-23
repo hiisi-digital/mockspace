@@ -95,16 +95,26 @@ fn text(engine: &Engine) -> String {
 }
 
 fn git(cfg: &Config, args: &[&str]) -> Result<String, String> {
-    Git::new(cfg.repo_root.clone()).must(args, &[], None).map(|o| o.text()).map_err(|e| e.to_string())
+    Git::new(cfg.repo_root.clone())
+        .must(args, &[], None)
+        .map(|o| o.text())
+        .map_err(|e| e.to_string())
 }
 
 fn common_dir(cfg: &Config) -> Result<PathBuf, String> {
-    git(cfg, &["rev-parse", "--path-format=absolute", "--git-common-dir"]).map(PathBuf::from)
+    git(cfg, &[
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-common-dir",
+    ])
+    .map(PathBuf::from)
 }
 
 /// A config value, `None` where it is not set; a failed read is an error.
 fn config(cfg: &Config, key: &str) -> Result<Option<String>, String> {
-    Git::new(cfg.repo_root.clone()).config_get(&[], key).map_err(|e| e.to_string())
+    Git::new(cfg.repo_root.clone())
+        .config_get(&[], key)
+        .map_err(|e| e.to_string())
 }
 
 fn canon(p: &Path) -> PathBuf {
@@ -114,7 +124,8 @@ fn canon(p: &Path) -> PathBuf {
 /// The path a `core.fsmonitor` value names, where it is one path, quoted or not.
 fn named_path(value: &str, repo_root: &Path) -> Option<PathBuf> {
     let v = value.trim();
-    let bare = sh_unquote(v).or_else(|| (!v.contains(char::is_whitespace)).then(|| v.to_string()))?;
+    let bare =
+        sh_unquote(v).or_else(|| (!v.contains(char::is_whitespace)).then(|| v.to_string()))?;
     let p = PathBuf::from(bare);
     Some(canon(&if p.is_absolute() { p } else { repo_root.join(p) }))
 }
@@ -135,7 +146,9 @@ enum Setting {
 }
 
 fn setting_of(value: Option<&str>, cfg: &Config, ours: &Path, dispatcher: &Path) -> Setting {
-    let Some(v) = value.map(str::trim).filter(|v| !v.is_empty()) else { return Setting::Off };
+    let Some(v) = value.map(str::trim).filter(|v| !v.is_empty()) else {
+        return Setting::Off;
+    };
     match v.to_ascii_lowercase().as_str() {
         "false" | "no" | "off" | "0" => return Setting::Off,
         "true" | "yes" | "on" | "1" => return Setting::Daemon,
@@ -194,14 +207,26 @@ pub(super) fn plan(cfg: &Config) -> Result<Planned, String> {
     let was = config(cfg, "core.fsmonitor")?;
     let current = setting_of(was.as_deref(), cfg, &at, &dispatcher);
     let hooks_path = config(cfg, "core.hooksPath")?.filter(|p| !p.is_empty());
-    let shook_holds = hooks_path.as_deref().is_some_and(|p| canon(Path::new(p)) == canon(&shook.join("hooks")));
+    let shook_holds = hooks_path
+        .as_deref()
+        .is_some_and(|p| canon(Path::new(p)) == canon(&shook.join("hooks")));
     let no_clash = matches!(current, Setting::Off | Setting::Ours | Setting::Daemon);
     // asked only where git-shook could be used, since it starts a program
     let runs = (shook_holds || !no_clash) && shook_runs(cfg);
     let route = match &current {
         _ if no_clash && !runs => Route::Direct,
-        Setting::Off | Setting::Ours | Setting::Daemon => Route::Shook { theirs: None, gate: None },
-        Setting::Dispatcher if runs => Route::Shook { theirs: None, gate: None },
+        Setting::Off | Setting::Ours | Setting::Daemon => {
+            Route::Shook {
+                theirs: None,
+                gate:   None,
+            }
+        },
+        Setting::Dispatcher if runs => {
+            Route::Shook {
+                theirs: None,
+                gate:   None,
+            }
+        },
         Setting::Dispatcher => {
             return Err(format!(
                 "core.fsmonitor names git-shook's dispatcher ({}), and `git shook` does not run here, so the monitor that \
@@ -227,16 +252,33 @@ pub(super) fn plan(cfg: &Config) -> Result<Planned, String> {
             theirs_route(cfg, &shook, cmd, shook_holds, hooks_path.as_deref())?
         },
     };
-    Ok(Planned { engine, at, shook, dispatcher, current, was, route })
+    Ok(Planned {
+        engine,
+        at,
+        shook,
+        dispatcher,
+        current,
+        was,
+        route,
+    })
 }
 
 /// The route of a command of the person's own: registered as the entry that answers, unless the
 /// hook git-shook adopts as it takes the hooks is that command already, and refused where git-shook
 /// has an entry that answers other than it.
-fn theirs_route(cfg: &Config, shook: &Path, cmd: &str, shook_holds: bool, hooks_path: Option<&str>) -> Result<Route, String> {
+fn theirs_route(
+    cfg: &Config,
+    shook: &Path,
+    cmd: &str,
+    shook_holds: bool,
+    hooks_path: Option<&str>,
+) -> Result<Route, String> {
     let entries = shook.join("entries").join(EVENT);
     let answers = std::fs::read_to_string(shook.join("answers").join(EVENT)).ok();
-    let answering = answers.as_deref().map(str::trim).filter(|a| !a.is_empty() && *a != THEIRS && entries.join(a).is_file());
+    let answering = answers
+        .as_deref()
+        .map(str::trim)
+        .filter(|a| !a.is_empty() && *a != THEIRS && entries.join(a).is_file());
     let existing = entries.join("00-existing");
     let named = named_path(cmd, &cfg.repo_root);
     // the hook git-shook keeps from the directory it takes the hooks from
@@ -250,15 +292,19 @@ fn theirs_route(cfg: &Config, shook: &Path, cmd: &str, shook_holds: bool, hooks_
         };
         Some(old.join(EVENT)).filter(|h| h.is_file())
     };
-    if let Some(h) = &adopted {
-        if named.as_ref() == Some(&canon(h)) {
-            // git-shook keeps that hook as `00-existing`, the entry that answers
-            return Ok(Route::Shook { theirs: None, gate: gate_of(cfg, hooks_path) });
-        }
+    if let Some(h) = &adopted
+        && named.as_ref() == Some(&canon(h))
+    {
+        // git-shook keeps that hook as `00-existing`, the entry that answers
+        return Ok(Route::Shook {
+            theirs: None,
+            gate:   gate_of(cfg, hooks_path),
+        });
     }
-    let other = answering.map(str::to_string).or_else(|| existing.is_file().then(|| "00-existing".to_string())).or_else(|| {
-        adopted.as_ref().map(|h| h.display().to_string())
-    });
+    let other = answering
+        .map(str::to_string)
+        .or_else(|| existing.is_file().then(|| "00-existing".to_string()))
+        .or_else(|| adopted.as_ref().map(|h| h.display().to_string()));
     if let Some(other) = other {
         return Err(format!(
             "core.fsmonitor is set to {cmd}, a monitor of your own, and git-shook already has `{other}` answering git at \
@@ -266,12 +312,17 @@ fn theirs_route(cfg: &Config, shook: &Path, cmd: &str, shook_holds: bool, hooks_
              run `cargo mock data-refs instantiate`; nothing was changed"
         ));
     }
-    Ok(Route::Shook { theirs: Some(cmd.to_string()), gate: if shook_holds { None } else { gate_of(cfg, hooks_path) } })
+    Ok(Route::Shook {
+        theirs: Some(cmd.to_string()),
+        gate:   if shook_holds { None } else { gate_of(cfg, hooks_path) },
+    })
 }
 
 /// The gate's directory, where `core.hooksPath` is it.
 fn gate_of(cfg: &Config, hooks_path: Option<&str>) -> Option<PathBuf> {
-    hooks_path.filter(|p| mockspace_manifest::gate::is_ours(p)).map(|p| cfg.repo_root.join(p))
+    hooks_path
+        .filter(|p| mockspace_manifest::gate::is_ours(p))
+        .map(|p| cfg.repo_root.join(p))
 }
 
 /// A string as git-shook's manifest reader takes one: quoted, a backslash and a quote escaped.
@@ -303,15 +354,35 @@ fn theirs_manifest(cmd: &str) -> String {
 
 /// Writes the monitor and the setting [`plan`] decided, in the config `scope` names (`--worktree`
 /// where per-worktree config is on). `keep_config` keeps the config files before a setting changes.
-pub(super) fn write(cfg: &Config, planned: Planned, scope: &[&str], keep_config: impl Fn() -> Result<(), String>) -> Result<(), String> {
-    let Planned { engine, at, shook, dispatcher, current, was, route } = planned;
+pub(super) fn write(
+    cfg: &Config,
+    planned: Planned,
+    scope: &[&str],
+    keep_config: impl Fn() -> Result<(), String>,
+) -> Result<(), String> {
+    let Planned {
+        engine,
+        at,
+        shook,
+        dispatcher,
+        current,
+        was,
+        route,
+    } = planned;
     let want = text(&engine);
     if std::fs::read_to_string(&at).ok().as_deref() != Some(want.as_str()) {
         if let Some(parent) = at.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| format!("creating {}: {e}", parent.display()))?;
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("creating {}: {e}", parent.display()))?;
         }
-        mockspace_store::kept::keep(&at).map_err(|e| format!("keeping a copy of {} before writing over it: {e}", at.display()))?;
-        mockspace_manifest::write_executable(&at, want).map_err(|e| format!("writing {}: {e}", at.display()))?;
+        mockspace_store::kept::keep(&at).map_err(|e| {
+            format!(
+                "keeping a copy of {} before writing over it: {e}",
+                at.display()
+            )
+        })?;
+        mockspace_manifest::write_executable(&at, want)
+            .map_err(|e| format!("writing {}: {e}", at.display()))?;
     }
     let set_to = |value: &Path| -> Result<(), String> {
         keep_config()?;
@@ -334,22 +405,29 @@ pub(super) fn write(cfg: &Config, planned: Planned, scope: &[&str], keep_config:
                 set_to(&at)?;
             }
         },
-        Route::Shook { theirs, gate } => {
+        Route::Shook {
+            theirs,
+            gate,
+        } => {
             register(cfg, &shook, &at, theirs.as_deref(), &keep_config)?;
             if let Some(dir) = gate {
                 crate::bootstrap::register_gate_with_shook(&cfg.repo_root, &dir)?;
             }
             if current != Setting::Dispatcher {
                 match &current {
-                    Setting::Daemon => eprintln!(
-                        "data-refs: core.fsmonitor was {}, git's own daemon, which answers no program git-shook could run; \
+                    Setting::Daemon => {
+                        eprintln!(
+                            "data-refs: core.fsmonitor was {}, git's own daemon, which answers no program git-shook could run; \
                          git-shook's dispatcher answers now, that any file may have changed",
-                        was.as_deref().unwrap_or_default()
-                    ),
-                    Setting::Theirs(cmd) => eprintln!(
-                        "data-refs: core.fsmonitor was {cmd}; git-shook runs it now as the entry that answers git, beside the \
+                            was.as_deref().unwrap_or_default()
+                        )
+                    },
+                    Setting::Theirs(cmd) => {
+                        eprintln!(
+                            "data-refs: core.fsmonitor was {cmd}; git-shook runs it now as the entry that answers git, beside the \
                          monitor that copies the files of the instances"
-                    ),
+                        )
+                    },
                     _ => {},
                 }
                 set_to(&dispatcher)?;
@@ -361,21 +439,40 @@ pub(super) fn write(cfg: &Config, planned: Planned, scope: &[&str], keep_config:
 
 /// Writes the manifests of this clone's own and has git-shook register them. A registration that
 /// fails puts every manifest back as it was, so git-shook's refusal leaves nothing behind.
-fn register(cfg: &Config, shook: &Path, at: &Path, theirs: Option<&str>, keep_config: &impl Fn() -> Result<(), String>) -> Result<(), String> {
+fn register(
+    cfg: &Config,
+    shook: &Path,
+    at: &Path,
+    theirs: Option<&str>,
+    keep_config: &impl Fn() -> Result<(), String>,
+) -> Result<(), String> {
     let dir = shook.join("manifests");
     let mut files = vec![(dir.join(format!("{ENTRY}.toml")), manifest(at), ENTRY)];
     if let Some(cmd) = theirs {
-        files.push((dir.join(format!("{THEIRS}.toml")), theirs_manifest(cmd), THEIRS));
+        files.push((
+            dir.join(format!("{THEIRS}.toml")),
+            theirs_manifest(cmd),
+            THEIRS,
+        ));
     }
-    let entry_runs_it = std::fs::read_to_string(shook.join("entries").join(EVENT).join(ENTRY)).is_ok_and(|t| t.lines().nth(1) == Some(&*at.to_string_lossy()));
-    let stale: Vec<_> = files.iter().filter(|(p, text, _)| std::fs::read_to_string(p).ok().as_deref() != Some(text.as_str())).collect();
+    let entry_runs_it = std::fs::read_to_string(shook.join("entries").join(EVENT).join(ENTRY))
+        .is_ok_and(|t| t.lines().nth(1) == Some(&*at.to_string_lossy()));
+    let stale: Vec<_> = files
+        .iter()
+        .filter(|(p, text, _)| std::fs::read_to_string(p).ok().as_deref() != Some(text.as_str()))
+        .collect();
     if stale.is_empty() && entry_runs_it {
         return Ok(());
     }
     std::fs::create_dir_all(&dir).map_err(|e| format!("creating {}: {e}", dir.display()))?;
     let mut before = Vec::new();
     for (p, text, _) in &files {
-        mockspace_store::kept::keep(p).map_err(|e| format!("keeping a copy of {} before writing over it: {e}", p.display()))?;
+        mockspace_store::kept::keep(p).map_err(|e| {
+            format!(
+                "keeping a copy of {} before writing over it: {e}",
+                p.display()
+            )
+        })?;
         before.push((p.clone(), std::fs::read(p).ok()));
         std::fs::write(p, text).map_err(|e| format!("writing {}: {e}", p.display()))?;
     }
@@ -385,7 +482,11 @@ fn register(cfg: &Config, shook: &Path, at: &Path, theirs: Option<&str>, keep_co
     for (_, _, name) in &files {
         args.extend(["--only", name]);
     }
-    let out = std::process::Command::new("git").args(&args).current_dir(&cfg.repo_root).stdin(std::process::Stdio::null()).output();
+    let out = std::process::Command::new("git")
+        .args(&args)
+        .current_dir(&cfg.repo_root)
+        .stdin(std::process::Stdio::null())
+        .output();
     let failed = match out {
         Ok(o) if o.status.success() => None,
         Ok(o) => Some(String::from_utf8_lossy(&o.stderr).trim().to_string()),
@@ -398,7 +499,9 @@ fn register(cfg: &Config, shook: &Path, at: &Path, theirs: Option<&str>, keep_co
                 None => std::fs::remove_file(&p),
             };
         }
-        return Err(format!("git shook install refused the monitor that copies the files of an instance: {why}"));
+        return Err(format!(
+            "git shook install refused the monitor that copies the files of an instance: {why}"
+        ));
     }
     Ok(())
 }
@@ -425,7 +528,8 @@ pub(super) fn check(cfg: &Config) -> Result<(), String> {
         Setting::Ours if live => Ok(()),
         Setting::Dispatcher if live => {
             let entry = shook.join("entries").join(EVENT).join(ENTRY);
-            let runs = std::fs::read_to_string(&entry).is_ok_and(|t| t.lines().nth(1) == Some(&*at.to_string_lossy()));
+            let runs = std::fs::read_to_string(&entry)
+                .is_ok_and(|t| t.lines().nth(1) == Some(&*at.to_string_lossy()));
             if runs && dispatcher.is_file() {
                 Ok(())
             } else {
@@ -436,12 +540,14 @@ pub(super) fn check(cfg: &Config) -> Result<(), String> {
                 ))
             }
         },
-        Setting::Daemon | Setting::Theirs(_) => Err(format!(
-            "core.fsmonitor is set to {}, so git asks no monitor that copies the files of an instance before it reads the \
+        Setting::Daemon | Setting::Theirs(_) => {
+            Err(format!(
+                "core.fsmonitor is set to {}, so git asks no monitor that copies the files of an instance before it reads the \
              work tree, and the plain way back from a commit from before the migration deletes an edit made there with no \
              copy of it; `cargo mock data-refs instantiate` runs both through git-shook",
-            value.as_deref().unwrap_or_default()
-        )),
+                value.as_deref().unwrap_or_default()
+            ))
+        },
         _ => Err(missing()),
     }
 }
@@ -450,12 +556,27 @@ pub(super) fn check(cfg: &Config) -> Result<(), String> {
 /// [`TRACKED`] where it does, none where it does not. The file is kept in the cache before it is
 /// removed.
 pub(super) fn mark(cfg: &Config, tracked: bool) -> Result<(), String> {
-    let file = PathBuf::from(git(cfg, &["rev-parse", "--path-format=absolute", "--git-path", TRACKED])?);
+    let file = PathBuf::from(git(cfg, &[
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-path",
+        TRACKED,
+    ])?);
     match (tracked, file.exists()) {
-        (true, false) => std::fs::write(&file, "the index of this worktree tracks a file of an instance\n")
-            .map_err(|e| format!("writing {}: {e}", file.display())),
+        (true, false) => {
+            std::fs::write(
+                &file,
+                "the index of this worktree tracks a file of an instance\n",
+            )
+            .map_err(|e| format!("writing {}: {e}", file.display()))
+        },
         (false, true) => {
-            mockspace_store::kept::keep(&file).map_err(|e| format!("keeping a copy of {} before removing it: {e}", file.display()))?;
+            mockspace_store::kept::keep(&file).map_err(|e| {
+                format!(
+                    "keeping a copy of {} before removing it: {e}",
+                    file.display()
+                )
+            })?;
             std::fs::remove_file(&file).map_err(|e| format!("removing {}: {e}", file.display()))
         },
         _ => Ok(()),

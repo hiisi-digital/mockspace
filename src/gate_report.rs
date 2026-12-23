@@ -77,7 +77,9 @@ pub fn verbose() -> bool {
 
 /// The file the hook named for this run's findings, if it named one.
 pub fn findings_file() -> Option<PathBuf> {
-    std::env::var_os(FINDINGS_VAR).filter(|p| !p.is_empty()).map(PathBuf::from)
+    std::env::var_os(FINDINGS_VAR)
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from)
 }
 
 /// Append `findings` to the file the hook named, if it named one. A write that fails is dropped:
@@ -99,7 +101,11 @@ pub fn record_at(path: &Path, findings: &[Finding]) {
         text.push('\n');
     }
     use std::io::Write as _;
-    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
         let _ = file.write_all(text.as_bytes());
     }
 }
@@ -126,7 +132,11 @@ pub fn collect(findings_text: &str, raw: &str) -> Vec<Finding> {
         }
     }
     if !all.iter().any(|f| f.severity == "error") {
-        let last = raw.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("no output");
+        let last = raw
+            .lines()
+            .rev()
+            .find(|l| !l.trim().is_empty())
+            .unwrap_or("no output");
         all.push(Finding {
             severity: "error".into(),
             kind:     "failed".into(),
@@ -190,7 +200,9 @@ pub fn write_logs(
 fn point(link: &Path, target: &Path) {
     #[cfg(unix)]
     {
-        let (Some(name), Some(base)) = (target.file_name(), link.file_name()) else { return };
+        let (Some(name), Some(base)) = (target.file_name(), link.file_name()) else {
+            return;
+        };
         let mut tmp_name = std::ffi::OsString::from(".tmp-");
         tmp_name.push(std::process::id().to_string());
         tmp_name.push("-");
@@ -217,7 +229,11 @@ fn prune(dir: &Path, gate: &str) {
             .flatten()
             .filter_map(|e| e.file_name().into_string().ok())
             .filter(|n| n.starts_with(&prefix) && n.ends_with(&suffix) && *n != latest)
-            .filter(|n| n[prefix.len() .. n.len() - suffix.len()].bytes().all(|b| b.is_ascii_digit()))
+            .filter(|n| {
+                n[prefix.len() .. n.len() - suffix.len()]
+                    .bytes()
+                    .all(|b| b.is_ascii_digit())
+            })
             .collect();
         names.sort();
         let excess = names.len().saturating_sub(KEEP);
@@ -232,7 +248,9 @@ fn git_dir() -> Option<PathBuf> {
         .args(["rev-parse", "--absolute-git-dir"])
         .output()
         .ok()?;
-    out.status.success().then(|| PathBuf::from(String::from_utf8_lossy(&out.stdout).trim()))
+    out.status
+        .success()
+        .then(|| PathBuf::from(String::from_utf8_lossy(&out.stdout).trim()))
 }
 
 /// `mock gate-report <gate> <raw> <findings>`: what a hook runs when its gate was red. Exit 0.
@@ -253,7 +271,9 @@ pub fn run(args: &[&str]) -> ExitCode {
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX));
     let dir = git_dir().map(|g| g.join("mockspace"));
-    let log = dir.as_deref().and_then(|d| write_logs(d, gate, stamp, &findings, &raw).ok());
+    let log = dir
+        .as_deref()
+        .and_then(|d| write_logs(d, gate, stamp, &findings, &raw).ok());
     match log {
         Some(log) => eprint!("{}", summary(gate, &findings, &log)),
         None => {

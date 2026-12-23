@@ -20,7 +20,7 @@ pub const ALL_VAR: &str = "MOCKSPACE_LINT_WARNINGS";
 
 /// Whether the environment asks for every finding.
 pub fn wants_all() -> bool {
-        asks_for_all(std::env::var(ALL_VAR).ok().as_deref())
+    asks_for_all(std::env::var(ALL_VAR).ok().as_deref())
 }
 
 /// Whether a value of [`ALL_VAR`] asks for every finding; only `all` does.
@@ -44,7 +44,10 @@ pub fn section(title: &str, findings: &[LintError], shown: Option<usize>) -> Opt
 /// The sections of lint info and lint warnings a run prints, folded unless `all`.
 pub fn sections(info: &[LintError], warnings: &[LintError], all: bool) -> Vec<String> {
     let shown = (!all).then_some(SHOWN_PER_LINT);
-    [section("lint info", info, shown), section("lint warnings", warnings, shown)].into_iter().flatten().collect()
+    [section("lint info", info, shown), section("lint warnings", warnings, shown)]
+        .into_iter()
+        .flatten()
+        .collect()
 }
 
 /// The lines to print for `findings`, in the order the lints first appear: each finding of a lint
@@ -87,7 +90,11 @@ mod tests {
     fn a_lint_past_the_limit_is_its_first_findings_and_a_count() {
         let out = fold(&many("a", 50), Some(SHOWN_PER_LINT));
         assert_eq!(out.len(), SHOWN_PER_LINT + 1);
-        assert!(out[SHOWN_PER_LINT].contains("47 more"), "{}", out[SHOWN_PER_LINT]);
+        assert!(
+            out[SHOWN_PER_LINT].contains("47 more"),
+            "{}",
+            out[SHOWN_PER_LINT]
+        );
         assert!(out[0].contains("m0"));
     }
 
@@ -99,7 +106,10 @@ mod tests {
         let out = fold(&all, Some(2));
         // a: 2 shown + a count of 4; b: both, no count
         assert_eq!(out.len(), 2 + 1 + 2);
-        assert_eq!(out[2], format!("  [a] ... 4 more, {ALL_VAR}=all lists them"));
+        assert_eq!(
+            out[2],
+            format!("  [a] ... 4 more, {ALL_VAR}=all lists them")
+        );
         assert_eq!(out[3], finding("b", 0).to_string());
         assert_eq!(out[4], finding("b", 1).to_string());
     }
@@ -107,7 +117,10 @@ mod tests {
     #[test]
     fn a_run_prints_the_first_three_findings_of_a_lint_unless_all_is_asked() {
         let out = sections(&[], &many("a", 4), false).join("\n");
-        assert!(out.contains("m2") && !out.contains("m3") && out.contains("1 more"), "{out}");
+        assert!(
+            out.contains("m2") && !out.contains("m3") && out.contains("1 more"),
+            "{out}"
+        );
         // The control: asking for all prints the fourth and no count.
         let all = sections(&[], &many("a", 4), true).join("\n");
         assert!(all.contains("m3") && !all.contains("more"), "{all}");
@@ -148,6 +161,9 @@ mod tests {
 
     #[test]
     fn a_lint_at_or_under_the_limit_has_no_count_line() {
-        assert_eq!(fold(&many("a", SHOWN_PER_LINT), Some(SHOWN_PER_LINT)).len(), SHOWN_PER_LINT);
+        assert_eq!(
+            fold(&many("a", SHOWN_PER_LINT), Some(SHOWN_PER_LINT)).len(),
+            SHOWN_PER_LINT
+        );
     }
 }

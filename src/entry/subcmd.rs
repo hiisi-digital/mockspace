@@ -34,8 +34,8 @@ pub(crate) fn levenshtein(a: &str, b: &str) -> usize {
 }
 
 /// Nearest known subcommand to `input`, when close enough to be a likely
-/// typo. The threshold scales with word length so short words need a close
-/// match and longer ones tolerate a little more.
+/// typo: two edits, and a third of the length for a longer word. Half of it put every word
+/// of ten letters within reach of some command.
 ///
 /// Case-insensitive, because `LOCK` is not a different intention from `lock`.
 /// An input that is a prefix of exactly one command suggests that command
@@ -60,11 +60,11 @@ pub(crate) fn suggest_subcommand(input: &str) -> Option<&'static str> {
     let mut best: Option<(&'static str, usize)> = None;
     for name in known_subcommands() {
         let d = levenshtein(&input, name);
-        if best.map_or(true, |(_, bd)| d < bd) {
+        if best.is_none_or(|(_, bd)| d < bd) {
             best = Some((name, d));
         }
     }
     let (name, dist) = best?;
-    let threshold = (input.len() / 2).max(2);
+    let threshold = (input.len() / 3).max(2);
     (dist <= threshold).then_some(name)
 }

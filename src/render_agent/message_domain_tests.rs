@@ -40,7 +40,11 @@ fn run(cwd: &std::path::Path, gate: &str, command: &str) -> String {
     let bin = fake_engine();
     let f = cwd.join(format!("gate_{}.sh", std::process::id()));
     std::fs::write(&f, gate).unwrap();
-    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
+    let path = format!(
+        "{}:{}",
+        bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
     let out = Command::new("bash")
         .arg(&f)
         .current_dir(cwd)
@@ -52,7 +56,10 @@ fn run(cwd: &std::path::Path, gate: &str, command: &str) -> String {
         .spawn()
         .and_then(|mut ch| {
             use std::io::Write;
-            ch.stdin.as_mut().unwrap().write_all(bash_payload(command).as_bytes())?;
+            ch.stdin
+                .as_mut()
+                .unwrap()
+                .write_all(bash_payload(command).as_bytes())?;
             ch.wait_with_output()
         })
         .unwrap();
@@ -66,9 +73,9 @@ fn left_alone(out: &str) -> bool {
 
 fn engine_ran_in(out: &str) -> Option<String> {
     let at = out.find("engine ran in ")? + "engine ran in ".len();
-    let rest = &out[at..];
-    let end = rest.find(|c: char| c == '"' || c == '\\').unwrap_or(rest.len());
-    Some(rest[..end].to_string())
+    let rest = &out[at ..];
+    let end = rest.find(['"', '\\']).unwrap_or(rest.len());
+    Some(rest[.. end].to_string())
 }
 
 const READS: &[&str] = &[
@@ -167,8 +174,15 @@ fn a_read_beside_a_write_in_one_command_is_still_a_message() {
     // front does not excuse the write behind it.
     let (mine, _) = two_repos("mixed");
     let gate = gate_for(&mine);
-    let out = run(&mine, &gate, "gh pr view 1 && gh pr create --title 't' --body ''");
-    assert!(engine_ran_in(&out).is_some(), "the write went unchecked: {out}");
+    let out = run(
+        &mine,
+        &gate,
+        "gh pr view 1 && gh pr create --title 't' --body ''",
+    );
+    assert!(
+        engine_ran_in(&out).is_some(),
+        "the write went unchecked: {out}"
+    );
 }
 
 #[test]
@@ -178,7 +192,10 @@ fn the_engine_runs_from_the_repository_the_call_was_scoped_to() {
     // wrong tree's configuration.
     let (mine, other) = two_repos("where");
     let gate = gate_for(&mine);
-    let cmd = format!("cd {} && gh pr create --title 't' --body ''", mine.display());
+    let cmd = format!(
+        "cd {} && gh pr create --title 't' --body ''",
+        mine.display()
+    );
     let out = run(&other, &gate, &cmd);
     let ran = engine_ran_in(&out).unwrap_or_else(|| panic!("the engine never ran: {out}"));
     assert_eq!(ran, mine.canonicalize().unwrap().display().to_string());
@@ -265,7 +282,10 @@ fn merge_control_is_left_alone_under_the_dash_c_spelling_too() {
     for cmd in CONTROL.iter().take(12) {
         let spelled = cmd.replacen("git ", &format!("git -C {} ", mine.display()), 1);
         let out = run(&mine, &gate, &spelled);
-        assert!(left_alone(&out), "`{spelled}` was taken as a message: {out}");
+        assert!(
+            left_alone(&out),
+            "`{spelled}` was taken as a message: {out}"
+        );
     }
 }
 

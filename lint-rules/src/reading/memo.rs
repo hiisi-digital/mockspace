@@ -41,7 +41,9 @@ impl<K: Eq + Hash, V> Memo<K, V> {
     pub(crate) fn slot(&self, key: K) -> &OnceLock<V> {
         let slot: *const OnceLock<V> = {
             let mut slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
-            let boxed = slots.entry(key).or_insert_with(|| Box::new(OnceLock::new()));
+            let boxed = slots
+                .entry(key)
+                .or_insert_with(|| Box::new(OnceLock::new()));
             &**boxed
         };
         // SAFETY: the slot is boxed, so it does not move when the map grows or the map is moved,

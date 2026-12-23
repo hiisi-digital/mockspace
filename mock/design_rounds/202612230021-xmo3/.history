@@ -1,0 +1,50 @@
+a779f648 chore: lock src changelist 202612230021-xmo3
+66f78950 docs: bring the src changelist to the second correction
+db1a340f fix: compare a pushed range by its own commits and no other's
+8131b506 chore: lock doc changelist 202612230021-xmo3
+213dd0cb docs: say what the dependency inputs leave out, and when rows pass
+e4db37d7 docs: answer the second review in the claim round's doc changelist
+1b63394b docs: record what the second build of the dependency check let by
+cbf09402 chore: unlock design round, deprecate its locked design
+43e6458d docs: bring the src changelist to the corrected design
+68a57e9f fix: read the whole list of dependency inputs, whatever git is told
+ed0cb1bc chore: lock doc changelist 202612230021-xmo3
+4341a89d docs: name the dependency inputs once, and what is not one
+350531cd docs: write the corrected doc changelist of the claim round
+6a07fecd docs: record what the first build of the dependency check let by
+e1fe38dc chore: unlock design round, deprecate its locked design
+58afcbee fix: stand the dependency gate down only on ranges that change no input
+95a60bab test: show the dependency gate standing down on a claim nobody checked
+7cecaed8 docs: write the src changelist of the dependency claim round
+3d231e52 chore: lock doc changelist 202612230021-xmo3
+c57d78f5 docs: say who checks that a push changes no dependency
+72754f3f docs: write the doc changelist of the dependency claim round
+0a652fb5 chore: merge dev into work/mockspace-pre-push
+e2d08f31 chore: rename design round to 202612230021-xmo3
+acb429f2 docs: open the round on who checks that no dependency changed
+4b138f4a fix: let a push of deletions by a kept record it does not publish
+86bc3c1e chore: close design round 202612230039-h1vt
+935b27b2 chore: lock src changelist 202612230039-h1vt
+b9fe3eb4 test: hold a deletion beside commits the rows gate passed
+7999aa91 docs: write the src changelist of the deletions round
+b4bfd5ce chore: lock doc changelist 202612230039-h1vt
+c75da151 docs: say where a push of deletions is still refused
+c63bc2f2 docs: write the doc changelist of the deletions round
+cace8e90 docs: open the round on where a push of deletions is still refused
+722c81b3 chore: close design round 202612230010-aisq
+e7b6c1e0 chore: lock src changelist 202612230010-aisq
+fdf72e97 fix: let a push of deletions by a kept record it does not publish
+ff0650b0 test: hold the answer to every kind of push, the own hook's included
+3c63e943 docs: write the src changelist of the push round
+e560f890 chore: lock doc changelist 202612230010-aisq
+e58b4ec3 docs: say what a push with nothing to publish is held to
+99d73c56 docs: write the doc changelist of the push round
+ce895363 docs: open the round on a push with nothing to publish
+11f882d7 fix: put a test world back by a process of its own
+10192de5 chore: merge dev into work/mockspace-holds-its-own-gate
+acc0da16 fix: put a test world back by a process of its own
+b2eedb9c chore: format the tree with cargo fmt
+c5e2608a chore: merge dev into work/mockspace-holds-its-own-gate
+a8e042a8 fix: judge what an untracking takes where a later step names it
+59ddfc14 style: format the tree
+b3825272 chore: merge dev into work/mockspace-holds-its-own-gate

@@ -33,13 +33,28 @@ fn a_dot_env_in_a_held_directory_never_reaches_the_ref() {
     a.write("mock/research/kept.md", b"data\n");
     let s = a.ok(&["data-refs", "status", "research"]);
     for named in [".env", "20261001_alpha/.env", "secrets/"] {
-        assert!(s.stdout.contains(&format!("research: ignored, not held: {named}\n")), "{named} is not named: {}", s.all());
+        assert!(
+            s.stdout
+                .contains(&format!("research: ignored, not held: {named}\n")),
+            "{named} is not named: {}",
+            s.all()
+        );
     }
-    assert!(s.stdout.trim_end().ends_with("changed"), "the one file that is data is an edit: {}", s.all());
+    assert!(
+        s.stdout.trim_end().ends_with("changed"),
+        "the one file that is data is an edit: {}",
+        s.all()
+    );
     a.ok(&["data-refs", "commit", "research"]);
     let held = on_remote(&w);
-    assert!(held.contains("kept.md"), "the control: the commit carried the data: {held}");
-    assert!(!held.contains(".env") && !held.contains("secrets/"), "an ignored file reached the ref: {held}");
+    assert!(
+        held.contains("kept.md"),
+        "the control: the commit carried the data: {held}"
+    );
+    assert!(
+        !held.contains(".env") && !held.contains("secrets/"),
+        "an ignored file reached the ref: {held}"
+    );
     // never removed by the engine either
     a.ok(&["data-refs", "update", "research"]);
     assert_eq!(a.read("mock/research/.env"), b"TOKEN=do-not-push\n");
@@ -55,15 +70,29 @@ fn a_file_the_ref_holds_stays_held_when_a_gitignore_matches_it_later() {
     let a = fixture::seat(&w, "a");
     ignore(&a, "*.bin\n");
     let s = a.ok(&["data-refs", "status", "research"]);
-    assert!(s.stdout.trim_end().ends_with("clean"), "a held file read as removed: {}", s.all());
-    assert!(!s.stdout.contains("data.bin"), "a held file named as ignored: {}", s.all());
+    assert!(
+        s.stdout.trim_end().ends_with("clean"),
+        "a held file read as removed: {}",
+        s.all()
+    );
+    assert!(
+        !s.stdout.contains("data.bin"),
+        "a held file named as ignored: {}",
+        s.all()
+    );
     a.write("mock/research/20261001_alpha/data.bin", b"changed bytes\n");
     a.write("mock/research/new.bin", b"a new one is ignored\n");
     a.ok(&["data-refs", "commit", "research"]);
     let held = on_remote(&w);
-    assert!(held.contains("20261001_alpha/data.bin") && held.contains("large.bin"), "{held}");
+    assert!(
+        held.contains("20261001_alpha/data.bin") && held.contains("large.bin"),
+        "{held}"
+    );
     assert!(!held.contains("new.bin"), "{held}");
-    assert_eq!(w.remote_git(&["show", "refs/heads/mock/research:20261001_alpha/data.bin"]), "changed bytes\n");
+    assert_eq!(
+        w.remote_git(&["show", "refs/heads/mock/research:20261001_alpha/data.bin"]),
+        "changed bytes\n"
+    );
 }
 
 // Mutation: name the ignored files in one run of the migration and not the other, or move them.
@@ -80,10 +109,25 @@ fn the_migration_names_the_ignored_files_in_its_dry_run_and_its_real_run() {
     let d = a.ok(&dry);
     let r = a.ok(&dry[.. dry.len() - 1]);
     let named = |o: &refs_e2e::Out| -> Vec<String> {
-        o.stdout.lines().filter(|l| l.contains("ignored")).map(str::to_owned).collect()
+        o.stdout
+            .lines()
+            .filter(|l| l.contains("ignored"))
+            .map(str::to_owned)
+            .collect()
     };
-    assert_eq!(named(&d), vec!["leave mock/research/.env: ignored, not held".to_string()], "{}", d.all());
-    assert_eq!(named(&d), named(&r), "the dry run and the real run differ: {}\n{}", d.all(), r.all());
+    assert_eq!(
+        named(&d),
+        vec!["leave mock/research/.env: ignored, not held".to_string()],
+        "{}",
+        d.all()
+    );
+    assert_eq!(
+        named(&d),
+        named(&r),
+        "the dry run and the real run differ: {}\n{}",
+        d.all(),
+        r.all()
+    );
     a.git(&["add", "-f", "--", "mock/mockspace.toml"]);
     a.commit_all("chore: move `research` to its ref");
     assert!(!on_remote(&w).contains(".env"), "{}", on_remote(&w));

@@ -7,8 +7,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 pub const BIN: &str = env!("CARGO_BIN_EXE_mockspace");
 
-static CLOCK: AtomicU64 = AtomicU64::new(0);
-
 /// The clean side of the LFS-like filter: the bytes go to the store under their hash, and the blob
 /// is a pointer naming them. A pointer is passed through, as LFS passes one.
 const LFS_CLEAN: &str = r#"#!/bin/sh
@@ -36,12 +34,6 @@ fi
 rm -f "$t"
 "#;
 
-/// A deterministic, strictly increasing commit time.
-fn tick() -> String {
-    let n = CLOCK.fetch_add(60, Ordering::SeqCst);
-    format!("{} +0000", 1_790_000_000 + n)
-}
-
 pub struct Out {
     pub ok:     bool,
     pub stdout: String,
@@ -58,6 +50,8 @@ pub struct World {
     pub tmp:    tempfile::TempDir,
     pub remote: PathBuf,
     pub home:   PathBuf,
+    /// The seconds the next command of this world is dated at, past the first.
+    clock:      AtomicU64,
 }
 
 impl World {
@@ -67,7 +61,12 @@ impl World {
         let remote = base.join("remote.git");
         let home = base.join("home");
         fs::create_dir_all(&home).unwrap();
-        let w = World { tmp, remote: remote.clone(), home };
+        let w = World {
+            tmp,
+            remote: remote.clone(),
+            home,
+            clock: AtomicU64::new(0),
+        };
         let shims = base.join("shims");
         fs::create_dir_all(&shims).unwrap();
         // the launcher reads `mock_dir` from a `mockspace.toml` at the root, as the real one does
@@ -77,19 +76,51 @@ impl World {
             format!("#!/bin/sh\n{dir}[ \"$1\" = mock ] && {{ shift; exec \"$MOCKSPACE_BIN\" --dir \"$top/$d\" \"$@\"; }}\n[ \"$1\" = metadata ] && exec \"$REAL_CARGO\" \"$@\"\nexit 127\n"),
         )
         .unwrap();
-        mockspace_manifest::write_executable(&shims.join("mock"), format!("#!/bin/sh\n{dir}exec \"$MOCKSPACE_BIN\" --dir \"$top/$d\" \"$@\"\n"))
-            .unwrap();
+        mockspace_manifest::write_executable(
+            &shims.join("mock"),
+            format!("#!/bin/sh\n{dir}exec \"$MOCKSPACE_BIN\" --dir \"$top/$d\" \"$@\"\n"),
+        )
+        .unwrap();
         // A filter shaped like LFS: the blob is a pointer, the bytes sit in a store every clone of
         // this world shares, as an LFS server would hold them.
         mockspace_manifest::write_executable(&shims.join("lfs-clean"), LFS_CLEAN).unwrap();
         mockspace_manifest::write_executable(&shims.join("lfs-smudge"), LFS_SMUDGE).unwrap();
         fs::create_dir_all(&remote).unwrap();
-        assert!(w.sh(&remote, "git", &["init", "-q", "--bare", "-b", "dev"]).ok);
+        // The engine hands the hooks to git-shook wherever it runs, so whether it is there is the
+        // scenario's to say and never the machine's. Without `let_git_shook_in` there is none.
+        mockspace_manifest::write_executable(&shims.join("git-shook"), "#!/bin/sh\nexit 127\n")
+            .unwrap();
+        assert!(
+            w.sh(&remote, "git", &["init", "-q", "--bare", "-b", "dev"])
+                .ok
+        );
         w
+    }
+
+    /// A deterministic, strictly increasing commit time, this world's own: two runs of one call from
+    /// one moment then make the same commits, whatever other worlds do beside them.
+    fn tick(&self) -> String {
+        let n = self.clock.fetch_add(60, Ordering::SeqCst);
+        format!("{} +0000", 1_790_000_000 + n)
+    }
+
+    /// Where this world's commit time stands.
+    pub fn clock(&self) -> u64 {
+        self.clock.load(Ordering::SeqCst)
+    }
+
+    /// Puts this world's commit time at `clock`, one [`World::clock`] gave.
+    pub fn set_clock(&self, clock: u64) {
+        self.clock.store(clock, Ordering::SeqCst);
     }
 
     pub fn base(&self) -> PathBuf {
         self.tmp.path().canonicalize().unwrap()
+    }
+
+    /// Lets the machine's own git-shook into this world, for a scenario about it.
+    pub fn let_git_shook_in(&self) {
+        let _ = fs::remove_file(self.base().join("shims/git-shook"));
     }
 
     /// Where every command run in this world keeps the copies it takes before a write.
@@ -128,7 +159,7 @@ impl World {
             .env("GIT_CONFIG_VALUE_1", shims.join("lfs-smudge"))
             .env("GIT_CONFIG_KEY_2", "filter.lfslike.required")
             .env("GIT_CONFIG_VALUE_2", "true");
-        let t = tick();
+        let t = self.tick();
         for k in ["GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE"] {
             c.env(k, &t);
         }
@@ -156,16 +187,29 @@ impl World {
     }
 
     pub fn remote_tip(&self, reference: &str) -> Option<String> {
-        let o = self.sh(&self.remote, "git", &["rev-parse", "--verify", "-q", reference]);
+        let o = self.sh(&self.remote, "git", &[
+            "rev-parse",
+            "--verify",
+            "-q",
+            reference,
+        ]);
         o.ok.then(|| o.stdout.trim().to_string())
     }
 
     /// A clone of the remote on `dev`, configured. The remote must have a `dev`.
     pub fn clone_of(&self, name: &str) -> Clone<'_> {
         let root = self.base().join(name);
-        let o = self.sh(&self.base(), "git", &["clone", "-q", self.remote.to_str().unwrap(), name]);
+        let o = self.sh(&self.base(), "git", &[
+            "clone",
+            "-q",
+            self.remote.to_str().unwrap(),
+            name,
+        ]);
         assert!(o.ok, "clone: {}", o.all());
-        let c = Clone { w: self, root };
+        let c = Clone {
+            w: self,
+            root,
+        };
         c.configure();
         c
     }
@@ -173,9 +217,17 @@ impl World {
     /// A first clone of an empty remote, for building the fixture in.
     pub fn first_clone(&self, name: &str) -> Clone<'_> {
         let root = self.base().join(name);
-        let o = self.sh(&self.base(), "git", &["clone", "-q", self.remote.to_str().unwrap(), name]);
+        let o = self.sh(&self.base(), "git", &[
+            "clone",
+            "-q",
+            self.remote.to_str().unwrap(),
+            name,
+        ]);
         assert!(o.ok, "clone: {}", o.all());
-        let c = Clone { w: self, root };
+        let c = Clone {
+            w: self,
+            root,
+        };
         c.configure();
         c.git(&["checkout", "-q", "-B", "dev"]);
         c
@@ -205,18 +257,26 @@ impl Clone<'_> {
             self.git(&["config", kv[0], kv[1]]);
         }
         // a hook of the person's own, which no command of the engine may take or rewrite
-        mockspace_manifest::write_executable(&self.hooks_dir().join("post-merge"), PERSONS_HOOK).unwrap();
+        mockspace_manifest::write_executable(&self.hooks_dir().join("post-merge"), PERSONS_HOOK)
+            .unwrap();
     }
 
     /// The mock directory: what `mock_dir` of a `mockspace.toml` at the root names, as the
     /// launcher reads it, and `mock` where there is none.
     pub fn mock(&self) -> PathBuf {
-        let named = fs::read_to_string(self.root.join("mockspace.toml")).ok().and_then(|text| {
-            text.lines().find_map(|l| {
-                let v = l.trim().strip_prefix("mock_dir")?.trim_start().strip_prefix('=')?.trim();
-                v.strip_prefix('"')?.split('"').next().map(str::to_owned)
-            })
-        });
+        let named = fs::read_to_string(self.root.join("mockspace.toml"))
+            .ok()
+            .and_then(|text| {
+                text.lines().find_map(|l| {
+                    let v = l
+                        .trim()
+                        .strip_prefix("mock_dir")?
+                        .trim_start()
+                        .strip_prefix('=')?
+                        .trim();
+                    v.strip_prefix('"')?.split('"').next().map(str::to_owned)
+                })
+            });
         self.root.join(named.unwrap_or_else(|| "mock".to_string()))
     }
 
@@ -271,7 +331,12 @@ impl Clone<'_> {
 
     pub fn ok(&self, args: &[&str]) -> Out {
         let o = self.run(args);
-        assert!(o.ok, "mockspace {args:?} in {}: {}", self.root.display(), o.all());
+        assert!(
+            o.ok,
+            "mockspace {args:?} in {}: {}",
+            self.root.display(),
+            o.all()
+        );
         o
     }
 
@@ -297,7 +362,10 @@ impl Clone<'_> {
 
     pub fn remove(&self, rel: &str) {
         let p = self.path(rel);
-        if fs::symlink_metadata(&p).map(|m| m.is_dir()).unwrap_or(false) {
+        if fs::symlink_metadata(&p)
+            .map(|m| m.is_dir())
+            .unwrap_or(false)
+        {
             fs::remove_dir_all(p).unwrap();
         } else {
             fs::remove_file(p).unwrap();
@@ -306,7 +374,11 @@ impl Clone<'_> {
 
     /// Paths the branch tracks at HEAD, NUL-split so no name is quoted.
     pub fn tracked(&self) -> Vec<String> {
-        self.git(&["ls-files", "-z"]).split('\0').filter(|s| !s.is_empty()).map(str::to_owned).collect()
+        self.git(&["ls-files", "-z"])
+            .split('\0')
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .collect()
     }
 
     pub fn untracked(&self) -> Vec<String> {
@@ -328,6 +400,9 @@ impl Clone<'_> {
 impl<'w> Clone<'w> {
     /// A handle on another working tree of the same repository, for running commands in it.
     pub fn at(&self, root: PathBuf) -> Clone<'w> {
-        Clone { w: self.w, root }
+        Clone {
+            w: self.w,
+            root,
+        }
     }
 }

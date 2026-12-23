@@ -36,14 +36,38 @@ pub fn write(path: &Path, content: &str) {
     fs::write(path, content).unwrap();
 }
 
+/// Puts a `git-shook` that does not run in front of the machine's, since the engine hands the hooks to
+/// it wherever it runs and these scenarios are about a repository without it.
+fn no_git_shook(shims: &Path) {
+    write_executable(&shims.join("git-shook"), "#!/bin/sh\nexit 127\n");
+}
+
 impl Repo {
     pub fn new() -> Self {
         Self::ignoring("")
     }
 
+    /// The same repository with the machine's own git-shook in reach, which then holds the hooks.
+    /// Every other one has none, whatever the machine has.
+    pub fn under_git_shook() -> Self {
+        let found = Command::new("git")
+            .args(["shook", "version"])
+            .output()
+            .unwrap();
+        assert!(
+            found.status.success(),
+            "git-shook is not on the PATH, and this case is owed"
+        );
+        Self::made("", true)
+    }
+
     /// The same repository with `gitignore` already in place when the first
     /// generation runs, so a generated file it names is never tracked.
     pub fn ignoring(gitignore: &str) -> Self {
+        Self::made(gitignore, false)
+    }
+
+    fn made(gitignore: &str, git_shook: bool) -> Self {
         let dir = mockspace_manifest::scratch::tempdir().unwrap();
         let base = dir.path().canonicalize().unwrap();
         let root = base.join("repo");
@@ -61,6 +85,9 @@ impl Repo {
             &shims.join("mock"),
             "#!/bin/sh\nexec \"$MOCKSPACE_BIN\" --dir \"$(git rev-parse --show-toplevel)/mock\" \"$@\"\n",
         );
+        if !git_shook {
+            no_git_shook(&shims);
+        }
         let repo = Repo {
             _dir: dir,
             root,
@@ -270,6 +297,7 @@ impl Repo {
         let home = base.join("home");
         fs::create_dir_all(&root).unwrap();
         fs::create_dir_all(&home).unwrap();
+        no_git_shook(&base.join("shims"));
         let repo = Repo {
             _dir: dir,
             root,

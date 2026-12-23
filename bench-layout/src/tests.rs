@@ -42,23 +42,48 @@ fn a_cell_name_round_trips_and_takes_the_last_n() {
 #[test]
 fn a_run_id_is_the_utc_start_and_the_commit() {
     // 2026-11-15T09:30:00Z.
-    assert_eq!(run_id(1_794_735_000, "1a2b3c4-dirty"), "20261115T093000Z-1a2b3c4-dirty");
+    assert_eq!(
+        run_id(1_794_735_000, "1a2b3c4-dirty"),
+        "20261115T093000Z-1a2b3c4-dirty"
+    );
     assert_eq!(run_id(0, ""), "19700101T000000Z-nogit");
     assert_eq!(run_id(0, "unknown"), "19700101T000000Z-nogit");
-    assert_eq!(run_id(951_782_400, "a/b"), "20000229T000000Z-a_b", "a leap day, and a slash");
+    assert_eq!(
+        run_id(951_782_400, "a/b"),
+        "20000229T000000Z-a_b",
+        "a leap day, and a slash"
+    );
     assert!(is_run_id(&run_id(1_794_735_000, "abc")));
-    assert!(is_run_id("20261115T093000Z-abc-2"), "a suffix taken on a collision");
-    for bad in ["20261115T093000Z", "20261115T093000Z-", "2026111T093000Z-a", "20261115-093000Z-a"] {
+    assert!(
+        is_run_id("20261115T093000Z-abc-2"),
+        "a suffix taken on a collision"
+    );
+    for bad in [
+        "20261115T093000Z",
+        "20261115T093000Z-",
+        "2026111T093000Z-a",
+        "20261115-093000Z-a",
+    ] {
         assert!(!is_run_id(bad), "`{bad}`");
     }
 }
 
 #[test]
 fn a_machine_class_is_the_shape_the_harness_writes() {
-    for good in ["linux-x86_64-c16-bare-amd", "macos-aarch64-cx-bare-apple", "other-other-c2-container-other"] {
+    for good in [
+        "linux-x86_64-c16-bare-amd",
+        "macos-aarch64-cx-bare-apple",
+        "other-other-c2-container-other",
+    ] {
         assert!(is_machine_class(good), "`{good}`");
     }
-    for bad in ["linux-x86_64-c16-bare", "Linux-x86_64-c16-bare-amd", "linux-x86_64-16-bare-amd", "linux-x86_64-c16-vm-amd", ""] {
+    for bad in [
+        "linux-x86_64-c16-bare",
+        "Linux-x86_64-c16-bare-amd",
+        "linux-x86_64-16-bare-amd",
+        "linux-x86_64-c16-vm-amd",
+        "",
+    ] {
         assert!(!is_machine_class(bad), "`{bad}`");
     }
 }
@@ -68,10 +93,17 @@ fn every_file_of_a_run_directory_is_in_the_layout() {
     for f in RUN_FILES {
         assert_eq!(at(&format!("{RUN}/{f}")), Placement::InLayout, "{f}");
     }
-    assert_eq!(at(&format!("{RUN}/_hook-marker.txt")), Placement::InLayout, "a hook's evidence");
+    assert_eq!(
+        at(&format!("{RUN}/_hook-marker.txt")),
+        Placement::InLayout,
+        "a hook's evidence"
+    );
     assert_eq!(at("results/INDEX.md"), Placement::InLayout);
     assert_eq!(at("results/void/123-4/hash/x.csv"), Placement::InLayout);
-    assert_eq!(at("results/.inflight/123-4/hash/x.csv"), Placement::InLayout);
+    assert_eq!(
+        at("results/.inflight/123-4/hash/x.csv"),
+        Placement::InLayout
+    );
 }
 
 /// The failing side of the one above: each part of a run path being wrong
@@ -82,7 +114,8 @@ fn a_run_path_wrong_in_any_part_is_not_in_the_layout() {
         format!("{RUN}/deeper/samples.csv"),
         "results/hash/hash_n64/linux-x86_64-c4-container-intel/latest/samples.csv".to_string(),
         "results/hash/hash_n64/my-laptop/20261115T093000Z-1a2b3c4/samples.csv".to_string(),
-        "results/hash/hash64/linux-x86_64-c4-container-intel/20261115T093000Z-1a2b3c4/samples.csv".to_string(),
+        "results/hash/hash64/linux-x86_64-c4-container-intel/20261115T093000Z-1a2b3c4/samples.csv"
+            .to_string(),
         "results/hash/samples.csv".to_string(),
         "results/notes.md".to_string(),
     ] {
@@ -137,9 +170,18 @@ fn a_disassembly_artifact_is_in_the_layout_and_no_run_reader_takes_it_for_a_run(
 
 #[test]
 fn the_harness_flat_results_translate() {
-    assert_eq!(at("results/hash/hash_n64.csv"), legacy("hash", "hash", 64, Part::Samples));
-    assert_eq!(at("results/hash/hash_n64.meta.json"), legacy("hash", "hash", 64, Part::Meta));
-    assert_eq!(at("results/hash/hash_n64_findings.md"), legacy("hash", "hash", 64, Part::Report));
+    assert_eq!(
+        at("results/hash/hash_n64.csv"),
+        legacy("hash", "hash", 64, Part::Samples)
+    );
+    assert_eq!(
+        at("results/hash/hash_n64.meta.json"),
+        legacy("hash", "hash", 64, Part::Meta)
+    );
+    assert_eq!(
+        at("results/hash/hash_n64_findings.md"),
+        legacy("hash", "hash", 64, Part::Report)
+    );
     assert_eq!(
         at("results/warm/width-l1_n80003_report.md"),
         legacy("warm", "width-l1", 80003, Part::Report)
@@ -148,25 +190,60 @@ fn the_harness_flat_results_translate() {
 
 #[test]
 fn a_root_driver_s_outputs_and_both_ledgers_translate() {
-    assert_eq!(at("atomic_inc_n1024.csv"), legacy("atomic_inc", "atomic_inc", 1024, Part::Samples));
-    assert_eq!(at("atomic_inc_n1024.meta.json"), legacy("atomic_inc", "atomic_inc", 1024, Part::Meta));
-    assert_eq!(at(".bench_history/hash_n64.tsv"), legacy("hash", "hash", 64, Part::History));
-    assert_eq!(at("history/warm/width-l1_n80003.tsv"), legacy("warm", "width-l1", 80003, Part::History));
+    assert_eq!(
+        at("atomic_inc_n1024.csv"),
+        legacy("atomic_inc", "atomic_inc", 1024, Part::Samples)
+    );
+    assert_eq!(
+        at("atomic_inc_n1024.meta.json"),
+        legacy("atomic_inc", "atomic_inc", 1024, Part::Meta)
+    );
+    assert_eq!(
+        at(".bench_history/hash_n64.tsv"),
+        legacy("hash", "hash", 64, Part::History)
+    );
+    assert_eq!(
+        at("history/warm/width-l1_n80003.tsv"),
+        legacy("warm", "width-l1", 80003, Part::History)
+    );
 }
 
 #[test]
 fn outputs_anywhere_else_are_strays() {
-    assert_eq!(at("runs/run1/rsb_n256.csv"), Placement::Stray(Stray::Outside));
-    assert_eq!(at("frame_wide/heavy_n65536_findings.md"), Placement::Stray(Stray::Outside));
-    assert_eq!(at("frame_wide/notes.meta.json"), Placement::NotOutput, "the harness never wrote that name");
-    assert_eq!(at("frame_wide/.bench_history/heavy_n1.tsv"), Placement::Stray(Stray::Ledger));
-    assert_eq!(at(".bench_history/notes.txt"), Placement::Stray(Stray::Ledger));
+    assert_eq!(
+        at("runs/run1/rsb_n256.csv"),
+        Placement::Stray(Stray::Outside)
+    );
+    assert_eq!(
+        at("frame_wide/heavy_n65536_findings.md"),
+        Placement::Stray(Stray::Outside)
+    );
+    assert_eq!(
+        at("frame_wide/notes.meta.json"),
+        Placement::NotOutput,
+        "the harness never wrote that name"
+    );
+    assert_eq!(
+        at("frame_wide/.bench_history/heavy_n1.tsv"),
+        Placement::Stray(Stray::Ledger)
+    );
+    assert_eq!(
+        at(".bench_history/notes.txt"),
+        Placement::Stray(Stray::Ledger)
+    );
     assert_eq!(at("history/hash_n64.tsv"), Placement::Stray(Stray::Ledger));
 }
 
 #[test]
 fn sources_and_notes_are_not_outputs() {
-    for p in ["bench.toml", "hash/arms/fnv/src/lib.rs", "hash/bench.toml", "README.md", "FINDINGS.md", "support/x/Cargo.toml"] {
+    for p in [
+        "bench.toml",
+        "hash/arms/fnv/src/lib.rs",
+        "hash/bench.toml",
+        "README.md",
+        "FINDINGS.md",
+        "support/x/Cargo.toml",
+    ] {
         assert_eq!(at(p), Placement::NotOutput, "{p}");
     }
 }
@@ -204,10 +281,16 @@ fn inside_a_crate_an_output_shaped_file_counts_only_beside_its_meta() {
         assert_eq!(among(p, present), Placement::NotOutput, "{p}");
     }
     assert_eq!(
-        among("support/data/input_n64.csv", &["support/data/input_n64.meta.json"]),
+        among("support/data/input_n64.csv", &[
+            "support/data/input_n64.meta.json"
+        ]),
         Placement::Stray(Stray::Outside)
     );
-    assert_eq!(among("frame_wide/heavy_n65536.meta.json", &[]), Placement::Stray(Stray::Outside), "a meta is its own anchor");
+    assert_eq!(
+        among("frame_wide/heavy_n65536.meta.json", &[]),
+        Placement::Stray(Stray::Outside),
+        "a meta is its own anchor"
+    );
 }
 
 /// Outside a crate, a runner of its own wrote bare CSVs with no meta beside
@@ -216,14 +299,32 @@ fn inside_a_crate_an_output_shaped_file_counts_only_beside_its_meta() {
 /// whole tree a crate.
 #[test]
 fn outside_a_crate_a_bare_output_is_still_an_output() {
-    assert_eq!(among("atomic_inc_n1024.csv", &[]), legacy("atomic_inc", "atomic_inc", 1024, Part::Samples));
-    assert_eq!(among("atomic_inc_n1024.csv", &["Cargo.toml"]), legacy("atomic_inc", "atomic_inc", 1024, Part::Samples));
-    assert_eq!(among("runs/run1/rsb_n256.csv", &[]), Placement::Stray(Stray::Outside));
-    assert_eq!(among("frame_wide/heavy_n65536_findings.md", &[]), Placement::Stray(Stray::Outside));
+    assert_eq!(
+        among("atomic_inc_n1024.csv", &[]),
+        legacy("atomic_inc", "atomic_inc", 1024, Part::Samples)
+    );
+    assert_eq!(
+        among("atomic_inc_n1024.csv", &["Cargo.toml"]),
+        legacy("atomic_inc", "atomic_inc", 1024, Part::Samples)
+    );
+    assert_eq!(
+        among("runs/run1/rsb_n256.csv", &[]),
+        Placement::Stray(Stray::Outside)
+    );
+    assert_eq!(
+        among("frame_wide/heavy_n65536_findings.md", &[]),
+        Placement::Stray(Stray::Outside)
+    );
     // Under `results/` and in a ledger the meta is never asked: those are
     // outputs by where they sit.
-    assert_eq!(among("results/hash/hash_n64.csv", &[]), legacy("hash", "hash", 64, Part::Samples));
-    assert_eq!(among(".bench_history/hash_n64.tsv", &[]), legacy("hash", "hash", 64, Part::History));
+    assert_eq!(
+        among("results/hash/hash_n64.csv", &[]),
+        legacy("hash", "hash", 64, Part::Samples)
+    );
+    assert_eq!(
+        among(".bench_history/hash_n64.tsv", &[]),
+        legacy("hash", "hash", 64, Part::History)
+    );
 }
 
 /// The results directory's own ignore file names the index alone, anchored at

@@ -59,7 +59,12 @@ fn registering_in_the_user_config_registers_every_driver_and_a_second_run_change
     let mut first = Vec::new();
     register_all_drivers(&ConfigTarget::User(Some(&file)), &mut first);
     for d in ALL {
-        let (ok, _) = git_any(tmp.path(), &file, &["config", "--file", file.to_str().unwrap(), &format!("merge.{d}.driver")]);
+        let (ok, _) = git_any(tmp.path(), &file, &[
+            "config",
+            "--file",
+            file.to_str().unwrap(),
+            &format!("merge.{d}.driver"),
+        ]);
         assert!(ok, "{d} is not registered; actions: {first:?}");
     }
     assert_eq!(first.len(), ALL.len(), "{first:?}");
@@ -92,7 +97,11 @@ fn no_registered_command_names_a_path_of_the_clone_it_was_written_from() {
 fn a_conflict_under_the_generated_driver(repo: &Path, config: &Path) {
     fs::create_dir_all(repo.join("docs")).unwrap();
     git(repo, config, &["init", "-q", "-b", "main"]);
-    fs::write(repo.join(".gitattributes"), "/docs/* merge=mockspace-generated\n").unwrap();
+    fs::write(
+        repo.join(".gitattributes"),
+        "/docs/* merge=mockspace-generated\n",
+    )
+    .unwrap();
     fs::write(repo.join("docs/x.md"), "a\n").unwrap();
     git(repo, config, &["add", "-A"]);
     git(repo, config, &["commit", "-qm", "base"]);
@@ -120,7 +129,10 @@ fn registered_for_the_user(root: &Path) -> PathBuf {
 }
 
 fn file(repo: &Path, name: &str) -> String {
-    fs::read_to_string(repo.join(name)).unwrap().trim().to_string()
+    fs::read_to_string(repo.join(name))
+        .unwrap()
+        .trim()
+        .to_string()
 }
 
 #[test]
@@ -132,10 +144,22 @@ fn the_generated_driver_still_runs_in_a_copy_of_the_clone_it_was_registered_in()
     register_driver(&ConfigTarget::Clone(&repo), &mut Vec::new());
     stub_script_in(&repo.join(".git"), "ORIGINAL");
     let copy = tmp.path().join("two");
-    assert!(Command::new("cp").arg("-r").arg(&repo).arg(&copy).status().unwrap().success());
+    assert!(
+        Command::new("cp")
+            .arg("-r")
+            .arg(&repo)
+            .arg(&copy)
+            .status()
+            .unwrap()
+            .success()
+    );
     stub_script_in(&copy.join(".git"), "COPY");
     git_any(&copy, &config, &["merge", "side"]);
-    assert_eq!(file(&copy, "docs/x.md"), "COPY", "the registered command did not reach the script of the copy");
+    assert_eq!(
+        file(&copy, "docs/x.md"),
+        "COPY",
+        "the registered command did not reach the script of the copy"
+    );
 }
 
 #[test]
@@ -158,7 +182,10 @@ fn with_no_script_the_generated_driver_leaves_a_conflict_a_conflict() {
     let (ok, _) = git_any(&repo, &config, &["merge", "side"]);
     assert!(!ok, "a conflicting merge exited zero");
     let text = file(&repo, "docs/x.md");
-    assert!(text.contains("<<<<<<<") && text.contains("side") && text.contains("main"), "{text}");
+    assert!(
+        text.contains("<<<<<<<") && text.contains("side") && text.contains("main"),
+        "{text}"
+    );
     let (_, unmerged) = git_any(&repo, &config, &["ls-files", "-u"]);
     assert!(!unmerged.trim().is_empty(), "nothing is left unmerged");
 }
@@ -188,7 +215,15 @@ fn a_linked_worktree_finds_the_script_of_the_clone_it_hangs_off() {
     a_conflict_under_the_generated_driver(&repo, &config);
     stub_script_in(&repo.join(".git"), "SHARED");
     let wt = tmp.path().join("wt");
-    git(&repo, &config, &["worktree", "add", "-q", "-b", "wt-branch", wt.to_str().unwrap(), "main"]);
+    git(&repo, &config, &[
+        "worktree",
+        "add",
+        "-q",
+        "-b",
+        "wt-branch",
+        wt.to_str().unwrap(),
+        "main",
+    ]);
     git_any(&wt, &config, &["merge", "side"]);
     assert_eq!(file(&wt, "docs/x.md"), "SHARED");
 }
@@ -202,10 +237,20 @@ fn a_submodule_finds_the_script_in_its_own_git_directory() {
     let outer = tmp.path().join("outer");
     fs::create_dir_all(&outer).unwrap();
     git(&outer, &config, &["init", "-q", "-b", "main"]);
-    git(&outer, &config, &["submodule", "add", "-q", inner.to_str().unwrap(), "sub"]);
+    git(&outer, &config, &[
+        "submodule",
+        "add",
+        "-q",
+        inner.to_str().unwrap(),
+        "sub",
+    ]);
     let sub = outer.join("sub");
     git(&sub, &config, &["checkout", "-q", "main"]);
-    let (_, gitdir) = git_any(&sub, &config, &["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+    let (_, gitdir) = git_any(&sub, &config, &[
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-common-dir",
+    ]);
     stub_script_in(Path::new(gitdir.trim()), "SUBMODULE");
     git_any(&sub, &config, &["merge", "origin/side"]);
     assert_eq!(file(&sub, "docs/x.md"), "SUBMODULE");
@@ -218,11 +263,26 @@ fn a_bare_repository_runs_the_driver_for_merge_tree() {
     let repo = tmp.path().join("one");
     a_conflict_under_the_generated_driver(&repo, &config);
     let bare = tmp.path().join("bare.git");
-    git(tmp.path(), &config, &["clone", "-q", "--bare", repo.to_str().unwrap(), bare.to_str().unwrap()]);
+    git(tmp.path(), &config, &[
+        "clone",
+        "-q",
+        "--bare",
+        repo.to_str().unwrap(),
+        bare.to_str().unwrap(),
+    ]);
     stub_script_in(&bare, "BARE");
-    let (_, out) = git_any(&bare, &config, &["merge-tree", "--write-tree", "main", "side"]);
+    let (_, out) = git_any(&bare, &config, &[
+        "merge-tree",
+        "--write-tree",
+        "main",
+        "side",
+    ]);
     let tree = out.lines().next().unwrap().to_string();
-    let x = git(&bare, &config, &["cat-file", "-p", &format!("{tree}:docs/x.md")]);
+    let x = git(&bare, &config, &[
+        "cat-file",
+        "-p",
+        &format!("{tree}:docs/x.md"),
+    ]);
     assert_eq!(x.trim(), "BARE");
 }
 
@@ -233,9 +293,21 @@ fn the_script_is_written_where_the_driver_looks_from_a_worktree_run_below_its_ro
     let repo = tmp.path().join("one");
     a_conflict_under_the_generated_driver(&repo, &config);
     let wt = tmp.path().join("wt");
-    git(&repo, &config, &["worktree", "add", "-q", "-b", "wt-branch", wt.to_str().unwrap(), "main"]);
+    git(&repo, &config, &[
+        "worktree",
+        "add",
+        "-q",
+        "-b",
+        "wt-branch",
+        wt.to_str().unwrap(),
+        "main",
+    ]);
     register_driver(&ConfigTarget::Clone(&wt), &mut Vec::new());
-    let (_, common) = git_any(&wt, &config, &["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+    let (_, common) = git_any(&wt, &config, &[
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-common-dir",
+    ]);
     let script = Path::new(common.trim()).join("mockspace/merge-generated");
     assert!(script.is_file(), "no script at {}", script.display());
 }
@@ -251,13 +323,22 @@ fn a_script_that_cannot_be_written_is_reported_and_the_driver_is_not_registered(
     fs::write(repo.join(".git/mockspace"), "in the way").unwrap();
     let mut actions = Vec::new();
     register_driver(&ConfigTarget::Clone(&repo), &mut actions);
-    assert!(actions.iter().any(|a| a.contains("could not write")), "{actions:?}");
-    assert_eq!(local_value(&repo, &config, "merge.mockspace-generated.driver"), None);
+    assert!(
+        actions.iter().any(|a| a.contains("could not write")),
+        "{actions:?}"
+    );
+    assert_eq!(
+        local_value(&repo, &config, "merge.mockspace-generated.driver"),
+        None
+    );
 }
 
 /// The command as it was before the path left it: absolute, in one clone's git directory.
 fn the_old_entry(clone: &Path) -> String {
-    format!("'{}/.git/mockspace/merge-generated' %O %A %B %P %L", clone.display())
+    format!(
+        "'{}/.git/mockspace/merge-generated' %O %A %B %P %L",
+        clone.display()
+    )
 }
 
 #[test]
@@ -266,12 +347,24 @@ fn a_clone_still_naming_its_own_path_has_that_entry_retired_and_the_user_one_tak
     let config = registered_for_the_user(tmp.path());
     let repo = tmp.path().join("one");
     a_conflict_under_the_generated_driver(&repo, &config);
-    git(&repo, &config, &["config", "--local", "merge.mockspace-generated.driver", &the_old_entry(&repo)]);
+    git(&repo, &config, &[
+        "config",
+        "--local",
+        "merge.mockspace-generated.driver",
+        &the_old_entry(&repo),
+    ]);
     stub_script_in(&repo.join(".git"), "STUB");
     let mut actions = Vec::new();
     retire_stale_clone_entries(&repo, &mut actions);
-    assert_eq!(local_value(&repo, &config, "merge.mockspace-generated.driver"), None, "{actions:?}");
-    assert!(actions.iter().any(|a| a.contains("mockspace-generated")), "{actions:?}");
+    assert_eq!(
+        local_value(&repo, &config, "merge.mockspace-generated.driver"),
+        None,
+        "{actions:?}"
+    );
+    assert!(
+        actions.iter().any(|a| a.contains("mockspace-generated")),
+        "{actions:?}"
+    );
     git_any(&repo, &config, &["merge", "side"]);
     assert_eq!(file(&repo, "docs/x.md"), "STUB");
 }
@@ -283,7 +376,12 @@ fn a_clone_entry_that_names_no_path_of_ours_is_left_alone() {
     let repo = tmp.path().join("one");
     fs::create_dir_all(&repo).unwrap();
     git(&repo, &config, &["init", "-q", "-b", "main"]);
-    git(&repo, &config, &["config", "--local", "merge.mockspace-generated.driver", "my-own-driver %O %A %B"]);
+    git(&repo, &config, &[
+        "config",
+        "--local",
+        "merge.mockspace-generated.driver",
+        "my-own-driver %O %A %B",
+    ]);
     let mut actions = Vec::new();
     retire_stale_clone_entries(&repo, &mut actions);
     assert_eq!(
@@ -302,10 +400,20 @@ fn registering_in_a_submodule_writes_the_script_where_its_command_looks() {
     let outer = tmp.path().join("outer");
     fs::create_dir_all(&outer).unwrap();
     git(&outer, &config, &["init", "-q", "-b", "main"]);
-    git(&outer, &config, &["submodule", "add", "-q", inner.to_str().unwrap(), "sub"]);
+    git(&outer, &config, &[
+        "submodule",
+        "add",
+        "-q",
+        inner.to_str().unwrap(),
+        "sub",
+    ]);
     let sub = outer.join("sub");
     register_driver(&ConfigTarget::Clone(&sub), &mut Vec::new());
-    let common = git(&sub, &config, &["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+    let common = git(&sub, &config, &[
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-common-dir",
+    ]);
     let script = Path::new(common.trim()).join("mockspace/merge-generated");
     assert!(script.is_file(), "no script at {}", script.display());
 }

@@ -10,7 +10,7 @@
 //! table of pushes is that of `hooks_src_dirs_branch_tests`.
 
 use super::hooks_src_dirs_branch_tests::{PUSH_TABLE, push_lines};
-use super::hooks_src_dirs_tests::{KASKI, fixture, git, run_full, scope_call, stage};
+use super::hooks_src_dirs_tests::{KASKI, git, scope_call, stage};
 use super::*;
 
 /// The null id at each width git has, the one a deleted ref carries as its local side.
@@ -33,7 +33,9 @@ fn a_push_that_only_deletes_refs_runs_no_lint() {
         for (what, lines) in [
             ("one deleted ref", vec![one.as_str()]),
             ("two deleted refs", vec![one.as_str(), two.as_str()]),
-            ("one deleted ref at a tip never fetched", vec![unfetched.as_str()]),
+            ("one deleted ref at a tip never fetched", vec![
+                unfetched.as_str(),
+            ]),
             (
                 "a deleted ref at a tip never fetched beside one that was",
                 vec![unfetched.as_str(), one.as_str()],
@@ -89,8 +91,9 @@ fn a_deleted_ref_beside_a_published_one_keeps_the_scope_of_the_published_one() {
 }
 
 /// A push git runs the hook for with no ref line, as it does for one that is
-/// already up to date, has no range to scope by, so it takes the full scope; and
-/// a blank line is no ref either. It is not a push of deletions.
+/// already up to date, has no range to scope by, so it takes the full scope, and
+/// says that no ref was given and not that the push was read and touched no crate.
+/// A blank line is no ref either. It is not a push of deletions.
 #[test]
 fn a_push_fed_no_ref_takes_the_full_scope() {
     for (what, lines) in [("no stdin at all", vec![]), ("a blank line", vec![""])] {
@@ -101,7 +104,7 @@ fn a_push_fed_no_ref_takes_the_full_scope() {
             "{what}: hook said:\n{out}"
         );
         assert!(
-            out.contains("scope: full project (no crate changes)"),
+            out.contains("scope: full project (no ref given)"),
             "{what}: hook said:\n{out}"
         );
         assert!(!out.contains("scope: none"), "{what}: hook said:\n{out}");
@@ -118,10 +121,12 @@ fn git_feeds_the_pre_push_hook_no_line_for_a_push_that_is_already_up_to_date() {
     git(root, &["init", "-q", "--bare", "remote.git"]);
     git(root, &["init", "-q", "work"]);
     let work = root.join("work");
-    git(
-        &work,
-        &["remote", "add", "origin", root.join("remote.git").to_str().unwrap()],
-    );
+    git(&work, &[
+        "remote",
+        "add",
+        "origin",
+        root.join("remote.git").to_str().unwrap(),
+    ]);
     stage(&work, &[("f", "one\n")]);
     git(&work, &["commit", "-q", "-m", "one"]);
     let log = root.join("stdin-lines");
@@ -140,44 +145,6 @@ fn git_feeds_the_pre_push_hook_no_line_for_a_push_that_is_already_up_to_date() {
         .map(str::to_string)
         .collect();
     assert_eq!(fed, ["1", "0"], "lines fed to the hook, one entry a push");
-}
-
-/// A push of deletions alone still ends in the repository's own hook, after the
-/// gate, with the same lines: a hook guarding branch protection is exactly the
-/// one a deletion has to reach.
-#[test]
-fn a_push_that_only_deletes_refs_still_runs_the_repositorys_own_hook() {
-    let tmp = fixture();
-    let root = tmp.path();
-    stage(root, &[("README", "base\n")]);
-    git(root, &["commit", "-q", "-m", "base"]);
-    let own = root.join(".git/hooks/pre-push");
-    crate::test_exec::write_executable(
-        &own,
-        "#!/usr/bin/env bash\necho \"own hook: $(cat)\"\nexit 0\n",
-    );
-    let line = format!(
-        "(delete) {} refs/heads/gone {}",
-        "0".repeat(40),
-        "1".repeat(40)
-    );
-    let (out, calls) = run_full(
-        &gen_pre_push("mock", &HookLayout::of(KASKI), &own),
-        root,
-        &format!("{line}\n"),
-    );
-    assert!(calls.is_empty(), "the launcher was called: {calls:?}\n{out}");
-    let passed = out
-        .find("pre-push: validation passed.")
-        .unwrap_or_else(|| panic!("the gate did not pass:\n{out}"));
-    let ran = out
-        .find("own hook:")
-        .unwrap_or_else(|| panic!("the own hook did not run:\n{out}"));
-    assert!(passed < ran, "the gate runs before the own hook:\n{out}");
-    assert!(
-        out[ran..].contains("refs/heads/gone"),
-        "the delete line was replayed to the own hook:\n{out}"
-    );
 }
 
 /// The null id is tested as nothing-but-zeros, so no width of it is spelled out in

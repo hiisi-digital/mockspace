@@ -59,7 +59,8 @@ fn ser_depends<S: Serializer>(d: &Depends, s: S) -> Result<S::Ok, S::Error> {
 
 fn de_depends<'de, D: Deserializer<'de>>(d: D) -> Result<Depends, D::Error> {
     let w = String::deserialize(d)?;
-    Depends::from_word(&w).ok_or_else(|| serde::de::Error::custom(format!("`{w}` is not `machine` or `seed`")))
+    Depends::from_word(&w)
+        .ok_or_else(|| serde::de::Error::custom(format!("`{w}` is not `machine` or `seed`")))
 }
 
 fn ser_better<S: Serializer>(b: &Better, s: S) -> Result<S::Ok, S::Error> {
@@ -68,8 +69,9 @@ fn ser_better<S: Serializer>(b: &Better, s: S) -> Result<S::Ok, S::Error> {
 
 fn de_better<'de, D: Deserializer<'de>>(d: D) -> Result<Better, D::Error> {
     let w = String::deserialize(d)?;
-    Better::from_word(&w)
-        .ok_or_else(|| serde::de::Error::custom(format!("`{w}` is not `lower`, `higher` or `neither`")))
+    Better::from_word(&w).ok_or_else(|| {
+        serde::de::Error::custom(format!("`{w}` is not `lower`, `higher` or `neither`"))
+    })
 }
 
 /// The measures of one cell: each name once, with the arms that declare it.
@@ -127,7 +129,9 @@ impl Catalogue {
             names.push(d.name.clone());
         }
         for d in decls {
-            self.measures.entry(d.name.clone()).or_insert_with(|| d.clone());
+            self.measures
+                .entry(d.name.clone())
+                .or_insert_with(|| d.clone());
         }
         self.arms.insert(arm.to_string(), names);
         Ok(())
@@ -147,5 +151,10 @@ impl Catalogue {
 }
 
 fn describe(d: &Decl) -> String {
-    format!("unit `{}`, depends on the {}, {} is better", d.unit, d.depends.word(), d.better.word())
+    format!(
+        "unit `{}`, depends on the {}, {} is better",
+        d.unit,
+        d.depends.word(),
+        d.better.word()
+    )
 }

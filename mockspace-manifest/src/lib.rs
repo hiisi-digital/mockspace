@@ -18,12 +18,12 @@
 
 /// What a test takes out of the environment, and the lists it is made from.
 pub mod ambient;
+mod chain;
 /// The one writer of an executable file.
 pub mod exec;
-mod chain;
 mod follow_up;
-pub mod kept_ours;
 pub mod gate;
+pub mod kept_ours;
 /// Internal and unstable, for this repository's tests only: where they make scratch directories.
 #[cfg(any(test, feature = "_internal-test-scratch"))]
 #[doc(hidden)]

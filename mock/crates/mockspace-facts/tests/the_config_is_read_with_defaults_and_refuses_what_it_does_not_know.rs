@@ -150,8 +150,7 @@ fn a_root_with_an_empty_name_is_refused_by_name_in_both_shapes() {
     );
     let declared = format!("space = \"here\"\n[registry]\ndir = \"r\"\n{root}");
     let second = Described::from_text(&declared)
-        .err()
-        .expect("accepted")
+        .expect_err("accepted")
         .to_string();
     assert!(
         second.contains("root.name") && second.contains("empty"),

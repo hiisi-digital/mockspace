@@ -31,7 +31,11 @@ fn a_clone_answers_what_it_was_set_to_and_nothing_where_it_was_not() {
     for (value, want) in [(Some("false"), Some(false)), (Some("true"), Some(true)), (None, None)] {
         let dir = mockspace_manifest::scratch::tempdir().unwrap();
         clone_with(dir.path(), value);
-        assert_eq!(clone_says(dir.path(), "autoFmt").unwrap(), want, "{value:?}");
+        assert_eq!(
+            clone_says(dir.path(), "autoFmt").unwrap(),
+            want,
+            "{value:?}"
+        );
     }
 }
 

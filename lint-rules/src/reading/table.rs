@@ -54,7 +54,8 @@ fn nanos(t: SystemTime) -> Option<u128> {
 
 /// A file's change time and inode as a table column, `-` where the system gives none.
 fn ident(stat: &Stat) -> String {
-    stat.identity.map_or_else(|| "-".to_string(), |(ctime, ino)| format!("{ctime}:{ino}"))
+    stat.identity
+        .map_or_else(|| "-".to_string(), |(ctime, ino)| format!("{ctime}:{ino}"))
 }
 
 impl Table {
@@ -69,7 +70,9 @@ impl Table {
                 for line in lines {
                     let f: Vec<&str> = line.split('\t').collect();
                     let [path, size, mtime, ident, taken, digest] = f[..] else { continue };
-                    let (Ok(size), Ok(mtime), Ok(taken)) = (size.parse(), mtime.parse(), taken.parse()) else {
+                    let (Ok(size), Ok(mtime), Ok(taken)) =
+                        (size.parse(), mtime.parse(), taken.parse())
+                    else {
                         continue;
                     };
                     let Some(path) = super::question::unescape(path) else { continue };
@@ -100,7 +103,8 @@ impl Table {
         let rows = self.rows.lock().unwrap_or_else(PoisonError::into_inner);
         let row = rows.get(path)?;
         let racy = row.taken < mtime + GRANULARITY.as_nanos();
-        (row.size == stat.size && row.mtime == mtime && row.ident == ident && !racy).then(|| row.digest.clone())
+        (row.size == stat.size && row.mtime == mtime && row.ident == ident && !racy)
+            .then(|| row.digest.clone())
     }
 
     /// Keep `digest` for `path`, taken at `taken` of a file whose size and time were `stat`.
@@ -117,7 +121,11 @@ impl Table {
             digest: digest.to_string(),
         };
         let same = rows.get(path).is_some_and(|r| {
-            r.size == row.size && r.mtime == row.mtime && r.ident == row.ident && r.taken == row.taken && r.digest == row.digest
+            r.size == row.size
+                && r.mtime == row.mtime
+                && r.ident == row.ident
+                && r.taken == row.taken
+                && r.digest == row.digest
         });
         if !same {
             rows.insert(path.to_string(), row);
@@ -139,7 +147,10 @@ impl Table {
             let r = &rows[p];
             let mut esc = String::new();
             super::question::escape_into(p, &mut esc);
-            out.push_str(&format!("{esc}\t{}\t{}\t{}\t{}\t{}\n", r.size, r.mtime, r.ident, r.taken, r.digest));
+            out.push_str(&format!(
+                "{esc}\t{}\t{}\t{}\t{}\t{}\n",
+                r.size, r.mtime, r.ident, r.taken, r.digest
+            ));
         }
         cache.remember(&self.key, &out);
     }

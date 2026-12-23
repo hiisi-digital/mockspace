@@ -344,11 +344,10 @@ pub(crate) fn text(key: &str, value: &Value) -> Result<String, ConfigRefusal> {
     }
 }
 
-fn tables<T>(
-    key: &str,
-    value: &Value,
-    each: fn(&[(String, Value)]) -> Result<T, ConfigRefusal>,
-) -> Result<Vec<T>, ConfigRefusal> {
+/// How the keys of one table are read into a `T`.
+type ReadTable<T> = fn(&[(String, Value)]) -> Result<T, ConfigRefusal>;
+
+fn tables<T>(key: &str, value: &Value, each: ReadTable<T>) -> Result<Vec<T>, ConfigRefusal> {
     let Value::Array(items) = value else {
         return Err(wrong(key, "an array of tables"));
     };

@@ -11,7 +11,9 @@ use super::*;
 use crate::make_parser;
 
 fn found(source: &str) -> Vec<String> {
-    let tree = make_parser().parse(source, None).expect("the fixture parses");
+    let tree = make_parser()
+        .parse(source, None)
+        .expect("the fixture parses");
     bypasses(Path::new("lint.rs"), source, &tree)
         .into_iter()
         .map(|b| format!("{}:{}", b.line, b.what))
@@ -98,7 +100,7 @@ mod tests {
 struct Pack(PathBuf);
 
 impl Pack {
-    fn new(name: &str, files: &[(&str, &str)]) -> Self {
+    fn new(_name: &str, files: &[(&str, &str)]) -> Self {
         let root = mockspace_manifest::scratch::held();
         let _ = std::fs::remove_dir_all(&root);
         for (rel, text) in files {
@@ -120,10 +122,19 @@ impl Drop for Pack {
 fn the_pack_guard_names_the_file_and_skips_tests() {
     let pack = Pack::new("pack", &[
         ("src/lib.rs", CLEAN),
-        ("src/reads_disk.rs", "fn a() { let _ = std::fs::read(\"x\"); }\n"),
-        ("src/reads_disk_tests.rs", "fn a() { let _ = std::fs::read(\"x\"); }\n"),
+        (
+            "src/reads_disk.rs",
+            "fn a() { let _ = std::fs::read(\"x\"); }\n",
+        ),
+        (
+            "src/reads_disk_tests.rs",
+            "fn a() { let _ = std::fs::read(\"x\"); }\n",
+        ),
         ("tests/it.rs", "fn a() { let _ = std::fs::read(\"x\"); }\n"),
-        ("target/debug/build/gen.rs", "fn a() { let _ = std::fs::read(\"x\"); }\n"),
+        (
+            "target/debug/build/gen.rs",
+            "fn a() { let _ = std::fs::read(\"x\"); }\n",
+        ),
     ]);
     let reading = Reading::new(&pack.0);
     let shown: Vec<String> = bypasses_under(&reading.view(), &pack.0)
@@ -133,7 +144,10 @@ fn the_pack_guard_names_the_file_and_skips_tests() {
     assert_eq!(shown, ["src/reads_disk.rs:1: reaches `std::fs`"]);
 
     let refused = std::panic::catch_unwind(|| assert_lints_read_through_the_view(&pack.0));
-    assert!(refused.is_err(), "the assertion a pack calls must fail over a lint reading around the view");
+    assert!(
+        refused.is_err(),
+        "the assertion a pack calls must fail over a lint reading around the view"
+    );
 
     let clean = Pack::new("clean", &[("src/lib.rs", CLEAN)]);
     assert_lints_read_through_the_view(&clean.0);
@@ -149,7 +163,10 @@ fn a_guard_over_nothing_does_not_pass() {
 #[test]
 fn the_repo_lint_reads_the_mock_lints_directory() {
     let repo = Pack::new("repo", &[
-        ("mock/lints/my-pack/src/lib.rs", "use std::process::Command;\n"),
+        (
+            "mock/lints/my-pack/src/lib.rs",
+            "use std::process::Command;\n",
+        ),
         ("mock/lints/my-pack/src/fine.rs", CLEAN),
     ]);
     let mock = repo.0.join("mock");
@@ -166,12 +183,23 @@ fn the_repo_lint_reads_the_mock_lints_directory() {
     };
     let found = crate::testkit::check_repo(&LintsReadThroughTheView, input);
     let paths: Vec<_> = found.iter().map(|e| (e.path.clone(), e.line)).collect();
-    assert_eq!(paths, [(Some("mock/lints/my-pack/src/lib.rs".to_string()), 1)]);
-    assert!(found[0].message.contains("std::process"), "{}", found[0].message);
+    assert_eq!(paths, [(
+        Some("mock/lints/my-pack/src/lib.rs".to_string()),
+        1
+    )]);
+    assert!(
+        found[0].message.contains("std::process"),
+        "{}",
+        found[0].message
+    );
 
     let empty = Pack::new("repo-none", &[("mock/README.md", "")]);
     let mock = empty.0.join("mock");
-    let input = crate::RepoInput { mock_dir: &mock, repo_root: &empty.0, ..input };
+    let input = crate::RepoInput {
+        mock_dir: &mock,
+        repo_root: &empty.0,
+        ..input
+    };
     assert!(crate::testkit::check_repo(&LintsReadThroughTheView, input).is_empty());
 }
 
@@ -188,7 +216,11 @@ fn every_built_in_lint_reads_through_its_view() {
     let names_the_type = ["lib.rs", "lints_read_through_the_view.rs"];
     let found: Vec<String> = bypasses_under(&view, &src)
         .into_iter()
-        .filter(|b| !infrastructure.iter().any(|i| b.path.to_string_lossy().starts_with(i)))
+        .filter(|b| {
+            !infrastructure
+                .iter()
+                .any(|i| b.path.to_string_lossy().starts_with(i))
+        })
         .filter(|b| !(b.what == READING && names_the_type.iter().any(|f| b.path == Path::new(f))))
         .map(|b| b.to_string())
         .collect();
@@ -233,10 +265,14 @@ fn a_glob_or_a_rename_above_a_forbidden_path_is_refused() {
 /// An environment variable is read around the view as a file is, and the trace holds neither.
 #[test]
 fn an_environment_read_is_refused() {
-    let source = "use std::env;\nfn c() { let _ = std::env::var(\"HOME\"); let _ = ::std::env::args(); }\n";
+    let source =
+        "use std::env;\nfn c() { let _ = std::env::var(\"HOME\"); let _ = ::std::env::args(); }\n";
     assert_eq!(found(source), ["1:std::env", "2:std::env", "2:std::env"]);
     // The control: `env!` is read when the lint is built, not when it runs.
-    assert_eq!(found("fn c() { let _ = env!(\"CARGO_MANIFEST_DIR\"); }\n"), Vec::<String>::new());
+    assert_eq!(
+        found("fn c() { let _ = env!(\"CARGO_MANIFEST_DIR\"); }\n"),
+        Vec::<String>::new()
+    );
 }
 
 /// A lint building a reading and a view of its own reads into no trace the run keeps.
@@ -252,7 +288,10 @@ fn c(ctx: &LintContext) {
 "#;
     assert_eq!(found(source), ["2:Reading", "4:Reading", "6:Reading"]);
     // The control: a name that only starts like it is not the type.
-    assert_eq!(found("fn c() { let _ = Readings::new(); let _ = reading::view(); }\n"), Vec::<String>::new());
+    assert_eq!(
+        found("fn c() { let _ = Readings::new(); let _ = reading::view(); }\n"),
+        Vec::<String>::new()
+    );
 }
 
 /// `git2` opens a repository on disk and `fs_err` is `std::fs` under another name.
@@ -261,7 +300,10 @@ fn a_repository_or_file_crate_is_refused() {
     let source = "use git2::Repository;\nfn c() { let _ = fs_err::read(\"x\"); let _ = ::git2::Repository::open(\".\"); }\n";
     assert_eq!(found(source), ["1:git2", "2:fs_err", "2:git2"]);
     // The control: the view's own `git` is not a crate path.
-    assert_eq!(found("fn c(v: &View) { let _ = v.git(&[\"log\"]); }\n"), Vec::<String>::new());
+    assert_eq!(
+        found("fn c(v: &View) { let _ = v.git(&[\"log\"]); }\n"),
+        Vec::<String>::new()
+    );
 }
 
 /// `Path::is_file` and `is_dir` ask the disk. An entry of a listing is asked as `Entry::is_dir`,
@@ -295,7 +337,10 @@ fn c(dir: &Path, entry: &Entry) {
 fn a_tool_under_a_tools_directory_is_not_read() {
     let pack = Pack::new("tools", &[
         ("src/lib.rs", CLEAN),
-        ("src/tools/weigh/mod.rs", "use mockspace_lint_rules::Reading;\nfn t() { let _ = Reading::new(\".\"); }\n"),
+        (
+            "src/tools/weigh/mod.rs",
+            "use mockspace_lint_rules::Reading;\nfn t() { let _ = Reading::new(\".\"); }\n",
+        ),
         ("src/lints/weigh.rs", "use mockspace_lint_rules::Reading;\n"),
     ]);
     let reading = Reading::new(&pack.0);

@@ -72,12 +72,22 @@ impl Instance<'_> {
         hook: &dyn MergeHook,
     ) -> Result<Applied, StoreError> {
         if self.base()?.is_some() {
-            return Err(self.fail("has a record already, so its changes go through apply", Vec::new()));
+            return Err(self.fail(
+                "has a record already, so its changes go through apply",
+                Vec::new(),
+            ));
         }
         if self.store.local_tip()?.is_some() {
-            return Err(self.fail("is not made from a ref that already has a tip, which is instantiated", Vec::new()));
+            return Err(self.fail(
+                "is not made from a ref that already has a tip, which is instantiated",
+                Vec::new(),
+            ));
         }
-        let here: Vec<String> = self.walk()?.into_iter().filter(|p| only.is_none_or(|o| o.contains(p))).collect();
+        let here: Vec<String> = self
+            .walk()?
+            .into_iter()
+            .filter(|p| only.is_none_or(|o| o.contains(p)))
+            .collect();
         if here.is_empty() {
             return Err(self.fail("holds no files to seed the ref with", Vec::new()));
         }
@@ -85,7 +95,11 @@ impl Instance<'_> {
         let trust_mode = self.file_mode()?;
         for path in &here {
             let bytes = std::fs::read(self.dir.join(path)).map_err(|e| self.io("reading", e))?;
-            edit = if trust_mode && self.is_exec(path) { edit.put_exec(path.clone(), bytes) } else { edit.put(path.clone(), bytes) };
+            edit = if trust_mode && self.is_exec(path) {
+                edit.put_exec(path.clone(), bytes)
+            } else {
+                edit.put(path.clone(), bytes)
+            };
         }
         // The exclusion goes first: it is the step that can fail on a read-only checkout, and once
         // the ref has a tip a failure after it leaves a directory that neither `seed` (the ref has a
@@ -203,7 +217,8 @@ impl Instance<'_> {
             return Err(self.fail("holds files in the way of the tip", in_the_way));
         }
         for path in removals {
-            crate::kept::keep(&self.dir.join(path)).map_err(|e| self.io("keeping a copy before removing a file of", e))?;
+            crate::kept::keep(&self.dir.join(path))
+                .map_err(|e| self.io("keeping a copy before removing a file of", e))?;
             match std::fs::remove_file(self.dir.join(path)) {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
                     return Err(self.io("removing", e));
@@ -226,5 +241,4 @@ impl Instance<'_> {
         }
         self.record(&Base::At(tip))
     }
-
 }

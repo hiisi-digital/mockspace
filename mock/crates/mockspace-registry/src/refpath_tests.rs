@@ -55,9 +55,11 @@ fn conformance_dir() -> PathBuf {
         })
 }
 
-/// `(name, query, error, plain names)` of every case in the suite that is a path of names or an
-/// error. A case of any other shape is not one a plain reference reader answers.
-fn cases() -> Vec<(String, String, Option<String>, Option<Vec<String>>)> {
+/// One case of the suite: its name, its query, the error it wants and the plain names it reads as.
+type Case = (String, String, Option<String>, Option<Vec<String>>);
+
+/// Every case in the suite that is a path of names or an error. A case of any other shape is not one a plain reference reader answers.
+fn cases() -> Vec<Case> {
     let dir = conformance_dir();
     let mut out = Vec::new();
     for file in ["idents.toml", "selectors.toml", "sets.toml", "structure.toml"] {

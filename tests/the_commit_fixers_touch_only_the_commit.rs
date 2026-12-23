@@ -30,9 +30,19 @@ fn repository(root: &std::path::Path) {
     )
     .expect("a formatter configuration");
     fs::create_dir_all(root.join("src")).expect("src");
-    fs::write(root.join("src/lib.rs"), "mod child;\npub fn  a( )  ->u8{ 1 }\n").expect("a lib.rs");
+    fs::write(
+        root.join("src/lib.rs"),
+        "mod child;\npub fn  a( )  ->u8{ 1 }\n",
+    )
+    .expect("a lib.rs");
     fs::write(root.join("src/child.rs"), CHILD).expect("a child module");
-    common::git_in_dir(root, &["add", "Cargo.toml", "rustfmt.toml", "src/lib.rs", "src/child.rs"]);
+    common::git_in_dir(root, &[
+        "add",
+        "Cargo.toml",
+        "rustfmt.toml",
+        "src/lib.rs",
+        "src/child.rs",
+    ]);
     common::git_in_dir(root, &["commit", "-q", "-m", "chore: start"]);
     assert_eq!(
         common::git_in_dir(root, &["status", "--porcelain"]),
@@ -47,7 +57,11 @@ fn the_commit_fixers_touch_only_the_staged_files() {
     let root = tmp.path();
     repository(root);
 
-    fs::write(root.join("src/lib.rs"), "mod child;\npub fn  a( )  ->u8{ 2 }\n").expect("an edit");
+    fs::write(
+        root.join("src/lib.rs"),
+        "mod child;\npub fn  a( )  ->u8{ 2 }\n",
+    )
+    .expect("an edit");
     common::git_in_dir(root, &["add", "src/lib.rs"]);
 
     let actions = mockspace::autofix::run(root, true, false);

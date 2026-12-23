@@ -1,0 +1,50 @@
+1d753fec chore: lock src changelist 202612230128-tvz4
+1f4d1fd7 docs: bring the stored text round's src changelist to its end
+1b343df9 fix: let no program of the form give a file the right to run
+46bdc947 chore: lock doc changelist 202612230128-tvz4
+d379ac52 docs: give the form of a stored text as the guard takes it
+c803e1aa docs: write the stored text rule without that program
+81da5ccb docs: take the program that gives a file its mode out of the form
+0a0b5a0f chore: unlock design round, deprecate its locked design
+32bcfe04 docs: bring the stored text round's src changelist to its tests
+a964a85d fix: store no text over a program, and none where a place is unknown
+65ae143c chore: lock doc changelist 202612230128-tvz4
+ba3235a3 docs: give the form of a stored text as a list, with its limits
+4a960dd5 docs: answer the second review of the stored text rule
+bf74f49f docs: record what stands behind the name of a program
+cfdd178c chore: unlock design round, deprecate its locked design
+def16f92 chore: merge dev into work/mockspace-pre-push
+9bea7eb8 fix: know a stored text by the form of its command, not by the reader
+8137b2a0 docs: bring the stored text round's src changelist to its design
+def55532 chore: lock doc changelist 202612230128-tvz4
+8156447c docs: give the form of a command that only stores a text
+f8e543db docs: answer the review in the stored text round's doc changelist
+26ddaf3e docs: record what the first build of the stored text rule let by
+8653865d chore: unlock design round, deprecate its locked design
+fc05ab91 feat: check the ranges a push says change no dependency input
+6518e4bd fix: judge no text of a here-document that a command only stores
+589e47aa test: hold what a command stores apart from what it runs
+cf7d154d docs: write the src changelist of the stored text round
+9f4e4f10 chore: lock doc changelist 202612230128-tvz4
+030f1a1a docs: say when the text of a here-document is not judged
+0a455857 docs: write the doc changelist of the stored text round
+759ccbcb docs: open the round on a text a command only stores
+fbb12070 chore: close design round 202612230021-xmo3
+a779f648 chore: lock src changelist 202612230021-xmo3
+66f78950 docs: bring the src changelist to the second correction
+db1a340f fix: compare a pushed range by its own commits and no other's
+8131b506 chore: lock doc changelist 202612230021-xmo3
+213dd0cb docs: say what the dependency inputs leave out, and when rows pass
+e4db37d7 docs: answer the second review in the claim round's doc changelist
+1b63394b docs: record what the second build of the dependency check let by
+cbf09402 chore: unlock design round, deprecate its locked design
+43e6458d docs: bring the src changelist to the corrected design
+68a57e9f fix: read the whole list of dependency inputs, whatever git is told
+ed0cb1bc chore: lock doc changelist 202612230021-xmo3
+4341a89d docs: name the dependency inputs once, and what is not one
+350531cd docs: write the corrected doc changelist of the claim round
+6a07fecd docs: record what the first build of the dependency check let by
+e1fe38dc chore: unlock design round, deprecate its locked design
+58afcbee fix: stand the dependency gate down only on ranges that change no input
+95a60bab test: show the dependency gate standing down on a claim nobody checked
+7cecaed8 docs: write the src changelist of the dependency claim round

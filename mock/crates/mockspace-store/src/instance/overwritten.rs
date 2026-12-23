@@ -34,61 +34,109 @@ pub(super) struct Known {
 
 impl Instance<'_> {
     /// [`Known`] for the files of `guard` that differ from it now.
-    pub(super) fn known(&self, delta: &Delta, guard: &[(&String, &FileId)]) -> Result<Known, StoreError> {
+    pub(super) fn known(
+        &self,
+        delta: &Delta,
+        guard: &[(&String, &FileId)],
+    ) -> Result<Known, StoreError> {
         // what a base holds is in the database; what differs from it is asked
         let mut blobs: BTreeSet<Oid> = delta.base_ids.values().map(|id| id.blob.clone()).collect();
         blobs.extend(self.in_object_database(delta.sent.values().flatten().map(|id| &id.blob))?);
         let unsure: Vec<(&String, &FileId)> = guard
             .iter()
-            .filter(|(path, _)| delta.here.get(*path).is_some_and(|now| !blobs.contains(&now.blob)))
+            .filter(|(path, _)| {
+                delta
+                    .here
+                    .get(*path)
+                    .is_some_and(|now| !blobs.contains(&now.blob))
+            })
             .copied()
             .collect();
         let mut git_wrote = BTreeSet::new();
         if unsure.is_empty() {
-            return Ok(Known { blobs, git_wrote });
+            return Ok(Known {
+                blobs,
+                git_wrote,
+            });
         }
-        let Some((top, rel)) = self.from_top()? else { return Ok(Known { blobs, git_wrote }) };
-        let in_tree = |path: &str| if rel.is_empty() { path.to_owned() } else { format!("{rel}/{path}") };
+        let Some((top, rel)) = self.path_in_work_tree()? else {
+            return Ok(Known {
+                blobs,
+                git_wrote,
+            });
+        };
+        let in_tree =
+            |path: &str| if rel.is_empty() { path.to_owned() } else { format!("{rel}/{path}") };
         let filtered = self.filtered_ids(&top, unsure.iter().map(|(p, _)| in_tree(p)).collect());
         let stored = self.in_object_database(filtered.values())?;
         for (path, _) in &unsure {
-            if filtered.get(&in_tree(path)).is_some_and(|id| stored.contains(id) || blobs.contains(id)) {
+            if filtered
+                .get(&in_tree(path))
+                .is_some_and(|id| stored.contains(id) || blobs.contains(id))
+            {
                 git_wrote.insert((*path).clone());
             }
         }
         // a guarded edit edited again since: git wrote it only where the index holds the path
         let edits: Vec<String> = unsure
             .iter()
-            .filter(|(path, id)| !git_wrote.contains(*path) && delta.base_ids.get(*path) != Some(*id))
+            .filter(|(path, id)| {
+                !git_wrote.contains(*path) && delta.base_ids.get(*path) != Some(*id)
+            })
             .map(|(path, _)| in_tree(path))
             .collect();
         for path in self.written_by_the_index(&top, &edits)? {
-            let path = if rel.is_empty() { path } else { path.strip_prefix(&format!("{rel}/")).map(str::to_owned).unwrap_or(path) };
+            let path = if rel.is_empty() {
+                path
+            } else {
+                path.strip_prefix(&format!("{rel}/"))
+                    .map(str::to_owned)
+                    .unwrap_or(path)
+            };
             git_wrote.insert(path);
         }
-        Ok(Known { blobs, git_wrote })
+        Ok(Known {
+            blobs,
+            git_wrote,
+        })
     }
 
     /// Of `blobs`, the ones the object database holds.
-    pub(super) fn in_object_database<'b>(&self, blobs: impl Iterator<Item = &'b Oid>) -> Result<BTreeSet<Oid>, StoreError> {
+    pub(super) fn in_object_database<'b>(
+        &self,
+        blobs: impl Iterator<Item = &'b Oid>,
+    ) -> Result<BTreeSet<Oid>, StoreError> {
         let blobs: Vec<&Oid> = blobs.collect();
         if blobs.is_empty() {
             return Ok(BTreeSet::new());
         }
         let input: String = blobs.iter().map(|b| format!("{b}\n")).collect();
-        let out = self.store.git.must(&["cat-file", "--batch-check=%(objectname)"], &[], Some(input.as_bytes()))?;
-        Ok(out.text().lines().filter_map(|l| Oid::parse(l).ok()).collect())
+        let out = self.store.git.must(
+            &["cat-file", "--batch-check=%(objectname)"],
+            &[],
+            Some(input.as_bytes()),
+        )?;
+        Ok(out
+            .text()
+            .lines()
+            .filter_map(|l| Oid::parse(l).ok())
+            .collect())
     }
 
     /// The top of the work tree the instance lies in, and the instance's path from it (empty where
     /// it is the top). `None` where it lies in no work tree, and no attribute or index reaches it.
-    fn from_top(&self) -> Result<Option<(PathBuf, String)>, StoreError> {
+    fn path_in_work_tree(&self) -> Result<Option<(PathBuf, String)>, StoreError> {
         let Some(top) = self.store.git.work_tree_top()? else { return Ok(None) };
-        let (Ok(top), Ok(dir)) = (std::fs::canonicalize(top), std::fs::canonicalize(&self.dir)) else {
+        let (Ok(top), Ok(dir)) = (std::fs::canonicalize(top), std::fs::canonicalize(&self.dir))
+        else {
             return Ok(None);
         };
         let Ok(rel) = dir.strip_prefix(&top) else { return Ok(None) };
-        let rel = rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
+        let rel = rel
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("/");
         Ok(Some((top, rel)))
     }
 
@@ -100,8 +148,16 @@ impl Instance<'_> {
         let mut out = BTreeMap::new();
         for path in paths {
             // one path a call, so a filter that fails on one leaves the others answered
-            let hashed = git.run(&["hash-object", "--stdin-paths"], &[], Some(format!("{path}\n").as_bytes()));
-            if let Some(id) = hashed.ok().filter(|o| o.ok()).and_then(|o| Oid::parse(&o.text()).ok()) {
+            let hashed = git.run(
+                &["hash-object", "--stdin-paths"],
+                &[],
+                Some(format!("{path}\n").as_bytes()),
+            );
+            if let Some(id) = hashed
+                .ok()
+                .filter(|o| o.ok())
+                .and_then(|o| Oid::parse(&o.text()).ok())
+            {
                 out.insert(path, id);
             }
         }
@@ -111,7 +167,11 @@ impl Instance<'_> {
     /// Of `paths` (from the top of the work tree), the ones the branch's index holds as only git
     /// puts them there: unmerged, or tracked without the skip-worktree bit the sparse checkout
     /// gives every path of an instance.
-    fn written_by_the_index(&self, top: &std::path::Path, paths: &[String]) -> Result<Vec<String>, StoreError> {
+    fn written_by_the_index(
+        &self,
+        top: &std::path::Path,
+        paths: &[String],
+    ) -> Result<Vec<String>, StoreError> {
         if paths.is_empty() {
             return Ok(Vec::new());
         }

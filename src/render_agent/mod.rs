@@ -51,6 +51,11 @@ const RENAMED_BUILTIN_RULES: &[(&str, &str)] = &[
 mod helpers;
 pub(crate) use helpers::*;
 mod builtins;
+mod command_message;
+mod command_paths;
+mod command_steps;
+mod command_stored;
+mod command_tree;
 mod guard_phase;
 mod message_guard;
 pub(crate) use message_guard::*;
@@ -68,6 +73,20 @@ mod vars;
 pub(crate) use vars::*;
 mod bookend;
 pub(crate) use bookend::*;
+#[cfg(test)]
+mod command_hooks_tests;
+#[cfg(test)]
+mod command_moves_tests;
+#[cfg(test)]
+mod command_rounds_tests;
+#[cfg(test)]
+mod command_stored_tests;
+#[cfg(test)]
+mod command_tree_tests;
+#[cfg(test)]
+mod command_tree_text_tests;
+#[cfg(test)]
+mod command_writers_tests;
 #[cfg(test)]
 mod forbidden_hooks_tests;
 #[cfg(test)]
@@ -96,9 +115,9 @@ mod write_guard_untracked_tests;
 /// Reads templates from `mock_dir/agent/`, substitutes template variables,
 /// and writes dual outputs:
 /// - Claude: CLAUDE.md, .claude/rules/*.md, .claude/skills/*/SKILL.md,
-///           .claude/agents/*.md, .claude/hooks/*.sh, .claude/settings.json
+///   .claude/agents/*.md, .claude/hooks/*.sh, .claude/settings.json
 /// - Copilot: .github/copilot-instructions.md, .github/instructions/*.instructions.md,
-///            .github/skills/*/SKILL.md, .github/hooks/*.sh, .github/hooks/hooks.json
+///   .github/skills/*/SKILL.md, .github/hooks/*.sh, .github/hooks/hooks.json
 pub fn generate_agent_rules(
     crates: &CrateMap,
     cfg: &Config,

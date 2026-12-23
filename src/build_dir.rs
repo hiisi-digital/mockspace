@@ -140,7 +140,12 @@ pub fn mark_target_root_of(artifact: &Path) -> Option<PathBuf> {
 /// had each worktree build its own bench and test trees beside it, several
 /// gigabytes a worktree.
 pub fn build_target_dir(start: &Path) -> Option<std::ffi::OsString> {
-    resolve_target_dir(inherited_target_dir(), start, Path::new("/"), cargo_home().as_deref())
+    resolve_target_dir(
+        inherited_target_dir(),
+        start,
+        Path::new("/"),
+        cargo_home().as_deref(),
+    )
 }
 
 /// `build_target_dir` with the environment's answer and the cargo home passed
@@ -189,11 +194,47 @@ pub fn configured_target_dir(start: &Path, cargo_home: Option<&Path>) -> Option<
     configured_target_dir_within(start, Path::new("/"), cargo_home)
 }
 
+/// Where cargo puts what is no final file of a build, `deps/` and `.fingerprint/` among it, where
+/// that is not the target directory: `CARGO_BUILD_BUILD_DIR`, then `[build] build-dir` of the
+/// config files [`build_target_dir`] reads. A value with a placeholder in it is one only cargo can
+/// fill, and reads as none.
+pub fn intermediate_dir(start: &Path) -> Option<PathBuf> {
+    intermediate_dir_from(
+        std::env::var_os("CARGO_BUILD_BUILD_DIR"),
+        start,
+        Path::new("/"),
+        cargo_home().as_deref(),
+    )
+}
+
+/// [`intermediate_dir`] with the environment's answer, the last directory read and the cargo home
+/// passed in, so a test asks nothing of the machine it is on.
+fn intermediate_dir_from(
+    env: Option<std::ffi::OsString>,
+    start: &Path,
+    stop: &Path,
+    cargo_home: Option<&Path>,
+) -> Option<PathBuf> {
+    env.map(PathBuf::from)
+        .or_else(|| configured_within("build-dir", start, stop, cargo_home))
+        .filter(|d| !d.to_string_lossy().contains('{'))
+}
+
 /// `configured_target_dir` with the walk stopped at `stop`, which is the last
 /// directory whose `.cargo` is read. A directory that is not above `start`
 /// stops nothing, and the walk goes to the root. Tests pass their tempdir, so a
 /// config above the system temp directory cannot reach them.
 fn configured_target_dir_within(
+    start: &Path,
+    stop: &Path,
+    cargo_home: Option<&Path>,
+) -> Option<PathBuf> {
+    configured_within("target-dir", start, stop, cargo_home)
+}
+
+/// The path `[build] <key>` names, from the first config file that sets it.
+fn configured_within(
+    key: &str,
     start: &Path,
     stop: &Path,
     cargo_home: Option<&Path>,
@@ -212,7 +253,7 @@ fn configured_target_dir_within(
             let Ok(doc) = text.parse::<toml_edit::DocumentMut>() else { continue };
             if let Some(v) = doc
                 .get("build")
-                .and_then(|b| b.get("target-dir"))
+                .and_then(|b| b.get(key))
                 .and_then(|t| t.as_str())
             {
                 let base = dir.parent().unwrap_or(&dir);
@@ -248,6 +289,32 @@ pub fn may_pass_target_dir(args: &[&str], inherited: Option<&std::ffi::OsStr>) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_build_directory_is_read_from_the_same_files_and_a_placeholder_is_none() {
+        let tmp = mockspace_manifest::scratch::tempdir().unwrap();
+        put(
+            &tmp.path().join(".cargo"),
+            "config.toml",
+            "[build]\ntarget-dir = \"out\"\nbuild-dir = \"work\"\n",
+        );
+        let below = deep(tmp.path());
+        let read = |key| configured_within(key, &below, tmp.path(), None);
+        assert_eq!(read("build-dir"), Some(tmp.path().join("work")));
+        assert_eq!(read("target-dir"), Some(tmp.path().join("out")));
+        put(
+            &tmp.path().join(".cargo"),
+            "config.toml",
+            "[build]\nbuild-dir = \"{workspace-root}/work\"\n",
+        );
+        assert_eq!(
+            intermediate_dir_from(None, &below, tmp.path(), None),
+            None,
+            "only cargo can fill it"
+        );
+        let named = intermediate_dir_from(Some("/apart".into()), &below, tmp.path(), None);
+        assert_eq!(named, Some(PathBuf::from("/apart")), "the environment wins");
+    }
 
     #[test]
     fn asking_where_a_thing_goes_creates_nothing() {
@@ -368,26 +435,54 @@ mod tests {
         let tmp = mockspace_manifest::scratch::tempdir().unwrap();
         let home = tmp.path().join("home");
         fs::create_dir_all(&home).unwrap();
-        assert_eq!(configured_target_dir_within(&deep(tmp.path()), tmp.path(), Some(&home)), None);
-        assert_eq!(configured_target_dir_within(&deep(tmp.path()), tmp.path(), None), None);
+        assert_eq!(
+            configured_target_dir_within(&deep(tmp.path()), tmp.path(), Some(&home)),
+            None
+        );
+        assert_eq!(
+            configured_target_dir_within(&deep(tmp.path()), tmp.path(), None),
+            None
+        );
     }
 
     #[test]
     fn the_deeper_cargo_dir_wins_over_an_ancestor() {
         let tmp = mockspace_manifest::scratch::tempdir().unwrap();
         let start = deep(tmp.path());
-        put(&tmp.path().join("work/.cargo"), "config.toml", "[build]\ntarget-dir = \"/near\"\n");
-        put(&tmp.path().join(".cargo"), "config.toml", "[build]\ntarget-dir = \"/far\"\n");
-        assert_eq!(configured_target_dir_within(&start, tmp.path(), None), Some(PathBuf::from("/near")));
+        put(
+            &tmp.path().join("work/.cargo"),
+            "config.toml",
+            "[build]\ntarget-dir = \"/near\"\n",
+        );
+        put(
+            &tmp.path().join(".cargo"),
+            "config.toml",
+            "[build]\ntarget-dir = \"/far\"\n",
+        );
+        assert_eq!(
+            configured_target_dir_within(&start, tmp.path(), None),
+            Some(PathBuf::from("/near"))
+        );
     }
 
     #[test]
     fn an_ancestor_without_the_key_is_walked_past() {
         let tmp = mockspace_manifest::scratch::tempdir().unwrap();
         let start = deep(tmp.path());
-        put(&tmp.path().join("work/.cargo"), "config.toml", "[net]\nretry = 1\n");
-        put(&tmp.path().join(".cargo"), "config.toml", "[build]\ntarget-dir = \"/far\"\n");
-        assert_eq!(configured_target_dir_within(&start, tmp.path(), None), Some(PathBuf::from("/far")));
+        put(
+            &tmp.path().join("work/.cargo"),
+            "config.toml",
+            "[net]\nretry = 1\n",
+        );
+        put(
+            &tmp.path().join(".cargo"),
+            "config.toml",
+            "[build]\ntarget-dir = \"/far\"\n",
+        );
+        assert_eq!(
+            configured_target_dir_within(&start, tmp.path(), None),
+            Some(PathBuf::from("/far"))
+        );
     }
 
     #[test]
@@ -395,37 +490,80 @@ mod tests {
         let tmp = mockspace_manifest::scratch::tempdir().unwrap();
         let start = deep(tmp.path());
         let home = tmp.path().join("home");
-        put(&home, "config.toml", "[build]\ntarget-dir = \"/home-wide\"\n");
-        assert_eq!(configured_target_dir_within(&start, tmp.path(), Some(&home)), Some(PathBuf::from("/home-wide")));
+        put(
+            &home,
+            "config.toml",
+            "[build]\ntarget-dir = \"/home-wide\"\n",
+        );
+        assert_eq!(
+            configured_target_dir_within(&start, tmp.path(), Some(&home)),
+            Some(PathBuf::from("/home-wide"))
+        );
         // and an ancestor's wins over it
-        put(&tmp.path().join(".cargo"), "config.toml", "[build]\ntarget-dir = \"/tree\"\n");
-        assert_eq!(configured_target_dir_within(&start, tmp.path(), Some(&home)), Some(PathBuf::from("/tree")));
+        put(
+            &tmp.path().join(".cargo"),
+            "config.toml",
+            "[build]\ntarget-dir = \"/tree\"\n",
+        );
+        assert_eq!(
+            configured_target_dir_within(&start, tmp.path(), Some(&home)),
+            Some(PathBuf::from("/tree"))
+        );
     }
 
     #[test]
     fn an_unparsable_file_is_skipped() {
         let tmp = mockspace_manifest::scratch::tempdir().unwrap();
         let start = deep(tmp.path());
-        put(&tmp.path().join("work/.cargo"), "config.toml", "[build\ntarget-dir = = \"/bad\"\n");
-        put(&tmp.path().join(".cargo"), "config.toml", "[build]\ntarget-dir = \"/good\"\n");
-        assert_eq!(configured_target_dir_within(&start, tmp.path(), None), Some(PathBuf::from("/good")));
+        put(
+            &tmp.path().join("work/.cargo"),
+            "config.toml",
+            "[build\ntarget-dir = = \"/bad\"\n",
+        );
+        put(
+            &tmp.path().join(".cargo"),
+            "config.toml",
+            "[build]\ntarget-dir = \"/good\"\n",
+        );
+        assert_eq!(
+            configured_target_dir_within(&start, tmp.path(), None),
+            Some(PathBuf::from("/good"))
+        );
     }
 
     #[test]
     fn a_dotted_key_is_read() {
         let tmp = mockspace_manifest::scratch::tempdir().unwrap();
         let start = deep(tmp.path());
-        put(&tmp.path().join(".cargo"), "config.toml", "build.target-dir = \"/dotted\"\n");
-        assert_eq!(configured_target_dir_within(&start, tmp.path(), None), Some(PathBuf::from("/dotted")));
+        put(
+            &tmp.path().join(".cargo"),
+            "config.toml",
+            "build.target-dir = \"/dotted\"\n",
+        );
+        assert_eq!(
+            configured_target_dir_within(&start, tmp.path(), None),
+            Some(PathBuf::from("/dotted"))
+        );
     }
 
     #[test]
     fn a_non_string_value_is_ignored() {
         let tmp = mockspace_manifest::scratch::tempdir().unwrap();
         let start = deep(tmp.path());
-        put(&tmp.path().join("work/.cargo"), "config.toml", "[build]\ntarget-dir = 5\n");
-        put(&tmp.path().join(".cargo"), "config.toml", "[build]\ntarget-dir = \"/after\"\n");
-        assert_eq!(configured_target_dir_within(&start, tmp.path(), None), Some(PathBuf::from("/after")));
+        put(
+            &tmp.path().join("work/.cargo"),
+            "config.toml",
+            "[build]\ntarget-dir = 5\n",
+        );
+        put(
+            &tmp.path().join(".cargo"),
+            "config.toml",
+            "[build]\ntarget-dir = \"/after\"\n",
+        );
+        assert_eq!(
+            configured_target_dir_within(&start, tmp.path(), None),
+            Some(PathBuf::from("/after"))
+        );
     }
 
     #[test]
@@ -437,14 +575,21 @@ mod tests {
         let cargo = tmp.path().join(".cargo");
         put(&cargo, "config", "[build]\ntarget-dir = \"/plain\"\n");
         put(&cargo, "config.toml", "[build]\ntarget-dir = \"/toml\"\n");
-        assert_eq!(configured_target_dir_within(&start, tmp.path(), None), Some(PathBuf::from("/plain")));
+        assert_eq!(
+            configured_target_dir_within(&start, tmp.path(), None),
+            Some(PathBuf::from("/plain"))
+        );
     }
 
     #[test]
     fn a_relative_value_resolves_against_the_parent_of_the_cargo_dir() {
         let tmp = mockspace_manifest::scratch::tempdir().unwrap();
         let start = deep(tmp.path());
-        put(&tmp.path().join("work/.cargo"), "config.toml", "[build]\ntarget-dir = \"out/t\"\n");
+        put(
+            &tmp.path().join("work/.cargo"),
+            "config.toml",
+            "[build]\ntarget-dir = \"out/t\"\n",
+        );
         // not against `start`, and not against the `.cargo` directory itself
         assert_eq!(
             configured_target_dir_within(&start, tmp.path(), None),
@@ -468,15 +613,25 @@ mod tests {
     fn the_environment_wins_over_a_config_and_its_absence_falls_to_it() {
         let tmp = mockspace_manifest::scratch::tempdir().unwrap();
         let start = deep(tmp.path());
-        put(&tmp.path().join(".cargo"), "config.toml", "[build]\ntarget-dir = \"/from-config\"\n");
+        put(
+            &tmp.path().join(".cargo"),
+            "config.toml",
+            "[build]\ntarget-dir = \"/from-config\"\n",
+        );
         let env = std::ffi::OsString::from("/from-env");
-        assert_eq!(resolve_target_dir(Some(env.clone()), &start, tmp.path(), None), Some(env));
+        assert_eq!(
+            resolve_target_dir(Some(env.clone()), &start, tmp.path(), None),
+            Some(env)
+        );
         assert_eq!(
             resolve_target_dir(None, &start, tmp.path(), None),
             Some(std::ffi::OsString::from("/from-config"))
         );
         // control: neither set
         let bare = mockspace_manifest::scratch::tempdir().unwrap();
-        assert_eq!(resolve_target_dir(None, &deep(bare.path()), bare.path(), None), None);
+        assert_eq!(
+            resolve_target_dir(None, &deep(bare.path()), bare.path(), None),
+            None
+        );
     }
 }

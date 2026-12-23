@@ -116,7 +116,8 @@ const COMMANDS: &[Cmd] = &[
                   changelists, the files that start with the id of one, and \
                   the files one names, and any flat file given as \
                   --take <file> (repeatable); any other flat file stays and \
-                  is listed. Valid only from CLOSED, except that --take with no round open files the named flat topics under the newest closed round. Accepts --auto-commit.",
+                  is listed, with the command that files it under the round or \
+                  the reason none does. Valid only from CLOSED, except that --take with no round open files the named flat topics under the newest closed round. Accepts --auto-commit.",
     },
     Cmd {
         name:    "archive",
@@ -518,9 +519,11 @@ pub(crate) fn print_help() -> ExitCode {
     println!();
     println!("    --scope and --doc-only are verified against what is staged: a");
     println!("    narrower claim than the staged set is refused rather than obeyed.");
-    println!("    --deps-unchanged is the pre-push hook's claim that the pushed range");
-    println!("    changes no manifest, lockfile, deny.toml or .cargo/config; it is not");
-    println!("    verified, and with --strict it stands the dependency gate down.");
+    println!("    --deps-unchanged=<from>..<to>,... says no dependency input changes in");
+    println!("    these ranges of commit ids: Cargo.toml, Cargo.lock, deny.toml,");
+    println!("    deny.exceptions.toml, LICENSE*, COPYING* and .cargo/config*. The engine");
+    println!("    takes the diff of each itself, and with --strict the dependency gate");
+    println!("    stands down only where that is so.");
     println!();
     println!("Configuration lives in mockspace.toml at the repo root.");
     println!();

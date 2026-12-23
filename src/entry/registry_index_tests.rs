@@ -51,7 +51,10 @@ fn a_first_call_carries_every_source() {
     let (dir, repo, env) = project();
     let store = IndexStore::open_in(&dir.path().join("index"), &repo).unwrap();
     let said = index(&env, Some(&store)).unwrap();
-    assert_eq!(said, "registry index: carried 3 of 3 sources, 0 from the index");
+    assert_eq!(
+        said,
+        "registry index: carried 3 of 3 sources, 0 from the index"
+    );
 }
 
 #[test]
@@ -60,7 +63,10 @@ fn a_second_call_carries_none_and_says_so() {
     let store = IndexStore::open_in(&dir.path().join("index"), &repo).unwrap();
     index(&env, Some(&store)).unwrap();
     let said = index(&env, Some(&store)).unwrap();
-    assert_eq!(said, "registry index: carried 0 of 3 sources, 3 from the index");
+    assert_eq!(
+        said,
+        "registry index: carried 0 of 3 sources, 3 from the index"
+    );
     drop(store);
     let again = IndexStore::open_in(&dir.path().join("index"), &repo).unwrap();
     assert_eq!(
@@ -77,9 +83,15 @@ fn a_call_after_one_source_changed_carries_that_one_and_says_so() {
     index(&env, Some(&store)).unwrap();
     write(&repo.join("mock"), "sub/b.toml", "b", "changed");
     let said = index(&env, Some(&store)).unwrap();
-    assert_eq!(said, "registry index: carried 1 of 3 sources, 2 from the index");
+    assert_eq!(
+        said,
+        "registry index: carried 1 of 3 sources, 2 from the index"
+    );
     let after = index(&env, Some(&store)).unwrap();
-    assert_eq!(after, "registry index: carried 0 of 3 sources, 3 from the index");
+    assert_eq!(
+        after,
+        "registry index: carried 0 of 3 sources, 3 from the index"
+    );
 }
 
 #[test]

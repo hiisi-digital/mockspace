@@ -239,7 +239,12 @@ pub(crate) fn src_dirs_from_repo(cfg: &Config) -> Vec<String> {
     cfg.src_dirs
         .iter()
         .filter_map(|d| d.strip_prefix(&cfg.repo_root).ok())
-        .map(|d| d.to_string_lossy().replace('\\', "/").trim_end_matches('/').to_string())
+        .map(|d| {
+            d.to_string_lossy()
+                .replace('\\', "/")
+                .trim_end_matches('/')
+                .to_string()
+        })
         .collect()
 }
 
