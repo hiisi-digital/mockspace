@@ -300,10 +300,8 @@ fn a_test_that_says_nothing_hides_none_after_it() {
     }
 }
 
-/// A cargo a test starts without the place it is told builds where the caller does, and the
-/// repository's nextest may keep a report of its own.
-#[test]
-fn a_mutant_is_left_in_nothing_of_the_callers() {
+/// A crate with a program, whose test starts it by a cargo of its own, `told` something first.
+fn that_runs_itself(told: &str) -> Project {
     let p = small();
     write(
         &p.root.join("mock/crates/probe/src/main.rs"),
@@ -311,10 +309,57 @@ fn a_mutant_is_left_in_nothing_of_the_callers() {
     );
     write(
         &p.root.join("mock/crates/probe/tests/it.rs"),
-        "#[test]\nfn holds() {\n    let out = std::process::Command::new(env!(\"CARGO\"))\n        \
-         .args([\"run\", \"-q\", \"-p\", \"probe\"]).env_remove(\"CARGO_TARGET_DIR\").output().unwrap();\n    \
-         assert_eq!(out.stdout, b\"true\", \"{out:?}\");\n}\n",
+        &format!(
+            "#[test]\nfn holds() {{\n    let out = std::process::Command::new(env!(\"CARGO\"))\n        \
+             .args([\"run\", \"-q\", \"-p\", \"probe\"]){told}.output().unwrap();\n    \
+             assert_eq!(out.stdout, b\"true\", \"{{out:?}}\");\n}}\n"
+        ),
     );
+    p
+}
+
+/// A configuration may force where every process cargo starts has cargo build, in a file or on the
+/// line. What is built there is the crate as it is written.
+#[test]
+fn a_mutant_is_left_nowhere_a_configuration_has_a_test_build() {
+    for on_the_line in [false, true] {
+        let p = that_runs_itself("");
+        let mine = p.root.join("mine");
+        let forced = format!(
+            "[env]\nCARGO_TARGET_DIR = {{ value = {:?}, force = true }}\n",
+            mine.to_str().unwrap()
+        );
+        // A name that only the line gives, or the one every cargo of the directory reads.
+        let named = p.root.join("forced.toml");
+        let (at, line) = if on_the_line {
+            (named.clone(), vec!["--config", named.to_str().unwrap()])
+        } else {
+            (p.root.join("mock/.cargo/config.toml"), vec![])
+        };
+        write(&at, &forced);
+        for runner in runners() {
+            let o = p.test(&[runner, &line].concat());
+            let t = text(&o);
+            assert_eq!(o.status.code(), Some(0), "{runner:?} {line:?}:\n{t}");
+            assert_eq!(
+                verdict(&t, "mutant_x"),
+                "shown  probe  mutant_x  by holds in tests/it"
+            );
+            let built = Command::new(mine.join("debug/probe")).output().unwrap();
+            assert_eq!(
+                String::from_utf8_lossy(&built.stdout),
+                "true",
+                "{runner:?} {line:?}"
+            );
+        }
+    }
+}
+
+/// A cargo a test starts without the place it is told builds where the caller does, and the
+/// repository's nextest may keep a report of its own.
+#[test]
+fn a_mutant_is_left_in_nothing_of_the_callers() {
+    let p = that_runs_itself(".env_remove(\"CARGO_TARGET_DIR\")");
     write(
         &p.root.join("mock/.config/nextest.toml"),
         "[profile.default.junit]\npath = \"kept.xml\"\n",
@@ -350,10 +395,8 @@ fn a_run_of_mutants_waits_for_another_of_the_same_tree() {
         file.lock().unwrap();
         file
     };
-    let mut run = common::mockspace()
-        .args(["--dir", "mock", "test", "--mutants"])
-        .current_dir(&p.root)
-        .env("CARGO_BUILD_JOBS", "2")
+    let mut run = p
+        .asked(&["--mutants"])
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()

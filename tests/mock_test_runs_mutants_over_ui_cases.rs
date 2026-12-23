@@ -15,7 +15,16 @@ mod mutant_project;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use mutant_project::{Member, Project, nextest_here, runners, text, verdict, write};
+use mutant_project::{
+    Member,
+    Project,
+    nextest_here,
+    placed_nowhere,
+    runners,
+    text,
+    verdict,
+    write,
+};
 
 const LIB: &str = r#"
 #[cfg_attr(
@@ -57,13 +66,13 @@ fn locked(package: &str) -> String {
 
 /// Writes the expected text of a crate's ui cases, by the one run that is asked to.
 fn expect_ui(p: &Project, package: &str) {
-    let written = std::process::Command::new("cargo")
+    let mut cargo = std::process::Command::new("cargo");
+    cargo
         .args(["test", "-p", package, "--test", "ui"])
         .current_dir(p.root.join("mock"))
-        .env("TRYBUILD", "overwrite")
-        .env_remove("CARGO_TARGET_DIR")
-        .output()
-        .unwrap();
+        .env("TRYBUILD", "overwrite");
+    placed_nowhere(&mut cargo);
+    let written = cargo.output().unwrap();
     let cases = p.root.join("mock/crates").join(package).join("tests/ui");
     let texts = fs::read_dir(&cases)
         .unwrap()

@@ -5,7 +5,9 @@
 
 ## CHANGE: `src/suite/mutants/wrapper.rs`, `src/suite/mutants/trial.rs`
 
-The `[env]` of a trial forces `CARGO_TARGET_DIR` beside the others, to the directory the trial's own commands have. It is a file of its own, which each command of the trial is given after the caller's words. What the verb generates for the run stays before them.
+The `[env]` of a trial forces `CARGO_TARGET_DIR` beside the others, to the directory the trial's own commands have. The table stands in the generated configuration as it did, before the caller's words, and in a file of its own after them. What the verb generates for the run stays before them alone.
+
+Two things the topic did not know. Of two configurations on a line cargo takes a variable from the last and nextest from the first, so given last alone the caller's stood under nextest. And cargo takes no table on the line, and nextest no part of one, so what a line can name is a file that holds the entry.
 
 ## CHANGE: tests
 

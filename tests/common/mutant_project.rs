@@ -7,7 +7,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Output;
+use std::process::{Command, Output};
 use std::sync::Mutex;
 
 use super::common;
@@ -79,16 +79,28 @@ impl Project {
         self.test_with(args, &[])
     }
 
-    pub fn test_with(&self, args: &[&str], env: &[(&str, &str)]) -> Output {
-        let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        common::mockspace()
-            .args(["--dir", "mock", "test"])
+    /// The verb over the project, not started.
+    pub fn asked(&self, args: &[&str]) -> Command {
+        let mut run = common::mockspace();
+        run.args(["--dir", "mock", "test"])
             .args(args)
             .current_dir(&self.root)
-            .env("CARGO_BUILD_JOBS", "2")
-            .envs(env.iter().copied())
-            .output()
-            .unwrap()
+            .env("CARGO_BUILD_JOBS", "2");
+        placed_nowhere(&mut run);
+        run
+    }
+
+    pub fn test_with(&self, args: &[&str], env: &[(&str, &str)]) -> Output {
+        let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        self.asked(args).envs(env.iter().copied()).output().unwrap()
+    }
+}
+
+/// Takes out what says where cargo builds. Whoever runs the suite may have it set, and a fixture
+/// that asks whether it is would be told of theirs.
+pub fn placed_nowhere(run: &mut Command) {
+    for place in ["CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR", "CARGO_BUILD_BUILD_DIR"] {
+        run.env_remove(place);
     }
 }
 
@@ -109,7 +121,7 @@ pub fn verdict<'a>(said: &'a str, mutant: &str) -> &'a str {
 }
 
 pub fn nextest_here() -> bool {
-    std::process::Command::new("cargo")
+    Command::new("cargo")
         .args(["nextest", "--version"])
         .output()
         .is_ok_and(|o| o.status.success())

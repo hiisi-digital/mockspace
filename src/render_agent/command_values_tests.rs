@@ -124,6 +124,11 @@ fn where_the_shell_stands_is_read_after_a_name_for_it_that_is_over() {
         format!("cd {t}; if a; then PWD=/tmp; rm $PWD/{L}; fi"),
         format!("cd {t}; (PWD=/tmp; rm $PWD/{L})"),
         format!("PWD={t}; cd {}; rm $PWD/{L}", repo.display()),
+        // a text that is run is not supposed to say it is another place
+        format!("cd {}; eval \"$(ssh-agent)\"; rm $PWD/{L}", repo.display()),
+        format!("eval \"$X\"; rm $PWD/{L}"),
+        format!("source ./env.sh; rm $PWD/{L}"),
+        format!(". ./env.sh && rm $PWD/{L}"),
     ];
     let bad = wrong(&repo, all, passed);
     assert!(bad.is_empty(), "a place it is not was read: {bad:#?}");

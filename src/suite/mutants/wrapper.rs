@@ -33,14 +33,16 @@ fn quoted(word: &str) -> String {
 }
 
 /// The `[env]` that every process cargo or nextest starts has, and that is no part of their
-/// own configuration.
-pub fn env_table(script: &Path, between: &Path) -> String {
+/// own configuration. A cargo among them builds in `builds`, and between in `between`, whatever
+/// the caller's configuration forces.
+pub fn env_table(script: &Path, builds: &Path, between: &Path) -> String {
     let mut out = "[env]\n".to_string();
-    // A test may take the variable that says where the trial builds out, and its cargo would then
+    // A test may take out the variable that says where the trial builds, and its cargo would then
     // build where the caller does.
     let apart = between.join("target");
     for (key, value) in [
         ("RUSTC_WRAPPER", script),
+        ("CARGO_TARGET_DIR", builds),
         ("CARGO_BUILD_BUILD_DIR", between),
         ("CARGO_BUILD_TARGET_DIR", &apart),
     ] {

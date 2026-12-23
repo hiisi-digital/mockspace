@@ -69,10 +69,15 @@ fn a_value_and_a_wrapper_of_the_callers_reach_the_shell_as_written() {
 
 #[test]
 fn the_environment_names_the_script_and_a_directory_of_the_trials_own() {
-    let text = env_table(Path::new("/a \"b\"/rustc"), Path::new("/c/between-3"));
+    let text = env_table(
+        Path::new("/a \"b\"/rustc"),
+        Path::new("/c"),
+        Path::new("/c/between-3"),
+    );
     let doc: toml_edit::DocumentMut = text.parse().unwrap();
     for (key, want) in [
         ("RUSTC_WRAPPER", "/a \"b\"/rustc"),
+        ("CARGO_TARGET_DIR", "/c"),
         ("CARGO_BUILD_BUILD_DIR", "/c/between-3"),
         ("CARGO_BUILD_TARGET_DIR", "/c/between-3/target"),
     ] {

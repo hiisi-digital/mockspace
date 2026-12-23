@@ -209,17 +209,19 @@ impl Bench<'_> {
             &script,
             wrapper_script(trial.package, trial.mutant, before.as_deref()),
         )?;
+        // Of two configurations on a line cargo takes a variable from the last and nextest from the
+        // first, so what a trial tells its tests stands on both sides of the caller's.
+        let told = env_table(&script, self.builds, &between.0);
         let config = dir.join("cargo.toml");
         std::fs::write(
             &config,
-            format!(
-                "{}\n{}",
-                self.config.unwrap_or_default(),
-                env_table(&script, &between.0)
-            ),
+            format!("{}\n{told}", self.config.unwrap_or_default()),
         )?;
+        let last = dir.join("env.toml");
+        std::fs::write(&last, told)?;
         let mut words = given(self.passed);
-        // On the line and last, which is over whatever a configuration of the caller's says.
+        // On the line and last, which is over whatever a configuration of the caller's says, and
+        // over one the line names.
         let builds = self.builds.to_string_lossy();
         words.extend(["--target-dir".to_string(), builds.to_string()]);
         words.extend([
@@ -228,6 +230,8 @@ impl Bench<'_> {
                 "build.build-dir={}",
                 mockspace_manifest::toml_text::basic_string(&builds)
             ),
+            "--config".to_string(),
+            last.to_string_lossy().into_owned(),
         ]);
         if let Some(f) = trial.features {
             words.extend(["--features".to_string(), f.to_string()]);
