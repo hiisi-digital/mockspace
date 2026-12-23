@@ -64,16 +64,21 @@ _command_steps() {
             was = dir; n = split(to, parts, OR); dir = ""
             for (i = 1; i <= n; i++) dir = union(dir, tidy(parts[i]))
         }
-        # Where a relative target leads by way of `CDPATH`: into each directory of the list, and the plain one. `LIST` holds the values it may have.
-        function by_list(base, to, list,    ways, w, n, parts, p, i, all) {
+        # Where a relative target leads by way of `CDPATH`: to the plain place, which stays the first, and into each directory of the list that is there. One that is not there is passed over by the shell, unless the command may have made it. `LIST` holds the values it may have.
+        function by_list(base, to, list,    ways, w, n, parts, p, i, all, more, m, at) {
             all = join_dir(base, to)
             if (list == "" || to ~ /^([\/~]|[.][.]?(\/|$))/) return all
             w = split(list, ways, OR)
             for (i = 1; i <= w; i++) {
                 if (ways[i] == RAW) { all = union(all, "?/" to); continue }
                 n = split(ways[i], parts, ":")
-                for (p = 1; p <= n; p++) if (parts[p] != "") all = union(join_dir(join_dir(base, parts[p]), to), all)
+                for (p = 1; p <= n; p++) if (parts[p] != "") {
+                    m = split(join_dir(join_dir(base, parts[p]), to), more, OR)
+                    for (at = 1; at <= m; at++) if (makes || unknown(more[at]) || is_there(tidy(more[at]))) all = union(all, tidy(more[at]))
+                }
             }
+            # A list with directories of its own beside the plain place leads to more places with each move.
+            if (split(all, more, OR) > PLACES) exit 3
             return all
         }
         # The list as the command at `k` has it: its own assignment before the one of the shell.
@@ -83,10 +88,17 @@ _command_steps() {
             return (value ~ /[$`]/) ? RAW : value
         }
         # One that does not run has said nothing.
-        function is_there(path,    said) {
-            gsub(/\047/, "\047\\\047\047", path); said = system("[ -d \047" path "\047 ]")
+        function is_there(path,    said, quoted) {
+            if (path in there) return there[path]
+            quoted = path; gsub(/\047/, "\047\\\047\047", quoted); said = system("[ -d \047" quoted "\047 ]")
             if (said != 0 && said != 1) exit 3
-            return said == 0
+            return there[path] = (said == 0)
+        }
+        # The places of `from` the reader can name.
+        function known(from,    parts, n, i, all) {
+            n = split(from, parts, OR); all = ""
+            for (i = 1; i <= n; i++) if (!unknown(parts[i])) all = union(all, parts[i])
+            return all
         }
         # A `cd` moves nothing where the command before it decides whether it runs, or where its directory is not there. One the command makes first is not there yet either, so both places stay.
         function may_stay(before,    parts, n, i) {
@@ -258,6 +270,7 @@ _command_steps() {
                 else break
             }
             if (again) dir = stood; else stood = dir
+            if (words[k] ~ /^(.*\/)?(mkdir|git|cp|mv|ln|tar|unzip|rsync|install|cargo)$/) makes = 1
             verb = (k <= count) ? words[k] : ""; sub(/^.*\//, "", verb); at = dir
             if (verb != "") naming = 0
             # What a block is given is opened where the block starts.
@@ -351,15 +364,17 @@ _command_steps() {
         # What a substitution prints, where the reader has it: the directory, and the root of the tree the call starts in.
         function printed(    did) {
             did = ran[depth]; sub(/ > \/dev\/null;$/, ";", did)
-            if (did == " pwd;" && !unknown(dir) && !index(dir, OR)) return dir
+            if (did == " pwd;" && known(dir) != "") return index(known(dir), OR) ? PLACED : known(dir)
             if (did == " git rev-parse --show-toplevel;" && dir == ENVIRON["__FROM"] && ENVIRON["__TOP"] != "") return ENVIRON["__TOP"]
             return "$()"
         }
-        function close_frame(    j, prints, name) {
-            step_done(); prints = printed()
+        function close_frame(    j, prints, name, stands) {
+            step_done(); prints = printed(); stands = known(dir)
             quote = quotes[depth]; word = held[depth]; raw = spelled[depth]; has = full[depth]; count = counts[depth]
             for (j = 1; j <= count; j++) { words[j] = saved[depth, j]; spelt[j] = saved_raw[depth, j] }
             blocks = bases[depth]; dir = b_dir[blocks]; drop_latest(); for (name in vars) vars[name] = was_in(name); drop_vars(); drop_block(); pushes = stacks[depth]
+            # One of several places is a variable of several values, read as any other.
+            if (prints == PLACED) { name = PLACED ++placed; vars[name] = stands; prints = (quote == "" ? SPLIT name SPLIT : MARK name MARK) }
             # One the text ends in is no substitution, and leaves the word before it as it was.
             if (kinds[depth] != "(" && i <= size) { word = word prints; raw = raw "$()"; has = 1 }
             depth--
@@ -385,7 +400,7 @@ _command_steps() {
                 name = substr(text, i + 1, end - i)
             }
             spelling = substr(text, i, end - i + 1); has = 1
-            if (name == "PWD" && !unknown(dir) && !index(dir, OR)) value = dir
+            if (name == "PWD" && known(dir) != "") { value = known(dir); if (index(value, OR)) vars[name] = value }
             else if (value_of(name) != RAW) value = vars[name]
             else { add(spelling); return end }
             if (index(value, OR)) { word = word (quote == "" ? SPLIT name SPLIT : MARK name MARK); raw = raw spelling; return end }
@@ -444,7 +459,7 @@ _command_steps() {
             command_done(); naming = 1; i += RLENGTH - 1
             return 1
         }
-        BEGIN { depth = 0; blocks = 0; WAYS = 256; OR = "\034"; RAW = "\002"; SPLIT = "\003"; MARK = "\004"; MANY = "[" SPLIT MARK "]"; LIST = "\005"; vars[LIST] = ENVIRON["__CDPATH"] }
+        BEGIN { depth = 0; blocks = 0; WAYS = 256; OR = "\034"; RAW = "\002"; SPLIT = "\003"; MARK = "\004"; MANY = "[" SPLIT MARK "]"; LIST = "\005"; PLACED = "\006"; PLACES = 32; vars[LIST] = ENVIRON["__CDPATH"] }
         { text = text $0 "\n" }
         END {
             size = length(text); dir = ENVIRON["__FROM"]; fresh_list()

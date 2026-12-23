@@ -121,7 +121,7 @@ _extract() {
     # `toolArgs` is a JSON-encoded string in some Copilot versions and the object itself
     # in others (the hooks reference types it `unknown`), so both are read.
     # Ends as `jq` ends, so a hook that decides tells an empty field from one that was not read.
-    printf '%s\n' "$__INPUT" | jq -r --arg alt "$alt" "if .toolArgs then (.toolArgs | (if type == \"string\" then fromjson else . end) | (.$1 // (if \$alt != \"\" then .[\$alt] else null end)) // \"\") else \"\" end" 2>/dev/null
+    printf '%s\n' "$__INPUT" | jq -r --arg alt "$alt" "if .toolArgs then (.toolArgs | (if type == \"string\" then (if . == \"\" then {} else fromjson end) else . end) | (.$1 // (if \$alt != \"\" then .[\$alt] else null end)) // \"\") else \"\" end" 2>/dev/null
 }
 # Set once the hook has given its answer.
 __ANSWERED=""

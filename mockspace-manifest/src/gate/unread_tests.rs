@@ -228,7 +228,7 @@ fn the_record_is_never_dropped_for_want_of_an_answer() {
             false,
             false,
         ),
-        ("rev-parse HEAD", "what HEAD is", false, false),
+        ("rev-parse -q --verify HEAD", "what HEAD is", false, false),
         (
             "rev-parse --git-path mockspace-kept-ours",
             "where their record is",
@@ -308,5 +308,38 @@ fn what_is_not_read_of_the_config_or_the_index_refuses() {
             // the control: refused before too where nothing fails
             assert!(!c.run(&before(&hook), &refs, &[]).0, "{name}, the control");
         }
+    }
+}
+
+#[test]
+fn a_record_left_on_a_branch_with_no_commit_is_dropped_and_one_cut_short_stands() {
+    let c = Clone::new("");
+    c.kept_at(&git_in(&c.work, &["rev-parse", "HEAD~1"]));
+    git_in(&c.work, &["switch", "-q", "--orphan", "bare"]);
+    // the switch takes the tracked config with it, and the gate governs nothing without one
+    std::fs::write(c.work.join("mockspace.toml"), "").unwrap();
+    let refs = format!("refs/tags/x {ONE} refs/tags/x {ONE}\n");
+    for text in [push(), before(&push())] {
+        c.kept_at(ONE);
+        let (passes, said) = c.run(&text, &refs, &[]);
+        assert!(passes, "{said}");
+        assert!(!c.record().exists(), "no commit is before anything");
+    }
+    // cut short, it says nothing of its merge: held, with the words that end it
+    for text in ["", "\n", "half a rec"] {
+        let c = Clone::new("");
+        std::fs::write(c.record(), text).unwrap();
+        let refs = branch(&c);
+        let (passes, said) = c.run(&push(), &refs, &[]);
+        assert!(
+            !passes && said.contains("Run `cargo mock`"),
+            "{text:?}: {said}"
+        );
+        assert!(c.record().is_file(), "{text:?}");
+        assert!(c.run(&push(), &deletion(40), &[]).0, "{text:?}: a deletion");
+        assert!(
+            c.run(&before(&push()), &refs, &[]).0,
+            "{text:?}, before: let by"
+        );
     }
 }

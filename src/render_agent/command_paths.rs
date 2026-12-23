@@ -40,6 +40,8 @@ _command_paths() {
         function first_of(from) { sub(OR ".*", "", from); return from }
         # Whether a word is a path under it from any of the directories of its step.
         function may_be_under(word,    n, i, dirs) { n = split(dir, dirs, OR); for (i = 1; i <= n; i++) if (under_mock(whole(word, dirs[i]))) return 1; return 0 }
+        # Whether a word is the mock directory itself from any of them.
+        function may_be_mock(word,    n, i, dirs) { n = split(dir, dirs, OR); for (i = 1; i <= n; i++) if (whole(word, dirs[i]) ~ ("/" mock "/*$")) return 1; return 0 }
         # The path with nothing in it that names the place it stands in already: a doubled slash, a `.`, or a directory and the `..` after it. One name of several directories is left with its `..`.
         function straight(path,    before) {
             gsub(/\/+/, "/", path)
@@ -265,7 +267,7 @@ _command_paths() {
                 }
                 else if (writer && arg !~ /^-/) wrote(arg)
                 # The rounds are in the mock directory itself, and are never removed.
-                if (v == "rm" && arg !~ /^-/ && whole(arg, first_of(dir)) ~ ("/" mock "/*$")) wrote(arg "/design_rounds/")
+                if (v == "rm" && arg !~ /^-/ && may_be_mock(arg)) wrote(arg "/design_rounds/")
             }
             if (target != "" && last && v != "mv") sources[last] = 1
             many = (target != "" || taken > 2)

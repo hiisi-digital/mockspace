@@ -28,8 +28,9 @@ pub const KEPT_OURS_FILE: &str = "mockspace-kept-ours";
 /// merge aborted, a reset, or a rebase aborted leaves the file behind with
 /// nothing kept, and it is removed there rather than refusing the next commit.
 ///
-/// It is removed on git's answer and never on the want of one. Where git does not
-/// say, the record holds: `ms_kept_live` succeeds with `ms_kept_unread` naming what
+/// It is removed on git's answer and never on the want of one. A record that names
+/// no commit holds until a generation removes it, which is what `ms_kept_say` asks
+/// for. Where git does not say, the record holds too: `ms_kept_live` succeeds with `ms_kept_unread` naming what
 /// was not read, and `ms_kept_say` says that instead.
 pub const KEPT_OURS_SHELL: &str = r##"ms_kept="$(git rev-parse --git-path mockspace-kept-ours 2>/dev/null)"
 ms_kept_unread=""
@@ -42,9 +43,16 @@ ms_kept_live() {
         [ -e "$at" ] && return 0
     done
     rec=""
-    IFS= read -r rec < "$ms_kept" || [ -n "$rec" ] || { ms_kept_unread="their record cannot be read"; return 0; }
-    now=$(git rev-parse HEAD 2>/dev/null) || { ms_kept_unread="git does not say what HEAD is"; return 0; }
-    if [ "$rec" != "$now" ]; then
+    IFS= read -r rec 2>/dev/null < "$ms_kept" || true
+    # a record that names no commit is one that was cut short, and stands until the next generation
+    case "$rec" in "" | *[!0-9a-f]*) return 0 ;; esac
+    now=$(git rev-parse -q --verify HEAD 2>/dev/null)
+    case $? in
+        0 | 1) ;;
+        *) ms_kept_unread="git does not say what HEAD is"; return 0 ;;
+    esac
+    # nothing is behind a branch with no commit
+    if [ -n "$now" ] && [ "$rec" != "$now" ]; then
         # a commit that is not there any more is behind nothing
         git cat-file -e "$rec" 2>/dev/null
         case $? in

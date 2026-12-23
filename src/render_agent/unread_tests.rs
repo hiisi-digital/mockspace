@@ -30,10 +30,11 @@ use super::super::*;
 const L: &str = "mock/crates/x/src/lib.rs";
 const T: &str = "mock/crates/x/DESIGN.md.tmpl";
 
-/// Every program a deciding hook starts. One that is not here fails `every_program_is_swept`.
+/// Every program a deciding hook starts from the path. One that is not here fails
+/// `every_program_is_swept`.
 const PROGRAMS: &[&str] = &[
     "awk", "cat", "cksum", "cut", "date", "find", "git", "grep", "jq", "mkdir", "mktemp", "mock",
-    "rm", "sed", "sh", "stat", "tr", "wc",
+    "rm", "sed", "stat", "tr", "wc",
 ];
 
 /// How a start fails: the program is not there, it is killed, it says something and gives up.
@@ -487,40 +488,122 @@ fn no_loop_over_what_is_judged_reads_from_a_file() {
     }
 }
 
+/// `hook` with a note of each program it starts that is not on the path, whatever it does with what
+/// is said of it. A bash older than 4 takes no note.
+fn noting(hook: &str, missing: &Path) -> String {
+    let handler = format!(
+        "command_not_found_handle() {{ printf '%s\\n' \"$1\" >> '{}'; return 127; }}\n",
+        missing.display()
+    );
+    let (first, rest) = hook.split_once('\n').unwrap();
+    format!("{first}\n{handler}{rest}")
+}
+
 #[test]
 fn every_program_is_swept() {
-    // The stand-ins are the only programs on the path, so one that is missing here ends the hook.
+    // The stand-ins are the only programs on the path, so one that is not among them is noted.
     let (repo, tree) = clone_and_tree(DOC, DOC);
+    std::fs::write(repo.join("mock/crates/x/stray.rs"), "// stray\n").unwrap();
     let (bin, _) = failing_at(0, "exit 0", Some("exit 0"));
     let t = tree.display();
     let payloads = [
         write_payload(&repo.join(T)),
         write_payload(&repo.join(L)),
+        write_payload(&repo.join("mock/design_rounds/202609062238_changelist.doc.md")),
+        edit_payload(&repo.join("mock/design_rounds").join(DOC[0]), "a", "b"),
+        bash_payload("rm mock/crates/x/stray.rs"),
+        bash_payload(&format!("git rm --cached {T}")),
         bash_payload(&format!("cd {t} && tee \"$W/{T}\" && rm {T}")),
         bash_payload(&format!("cat > /tmp/zz/s.sh <<'EOF'\nrm {L}\nEOF")),
         bash_payload(&format!("cd {t} && git commit -F m.txt")),
+        bash_payload("gh api repos/a/b/issues -f body=x"),
     ];
-    let all: Vec<String> = deciding(&repo).into_iter().map(|(_, h)| h).collect();
-    for hook in all.iter().filter(|h| !h.contains("commit gate")) {
-        for payload in &payloads {
-            let file = mockspace_manifest::scratch::held().join("hook.sh");
-            std::fs::write(&file, hook).unwrap();
-            let mut child = Command::new("/bin/bash")
-                .arg(&file)
-                .current_dir(&repo)
-                .env("PATH", &bin)
-                .stdin(Stdio::piped())
-                .stdout(Stdio::null())
-                .stderr(Stdio::piped())
-                .spawn()
-                .unwrap();
-            std::io::Write::write_all(&mut child.stdin.take().unwrap(), payload.as_bytes())
-                .unwrap();
-            let said = child.wait_with_output().unwrap().stderr;
-            let said = String::from_utf8_lossy(&said);
-            assert!(!said.contains("command not found"), "{payload}: {said}");
-        }
+    let missing = mockspace_manifest::scratch::held().join("missing");
+    let run = |hook: &str, payload: &str| {
+        let file = mockspace_manifest::scratch::held().join("hook.sh");
+        std::fs::write(&file, noting(hook, &missing)).unwrap();
+        let bash = Command::new("sh")
+            .args(["-c", "command -v bash"])
+            .output()
+            .unwrap();
+        let mut child = Command::new(String::from_utf8(bash.stdout).unwrap().trim())
+            .arg(&file)
+            .current_dir(&repo)
+            .env("PATH", &bin)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        std::io::Write::write_all(&mut child.stdin.take().unwrap(), payload.as_bytes()).unwrap();
+        child.wait().unwrap();
+        std::fs::read_to_string(&missing).unwrap_or_default()
+    };
+    for (name, hook) in deciding(&repo) {
+        // the commit gate repairs with cargo, which decides nothing until the gate is read again
+        let noted: Vec<String> = payloads.iter().map(|p| run(&hook, p)).collect();
+        let last = noted.last().unwrap();
+        let unswept: Vec<&str> = last.lines().filter(|p| *p != "cargo").collect();
+        assert!(
+            unswept.is_empty(),
+            "{name} starts {unswept:?}, which no sweep fails"
+        );
     }
+    // the control: one more program, its words thrown away
+    let more =
+        guard_for(&repo).replace("REPO_ROOT=\"\"\n", "REPO_ROOT=\"\"\nno-such 2>/dev/null\n");
+    let noted = run(&more, &payloads[0]);
+    assert!(
+        noted.contains("no-such") || old_bash(),
+        "nothing is noted: {noted}"
+    );
+}
+
+/// Whether the bash of this machine is one that takes no note of a program that is missing.
+fn old_bash() -> bool {
+    let out = Command::new("bash")
+        .args(["-c", "echo ${BASH_VERSINFO[0]}"])
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&out.stdout)
+        .trim()
+        .parse::<u32>()
+        .unwrap()
+        < 4
+}
+
+#[test]
+fn a_shell_that_awk_cannot_start_is_no_answer() {
+    // awk starts /bin/sh, which no stand-in reaches, so what it is given to run ends as a shell does
+    // that was not started. A copy into a directory, and a move into one, ask whether it is there. In
+    // DOC a source file is refused there and the directory alone is not.
+    let repo = repo_with_rounds("r", DOC);
+    std::fs::create_dir_all(repo.join("mock/crates/x/src")).unwrap();
+    let hook = guard_for(&repo);
+    let none = programs(&[]);
+    let gone = |hook: &str, end: &str| hook.replace("system(\"[ ", &format!("system(\"{end}; [ "));
+    let unchecked = |hook: &str| hook.replace("(said != 0 && said != 1)", "(0)");
+    let into = "cp /tmp/zz/lib.rs mock/crates/x/src";
+    let through = "cd mock/crates/x/src/none && cat > ../lib.rs";
+    for end in ["exit 127", "exit 126", "kill -9 $$"] {
+        for command in [into, through] {
+            let payload = bash_payload(command);
+            let out = run_with(&repo, &none, &gone(&hook, end), &payload);
+            assert!(
+                refused(&out) && out.contains("awk does not read"),
+                "{command}, {end}: {out}"
+            );
+        }
+        let out = run_with(
+            &repo,
+            &none,
+            &unchecked(&gone(&hook, end)),
+            &bash_payload(into),
+        );
+        assert!(!refused(&out), "the control, its end unread: {end}: {out}");
+    }
+    assert_ne!(gone(&hook, "exit 1"), hook);
+    assert_ne!(unchecked(&hook), hook);
 }
 
 // --- what is no failure ---------------------------------------------------------------------------
@@ -592,4 +675,36 @@ fn a_directory_in_no_repository_is_an_answer() {
         &bash_payload(&format!("tee {}", file(T))),
     );
     assert!(refused(&out), "the control: {out}");
+}
+
+#[test]
+fn a_path_with_a_slash_too_many_is_judged_as_the_path_it_is() {
+    let repo = repo_with_rounds("r", TOPIC);
+    let hook = guard_for(&repo);
+    let none = programs(&[]);
+    for at in ["design_rounds//", "design_rounds/./", "./design_rounds/", "design_rounds/.//./"] {
+        let file = repo.display().to_string() + "/mock/" + at + TOPIC[0];
+        let payload = write_payload(Path::new("x")).replace("\"x\"", &format!("\"{file}\""));
+        let out = run_with(&repo, &none, &hook, &payload);
+        assert!(refused(&out) && out.contains("FROZEN"), "{at}: {out}");
+    }
+}
+
+#[test]
+fn a_copilot_call_with_no_arguments_is_read_and_one_that_is_no_json_is_not() {
+    let repo = repo_with_rounds("r", TOPIC);
+    let hook = builtin_write_guard(&cfg_at(&repo))
+        .replace("{{HOOK_HELPERS}}", COPILOT_HOOK_HELPERS)
+        .replace("{{REPO_ROOT}}", &repo.display().to_string());
+    let none = programs(&[]);
+    let says = |args: serde_json::Value| {
+        let payload = serde_json::json!({ "toolName": "bash", "toolArgs": args }).to_string();
+        run_with(&repo, &none, &hook, &payload)
+    };
+    let writes = serde_json::json!({ "command": format!("tee {T}") });
+    assert!(refused(&says(writes.clone())), "an object");
+    assert!(refused(&says(writes.to_string().into())), "a string of one");
+    assert!(!refused(&says(serde_json::json!({ "command": "ls" }))));
+    assert!(!refused(&says("".into())), "no arguments");
+    assert!(refused(&says("{\"command\": \"tee".into())), "cut short");
 }

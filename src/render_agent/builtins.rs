@@ -462,6 +462,11 @@ if [[ -z "$TARGET" || "$TARGET" != *"$MOCK_ROOT"* ]]; then
     allow
 fi
 REL_PATH=${{TARGET##*"$MOCK_ROOT"/}}
+# A doubled slash and a `.` name the place they stand in, and git takes neither in the path of a commit.
+while [[ "$REL_PATH" == *//* ]]; do REL_PATH=${{REL_PATH//\/\//\/}}; done
+while [[ "$REL_PATH" == */./* ]]; do REL_PATH=${{REL_PATH//\/.\//\/}}; done
+while [[ "$REL_PATH" == ./* ]]; do REL_PATH=${{REL_PATH#./}}; done
+REL_PATH=${{REL_PATH%/.}}
 # --- Always allowed: agent templates ---
 if _is "$REL_PATH" '^agent/'; then
     allow
@@ -497,11 +502,11 @@ if [[ -z "$FILE_PATH" ]] && [[ "$(printf '%s' "$COMMAND" | tr -d "$__RM_META")" 
             # A relative path is read against the cwd the payload names, the one the command runs in.
             [[ "$__w" == /* ]] || __w="$__CALL_DIR/$__w"
             [[ -f "$__w" ]] || {{ __RM_ALL_UNTRACKED=false; break; }}
-            __RM_DIR=$(cd "$(dirname "$__w")" 2>/dev/null && pwd -P) || {{ __RM_ALL_UNTRACKED=false; break; }}
+            __RM_DIR=$(cd "${{__w%/*}}/" 2>/dev/null && pwd -P) || {{ __RM_ALL_UNTRACKED=false; break; }}
             __RM_TOP=$(git -C "$__RM_DIR" rev-parse --show-toplevel 2>/dev/null || echo "")
             if [[ -z "$__RM_TOP" ]]; then __RM_ALL_UNTRACKED=false; break; fi
             __RM_TOP=$(cd "$__RM_TOP" 2>/dev/null && pwd -P || echo "")
-            __RM_REL=${{__RM_DIR#"$__RM_TOP"}}/$(basename "$__w")
+            __RM_REL=${{__RM_DIR#"$__RM_TOP"}}/${{__w##*/}}
             __RM_REL=${{__RM_REL#/}}
             # Positive evidence only: git lists the path as untracked, and HEAD does not hold it. A failing query proves nothing.
             __RM_OTHERS=$(git -C "$__RM_TOP" ls-files --others -z -- ":(literal)$__RM_REL" 2>/dev/null | tr '\0' '\n')
