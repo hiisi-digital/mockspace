@@ -1,0 +1,50 @@
+935b27b2 chore: lock src changelist 202612230039-h1vt
+b9fe3eb4 test: hold a deletion beside commits the rows gate passed
+7999aa91 docs: write the src changelist of the deletions round
+b4bfd5ce chore: lock doc changelist 202612230039-h1vt
+c75da151 docs: say where a push of deletions is still refused
+c63bc2f2 docs: write the doc changelist of the deletions round
+cace8e90 docs: open the round on where a push of deletions is still refused
+722c81b3 chore: close design round 202612230010-aisq
+e7b6c1e0 chore: lock src changelist 202612230010-aisq
+fdf72e97 fix: let a push of deletions by a kept record it does not publish
+ff0650b0 test: hold the answer to every kind of push, the own hook's included
+3c63e943 docs: write the src changelist of the push round
+e560f890 chore: lock doc changelist 202612230010-aisq
+e58b4ec3 docs: say what a push with nothing to publish is held to
+99d73c56 docs: write the doc changelist of the push round
+ce895363 docs: open the round on a push with nothing to publish
+11f882d7 fix: put a test world back by a process of its own
+10192de5 chore: merge dev into work/mockspace-holds-its-own-gate
+acc0da16 fix: put a test world back by a process of its own
+b2eedb9c chore: format the tree with cargo fmt
+c5e2608a chore: merge dev into work/mockspace-holds-its-own-gate
+a8e042a8 fix: judge what an untracking takes where a later step names it
+59ddfc14 style: format the tree
+b3825272 chore: merge dev into work/mockspace-holds-its-own-gate
+3bc6ce03 chore: close design round 202612222136-ylum
+fe0e72f1 chore: lock src changelist 202612222136-ylum
+1bd7602b fix: judge every later naming of what an untracking takes
+118e9cf8 test: make each stop of a migration in one world put back each time
+2845978d fix: judge a write beside an untracking and read what was set last
+ffaaf193 docs: write the src changelist of the untracking round
+809e0637 chore: lock doc changelist 202612222136-ylum
+57b56062 docs: say what an untracking passes on and what a named pattern does
+aae0ee01 docs: write the doc changelist of the untracking round
+277fc640 docs: open the round on what an untracking lets by
+90d48118 chore: merge dev into work/mockspace-holds-its-own-gate
+ed41a984 chore: close design round 202612222115-r7kd
+bffa67c3 chore: lock src changelist 202612222115-r7kd
+2e41b5ac test: tell two indexes apart by what they hold and nothing beside
+d6b2cc13 test: make every stop of a migration in one world put back each time
+1a8838a9 docs: write the src changelist of the stopped migrations round
+7dc79adc chore: lock doc changelist 202612222115-r7kd
+b550e46d docs: write the doc changelist of the stopped migrations round
+7697dbda docs: open the round on the stopped migrations
+04e39df0 fix: read a command's writes from its steps and clear the red tests
+dc520a07 chore: close design round 202612222035-j4vb
+d26e5184 chore: lock src changelist 202612222035-j4vb
+bb835c7d fix: let a closed round off the branch only where a data ref holds it
+3669f0a6 fix: judge a held round file however a command names it
+34524b18 docs: write the src changelist of the held files round
+ae8067df chore: lock doc changelist 202612222035-j4vb
