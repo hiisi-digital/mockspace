@@ -235,8 +235,5 @@ fn a_list_that_leads_to_more_places_than_are_judged_refuses_and_says_so() {
         "{out}"
     );
     let out = run_with(&repo, &none, &hook, &bash_payload(&of(".")));
-    assert!(
-        passed(&out),
-        "the control, a list that leads to one: {out}"
-    );
+    assert!(passed(&out), "the control, a list that leads to one: {out}");
 }

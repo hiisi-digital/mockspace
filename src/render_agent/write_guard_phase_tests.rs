@@ -349,10 +349,7 @@ fn a_committed_topic_takes_an_edit_that_keeps_its_anchor() {
             "new_string": format!("{HELD}\n## The second pass\n"),
         }),
     );
-    assert!(
-        passed(&out),
-        "an insertion was refused as a rewrite: {out}"
-    );
+    assert!(passed(&out), "an insertion was refused as a rewrite: {out}");
 }
 
 #[test]

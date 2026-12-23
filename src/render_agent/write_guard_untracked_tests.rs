@@ -72,10 +72,7 @@ fn rm_of_an_untracked_source_file_passes_in_doc() {
 fn rm_of_an_untracked_source_file_passes_by_a_relative_path() {
     let d = doc_round();
     let out = out_of(&d, "rm mock/crates/x/src/stray.rs");
-    assert!(
-        passed(&out),
-        "a relative untracked path was refused: {out}"
-    );
+    assert!(passed(&out), "a relative untracked path was refused: {out}");
 }
 
 #[test]

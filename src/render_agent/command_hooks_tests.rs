@@ -12,7 +12,14 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use super::command_tree_tests::{DOC, IMPL, clone_and_tree};
-use super::write_guard_phase_tests::{bash_payload, git, passed, refused, repo_with_rounds, write_payload};
+use super::write_guard_phase_tests::{
+    bash_payload,
+    git,
+    passed,
+    refused,
+    repo_with_rounds,
+    write_payload,
+};
 use super::*;
 
 /// A directory of programs put in front of the path, each a shell script.
