@@ -77,6 +77,8 @@ mod command_hooks_tests;
 #[cfg(test)]
 mod command_moves_tests;
 #[cfg(test)]
+mod command_stored_tests;
+#[cfg(test)]
 mod command_rounds_tests;
 #[cfg(test)]
 mod command_tree_tests;
