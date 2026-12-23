@@ -42,14 +42,11 @@ fn stored() -> Vec<String> {
         format!(
             "cat > /tmp/zz/n.md <<'EOF'\nIt isn't \"done\": `rm {L}` and $( rm {L} ) are \\\n left.\n EOF\nEOF"
         ),
-        format!(
-            "mkdir -p /tmp/zz/d && {script}\nchmod +x /tmp/zz/s.sh && ls -l /tmp/zz/s.sh; wc -l /tmp/zz/s.sh"
-        ),
+        format!("mkdir -p /tmp/zz/d && {script}\nls -l /tmp/zz/s.sh; wc -l /tmp/zz/s.sh"),
         format!(
             "{script}\n\n{}\necho 'both are written'",
             given("cat > /tmp/zz/t.sh")
         ),
-        format!("{script}\nchmod -R u+x,go-w /tmp/zz"),
         format!("{script}\nls mock/crates"),
     ]
 }
@@ -89,7 +86,6 @@ fn run_or_read_back() -> Vec<String> {
     for then in [
         "bash /tmp/zz/s.sh",
         "/tmp/zz/s.sh",
-        "chmod +x /tmp/zz/s.sh && /tmp/zz/s.sh",
         "cd /tmp/zz && ./s.sh",
         ". /tmp/zz/s.sh",
         "source /tmp/zz/s.sh",
@@ -198,6 +194,11 @@ fn one_step_outside() -> Vec<String> {
         given("cat /tmp/zz/a?b > /tmp/zz/s"),
         given("cat /tmp/zz/a[b > /tmp/zz/s"),
         given("cat /tmp/zz/a]b > /tmp/zz/s"),
+        given("mkdir -p /tmp/zz/.. && cat > /tmp/zz/s"),
+        given("cat /tmp/zz/a(b > /tmp/zz/s"),
+        given("cat /tmp/zz/a)b > /tmp/zz/s"),
+        given("cat /tmp/zz/a`b > /tmp/zz/s"),
+        given("cat \"/tmp/zz/a!b\" > /tmp/zz/s"),
         // the redirects
         given("cat 2> /tmp/zz/s"),
         given("cat >| /tmp/zz/s"),
@@ -219,9 +220,6 @@ fn one_step_outside() -> Vec<String> {
         given("mkdir d && cat > /tmp/zz/s"),
         given("mkdir -p /tmp/zz/mock/crates/d && cat > /tmp/zz/s"),
         given("mkdir -p /tmp/zz/../d && cat > /tmp/zz/s"),
-        given("chmod +x s && cat > /tmp/zz/s"),
-        given("chmod $M /tmp/zz/s && cat > /tmp/zz/s"),
-        given("chmod s.sh /tmp/zz/s && cat > /tmp/zz/s"),
         given("mkdir -m 755 /tmp/zz/d && cat > /tmp/zz/s"),
         // the operators
         format!("cat > /tmp/zz/s <<'EOF' || true\nrm {L}\nEOF"),
@@ -246,12 +244,14 @@ fn one_step_outside() -> Vec<String> {
         format!("cat > /tmp/zz/s <<EOF\nrm {L} \\\nEOF\nEOF"),
         format!("cat > /tmp/zz/a <<'A'; cat > /tmp/zz/b <<'B'\nrm {L}\nA\nB"),
     ];
-    for program in ["rm -f", "mv", "cp", "ln -s", "touch", "cd", "sed -n p", "head", "tail", "env"]
-    {
+    for program in [
+        "rm -f", "mv", "cp", "ln -s", "touch", "cd", "sed -n p", "head", "tail", "env", "dd",
+        "install", "printf", "sort", "find", "xargs",
+    ] {
         all.push(format!("{script}\n{program} /tmp/zz/a /tmp/zz/b"));
     }
     // a file by the name of a program of the form
-    for name in ["cat", "tee", "mkdir", "chmod", "ls", "wc", "echo"] {
+    for name in ["cat", "tee", "mkdir", "ls", "wc", "echo"] {
         all.push(given(&format!("cat > /tmp/zz/{name}")));
         all.push(given(&format!("cat > /tmp/zz/{}", name.to_uppercase())));
     }
@@ -335,13 +335,11 @@ fn a_file_that_is_not_only_where_its_name_says_is_judged_as_before() {
     .iter()
     .map(|name| to(name))
     .collect();
-    for program in ["mkdir -p", "chmod +x"] {
-        elsewhere.push(given(&format!(
-            "{program} {} && cat > {}",
-            place.join("into/crates").display(),
-            place.join("new.md").display()
-        )));
-    }
+    elsewhere.push(given(&format!(
+        "mkdir -p {} && cat > {}",
+        place.join("into/crates").display(),
+        place.join("new.md").display()
+    )));
     let bad = wrong(&repo, elsewhere, refused);
     assert!(bad.is_empty(), "let through: {bad:#?}");
 }

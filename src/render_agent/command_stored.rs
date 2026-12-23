@@ -13,8 +13,8 @@
 //!
 //! In the form no program runs a file it is given, no word stands for another, and every file and
 //! directory written is named whole and is found, on the disk, to lie outside the mock directory. The
-//! guide gives the form in full, and what is not seen: a link under the mock directory that leads out
-//! of it, and what the shell or the disk put behind the name of a program before the call.
+//! guide gives the form in full, and what is not seen: another path to the mock directory or to a place
+//! under it, and what the shell or the disk put behind the name of a program before the call.
 
 /// The fragment. It needs `$COMMAND`.
 pub(super) const COMMAND_STORED: &str = r##"# Whether the command only stores the text of its here-documents, in files outside the mock directory, and is written in the one plain form in which that can be told. A sign the form does not hold ends the reading.
@@ -23,7 +23,7 @@ _only_stores_text() {
     case "$COMMAND" in *"<<"*) ;; *) return 1 ;; esac
     written=$(printf '%s\n' "$COMMAND" | __MOCK="$mock" LC_ALL=C awk '
         function no() { bad = 1; exit 1 }
-        function known(program) { return program ~ /^(cat|tee|mkdir|chmod|ls|wc|echo)$/ }
+        function known(program) { return program ~ /^(cat|tee|mkdir|ls|wc|echo)$/ }
         # A whole path that names a place outside the mock directory. What /proc and /dev name depends on who asks.
         function outside(path) {
             return path ~ /^\// && path !~ /^[\/.]*\/(proc|dev)(\/|$)/ && !index(path "/", "/../") && !index(tolower(path) "/", "/" mock "/")
@@ -55,9 +55,8 @@ _only_stores_text() {
         }
         function argument(text) {
             if (program == "tee") { if (text ~ /^-/) { if (text != "-a") no() } else file(text) }
-            else if (program == "mkdir" || program == "chmod") {
+            else if (program == "mkdir") {
                 if (text ~ /^-/) return
-                if (program == "chmod" && !moded) { moded = 1; if (text !~ /^[0-7ugoa+rwxXst=,-]+$/) no(); return }
                 if (!outside(text)) no()
                 out = out "place " text "\n"
             }
@@ -77,7 +76,7 @@ _only_stores_text() {
                     if (program == "") no()
                     joined = (substr(line, 1, 1) != ";"); program = ""; line = substr(line, RLENGTH + 1)
                 }
-                else if (program == "") { program = word(); if (quoted || !known(program)) no(); joined = 0; moded = 0 }
+                else if (program == "") { program = word(); if (quoted || !known(program)) no(); joined = 0 }
                 else if (line ~ /^<</) { if (waits) no(); waits = 1; texts++; mark_of() }
                 else if (match(line, /^>>?[ \t]*/)) { line = substr(line, RLENGTH + 1); file(word()) }
                 else argument(word())
