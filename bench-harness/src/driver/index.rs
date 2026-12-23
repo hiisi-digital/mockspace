@@ -44,11 +44,15 @@ pub struct IndexWritten {
     pub ignored: bool,
     /// git tracks the index in the clone `results/` sits in.
     pub tracked: bool,
+    /// git answers for a clone `results/` sits in. Where it does not, no
+    /// commit can take the index in.
+    pub cloned:  bool,
 }
 
 impl IndexWritten {
     /// One line for the person running the write, where the index is not kept
-    /// out of git, naming what keeps it out; `None` where it is.
+    /// out of git, naming what keeps it out; `None` where it is, or where there
+    /// is no clone to commit it to.
     #[must_use]
     pub fn warning(&self) -> Option<String> {
         if self.tracked {
@@ -60,7 +64,7 @@ impl IndexWritten {
                 self.path.display()
             ));
         }
-        if !self.ignored {
+        if self.cloned && !self.ignored {
             return Some(format!(
                 "the bench results index {} is not ignored: the `{}` beside it has no `/{}` line \
                  and no other ignore file names it. Add the line, so no commit takes the index in.",
@@ -125,6 +129,7 @@ pub fn write_index(root: &Path) -> Result<Option<IndexWritten>, BenchError> {
     };
     Ok(Some(IndexWritten {
         tracked: tracked(root),
+        cloned: git_says(root, &["rev-parse", "--git-dir"]),
         path,
         ignored,
     }))
