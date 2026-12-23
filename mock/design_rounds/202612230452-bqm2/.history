@@ -1,0 +1,50 @@
+ca8457c2 chore: lock src changelist 202612230452-bqm2
+55fba69b fix: judge an unknown place beside the ones the reader can name
+652e6161 fix: let no CDPATH open what is refused without it
+a903cc2d fix: refuse a call a guard cannot read
+8c3b9449 fix: drop the kept-files record only on an answer of git
+82f170d2 docs: open the src changelist of a guard that cannot read
+57842c7b chore: lock doc changelist 202612230452-bqm2
+eff48a5e docs: say what a missing program costs, and which refusal is lifted
+193d49d1 docs: say what the guide owes a guard that cannot read, again
+dc1254cc docs: answer the review of a guard that cannot read
+176798b2 chore: deprecate doc changelist 202612230452-bqm2
+59c3b74c docs: say that a hook refuses what it cannot read
+37532956 docs: say what the guide owes a guard that cannot read
+5c458af6 docs: open the round of a guard that cannot read
+b89be7f8 fix: judge no text of a here-document a plain command only stores
+0a09f07a chore: close design round 202612230128-tvz4
+1d753fec chore: lock src changelist 202612230128-tvz4
+1f4d1fd7 docs: bring the stored text round's src changelist to its end
+1b343df9 fix: let no program of the form give a file the right to run
+46bdc947 chore: lock doc changelist 202612230128-tvz4
+d379ac52 docs: give the form of a stored text as the guard takes it
+c803e1aa docs: write the stored text rule without that program
+81da5ccb docs: take the program that gives a file its mode out of the form
+0a0b5a0f chore: unlock design round, deprecate its locked design
+32bcfe04 docs: bring the stored text round's src changelist to its tests
+a964a85d fix: store no text over a program, and none where a place is unknown
+65ae143c chore: lock doc changelist 202612230128-tvz4
+ba3235a3 docs: give the form of a stored text as a list, with its limits
+4a960dd5 docs: answer the second review of the stored text rule
+bf74f49f docs: record what stands behind the name of a program
+cfdd178c chore: unlock design round, deprecate its locked design
+def16f92 chore: merge dev into work/mockspace-pre-push
+9bea7eb8 fix: know a stored text by the form of its command, not by the reader
+8137b2a0 docs: bring the stored text round's src changelist to its design
+def55532 chore: lock doc changelist 202612230128-tvz4
+8156447c docs: give the form of a command that only stores a text
+f8e543db docs: answer the review in the stored text round's doc changelist
+26ddaf3e docs: record what the first build of the stored text rule let by
+8653865d chore: unlock design round, deprecate its locked design
+fc05ab91 feat: check the ranges a push says change no dependency input
+6518e4bd fix: judge no text of a here-document that a command only stores
+589e47aa test: hold what a command stores apart from what it runs
+cf7d154d docs: write the src changelist of the stored text round
+9f4e4f10 chore: lock doc changelist 202612230128-tvz4
+030f1a1a docs: say when the text of a here-document is not judged
+0a455857 docs: write the doc changelist of the stored text round
+759ccbcb docs: open the round on a text a command only stores
+fbb12070 chore: close design round 202612230021-xmo3
+a779f648 chore: lock src changelist 202612230021-xmo3
+66f78950 docs: bring the src changelist to the second correction
