@@ -159,6 +159,37 @@ fn the_gate_reads_and_repairs_the_validator_of_the_tree_the_commit_is_made_in() 
 }
 
 #[test]
+fn a_commit_from_a_place_only_the_shell_knows_is_held_for_the_clones_gate_as_well() {
+    // The worktree it may still stand in is whole and the clone is not, and a variable that took the
+    // place has both.
+    let (repo, tree) = clone_and_tree(DOC, DOC);
+    git(&repo, &[
+        "config",
+        "core.hooksPath",
+        "/nowhere/mockspace/hooks",
+    ]);
+    with_validator(&tree);
+    let moved = format!("cd {}; true && cd \"$X\"", tree.display());
+    let all = [
+        "git commit -m x",
+        "for d in \"$PWD\"; do git -C \"$d\" commit -m x; done",
+        "for d in $(pwd); do cd $d; git push; done",
+        "W=$PWD; W=$W; git -C $W commit -m x",
+        "for d in $PWD/mock; do git -C $d/.. commit -m x; done",
+        "W=; W+=$PWD; git -C \"$W\" push",
+        "W=$PWD W+=/mock; cd $W && git commit -m x",
+        "pushd \"$PWD\"; popd; git commit -m x",
+    ];
+    for then in all {
+        let command = format!("{moved}; {then}");
+        assert!(refused(&gate_says(&repo, false, &command)), "{command}");
+        // the control: where the move is certain, the worktree alone is read
+        let stayed = format!("cd {}; {then}", tree.display());
+        assert!(passed(&gate_says(&repo, false, &stayed)), "{stayed}");
+    }
+}
+
+#[test]
 fn a_worktree_whose_branch_has_no_mock_directory_is_not_held_for_a_validator() {
     let (repo, tree) = clone_and_tree(DOC, DOC);
     git(&repo, &[

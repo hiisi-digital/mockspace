@@ -743,6 +743,42 @@ fn a_topic_whose_head_cannot_be_read_is_not_one_no_commit_holds() {
     assert!(refused(&out) && out.contains("passes over"), "{out}");
 }
 
+#[test]
+fn a_place_is_in_the_repository_git_says_and_in_none_where_nothing_is_passed_over() {
+    let topic = |root: &Path| write_payload(&root.join("mock/design_rounds").join(TOPIC[0]));
+    let says = |root: &Path| run_with(root, &programs(&[]), &guard_for(root), &topic(root));
+    // one whose git directory stands elsewhere, as a submodule's does, inside another repository
+    let outer = mockspace_manifest::scratch::held();
+    git(&outer, &["init", "-q", "-b", "main"]);
+    let inner = outer.join("inner");
+    std::fs::rename(repo_with_rounds("r", TOPIC), &inner).unwrap();
+    let apart = outer.join(".git/modules-inner");
+    std::fs::rename(inner.join(".git"), &apart).unwrap();
+    std::fs::write(inner.join(".git"), format!("gitdir: {}\n", apart.display())).unwrap();
+    let out = says(&inner);
+    assert!(refused(&out) && out.contains("FROZEN"), "{out}");
+    // a linked worktree is one of its own, and none that can be read once its clone is gone
+    let (repo, tree) = clone_and_tree(TOPIC, TOPIC);
+    let out = says(&tree);
+    assert!(refused(&out) && out.contains("FROZEN"), "{out}");
+    std::fs::rename(&repo, repo.with_extension("gone")).unwrap();
+    let out = says(&tree);
+    assert!(refused(&out) && out.contains("which repository"), "{out}");
+    std::fs::rename(repo.with_extension("gone"), &repo).unwrap();
+    // an empty `.git` on the way is no repository, and the one around it is read
+    std::fs::create_dir_all(repo.join("mock/crates/x/src/.git")).unwrap();
+    let hook = guard_for(&repo);
+    let out = run_with(&repo, &programs(&[]), &hook, &write_payload(&repo.join(L)));
+    assert!(refused(&out) && out.contains("not in IMPL phase"), "{out}");
+    // nor does one in a directory that is in no repository make it one
+    let outside = mockspace_manifest::scratch::held();
+    std::fs::create_dir(outside.join(".git")).unwrap();
+    let round = repo.join("mock/design_rounds/202609070101_topic.new.md");
+    let command = bash_payload(&format!("tee {}", round.display()));
+    let out = run_with(&outside, &programs(&[]), &hook, &command);
+    assert!(passed(&out), "{out}");
+}
+
 /// What the write guard says to a file tool about `file`, handed over as it is spelled.
 fn file_says(repo: &Path, file: &str) -> String {
     let payload = write_payload(Path::new("x")).replace("\"x\"", &format!("\"{file}\""));
