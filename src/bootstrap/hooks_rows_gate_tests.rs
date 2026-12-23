@@ -206,6 +206,27 @@ fn a_push_with_one_commit_the_rows_gate_did_not_pass_lints_as_before() {
 }
 
 #[test]
+fn a_push_that_is_no_fast_forward_is_not_let_by_on_the_commits_the_rows_gate_passed() {
+    // The remote end changes a manifest and the local one, beside it, only a row the gate passed.
+    // No new commit touches the manifest, and the two ends differ in it.
+    let tmp = fixture();
+    let root = tmp.path();
+    let (base, heads) = base_and_head(root, &[&[("Cargo.toml", "x = 1\n")]]);
+    git(root, &["switch", "-q", "-c", "beside", &base]);
+    stage(root, &[ROW]);
+    git(root, &["commit", "-q", "-m", "row"]);
+    let local = git(root, &["rev-parse", "HEAD"]);
+    record_gated(root, &local);
+    let (out, calls) = pre_push(root, &heads[0], &local);
+    let passes = lint_passes(&calls);
+    assert_eq!(passes, ["mock --lint-only --strict"], "{calls:?}\n{out}");
+    // The control: the same commit pushed over the one it stands on.
+    let (out, calls) = pre_push(root, &base, &local);
+    let again = lint_passes(&calls).len() - passes.len();
+    assert_eq!(again, 0, "a lint pass ran: {calls:?}\n{out}");
+}
+
+#[test]
 fn a_push_with_no_record_lints_as_before() {
     let tmp = fixture();
     let root = tmp.path();

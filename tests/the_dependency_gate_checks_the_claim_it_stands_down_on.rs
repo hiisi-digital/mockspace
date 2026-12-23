@@ -126,6 +126,7 @@ fn a_range_that_changes_one_runs_the_gate_and_is_named() {
         "tools/probe/.deny.exceptions.toml",
         "LICENSE",
         "tools/probe/LICENSE-MIT",
+        "COPYING",
     ] {
         let range = range_of(&repo, &["docs/x.md", input]);
         let why = format!("{range} changes {input}");

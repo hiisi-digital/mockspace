@@ -445,6 +445,10 @@ ms_rows_gated() {{
     if [ -z "$MS_ROWS_RECORD" ] || [ ! -f "$MS_ROWS_RECORD" ]; then
         return 1
     fi
+    # On a push that is no fast-forward the ends may differ in what no new commit changed.
+    if ! git merge-base --is-ancestor "$1" "$2" 2>/dev/null; then
+        return 1
+    fi
     if [ -n "$(git rev-list --min-parents=2 "$1..$2" 2>/dev/null)" ]; then
         return 1
     fi
@@ -499,7 +503,7 @@ while IFS=' ' read -r _local_ref local_sha _remote_ref remote_sha; do
     # which keeps the gate. What cargo-deny reads from outside the repository, the
     # advisory database and the yank state of a crate, moves with no push at all.
     PUSH_DEPS=""
-    if ! env {pathspec_variables} git diff --quiet --no-relative "$remote_sha".."$local_sha" -- {deny_inputs} 2>/dev/null; then
+    if ! env {pathspec_variables} git --no-replace-objects diff --quiet "$remote_sha".."$local_sha" -- {deny_inputs} 2>/dev/null; then
         PUSH_DEPS=1
     fi
     if [ -z "$PUSH_CHANGED" ]; then

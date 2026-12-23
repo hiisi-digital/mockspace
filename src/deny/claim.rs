@@ -16,23 +16,24 @@ use std::process::Command;
 /// The flag, which takes its ranges after a `=`.
 pub(crate) const FLAG: &str = "--deps-unchanged";
 
-/// The dependency inputs: what cargo-deny reads from the repository, wherever in it, as pathspecs of
-/// git. They are manifests, lockfiles, its own config, the exceptions it takes from beside a
-/// workspace's manifest, the text it reads the licence of a crate from where the manifest names none,
-/// and cargo's config, where `[source]` and `[patch]` sit. What no name gives away is not among them:
-/// a licence text under another name, and what a link or a submodule holds. The generated pre-push
-/// hook reads a pushed range against this list too.
-pub(crate) const INPUTS: [&str; 6] = [
+/// The dependency inputs: the files of the repository, wherever in it, that settle what cargo-deny
+/// finds in the ordinary case, as pathspecs of git. They are manifests, lockfiles, its own config, the
+/// exceptions it takes from beside a workspace's manifest, the text it reads the licence of a crate
+/// from where the manifest names none, and cargo's config, where `[source]` and `[patch]` sit. They
+/// are not all that can change the outcome, and the guide names some that are left out. The generated
+/// pre-push hook reads a pushed range against this list too.
+pub(crate) const INPUTS: [&str; 7] = [
     "*Cargo.toml",
     "*Cargo.lock",
     "*deny.toml",
     "*deny.exceptions.toml",
     "*LICENSE*",
+    "*COPYING*",
     "*.cargo/config*",
 ];
 
-/// What git reads from its environment on how to read a pathspec, any of which leaves [`INPUTS`]
-/// matching less than it says. The hook and the engine both compare a range without them.
+/// What git reads from its environment on how to read a pathspec, each of which has [`INPUTS`] match
+/// something else than it says. The hook and the engine both compare a range without them.
 pub(crate) const PATHSPEC_VARIABLES: [&str; 4] = [
     "GIT_LITERAL_PATHSPECS",
     "GIT_GLOB_PATHSPECS",
@@ -110,22 +111,40 @@ pub(super) fn refuted(ranges: &[String], repo_root: &Path) -> Option<Refuted> {
 }
 
 /// The dependency inputs that differ between the two ends of `range`, or nothing where they cannot
-/// be compared. An end is the whole id of a commit, in either hash git has, so none is read as an
-/// option or as a name that may move. The inputs are those of the whole repository, wherever in it
-/// `repo_root` is.
+/// be compared.
+///
+/// An end is the whole id of a commit: git resolves it to a commit of that very id, so a name that
+/// may move is none, whatever it is spelled like. The inputs are those of the whole repository,
+/// wherever in it `repo_root` is, and are compared as they are and not as a replacement of a commit
+/// has them.
 fn changed_inputs(range: &str, repo_root: &Path) -> Option<Vec<String>> {
     let (from, to) = range.split_once("..")?;
-    let is_id =
-        |end: &str| matches!(end.len(), 40 | 64) && end.bytes().all(|b| b.is_ascii_hexdigit());
-    if !is_id(from) || !is_id(to) {
+    let is_hex = |end: &str| !end.is_empty() && end.bytes().all(|b| b.is_ascii_hexdigit());
+    if !is_hex(from) || !is_hex(to) {
         return None;
     }
+    let commit = |end: &str| format!("{end}^{{commit}}");
+    let read = git_says(repo_root, &[
+        "rev-parse",
+        "--show-toplevel",
+        &commit(from),
+        &commit(to),
+    ])?;
+    let [top, from_id, to_id] = read.as_slice() else {
+        return None;
+    };
+    if from_id != from || to_id != to {
+        return None;
+    }
+    let mut diff = vec!["diff", "--name-only", "--no-renames", from, to, "--"];
+    diff.extend(INPUTS);
+    git_says(Path::new(top), &diff)
+}
+
+/// The lines git prints for `args`, or nothing where it fails.
+fn git_says(dir: &Path, args: &[&str]) -> Option<Vec<String>> {
     let mut git = Command::new("git");
-    git.args(["diff", "--name-only", "--no-renames", "--no-relative"])
-        .args([from, to].map(|end| format!("{end}^{{commit}}")))
-        .arg("--")
-        .args(INPUTS.map(|input| format!(":(top){input}")))
-        .current_dir(repo_root);
+    git.arg("--no-replace-objects").args(args).current_dir(dir);
     for variable in PATHSPEC_VARIABLES {
         git.env_remove(variable);
     }
@@ -212,6 +231,30 @@ mod tests {
             Some(Refuted::NoRange)
         );
         assert_eq!(refuted(&[format!("{from}..{to}")], tmp.path()), None);
+    }
+
+    #[test]
+    fn a_name_spelled_like_an_id_of_the_other_hash_is_not_an_end() {
+        let (tmp, from, to) = two_commits("b.md");
+        let (one, two) = ("a".repeat(64), "b".repeat(64));
+        git(tmp.path(), &["branch", &one, &from]);
+        git(tmp.path(), &["branch", &two, &to]);
+        let range = format!("{one}..{two}");
+        assert_eq!(
+            refuted(std::slice::from_ref(&range), tmp.path()),
+            Some(Refuted::Unread(range))
+        );
+    }
+
+    #[test]
+    fn a_replacement_of_a_commit_hides_no_changed_input() {
+        let (tmp, from, to) = two_commits("Cargo.toml");
+        git(tmp.path(), &["replace", &from, &to]);
+        let range = format!("{from}..{to}");
+        assert_eq!(
+            refuted(std::slice::from_ref(&range), tmp.path()),
+            Some(Refuted::Changed(range, vec!["Cargo.toml".to_string()]))
+        );
     }
 
     #[test]
