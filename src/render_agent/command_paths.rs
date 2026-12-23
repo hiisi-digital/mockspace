@@ -14,8 +14,8 @@
 //! one of the words `_names_a_writer` looks for is in the text, the first path the command names is
 //! given too, whatever the command does with it, and the first one a plain search of the text finds
 //! where no word the reader placed holds it. The source of a copy and the message of a commit are
-//! the two it leaves. A command that only stores its here-documents is read as though they were
-//! empty ([`super::command_stored`]).
+//! the two it leaves. A command of the form that only stores a text ([`super::command_stored`]) writes
+//! nothing under the mock directory, and none is printed for it.
 
 /// The fragment. It needs [`super::command_steps::COMMAND_STEPS`],
 /// [`super::command_stored::COMMAND_STORED`] and `$COMMAND`.
@@ -25,8 +25,8 @@ _names_a_writer() {
 }
 
 _command_paths() {
-    local named="" COMMAND="$COMMAND" without
-    if without=$(_without_stored_text); then COMMAND="$without"; fi
+    local named=""
+    if _only_stores_text "$1"; then return 0; fi
     if _names_a_writer; then named=1; fi
     # The path in the first word of the text that holds the mock directory's name, cut where a quote or a bracket ends it.
     __FOUND=""

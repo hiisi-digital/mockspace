@@ -10,9 +10,9 @@
 //! hook follows a command the same way.
 //!
 //! The fragment needs `jq`, the hook helpers and `__INPUT`, and is put after the hook's own check for
-//! `jq` where it has one. It holds the steps of a command ([`super::command_steps`]), what of it is
-//! only stored ([`super::command_stored`]) and the paths it writes ([`super::command_paths`]), and
-//! defines:
+//! `jq` where it has one. It holds the steps of a command ([`super::command_steps`]), the form of one
+//! that only stores a text ([`super::command_stored`]) and the paths a command writes
+//! ([`super::command_paths`]), and defines:
 //!
 //! - `_commit_dirs <verbs>`: the directories of each `git` in `$COMMAND` run with one of the verbs,
 //!   an alternation, one a line;
