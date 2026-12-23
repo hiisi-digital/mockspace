@@ -54,6 +54,7 @@ mod builtins;
 mod command_message;
 mod command_paths;
 mod command_steps;
+mod command_stored;
 mod command_tree;
 mod guard_phase;
 mod message_guard;
@@ -78,6 +79,8 @@ mod command_hooks_tests;
 mod command_moves_tests;
 #[cfg(test)]
 mod command_rounds_tests;
+#[cfg(test)]
+mod command_stored_tests;
 #[cfg(test)]
 mod command_tree_tests;
 #[cfg(test)]
