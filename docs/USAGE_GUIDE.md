@@ -159,7 +159,7 @@ Those are the transitions. The subcommands that are not transitions:
 
 | Command | Effect |
 |---|---|
-| `cargo mock status` | Whether the mockspace git hooks are active |
+| `cargo mock status` | Whether the mockspace git hooks are active; asking does not set them up |
 | `cargo mock check` | Readiness report: git state, phase, build, tests, lints |
 | `cargo mock check-message` | Lint one commit message, pull request body or comment against the configured policy, and for a commit with its author and committer (`--author`, `--committer`) |
 | `cargo mock check-edit` | Ask one per-crate lint (`--lint`) whether a Rust file (`--file`) would be clean once an edit is made: stdin is the new text, or with `--replace <file>` the text that replaces the one in that file. Takes `--edits <file>`, a JSON list of replacements, for a multi-edit tool. Exits 0 clean, 1 with the lint's blocking findings, 2 when the request cannot be answered (an unknown lint or gate, a lint judging the whole crate, a relative `--file`). The generated `forbidden-imports` hook calls it |
@@ -175,7 +175,7 @@ Those are the transitions. The subcommands that are not transitions:
 | `cargo mock clean` | Remove generated output |
 | `cargo mock activate` / `deactivate` | Point `core.hooksPath` at the gate, or hand it back |
 | `cargo mock tools` | Every subcommand and project tool, with usage, and each tool's kind: a check that cannot be a lint, or a maker that writes files |
-| `cargo mock help <name>` | One subcommand or tool in full, including what a tool is held to: a check's reason, or the paths a maker writes with the root each argument a path starts with must fall under |
+| `cargo mock help <name>`, `cargo mock <name> --help` | One subcommand or tool in full (`-h` and `-?` ask the same), and nothing is run or changed; including what a tool is held to: a check's reason, or the paths a maker writes with the root each argument a path starts with must fall under |
 | `cargo mock lints` | Every lint that runs here, builtin and pack alike, the severity this project gave it, and where the two sides disagree |
 
 **`cargo mock tools` and `cargo mock lints` are the lists that cannot go stale**, since they read what the binary actually ships and what the engine and the loaded pack actually register between them, none of which this table can know about. Prefer them over this table wherever the two might disagree.
@@ -772,9 +772,11 @@ Every `cargo mock` run regenerates:
 
 ## Git hooks
 
-The gate is a set of hooks kept in a durable directory under the user's config home, keyed by the hook version, so a clean of `target/` does not remove it. Mockspace never touches `.git/hooks/`: every pass through the gate ends in the repository's own hook there, and a refusal never does. Every `cargo mock` run keeps the gate current. A run that finds the hooks current writes nothing and prints nothing, and a verb that only reads, `search`, does not set the gate up. `MOCKSPACE_NO_AUTO_ACTIVATE` keeps a run from touching the clone's configuration, and `cargo mock activate` and `cargo mock deactivate` set the gate up and take it down by hand.
+The gate is a set of hooks kept in a durable directory under the user's config home, keyed by the hook version, so a clean of `target/` does not remove it. Mockspace never touches `.git/hooks/`: every pass through the gate ends in the repository's own hook there, and a refusal never does. Every `cargo mock` run keeps the gate current. A run that finds the hooks current writes nothing and prints nothing. A query changes nothing, in the launcher as in the engine: it writes no hook and sets no key of a clone's configuration, so a clone in which nothing else has run is not gated yet. A query is a call for help, a report (`status`, `check`, `query`, `links`, `sketches`, `test-units`, `tools`, `lints`, `round-id`, `search`, `locate`, `bench list`, `panel status`, `test --read-only`, `migrate --dry-run`, and `data-refs` with `status`, `verify`, `trailers` or `paired`), and what a hook or git asks of the engine, `--lint-only` included. `MOCKSPACE_NO_AUTO_ACTIVATE` keeps a run from touching the clone's configuration, and `cargo mock activate` and `cargo mock deactivate` set the gate up and take it down by hand.
 
 Where git-shook holds the clone's hooks path, the gate is one entry of its dispatcher and the path is left as it is. The entry is `0-mockspace`. The dispatcher runs its entries by name and stops at the first that refuses, and that name sorts before `00-existing`, the hook of the repository's own that git-shook adopted, so a refusal of the gate does not reach that hook here either. Elsewhere the gate takes the path and saves the one it found, and `cargo mock deactivate` puts that path back, or leaves none where there was none. A path counts as the gate's own only where it is the durable directory (a `mockspace` directory followed by a `hooks` one) or ends in `target/hooks`; a path that merely contains the word is somebody else's, and so is git-shook's own directory.
+
+A directory under cargo's home (`CARGO_HOME`, or `.cargo` in the home directory) is nobody's clone: cargo checks a repository out there to build it, takes it for unchanged and writes over it. A query answers there. Any other call is refused with the words to run it in a clone, so no command gates such a checkout or writes documents into it.
 
 A hook file is written over only where it carries the managed marker. A file that does not is left as it is, and the run says so. A refusing hook prints `blocked: <hook>` and the check that failed. Where a program the durable gate asks fails, over `mockspace.toml` or over what is staged, the gate refuses and says what it could not read. Where the repository holds another repository below its root, the gate's search for `mockspace.toml` stops at that directory.
 
