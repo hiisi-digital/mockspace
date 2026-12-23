@@ -210,33 +210,25 @@ fn a_fixture_named_like_the_config_stays_scoped_to_its_crate() {
 /// What the pre-push hook prints for one pushed ref whose remote side is
 /// `remote(base)`, after a commit of `files` on top of a base commit.
 fn push_with_remote(files: &[(&str, &str)], remote: impl Fn(&str) -> String) -> String {
-    let tmp = fixture();
-    let root = tmp.path();
-    stage(root, &[("README", "base\n")]);
-    git(root, &["commit", "-q", "-m", "base"]);
-    let base = git(root, &["rev-parse", "HEAD"]);
-    stage(root, files);
-    git(root, &["commit", "-q", "-m", "work"]);
-    let head = git(root, &["rev-parse", "HEAD"]);
-    let line = format!("refs/heads/m {head} refs/heads/m {}\n", remote(&base));
-    run_full(
-        &gen_pre_push("mock", &HookLayout::of(KASKI), &root.join("no-user-hook")),
-        root,
-        &line,
-    )
-    .0
+    let line = |base: &str| format!("refs/heads/m {{head}} refs/heads/m {}", remote(base));
+    push_lines(files, &[&line("{base}")]).0
 }
 
 /// Each reason a push runs the full scope is printed as itself, and a shared
 /// input on an existing branch is not called a new branch.
 #[test]
 fn the_full_scope_is_given_its_own_reason() {
-    let zeros = "0".repeat(40);
-    let cases: [FullScope; 4] = [
+    let cases: [FullScope; 5] = [
         (
             "a new branch",
             vec![(CONSOLE_SRC, "fn x() {}\n")],
-            Box::new(move |_| zeros.clone()),
+            Box::new(|_| "0".repeat(40)),
+            "(new branch)",
+        ),
+        (
+            "a new branch where ids are SHA-256",
+            vec![(CONSOLE_SRC, "fn x() {}\n")],
+            Box::new(|_| "0".repeat(64)),
             "(new branch)",
         ),
         (
@@ -325,24 +317,54 @@ fn a_dependency_input_in_either_of_two_refs_keeps_the_dependency_gate() {
 }
 
 /// What the pre-push hook prints, and the launcher calls it made, for `lines` on
-/// stdin after a commit of `files` on top of a base commit. The base sha is
-/// substituted for `{base}` and the new head for `{head}` in each line.
+/// stdin after a commit of `files` on top of a base commit, the lines filled in
+/// by [`Pushed::stdin`].
 pub(super) fn push_lines(files: &[(&str, &str)], lines: &[&str]) -> (String, Vec<String>) {
-    let tmp = fixture();
-    let root = tmp.path();
-    stage(root, &[("README", "base\n")]);
-    git(root, &["commit", "-q", "-m", "base"]);
-    let base = git(root, &["rev-parse", "HEAD"]);
-    stage(root, files);
-    git(root, &["commit", "-q", "-m", "work"]);
-    let head = git(root, &["rev-parse", "HEAD"]);
-    let stdin: String = lines
-        .iter()
-        .map(|l| format!("{}\n", l.replace("{base}", &base).replace("{head}", &head)))
-        .collect();
+    let repo = Pushed::of(files);
+    let root = repo.tmp.path();
     run_full(
         &gen_pre_push("mock", &HookLayout::of(KASKI), &root.join("no-user-hook")),
         root,
-        &stdin,
+        &repo.stdin(lines),
     )
+}
+
+/// A repository with a base commit and one commit of the pushed files on top of it.
+pub(super) struct Pushed {
+    pub(super) tmp:  tempfile::TempDir,
+    pub(super) base: String,
+    pub(super) head: String,
+}
+
+impl Pushed {
+    pub(super) fn of(files: &[(&str, &str)]) -> Self {
+        let tmp = fixture();
+        let root = tmp.path();
+        stage(root, &[("README", "base\n")]);
+        git(root, &["commit", "-q", "-m", "base"]);
+        let base = git(root, &["rev-parse", "HEAD"]);
+        stage(root, files);
+        git(root, &["commit", "-q", "-m", "work"]);
+        let head = git(root, &["rev-parse", "HEAD"]);
+        Self {
+            tmp,
+            base,
+            head,
+        }
+    }
+
+    /// The lines git would feed the hook, the base sha put for `{base}` and the new
+    /// head for `{head}` in each.
+    pub(super) fn stdin(&self, lines: &[&str]) -> String {
+        lines
+            .iter()
+            .map(|l| {
+                format!(
+                    "{}\n",
+                    l.replace("{base}", &self.base)
+                        .replace("{head}", &self.head)
+                )
+            })
+            .collect()
+    }
 }
