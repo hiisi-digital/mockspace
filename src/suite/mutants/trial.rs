@@ -25,10 +25,10 @@ use std::process::{Command, ExitStatus};
 use super::declared::Mutant;
 use super::plain;
 use super::witness::{Target, Witness};
-use crate::suite::flags::{self, Runner};
+use super::wrapper::{env_table, wrapper_script};
 use crate::suite::junit::{self, Outcome};
-use crate::suite::nextest;
 use crate::suite::settings::TestSettings;
+use crate::suite::{flags, nextest};
 
 /// What every trial of a run has in common.
 pub struct Bench<'a> {
@@ -48,14 +48,23 @@ pub struct Bench<'a> {
     pub trials:   Cell<usize>,
 }
 
+/// Which tests a trial runs.
+#[derive(Clone, Copy)]
+pub enum Which<'a> {
+    /// Those of the package up to the first that fails.
+    First,
+    /// Every one of the package.
+    Every,
+    One(&'a Witness),
+}
+
 /// What is run and under what.
 #[derive(Clone, Copy)]
 pub struct Trial<'a> {
     pub package:  &'a str,
     pub features: Option<&'a str>,
     pub mutant:   Option<&'a Mutant>,
-    /// The one test asked, or every test of the package up to the first that fails.
-    pub one:      Option<&'a Witness>,
+    pub which:    Which<'a>,
 }
 
 impl<'a> Trial<'a> {
@@ -63,25 +72,37 @@ impl<'a> Trial<'a> {
         package: &'a str,
         features: Option<&'a str>,
         mutant: Option<&'a Mutant>,
-        one: Option<&'a Witness>,
+        which: Which<'a>,
     ) -> Trial<'a> {
         Trial {
             package,
             features,
             mutant,
-            one,
+            which,
         }
     }
+
+    /// The name of the one test asked, where one is and it has a name.
+    fn name(&self) -> Option<&'a str> {
+        match self.which {
+            Which::One(w) => w.test.as_deref(),
+            _ => None,
+        }
+    }
+}
+
+/// A test that failed. `hung` where it ran past the time a test is given.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Red {
+    pub test: Witness,
+    pub hung: bool,
 }
 
 /// What a trial came to.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Came {
-    /// A test failed. `hung` where it ran past the time a test is given.
-    Red {
-        test: Witness,
-        hung: bool,
-    },
+    /// These failed, one at least.
+    Red(Vec<Red>),
     /// Every test that ran passed, and the one asked for did run.
     Green,
     /// The one test asked for is not among what ran: it is not there, or it is left out.
@@ -102,11 +123,9 @@ impl Came {
     /// What is said of the test asked for, after its name.
     pub fn said(&self) -> &str {
         match self {
-            Came::Red {
-                ..
-            } => "fails",
+            Came::Red(_) => "fails",
             Came::Green => "passes",
-            Came::Absent => "does not run by its name",
+            Came::Absent => "does not run",
             Came::DoesNotBuild => "does not build",
             Came::NotRun(why) => why,
         }
@@ -144,6 +163,21 @@ fn given(passed: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// One trial under way: where its files are and what each command of it is given.
+struct Attempt<'a> {
+    bench:   &'a Bench<'a>,
+    trial:   Trial<'a>,
+    dir:     &'a Path,
+    log:     &'a Path,
+    out:     File,
+    script:  PathBuf,
+    config:  PathBuf,
+    /// The caller's words, the place of the builds and the one target.
+    words:   Vec<String>,
+    /// Where cargo's records of the build are kept.
+    records: PathBuf,
+}
+
 impl Bench<'_> {
     /// Builds and runs what `trial` asks.
     pub fn run(&self, trial: Trial) -> Ended {
@@ -169,7 +203,6 @@ impl Bench<'_> {
             clear(&self.builds.join(left))?;
         }
         let between = Between(self.builds.join(format!("between-{}", self.trials.get())));
-        let out = File::create(log)?;
         let script = dir.join("rustc");
         let before = std::env::var("RUSTC_WORKSPACE_WRAPPER").ok();
         mockspace_manifest::write_executable(
@@ -185,104 +218,186 @@ impl Bench<'_> {
                 env_table(&script, &between.0)
             ),
         )?;
-        let start = |mut cmd: Command, records: Option<File>| -> std::io::Result<ExitStatus> {
-            cmd.env("RUSTC_WORKSPACE_WRAPPER", &script)
-                // Empty, it is no wrapper, whatever a configuration names: a compiler cache may
-                // answer for a call without having seen the cfg.
-                .env("RUSTC_WRAPPER", "")
-                .env("CARGO_TARGET_DIR", self.builds)
-                .env("CARGO_BUILD_BUILD_DIR", self.builds)
-                // With `overwrite` a case that fails rewrites its expected text and passes.
-                .env_remove("TRYBUILD")
-                // The log is read: it has the lines cargo and libtest print, whole and plain.
-                .env("CARGO_TERM_QUIET", "false")
-                .env("CARGO_TERM_VERBOSE", "false")
-                .env("CARGO_TERM_COLOR", "never")
-                .env_remove("RUST_TEST_NOCAPTURE")
-                .stdout(match records {
-                    Some(file) => file,
-                    None => out.try_clone()?,
-                })
-                .stderr(out.try_clone()?)
-                .status()
-        };
-
-        // By name, which is over whatever a configuration of the caller's says.
-        let mut passed = given(self.passed);
-        passed.extend(["--target-dir".to_string(), self.builds.display().to_string()]);
+        let mut words = given(self.passed);
+        // On the line and last, which is over whatever a configuration of the caller's says.
+        let builds = self.builds.to_string_lossy();
+        words.extend(["--target-dir".to_string(), builds.to_string()]);
+        words.extend([
+            "--config".to_string(),
+            format!(
+                "build.build-dir={}",
+                mockspace_manifest::toml_text::basic_string(&builds)
+            ),
+        ]);
         if let Some(f) = trial.features {
-            passed.extend(["--features".to_string(), f.to_string()]);
+            words.extend(["--features".to_string(), f.to_string()]);
         }
-        if let Some(w) = trial.one {
-            passed.extend(w.target.flags());
+        if let Which::One(w) = trial.which {
+            words.extend(w.target.flags());
         }
-        let cargo_test = |words: &[String]| {
-            let words = crate::entry::test_route::plain(self.mock_dir, true, words).words;
-            let mut cmd = crate::entry::cargo_gate::cargo(self.mock_dir, &["test"]);
-            cmd.args(["-p", trial.package])
-                .arg("--config")
-                .arg(&config)
-                .args(words);
-            if trial.one.is_none() {
-                cmd.arg("--tests");
-            }
-            cmd
-        };
+        Attempt {
+            bench: self,
+            trial,
+            dir,
+            log,
+            out: File::create(log)?,
+            script,
+            config,
+            words,
+            records: log.with_extension("json"),
+        }
+        .came()
+    }
+}
 
+impl Attempt<'_> {
+    fn came(&self) -> std::io::Result<Came> {
+        let one = matches!(self.trial.which, Which::One(_));
         // A build is given what says how things are built, and no word that shapes a run.
-        let mut build = cargo_test(&flags::for_listing(&passed));
+        let mut build = self.cargo_test(&flags::for_listing(&self.words), !one);
         build.args(["--no-run", "--message-format=json-render-diagnostics"]);
-        let records = log.with_extension("json");
-        if !start(build, Some(File::create(&records)?))?.success() {
+        build.stdout(File::create(&self.records)?);
+        if !self.start(build)?.success() {
             return Ok(Came::DoesNotBuild);
         }
-        if self.nextest {
-            self.under_nextest(trial, dir, &config, passed, |cmd| start(cmd, None))
-        } else {
-            let mut test = cargo_test(&passed);
-            let one = trial.one.and_then(|w| w.test.as_deref());
-            if let Some(name) = one {
-                test.args(["--", "--exact", name]);
-            }
-            let passed = start(test, None)?.success();
-            let log = std::fs::read_to_string(log)?;
-            Ok(match one {
-                Some(_) if passed && !plain::ran(&log) => Came::Absent,
-                _ if passed => Came::Green,
-                _ => plain::red_of(&log, &plain::built(&std::fs::read_to_string(records)?)),
-            })
+        // nextest runs what a binary lists. One with no name of its own to list is asked whole.
+        let whole = one && self.trial.name().is_none();
+        if self.bench.nextest
+            && !whole
+            && let Some(came) = self.under_nextest()?
+        {
+            return Ok(came);
         }
+        self.under_cargo()
     }
 
-    fn under_nextest(
-        &self,
-        trial: Trial,
-        dir: &Path,
-        config: &Path,
-        mut passed: Vec<String>,
-        start: impl Fn(Command) -> std::io::Result<ExitStatus>,
-    ) -> std::io::Result<Came> {
-        let report = dir.join("junit.xml");
-        let tool = dir.join("nextest.toml");
-        std::fs::write(&tool, nextest::tool_config(self.settings, &[], &report))?;
+    /// Runs a command of the trial, into the log where it was given no other place.
+    fn start(&self, mut cmd: Command) -> std::io::Result<ExitStatus> {
+        cmd.env("RUSTC_WORKSPACE_WRAPPER", &self.script)
+            // Empty, it is no wrapper, whatever a configuration names: a compiler cache may
+            // answer for a call without having seen the cfg.
+            .env("RUSTC_WRAPPER", "")
+            .env("CARGO_TARGET_DIR", self.bench.builds)
+            .env("CARGO_BUILD_BUILD_DIR", self.bench.builds)
+            // The log is read: it has the lines cargo and libtest print, whole and plain.
+            .env("CARGO_TERM_QUIET", "false")
+            .env("CARGO_TERM_VERBOSE", "false")
+            .env("CARGO_TERM_COLOR", "never")
+            .env_remove("RUST_TEST_NOCAPTURE");
+        for (name, value) in KEEPS_NOTHING {
+            match value {
+                Some(value) => cmd.env(name, value),
+                None => cmd.env_remove(name),
+            };
+        }
+        cmd.stderr(self.out.try_clone()?).status()
+    }
+
+    /// `cargo test` of the package, of the targets the words name or of each of its tests.
+    fn cargo_test(&self, words: &[String], every: bool) -> Command {
+        let words = crate::entry::test_route::plain(self.bench.mock_dir, true, words).words;
+        let mut cmd = crate::entry::cargo_gate::cargo(self.bench.mock_dir, &["test"]);
+        cmd.args(["-p", self.trial.package])
+            .arg("--config")
+            .arg(&self.config)
+            .args(words);
+        if every {
+            cmd.arg("--tests");
+        }
+        cmd
+    }
+
+    /// The log, whatever bytes a test wrote into it, from `at` on.
+    fn log_from(&self, at: u64) -> std::io::Result<String> {
+        let all = std::fs::read(self.log)?;
+        let from = usize::try_from(at).unwrap_or_default().min(all.len());
+        Ok(String::from_utf8_lossy(&all[from ..]).into_owned())
+    }
+
+    fn under_cargo(&self) -> std::io::Result<Came> {
+        let run = |mut test: Command, for_tests: &[&str]| -> std::io::Result<(bool, String)> {
+            let at = self.out.metadata()?.len();
+            test.args(for_tests).stdout(self.out.try_clone()?);
+            let passed = self.start(test)?.success();
+            Ok((passed, self.log_from(at)?))
+        };
+        let one = matches!(self.trial.which, Which::One(_));
+        let mut test = self.cargo_test(&self.words, !one);
+        if matches!(self.trial.which, Which::Every) {
+            test.arg("--no-fail-fast");
+        }
+        let name = self.trial.name();
+        let of_one = name.map_or(Vec::new(), |name| vec!["--", "--exact", name]);
+        let (passed, log) = run(test, &of_one)?;
+        if passed {
+            // A binary that has tests and ran none has said nothing, and one with no count has
+            // none to run but itself.
+            let ran = plain::ran(&log);
+            let absent = one && (ran == Some(false) || (name.is_some() && ran.is_none()));
+            return Ok(if absent { Came::Absent } else { Came::Green });
+        }
+        let built = plain::built(&std::fs::read_to_string(&self.records)?);
+        let mut tests = plain::failed(&log, &built);
+        if tests.is_empty() {
+            return Ok(Came::NotRun(
+                "cargo test failed and named no test binary that did".to_string(),
+            ));
+        }
+        // A binary that ended by itself has not said at which test. Run again with one after
+        // another it has, where it does the same.
+        for test in tests.iter_mut().filter(|t| t.test.is_none() && !one) {
+            let mut words = self.words.clone();
+            words.extend(test.target.flags());
+            let again = self.cargo_test(&words, false);
+            let (passed, log) = run(again, &["--", "--test-threads=1"])?;
+            if !passed {
+                test.test = plain::was_at(&log).map(str::to_string);
+            }
+        }
+        Ok(Came::Red(
+            tests
+                .into_iter()
+                .map(|test| {
+                    Red {
+                        test,
+                        hung: false,
+                    }
+                })
+                .collect(),
+        ))
+    }
+
+    /// Nothing where the run ended badly and its report names no test that failed: a binary that
+    /// cannot be asked what tests it has is one, and `cargo test` runs it.
+    fn under_nextest(&self) -> std::io::Result<Option<Came>> {
+        let report = self.dir.join("junit.xml");
+        let tool = self.dir.join("nextest.toml");
+        let (mut words, profile) = nextest::without_profile(&self.words);
+        std::fs::write(
+            &tool,
+            nextest::own_profile(self.bench.settings, PROFILE, profile.as_deref(), &report),
+        )?;
+        words.extend(["-P".to_string(), PROFILE.to_string()]);
         // A report left by an earlier trial is not this one's.
         if report.exists() {
             std::fs::remove_file(&report)?;
         }
-        if !flags::says_when_to_stop(Runner::Nextest, &passed) {
-            passed.push("--fail-fast".to_string());
+        if !matches!(self.trial.which, Which::Every) {
+            words.push("--fail-fast".to_string());
         }
-        let one = trial.one.and_then(|w| w.test.as_deref());
-        let filter = one.map(|name| format!("test(={name})"));
-        let ended = start(nextest::command(&nextest::RunSpec {
-            mock_dir:     self.mock_dir,
+        let name = self.trial.name();
+        let filter = name.map(nextest::test_named);
+        let mut run = nextest::command(&nextest::RunSpec {
+            mock_dir:     self.bench.mock_dir,
             tool_config:  &tool,
-            cargo_config: Some(config),
-            packages:     &[trial.package.to_string()],
-            passed:       &passed,
+            cargo_config: Some(&self.config),
+            packages:     &[self.trial.package.to_string()],
+            passed:       &words,
             filterset:    filter.as_deref(),
             test_args:    &[],
-        }))?;
+        });
+        run.stdout(self.out.try_clone()?);
+        let ended = self.start(run)?;
         let cases = junit::parse(&std::fs::read_to_string(&report).unwrap_or_default());
         if ended.success() {
             let ran = |name: &str| {
@@ -290,32 +405,42 @@ impl Bench<'_> {
                     .iter()
                     .any(|c| c.name == name && c.outcome == Outcome::Pass)
             };
-            return Ok(if one.is_none_or(ran) { Came::Green } else { Came::Absent });
+            return Ok(Some(if name.is_none_or(ran) {
+                Came::Green
+            } else {
+                Came::Absent
+            }));
         }
-        let Some(red) = cases.iter().find(|c| c.outcome == Outcome::Fail) else {
-            return Ok(Came::NotRun(format!(
-                "nextest ended with {ended} and reported no failed test"
-            )));
-        };
-        Ok(match Target::of_binary(trial.package, &red.binary) {
-            Some(target) => {
-                Came::Red {
+        let reds: Vec<Red> = cases
+            .iter()
+            .filter(|c| c.outcome == Outcome::Fail)
+            .filter_map(|c| {
+                Some(Red {
                     test: Witness {
-                        target,
-                        test: Some(red.name.clone()),
+                        target: Target::of_binary(self.trial.package, &c.binary)?,
+                        test:   Some(c.name.clone()),
                     },
-                    hung: red.secs >= self.settings.timeout_secs as f64,
-                }
-            },
-            None => {
-                Came::NotRun(format!(
-                    "{} failed in {}, which is no target of the crate",
-                    red.name, red.binary
-                ))
-            },
-        })
+                    hung: c.secs >= self.bench.settings.timeout_secs as f64,
+                })
+            })
+            .collect();
+        Ok((!reds.is_empty()).then_some(Came::Red(reds)))
     }
 }
+
+/// The nextest profile a trial runs under. Its report is its own: the repository's configuration
+/// may name another for the profile it runs its tests under, which a mutant is not to write.
+const PROFILE: &str = "mockspace-mutants";
+
+/// What is set in a trial, or taken out, so that a test keeps nothing of what it saw with a
+/// mutant set: an expected text, a snapshot or a failing case for the next run.
+const KEEPS_NOTHING: &[(&str, Option<&str>)] = &[
+    // With `overwrite` a case that fails rewrites its expected text and passes.
+    ("TRYBUILD", None),
+    ("INSTA_UPDATE", Some("no")),
+    ("INSTA_FORCE_PASS", None),
+    ("PROPTEST_DISABLE_FAILURE_PERSISTENCE", Some("true")),
+];
 
 /// What a cargo a test starts builds between, gone with the trial.
 struct Between(PathBuf);
@@ -333,42 +458,6 @@ fn clear(dir: &Path) -> std::io::Result<()> {
         std::fs::create_dir(dir)?;
     }
     Ok(())
-}
-
-/// The compiler as cargo calls it, with the cfg added for the one package. `before` is a
-/// workspace wrapper the caller had, which is called as cargo would have.
-fn wrapper_script(package: &str, mutant: Option<&Mutant>, before: Option<&str>) -> String {
-    let before = before
-        .filter(|b| !b.is_empty())
-        .map_or(String::new(), |b| format!("{} ", quoted(b)));
-    let mut out = "#!/bin/sh\n".to_string();
-    if let Some(m) = mutant {
-        out.push_str(&format!(
-            "[ \"$CARGO_PKG_NAME\" = {} ] && exec {before}\"$@\" --cfg {}\n",
-            quoted(package),
-            quoted(&m.to_string())
-        ));
-    }
-    out.push_str(&format!("exec {before}\"$@\"\n"));
-    out
-}
-
-/// One word of a shell command, whatever it holds.
-fn quoted(word: &str) -> String {
-    format!("'{}'", word.replace('\'', "'\\''"))
-}
-
-/// The `[env]` that every process cargo or nextest starts has, and that is no part of their
-/// own configuration.
-fn env_table(script: &Path, between: &Path) -> String {
-    let mut out = "[env]\n".to_string();
-    for (key, value) in [("RUSTC_WRAPPER", script), ("CARGO_BUILD_BUILD_DIR", between)] {
-        out.push_str(&format!(
-            "{key} = {{ value = {}, force = true }}\n",
-            mockspace_manifest::toml_text::basic_string(&value.to_string_lossy())
-        ));
-    }
-    out
 }
 
 #[cfg(test)]

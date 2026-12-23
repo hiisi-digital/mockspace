@@ -5,8 +5,8 @@
 
 //! A mutant is shown by whichever test of its crate turns red: in a binary, an example or a file
 //! at a path of its own, one with no harness, one that aborts and one that is to panic. Each
-//! runner names the same place, and a test that says nothing of the mutant is not taken for one
-//! that shows it.
+//! runner names the same place, a test that says nothing of the mutant is not taken for one that
+//! shows it, and nothing a mutant broke is left where the caller builds or keeps a record.
 
 #[path = "common/ambient.rs"]
 mod ambient;
@@ -18,11 +18,12 @@ use std::fs;
 use std::io::{BufRead, BufReader};
 use std::process::{Command, Stdio};
 
-use mutant_project::{Member, Project, runners, text, verdict, write};
+use mutant_project::{Member, Project, nextest_here, runners, text, verdict, write};
 
 const REST: &str = r#"
 [lib]
 path = "code/lib.rs"
+crate-type = ["cdylib", "rlib"]
 
 [[test]]
 name = "odd"
@@ -32,6 +33,15 @@ path = "checks/odd.rs"
 name = "bare"
 path = "checks/bare.rs"
 harness = false
+
+[[test]]
+name = "mute"
+path = "checks/mute.rs"
+harness = false
+
+[[bench]]
+name = "quick"
+test = true
 
 [[example]]
 name = "sample"
@@ -44,7 +54,7 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--list") {
         if !args.iter().any(|a| a == "--ignored") {
-            println!("whole: test");
+            println!("whole (one): test");
         }
         return;
     }
@@ -52,15 +62,22 @@ fn main() {
 }
 "#;
 
-/// A test that lets through what a cargo it started printed, and then fails.
+/// One that cannot be asked, and runs whatever it is called with.
+const MUTE: &str = "fn main() { assert!(!cfg!(mutant = \"mute\")); }\n";
+
+/// A test that lets through what a cargo it started printed, some of it no text, and then fails or
+/// ends the binary.
 const LOUD: &str = r#"
 #[test]
 fn outer() {
     use std::io::Write;
-    if cfg!(mutant = "loud") {
-        std::io::stdout().write_all(b"     Running tests/inner.rs (/x/inner-1a)\n\
+    if cfg!(any(mutant = "loud", mutant = "deep")) {
+        std::io::stdout().write_all(b"\xff\xfe\n     Running tests/inner.rs (/x/inner-1a)\n\
             test inner ... FAILED\n\nfailures:\n    inner\n\n\
             test result: FAILED. 0 passed; 1 failed\n").unwrap();
+        if cfg!(mutant = "deep") {
+            std::process::abort();
+        }
         panic!();
     }
 }
@@ -69,8 +86,8 @@ fn outer() {
 fn project() -> Project {
     let p = Project::of(&[Member {
         name:  "probe",
-        cfgs:  "'cfg(mutant, values(\"aborts\", \"bare\", \"library\", \"loud\", \"odd\", \"panics\", \
-                \"sample\", \"the \\\"tool\\\"\", \"untold\"))'",
+        cfgs:  "'cfg(mutant, values(\"aborts\", \"bare\", \"deep\", \"library\", \"loud\", \"mute\", \"odd\", \
+                \"panics\", \"quick\", \"sample\", \"the \\\"tool\\\"\", \"undone\", \"untold\"))'",
         rest:  REST,
         lib:   "",
         tests: "#[test]\n#[should_panic]\nfn refuses() { assert!(cfg!(mutant = \"panics\")); }\n",
@@ -87,6 +104,11 @@ fn project() -> Project {
         ("src/bin/tool.rs", asserts("the \"tool\"")),
         ("checks/odd.rs", asserts("odd").replace("fn main() {}", "")),
         ("checks/bare.rs", BARE.to_string()),
+        ("checks/mute.rs", MUTE.to_string()),
+        (
+            "benches/quick.rs",
+            asserts("quick").replace("fn main() {}", ""),
+        ),
         ("examples/sample.rs", asserts("sample")),
         ("tests/loud.rs", LOUD.to_string()),
         (
@@ -96,7 +118,10 @@ fn project() -> Project {
         ),
         (
             "tests/untold.rs",
-            "#[cfg(mutant = \"untold\")]\n#[test]\nfn only() { panic!() }\n".to_string(),
+            "#[cfg(mutant = \"untold\")]\n#[test]\nfn only() { panic!() }\n\
+             #[cfg(mutant = \"undone\")]\n#[test]\nfn ends() { std::process::abort() }\n\
+             #[test]\nfn is_there() {}\n"
+                .to_string(),
         ),
     ] {
         write(&dir.join(file), &holds);
@@ -110,6 +135,11 @@ fn project() -> Project {
 fn a_mutant_is_shown_by_a_test_wherever_it_is() {
     let p = project();
     for runner in runners() {
+        // what the other runner found is not where this one looks first
+        let _ = fs::remove_file(
+            p.root
+                .join("mock/target/mockspace-test-state/mutants-shown.json"),
+        );
         let plain = runner.contains(&"--plain");
         let o = p.test(runner);
         let t = text(&o);
@@ -120,14 +150,14 @@ fn a_mutant_is_shown_by_a_test_wherever_it_is() {
             ("sample", "holds in the example sample"),
             ("panics", "refuses in tests/it"),
             ("loud", "outer in tests/loud"),
-            // `cargo test` hears nothing of which test it was
+            ("deep", "outer in tests/loud"),
+            ("aborts", "ends in tests/aborts"),
+            ("quick", "holds in the bench quick"),
+            ("mute", "tests/mute"),
+            // only nextest asks what it has
             (
                 "bare",
-                if plain { "tests/bare" } else { "whole in tests/bare" },
-            ),
-            (
-                "aborts",
-                if plain { "tests/aborts" } else { "ends in tests/aborts" },
+                if plain { "tests/bare" } else { "whole (one) in tests/bare" },
             ),
         ] {
             let mutant = format!("mutant=\"{value}\"");
@@ -138,19 +168,54 @@ fn a_mutant_is_shown_by_a_test_wherever_it_is() {
             );
         }
         // A test there is only with the mutant set has no run without it, and shows nothing.
-        let untold = verdict(&t, "mutant=\"untold\"");
-        assert!(
-            untold.starts_with(
-                "NOT JUDGED  probe  mutant=\"untold\"  only in tests/untold does not run by its \
-                 name with no mutant set"
-            ),
-            "{untold}"
-        );
-        assert!(t.contains("8 shown, 0 not shown, 1 not judged"), "{t}");
+        for (value, test) in [("untold", "only"), ("undone", "ends")] {
+            let mutant = format!("mutant=\"{value}\"");
+            let says = format!(
+                "NOT JUDGED  probe  {mutant}  {test} in tests/untold does not run with no mutant set"
+            );
+            assert!(verdict(&t, &mutant).starts_with(&says), "{runner:?}:\n{t}");
+        }
+        assert!(t.contains("11 shown, 0 not shown, 2 not judged"), "{t}");
         assert_eq!(o.status.code(), Some(1), "{t}");
-        // and asked first the next time, each of them is found again by its place alone
-        assert!(text(&p.test(runner)).contains("8 shown, 0 not shown, 1 not judged"));
+        // Asked first the next time, each is found again and its binary alone is built.
+        let t = text(&p.test(runner));
+        assert!(t.contains("11 shown, 0 not shown, 2 not judged"), "{t}");
+        for (value, name) in [
+            ("odd", "odd"),
+            ("sample", "sample"),
+            ("quick", "quick"),
+            ("mute", "mute"),
+            ("the%20%22tool%22", "tool"),
+        ] {
+            let tests = first_built(&p, &format!("mutant-{value}"));
+            assert_eq!(tests.len(), 1, "{value}: {tests:?}");
+            assert!(
+                tests[0].contains(&format!("\"name\":\"{name}\"")),
+                "{tests:?}"
+            );
+        }
     }
+}
+
+/// The records of the test binaries the first trial of a mutant built.
+fn first_built(p: &Project, mutant: &str) -> Vec<String> {
+    let dir = p
+        .root
+        .join("mock/target/mockspace-test-state/mutants/probe")
+        .join(mutant);
+    let first = fs::read_dir(&dir)
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|f| f.extension().is_some_and(|x| x == "json"))
+        .min()
+        .unwrap();
+    fs::read_to_string(first)
+        .unwrap()
+        .lines()
+        .filter(|l| l.contains("\"test\":true},\"features\""))
+        .map(str::to_string)
+        .collect()
 }
 
 fn small() -> Project {
@@ -198,6 +263,79 @@ fn a_mutant_is_built_apart_and_told_whatever_the_line_says() {
         p.test(&[runner, &["--target-dir", mine.to_str().unwrap()]].concat());
         let built = Command::new(mine.join("debug/probe")).output().unwrap();
         assert_eq!(String::from_utf8_lossy(&built.stdout), "true", "{runner:?}");
+        // Nor is what a trial builds kept where a configuration on the line has it built between.
+        let between = p.root.join("between");
+        let config = format!("build.build-dir={:?}", between.to_str().unwrap());
+        let o = p.test(&[runner, &["--config", &config]].concat());
+        assert_eq!(o.status.code(), Some(0), "{}", text(&o));
+        let tests = fs::read_dir(between.join("debug/deps"))
+            .unwrap()
+            .flatten()
+            .filter(|e| {
+                let name = e.file_name().to_string_lossy().into_owned();
+                name.starts_with("it-") && !name.contains('.')
+            })
+            .count();
+        assert_eq!(tests, 1, "{runner:?}: the members' own");
+    }
+}
+
+/// A test that fails for the way it is run, or now and then, hides none that sees the mutant.
+#[test]
+fn a_test_that_says_nothing_hides_none_after_it() {
+    let p = small();
+    let tests = p.root.join("mock/crates/probe/tests");
+    write(
+        &tests.join("always.rs"),
+        "#[test]\nfn is_run_as_ever() { assert!(std::env::var_os(\"CARGO_BUILD_BUILD_DIR\").is_none()); }\n",
+    );
+    for runner in runners() {
+        let o = p.test(runner);
+        let t = text(&o);
+        assert_eq!(o.status.code(), Some(0), "{runner:?}:\n{t}");
+        assert_eq!(
+            verdict(&t, "mutant_x"),
+            "shown  probe  mutant_x  by holds in tests/it"
+        );
+    }
+}
+
+/// A cargo a test starts without the place it is told builds where the caller does, and the
+/// repository's nextest may keep a report of its own.
+#[test]
+fn a_mutant_is_left_in_nothing_of_the_callers() {
+    let p = small();
+    write(
+        &p.root.join("mock/crates/probe/src/main.rs"),
+        "fn main() { print!(\"{}\", probe::f()) }\n",
+    );
+    write(
+        &p.root.join("mock/crates/probe/tests/it.rs"),
+        "#[test]\nfn holds() {\n    let out = std::process::Command::new(env!(\"CARGO\"))\n        \
+         .args([\"run\", \"-q\", \"-p\", \"probe\"]).env_remove(\"CARGO_TARGET_DIR\").output().unwrap();\n    \
+         assert_eq!(out.stdout, b\"true\", \"{out:?}\");\n}\n",
+    );
+    write(
+        &p.root.join("mock/.config/nextest.toml"),
+        "[profile.default.junit]\npath = \"kept.xml\"\n",
+    );
+    for runner in runners() {
+        let o = p.test(runner);
+        let t = text(&o);
+        assert_eq!(o.status.code(), Some(0), "{runner:?}:\n{t}");
+        assert_eq!(
+            verdict(&t, "mutant_x"),
+            "shown  probe  mutant_x  by holds in tests/it"
+        );
+        let built = Command::new(p.root.join("mock/target/debug/probe"))
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&built.stdout), "true", "{runner:?}");
+    }
+    let kept = p.root.join("mock/target/nextest/default/kept.xml");
+    assert_eq!(kept.is_file(), nextest_here());
+    if kept.is_file() {
+        assert!(!fs::read_to_string(kept).unwrap().contains("<failure"));
     }
 }
 
@@ -228,7 +366,9 @@ fn a_run_of_mutants_waits_for_another_of_the_same_tree() {
             .contains("waiting for another run of mutants of this tree")
         {
             waited = true;
-            // It goes on once the first is done.
+            // It has begun nothing, and goes on once the first is done.
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            assert!(!state.join("mutants").exists(), "it went on");
             drop(held.take());
         }
     }

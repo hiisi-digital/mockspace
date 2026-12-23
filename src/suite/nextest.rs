@@ -61,10 +61,64 @@ pub fn tool_config(s: &TestSettings, heavy: &[(String, String)], junit: &Path) -
     );
     for filter in heavy_filters(heavy) {
         t.push_str("\n[[profile.default.overrides]]\n");
-        let _ = writeln!(t, "filter = '{filter}'");
+        let _ = writeln!(
+            t,
+            "filter = {}",
+            mockspace_manifest::toml_text::basic_string(&filter)
+        );
         let _ = writeln!(t, "test-group = \"{HEAVY_GROUP}\"");
     }
     t
+}
+
+/// The tool config of a run under a profile of its own, `name`, which is as the caller's `of` but
+/// for the report. The repository's own file wins for each profile it names, the default one
+/// among them, so a report that has to be here is under one it does not.
+pub fn own_profile(s: &TestSettings, name: &str, of: Option<&str>, junit: &Path) -> String {
+    let mut t = tool_config(s, &[], junit);
+    let _ = writeln!(t, "\n[profile.{name}]");
+    // Every profile is as the default one where it says nothing, and an older nextest cannot be told.
+    if let Some(of) = of.filter(|of| *of != "default") {
+        let _ = writeln!(
+            t,
+            "inherits = {}",
+            mockspace_manifest::toml_text::basic_string(of)
+        );
+    }
+    let _ = writeln!(
+        t,
+        "\n[profile.{name}.junit]\npath = {}",
+        mockspace_manifest::toml_text::basic_string(&junit.to_string_lossy())
+    );
+    t
+}
+
+/// A line without the nextest profile it names, and the name: that of `-P`, else what the
+/// environment says.
+pub fn without_profile(words: &[String]) -> (Vec<String>, Option<String>) {
+    let mut left = Vec::new();
+    let mut profile = std::env::var("NEXTEST_PROFILE").ok();
+    for unit in super::flags::units(words) {
+        match unit[0].strip_prefix("-P") {
+            Some("") => profile = unit.get(1).cloned(),
+            Some(name) => profile = Some(name.trim_start_matches('=').to_string()),
+            None => left.extend(unit.iter().cloned()),
+        }
+    }
+    (left, profile)
+}
+
+/// The filterset that matches a test by its whole name, whatever is in it: a runner of its own may
+/// name a test with brackets, and the first of them would end the filter.
+pub fn test_named(name: &str) -> String {
+    let mut written = String::new();
+    for c in name.chars() {
+        if matches!(c, '\\' | ')' | ',') {
+            written.push('\\');
+        }
+        written.push(c);
+    }
+    format!("test(={written})")
 }
 
 /// The cargo profile a run builds, which is where a member's opt level goes:
@@ -105,7 +159,7 @@ fn heavy_filters(heavy: &[(String, String)]) -> Vec<String> {
         let mut names: Vec<String> = Vec::new();
         let mut len = head.len() + 1;
         while i < heavy.len() && &heavy[i].0 == bin {
-            let one = format!("test(={})", heavy[i].1);
+            let one = test_named(&heavy[i].1);
             // The first name of a filter always goes in, however long it is.
             if !names.is_empty() && len + one.len() + 3 > OVERRIDE_FILTER_BYTES {
                 break;
@@ -123,7 +177,7 @@ fn heavy_filters(heavy: &[(String, String)]) -> Vec<String> {
 fn any_of<'a>(tests: impl IntoIterator<Item = &'a (String, String)>) -> String {
     tests
         .into_iter()
-        .map(|(bin, name)| format!("(binary_id(={bin}) & test(={name}))"))
+        .map(|(bin, name)| format!("(binary_id(={bin}) & {})", test_named(name)))
         .collect::<Vec<_>>()
         .join(" | ")
 }
@@ -147,7 +201,7 @@ pub fn filterset(
     left_out.extend(reuse.iter().map(|b| format!("binary_id(={b})")));
     // A binary narrowed to its failed tests leaves every other test of it out.
     left_out.extend(rerun.iter().map(|(bin, names)| {
-        let names: Vec<String> = names.iter().map(|n| format!("test(={n})")).collect();
+        let names: Vec<String> = names.iter().map(|n| test_named(n)).collect();
         format!("(binary_id(={bin}) & not ({}))", names.join(" | "))
     }));
     let not_skipped = (!left_out.is_empty()).then(|| format!("not ({})", left_out.join(" | ")));

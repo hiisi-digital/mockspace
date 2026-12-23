@@ -16,6 +16,7 @@ pub mod declared;
 mod plain;
 mod trial;
 mod witness;
+mod wrapper;
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -23,7 +24,7 @@ use std::fmt;
 use std::path::PathBuf;
 
 use declared::{Declared, Mutant};
-use trial::{Bench, Came, Ended, Trial};
+use trial::{Bench, Came, Ended, Red, Trial, Which};
 use witness::{Record, Shown, Witness};
 
 use super::args::Invocation;
@@ -240,46 +241,25 @@ impl Run<'_> {
     /// features of the run and under each of `sets`.
     fn settle(&mut self, package: &str, mutant: &Mutant, sets: &[String]) -> Verdict {
         let name = mutant.to_string();
-        if let Some(last) = self.record.last(package, &name).cloned()
-            && let Came::Red {
-                test,
-                hung,
-            } = self
+        if let Some(last) = self.record.last(package, &name).cloned() {
+            let features = last.features.as_deref();
+            let which = Which::One(&last.witness);
+            let ended = self
                 .bench
-                .run(Trial::of(
-                    package,
-                    last.features.as_deref(),
-                    Some(mutant),
-                    Some(&last.witness),
-                ))
-                .came
-        {
-            let verdict = self.confirm(package, mutant, last.features.as_deref(), test, hung);
+                .run(Trial::of(package, features, Some(mutant), which));
             // Anything but a mutant shown is for the whole of the tests to say.
-            if matches!(verdict, Verdict::Shown(_)) {
-                return verdict;
+            if let Came::Red(reds) = ended.came
+                && let Some(red) = reds.into_iter().next()
+                && let shown @ Verdict::Shown(_) = self.confirm(package, mutant, features, red)
+            {
+                return shown;
             }
         }
         let mut green = PathBuf::new();
         for features in std::iter::once(None).chain(sets.iter().map(|s| Some(s.as_str()))) {
-            let Ended {
-                came,
-                log,
-            } = self
-                .bench
-                .run(Trial::of(package, features, Some(mutant), None));
-            match came {
-                Came::Green => green = log,
-                Came::DoesNotBuild => return Verdict::DoesNotBuild(log),
-                // of one test alone, and not of the whole
-                other @ (Came::Absent | Came::NotRun(_)) => {
-                    return Verdict::NotRun(other.said().to_string(), log);
-                },
-                Came::Red {
-                    test,
-                    hung,
-                } => {
-                    let verdict = self.confirm(package, mutant, features, test, hung);
+            match self.by_any(package, mutant, features) {
+                Verdict::NotShown(log) => green = log,
+                verdict => {
                     if let Verdict::Shown(shown) = &verdict {
                         self.record.note(package, &name, shown.clone());
                     }
@@ -290,6 +270,46 @@ impl Run<'_> {
         Verdict::NotShown(green)
     }
 
+    /// A mutant under one set of features, by whichever test of the member shows it. The tests are
+    /// run up to the first that fails. Where what failed says nothing of the mutant they are all
+    /// run, since a test after it may, and where none does the first is what is said.
+    fn by_any(&mut self, package: &str, mutant: &Mutant, features: Option<&str>) -> Verdict {
+        let mut asked: Vec<Witness> = Vec::new();
+        let mut said: Option<Verdict> = None;
+        for which in [Which::First, Which::Every] {
+            let Ended {
+                came,
+                log,
+            } = self
+                .bench
+                .run(Trial::of(package, features, Some(mutant), which));
+            let verdict = match came {
+                Came::Green => Verdict::NotShown(log),
+                Came::DoesNotBuild => Verdict::DoesNotBuild(log),
+                // `Absent` is of one test alone, and not of the whole
+                other @ (Came::Absent | Came::NotRun(_)) => {
+                    Verdict::NotRun(other.said().to_string(), log)
+                },
+                Came::Red(reds) => {
+                    for red in reds {
+                        if asked.contains(&red.test) {
+                            continue;
+                        }
+                        asked.push(red.test.clone());
+                        match self.confirm(package, mutant, features, red) {
+                            shown @ Verdict::Shown(_) => return shown,
+                            other => _ = said.get_or_insert(other),
+                        }
+                    }
+                    continue;
+                },
+            };
+            return said.unwrap_or(verdict);
+        }
+        // A run that failed names a test, so there is a verdict where the loop ends.
+        said.unwrap_or_else(|| Verdict::NotRun("no test was named".to_string(), PathBuf::new()))
+    }
+
     /// Whether a test that turned red says something of the mutant: it passes with none set,
     /// and fails again with it. One that hung is not made to hang twice.
     fn confirm(
@@ -297,10 +317,13 @@ impl Run<'_> {
         package: &str,
         mutant: &Mutant,
         features: Option<&str>,
-        test: Witness,
-        hung: bool,
+        red: Red,
     ) -> Verdict {
-        let alone = |mutant| Trial::of(package, features, mutant, Some(&test));
+        let Red {
+            test,
+            hung,
+        } = red;
+        let alone = |mutant| Trial::of(package, features, mutant, Which::One(&test));
         let bench = &self.bench;
         let control = self
             .controls
@@ -318,9 +341,7 @@ impl Run<'_> {
         if !hung {
             let again = self.bench.run(alone(Some(mutant)));
             match again.came {
-                Came::Red {
-                    ..
-                } => {},
+                Came::Red(_) => {},
                 Came::Green => return Verdict::Unsteady(test, again.log),
                 other => {
                     let why = format!("{test} failed, and asked again it {}", other.said());

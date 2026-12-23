@@ -145,11 +145,7 @@ fn words_of(dir: &Path) -> BTreeSet<String> {
             && !others.iter().any(|d| file.starts_with(d))
             && let Ok(text) = std::fs::read_to_string(file)
         {
-            out.extend(
-                text.split(|c: char| !c.is_alphanumeric() && c != '_')
-                    .filter(|w| is_mutant(w))
-                    .map(str::to_string),
-            );
+            out.extend(mutant_words(&text).map(str::to_string));
         }
     }
     out

@@ -39,11 +39,11 @@ fn the_config_carries_the_group_the_timeout_and_the_report() {
         "{t}"
     );
     assert!(
-        t.contains("filter = 'binary_id(=game-render) & (test(=tests::drawn::a))'"),
+        t.contains("filter = \"binary_id(=game-render) & (test(=tests::drawn::a))\""),
         "{t}"
     );
     assert!(
-        t.contains("filter = 'binary_id(=game-web::it) & (test(=b))'"),
+        t.contains("filter = \"binary_id(=game-web::it) & (test(=b))\""),
         "{t}"
     );
     // The written config must be TOML nextest can read.
@@ -473,4 +473,64 @@ fn only_success_and_test_failures_ran_to_the_end() {
     assert!(!ran_to_the_end(Some(101)));
     assert!(!ran_to_the_end(Some(1)));
     assert!(!ran_to_the_end(None));
+}
+
+#[test]
+fn a_test_is_matched_by_its_whole_name_whatever_is_in_it() {
+    for (name, want) in [
+        ("a::holds", "test(=a::holds)"),
+        ("case (one)", "test(=case (one\\))"),
+        ("a, b\\c", "test(=a\\, b\\\\c)"),
+    ] {
+        assert_eq!(test_named(name), want);
+    }
+    let all = [("p::it".to_string(), "it's (one)".to_string())];
+    let config: toml_edit::DocumentMut =
+        tool_config(&TestSettings::default(), &all, Path::new("/r.xml"))
+            .parse()
+            .unwrap();
+    assert_eq!(
+        config["profile"]["default"]["overrides"][0]["filter"].as_str(),
+        Some("binary_id(=p::it) & (test(=it's (one\\)))")
+    );
+}
+
+#[test]
+fn a_profile_of_its_own_is_as_the_callers_but_for_the_report() {
+    let read = |of: Option<&str>| {
+        own_profile(
+            &TestSettings::default(),
+            "mine",
+            of,
+            Path::new("/a \"b\"/r.xml"),
+        )
+        .parse::<toml_edit::DocumentMut>()
+        .unwrap()
+    };
+    for (of, inherits) in [(None, None), (Some("default"), None), (Some("ci"), Some("ci"))] {
+        let mine = &read(of)["profile"]["mine"];
+        assert_eq!(mine["junit"]["path"].as_str(), Some("/a \"b\"/r.xml"));
+        assert_eq!(
+            mine.get("inherits").and_then(|i| i.as_str()),
+            inherits,
+            "{of:?}"
+        );
+    }
+}
+
+#[test]
+fn the_profile_a_line_names_is_taken_out_of_it() {
+    let words = |line: &[&str]| line.iter().map(|w| w.to_string()).collect::<Vec<_>>();
+    for line in [&["--release", "-P", "ci", "-j", "2"][..], &["--release", "-Pci", "-j", "2"], &[
+        "--release",
+        "-P=ci",
+        "-j",
+        "2",
+    ]] {
+        assert_eq!(
+            without_profile(&words(line)),
+            (words(&["--release", "-j", "2"]), Some("ci".to_string())),
+            "{line:?}"
+        );
+    }
 }
