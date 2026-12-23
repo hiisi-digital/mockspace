@@ -40,7 +40,11 @@ pub(super) fn run_with(cwd: &Path, bin: &Path, script: &str, payload: &str) -> S
         .stderr(Stdio::null())
         .spawn()
         .unwrap();
-    std::io::Write::write_all(&mut child.stdin.take().unwrap(), payload.as_bytes()).unwrap();
+    // a hook whose reader of the call fails is gone before the call is written, and still answers
+    match std::io::Write::write_all(&mut child.stdin.take().unwrap(), payload.as_bytes()) {
+        Err(e) if e.kind() != std::io::ErrorKind::BrokenPipe => panic!("{e}"),
+        _ => {},
+    }
     String::from_utf8_lossy(&child.wait_with_output().unwrap().stdout).to_string()
 }
 
