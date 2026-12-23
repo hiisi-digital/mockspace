@@ -242,7 +242,7 @@ pub fn facts(source: &str) -> Facts {
 
 /// The text between a literal's quotes, or nothing for one with an escape in
 /// it, which a path is never written with.
-fn literal_value(text: &str) -> Option<&str> {
+pub(super) fn literal_value(text: &str) -> Option<&str> {
     let body = text.trim_start_matches('r').trim_start_matches('#');
     let body = body.trim_end_matches('#');
     let inner = body.strip_prefix('"')?.strip_suffix('"')?;

@@ -40,6 +40,8 @@ pub struct TestSettings {
     /// Where the test history is kept when it is not the directory under `<mock>/test-history`:
     /// a git ref, fetched and pushed by `mock test` itself.
     pub history:          Option<crate::registry::RefDecl>,
+    /// The sets of features each named member's mutants run under, beside the ones of the run.
+    pub mutant_features:  BTreeMap<String, Vec<String>>,
 }
 
 /// The debug info cargo can be asked for, less none: what a crate that needs
@@ -170,6 +172,7 @@ impl Default for TestSettings {
             debug:            DebugLevel::LineTablesOnly,
             work_marker:      DEFAULT_WORK_MARKER.to_string(),
             history:          None,
+            mutant_features:  BTreeMap::new(),
         }
     }
 }
@@ -188,6 +191,7 @@ pub(crate) struct RawTest {
     debug:            Option<RawDebug>,
     work_marker:      Option<String>,
     history:          Option<crate::registry::RefDecl>,
+    mutant_features:  BTreeMap<String, Vec<String>>,
 }
 
 /// A debug level as written: cargo's own spelling, a number, a word or a bool.
@@ -276,6 +280,13 @@ impl RawTest {
                     .into(),
             );
         }
+        for (member, sets) in &self.mutant_features {
+            if sets.is_empty() || sets.iter().any(|s| s.trim().is_empty()) {
+                return Err(format!(
+                    "[test.mutant_features] {member} is a list of sets of features, each as cargo's --features takes it; got {sets:?}"
+                ));
+            }
+        }
         Ok(TestSettings {
             heavy_after_secs,
             heavy_threads,
@@ -283,6 +294,7 @@ impl RawTest {
             commit,
             opt_level,
             history: self.history,
+            mutant_features: self.mutant_features,
             lean: self.lean.unwrap_or(d.lean),
             debug,
             work_marker: match self.work_marker {
@@ -411,6 +423,17 @@ mod tests {
         for bad in ["4", "-1", "\"fast\"", "\"\""] {
             let e = parse(&format!("[opt_level]\ngame-village = {bad}\n")).unwrap_err();
             assert!(e.contains("game-village"), "{bad}: {e}");
+        }
+    }
+
+    #[test]
+    fn the_features_of_a_members_mutants_are_a_list_of_sets() {
+        let s = parse("[mutant_features]\nparser = [\"strict\", \"strict,unicode\"]\n").unwrap();
+        assert_eq!(s.mutant_features["parser"], ["strict", "strict,unicode"]);
+        assert!(parse("").unwrap().mutant_features.is_empty());
+        for bad in ["[]", "[\"\"]", "[\"a\", \" \"]"] {
+            let e = parse(&format!("[mutant_features]\nparser = {bad}\n")).unwrap_err();
+            assert!(e.contains("parser"), "{bad}: {e}");
         }
     }
 

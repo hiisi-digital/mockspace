@@ -42,6 +42,10 @@ pub struct Invocation {
     /// selects by, push none, start no maker tool; what is written goes under the target
     /// directory, where the readiness report reads it.
     pub read_only:  bool,
+    /// `--mutants`: run the members' tests under each mutant they declare, as a whole run does.
+    pub mutants:    bool,
+    /// `--full` as the line has it, and not as a `--debug` implies it.
+    pub whole:      bool,
 }
 
 /// `--debug`, `--debug=<crate,...>` and `--no-debug`.
@@ -78,6 +82,7 @@ pub fn is_own_flag(a: &str) -> bool {
             | "--no-debug"
             | "--benches"
             | "--read-only"
+            | "--mutants"
     ) || a.starts_with("--debug=")
 }
 
@@ -94,6 +99,12 @@ impl Invocation {
     /// chooses the runner, not what runs, and asks for nothing here.
     pub fn benches_asked(&self) -> bool {
         self.benches || (self.packages.is_empty() && (self.mode == Mode::Full || !self.cache))
+    }
+
+    /// Whether the line asks for the mutants: with `--mutants`, or with the `--full` that asks
+    /// for everything. The mode is read as it ends up, the last of `--full` and `--cheap`.
+    pub fn mutants_asked(&self) -> bool {
+        self.mutants || self.whole
     }
 
     /// The flavour a run's history is kept under: the arguments that change
@@ -187,6 +198,8 @@ pub fn parse(args: &[&str]) -> Invocation {
         debug:      DebugAsk::default(),
         benches:    false,
         read_only:  false,
+        mutants:    false,
+        whole:      false,
     };
     // The words as the table splits them: each flag with the value it takes, and the words from a
     // bare `--` on, which are the test binaries'.
@@ -222,6 +235,7 @@ pub fn parse(args: &[&str]) -> Invocation {
             "--plain" => inv.plain = true,
             "--benches" => inv.benches = true,
             "--read-only" => inv.read_only = true,
+            "--mutants" => inv.mutants = true,
             "--debug" => {
                 inv.debug.bare = true;
                 inv.debug.off = false;
@@ -243,6 +257,7 @@ pub fn parse(args: &[&str]) -> Invocation {
             },
         }
     }
+    inv.whole = inv.mode == Mode::Full;
     // Symbols asked for on crates that were named are asked for to trace
     // something in them, which a pass that still stands would leave unrun.
     if inv.mode == Mode::Changed && inv.debug.asked() && !inv.packages.is_empty() {
@@ -282,6 +297,26 @@ mod tests {
         assert_eq!(i.passed, vec!["--features", "editor", "--release"]);
         assert_eq!(i.test_args, vec!["--skip", "drawn"]);
         assert!(i.narrowed(), "a test filter after `--` narrows the run");
+    }
+
+    #[test]
+    fn the_mutants_are_asked_for_by_name_or_with_everything() {
+        for (line, asked) in [
+            (&[][..], false),
+            (&["--mutants"], true),
+            (&["--full"], true),
+            (&["--full", "-p", "x"], true),
+            (&["--full", "--cheap"], false),
+            (&["--cheap", "--full"], true),
+            (&["--cheap", "--mutants"], true),
+            (&["--no-cache"], false),
+            // a full run for the sake of one crate's symbols is not the whole one
+            (&["--debug", "-p", "x"], false),
+        ] {
+            assert_eq!(parse(line).mutants_asked(), asked, "{line:?}");
+        }
+        assert!(is_own_flag("--mutants"), "no cargo is given it");
+        assert!(parse(&["--mutants"]).passed.is_empty());
     }
 
     #[test]

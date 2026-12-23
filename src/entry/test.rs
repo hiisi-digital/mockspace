@@ -68,7 +68,7 @@ use crate::build_dir::{build_target_dir, may_pass_target_dir as may_share};
 use crate::config::Config;
 use crate::entry::cargo_gate::workspace::{self, Located};
 use crate::entry::{test_benches, test_lints, test_route};
-use crate::suite::exit;
+use crate::suite::{exit, mutants};
 
 /// One tree, its label, and where its manifest lives.
 struct Tree {
@@ -288,6 +288,18 @@ pub fn run(cfg: &Config, copy: Option<&Path>, args: &[&str]) -> ExitCode {
         }
     }
 
+    // Asked for by name, the mutants run whole or not at all: a part of a member's tests can say
+    // of none that no test shows it.
+    if inv.mutants
+        && let Some(why) = mutants::narrowed(&inv)
+    {
+        eprintln!(
+            "mock test: --mutants runs every test of a crate under each of its mutants, and {why}, \
+             so nothing was run"
+        );
+        return exit::code(exit::COULD_NOT_RUN);
+    }
+
     // A benches tree left out because it passed at these inputs is not an empty
     // run: there was something to test and it stands.
     let benches_stand = matches!(
@@ -316,7 +328,7 @@ pub fn run(cfg: &Config, copy: Option<&Path>, args: &[&str]) -> ExitCode {
     // run below and is deliberately not in it. Reporting `trees.len()` said
     // `7 tree(s) green` on a run that tested eight, and `1 of 0` where the
     // only tree was benches.
-    let ran = ran_count(trees.len(), has_benches);
+    let mut ran = ran_count(trees.len(), has_benches);
 
     let shared = shared_target_dir(cfg, &trees, args);
 
@@ -388,6 +400,37 @@ pub fn run(cfg: &Config, copy: Option<&Path>, args: &[&str]) -> ExitCode {
             Ran::NotStarted => {
                 could_not_run = true;
                 fail(&mut failed, t.what, &t.dir);
+            },
+        }
+    }
+
+    // The members' tests once more under each mutant they declare, where the members passed:
+    // a test that is red already says nothing of a mutant.
+    if let Some(members) = trees.iter().find(|t| t.members) {
+        let members = format!("{} at {}", members.what, members.dir.display());
+        let left_out = if failed.contains(&members) {
+            Some("the members failed")
+        } else if !inv.mutants_asked() {
+            Some("--full or --mutants runs them")
+        } else {
+            mutants::narrowed(&inv)
+        };
+        match left_out {
+            Some(why) => {
+                if let Some(line) = mutants::left_out(cfg, &inv, why) {
+                    println!("\n{line}");
+                }
+            },
+            None => {
+                let came = mutants::run(cfg, &inv);
+                ran += usize::from(came != mutants::Outcome::None);
+                could_not_run |= came == mutants::Outcome::CouldNotRun;
+                if matches!(
+                    came,
+                    mutants::Outcome::Failed | mutants::Outcome::CouldNotRun
+                ) {
+                    fail(&mut failed, "mutants", &cfg.mock_dir);
+                }
             },
         }
     }

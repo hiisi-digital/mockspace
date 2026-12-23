@@ -31,6 +31,14 @@
 - A test that took `[test] heavy_after_secs` (10) or longer last time is heavy. Heavy tests run `[test] heavy_threads` (1) at a time, and one that passed at its binary's current fingerprint is skipped as cached.
 - Every test is killed after `[test] timeout_secs` (900). The run ends with the slowest tests.
 
+## Mutants
+
+- A mutant is a cfg that breaks one thing a crate promises, so a test can be seen to fail for it. Declare it in the crate's `[lints.rust]`: `unexpected_cfgs = { level = "warn", check-cfg = ['cfg(mutant_no_carry)'] }`. The name has the word `mutant`; `values("a", "b")` makes one of each value.
+- `cargo mock test --full` and `--mutants` run the member's tests once more under each and fail naming one that no test shows. A test shows it that fails under it, passes with none set and fails again. A test that does not build shows nothing.
+- A `trybuild` case is built with the cfg, a proc macro's too. Write no runner of your own for them.
+- A mutant behind a feature needs the feature: `[test.mutant_features]` maps the member to a list of sets.
+- A line that is not `shown` names the log that says why.
+
 ## Flags
 
 - `--full` runs every member asked for, every binary. `--no-cache` also runs cached heavy tests and left-out binaries. Run `--full --no-cache` once at the end of a piece of work and once after merging the trunk.
@@ -50,6 +58,7 @@
 
 - `[test]` in `mockspace.toml`: `heavy_after_secs`, `heavy_threads`, `timeout_secs`, `commit` (warn runs `--cheap` at commit, error also blocks, off and info run nothing), `debug`, `lean`.
 - `[test.opt_level]` maps a member to an opt level (0 to 3, `"s"`, `"z"`).
+- `[test.mutant_features]` maps a member to the sets of features its mutants run under, each as `--features` takes it.
 - `[test.history]` keeps the history on a git ref instead of the tree.
 
 ## The history

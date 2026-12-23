@@ -43,6 +43,7 @@ pub mod junit;
 pub mod layout_report;
 pub mod live;
 pub mod lock;
+pub mod mutants;
 pub mod nextest;
 pub mod read_only;
 mod report;
