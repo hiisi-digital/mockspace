@@ -1,0 +1,50 @@
+8f959021 chore: lock src changelist 202612231548-rmvg
+9b863110 docs: say which verdicts were asked before and after
+65d47c44 fix: leave no mutant where a forced target directory has a test build
+81ab4c06 docs: open the src changelist of 202612231548-rmvg
+b39db352 chore: lock doc changelist 202612231548-rmvg
+7a6f29b1 docs: say where a cargo that a test starts builds under a mutant
+3b45c4a1 docs: open round 202612231548-rmvg on where a mutant is built
+6e55e25d chore: close design round 202612231119-lta1
+1b191593 chore: lock src changelist 202612231119-lta1
+01d08713 fix: set a path only read aside only where it would be refused
+acbe4016 fix: keep each value a variable may have, and judge no path only read
+11c66d30 docs: open the src changelist of the guard's readings
+7c640550 chore: lock doc changelist 202612231119-lta1
+8288e99f docs: say how the guard reads a variable, and what is only read
+697b0efc docs: open the doc changelist of the guard's readings
+fadd2154 docs: say which values a variable keeps and which paths are only read
+664843f2 chore: close design round 202612230940-uh1z
+e67a3c6c chore: lock src changelist 202612230940-uh1z
+cff7abc6 fix: let any failing test show a mutant, and leave nothing of it behind
+c7ca4e5f fix: show a mutant by a test wherever it is, and by none that never ran
+4d57e237 style: format four files of the guard's tests
+2d14aeef feat: run a crate's tests under each mutant it declares
+40b2e8ea chore: lock doc changelist 202612230940-uh1z
+771a7e15 docs: say how a declared mutant is run and what shows it
+e87631af docs: answer the review of running a crate's tests under its mutants
+8b5dfdd9 docs: sketch a cfg set for one crate in its ui cases
+e19fec6c docs: open a round on running a crate's tests under each mutant
+482c8995 test: ask the gate about a loop, and git about what is no repository
+254d59e5 chore: close design round 202612230808-u1i4
+10f0731e chore: lock src changelist 202612230808-u1i4
+7bc47a53 fix: add to what a variable was, and to an empty one
+6bcef499 fix: read what a variable was before the command that sets it
+f83c6175 docs: name the one verdict that goes from refused to let by
+4c0304fa fix: judge a loop over the place the shell stands in at every place
+2af7dcd9 docs: open the src changelist of the guard's corrections
+9d0f1de1 chore: lock doc changelist 202612230808-u1i4
+010913ff docs: say how a loop's variable and a path that steps back are judged
+8f9bd322 docs: open a round on what the last guard fixes let by
+cc215cce chore: close design round 202612230651-o8zl
+cf85b8d7 chore: lock src changelist 202612230651-o8zl
+63ef5951 test: set the gate up by the call that does, and not by a query
+ef320cce fix: read a dash word after a flag as a flag and never as its value
+cc9e0e23 docs: keep the sketch's ui case as the formatter writes it
+f04643be docs: sketch how a mutant cfg reaches a ui case
+fa882b02 feat: let a query change nothing, and a verb answer for its help
+a7c39329 docs: open the src changelist of a query that changes nothing
+73be3816 chore: lock doc changelist 202612230651-o8zl
+03395258 docs: tell a query, a call of a hook and a checkout of cargo's apart
+f8824086 docs: say what the guide owes a query, again
+677afbdb docs: answer the review of a query that changes nothing
