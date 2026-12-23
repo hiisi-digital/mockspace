@@ -10,9 +10,11 @@
 //! knew a stored text. The ones in [`stored`] pass now, and all the others are refused as they were.
 
 use std::os::unix::fs::symlink;
+use std::process::Command;
 
+use super::command_hooks_tests::{programs, run_with};
 use super::command_tree_tests::{TOPIC, clone_and_tree, wrong};
-use super::write_guard_phase_tests::refused;
+use super::write_guard_phase_tests::{bash_payload, guard_for, refused};
 
 const L: &str = "mock/crates/x/src/lib.rs";
 
@@ -186,6 +188,16 @@ fn one_step_outside() -> Vec<String> {
         given("cat > \"/tmp/zz/$X\""),
         given("cat ~ > /tmp/zz/s"),
         given("cat 'a\nb' > /tmp/zz/s"),
+        given("cat > /tmp/zz/a\\b"),
+        given("cat '/tmp/zz/a\\b' > /tmp/zz/s"),
+        given("cat \"/tmp/zz/a\\b\" > /tmp/zz/s"),
+        given("cat \"/tmp/zz/a`b\" > /tmp/zz/s"),
+        given("cat /tmp/zz/a#b > /tmp/zz/s"),
+        given("cat /tmp/zz/a!b > /tmp/zz/s"),
+        given("cat /tmp/zz/a^b > /tmp/zz/s"),
+        given("cat /tmp/zz/a?b > /tmp/zz/s"),
+        given("cat /tmp/zz/a[b > /tmp/zz/s"),
+        given("cat /tmp/zz/a]b > /tmp/zz/s"),
         // the redirects
         given("cat 2> /tmp/zz/s"),
         given("cat >| /tmp/zz/s"),
@@ -209,6 +221,8 @@ fn one_step_outside() -> Vec<String> {
         given("mkdir -p /tmp/zz/../d && cat > /tmp/zz/s"),
         given("chmod +x s && cat > /tmp/zz/s"),
         given("chmod $M /tmp/zz/s && cat > /tmp/zz/s"),
+        given("chmod s.sh /tmp/zz/s && cat > /tmp/zz/s"),
+        given("mkdir -m 755 /tmp/zz/d && cat > /tmp/zz/s"),
         // the operators
         format!("cat > /tmp/zz/s <<'EOF' || true\nrm {L}\nEOF"),
         format!("cat > /tmp/zz/s <<'EOF' &\nrm {L}\nEOF"),
@@ -216,6 +230,10 @@ fn one_step_outside() -> Vec<String> {
         format!("(cat > /tmp/zz/s <<'EOF'\nrm {L}\nEOF\n)"),
         format!("{{ cat > /tmp/zz/s <<'EOF'\nrm {L}\nEOF\n}}"),
         format!("{script}\n# a remark"),
+        format!("{script}\n; ls"),
+        format!("{script}\nlsx /tmp/zz"),
+        format!("{script}\nxcat /tmp/zz/s.sh"),
+        format!("cat > /tmp/zz/s <<EOF\nrm {L} \\x\nEOF"),
         // the here-document
         format!("cat > /tmp/zz/s <<-'EOF'\n\trm {L}\n\tEOF"),
         format!("cat > /tmp/zz/s <<\\EOF\nrm {L}\nEOF"),
@@ -235,6 +253,7 @@ fn one_step_outside() -> Vec<String> {
     // a file by the name of a program of the form
     for name in ["cat", "tee", "mkdir", "chmod", "ls", "wc", "echo"] {
         all.push(given(&format!("cat > /tmp/zz/{name}")));
+        all.push(given(&format!("cat > /tmp/zz/{}", name.to_uppercase())));
     }
     all
 }
@@ -283,6 +302,15 @@ fn a_file_that_is_not_only_where_its_name_says_is_judged_as_before() {
     symlink(place.join("nowhere"), place.join("dangling.md")).unwrap();
     symlink(repo.join("mock"), place.join("into")).unwrap();
     std::fs::hard_link(&source, place.join("second.md")).unwrap();
+    symlink("/proc", place.join("proc")).unwrap();
+    symlink("/dev", place.join("dev")).unwrap();
+    // A directory that is the mock one on a disk that does not tell case apart.
+    std::fs::create_dir_all(place.join("Mock/crates")).unwrap();
+    symlink(place.join("Mock/crates"), place.join("cased")).unwrap();
+    // One that can be run may be a program of the form by another name.
+    crate::test_exec::write_executable(&place.join("run.sh"), "#!/bin/sh\n");
+    let pipe = Command::new("mkfifo").arg(place.join("pipe")).status();
+    assert!(pipe.unwrap().success(), "a pipe is made");
     let to = |name: &str| given(&format!("cat > {}", place.join(name).display()));
 
     let good = vec![to("old.md"), to("new.md"), to("plain/new.md"), to("made/here/new.md")];
@@ -298,6 +326,11 @@ fn a_file_that_is_not_only_where_its_name_says_is_judged_as_before() {
         "into/crates/x/src/lib.rs",
         "into/not/there/new.md",
         "dangling.md/new.md",
+        "proc/new.md",
+        "dev/new.md",
+        "cased/new.md",
+        "run.sh",
+        "pipe",
     ]
     .iter()
     .map(|name| to(name))
@@ -311,4 +344,22 @@ fn a_file_that_is_not_only_where_its_name_says_is_judged_as_before() {
     }
     let bad = wrong(&repo, elsewhere, refused);
     assert!(bad.is_empty(), "let through: {bad:#?}");
+}
+
+#[test]
+fn a_place_no_tool_can_tell_is_judged_as_before() {
+    let (repo, _) = clone_and_tree(TOPIC, TOPIC);
+    let place = mockspace_manifest::scratch::held();
+    std::fs::create_dir_all(&place).unwrap();
+    std::fs::write(place.join("old.md"), "old\n").unwrap();
+    let command = given(&format!("cat > {}", place.join("old.md").display()));
+    let says = |failing: &str| {
+        let bin = programs(&[(failing, "exit 1")]);
+        run_with(&repo, &bin, &guard_for(&repo), &bash_payload(&command))
+    };
+    assert!(!refused(&says("no-such-tool")), "the control");
+    // Without awk the whole guard lets everything by, as it did.
+    for tool in ["tr", "find"] {
+        assert!(refused(&says(tool)), "let by without {tool}");
+    }
 }

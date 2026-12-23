@@ -13,7 +13,8 @@
 //!
 //! In the form no program runs a file it is given, no word stands for another, and every file and
 //! directory written is named whole and is found, on the disk, to lie outside the mock directory. The
-//! guide gives the form in full. A function or an alias the shell had before the call is not seen.
+//! guide gives the form in full, and what is not seen: a link under the mock directory that leads out
+//! of it, and what the shell or the disk put behind the name of a program before the call.
 
 /// The fragment. It needs `$COMMAND`.
 pub(super) const COMMAND_STORED: &str = r##"# Whether the command only stores the text of its here-documents, in files outside the mock directory, and is written in the one plain form in which that can be told. A sign the form does not hold ends the reading.
@@ -30,7 +31,7 @@ _only_stores_text() {
         function file(path,    name) {
             if (path == "/dev/null") return
             name = path; sub(/^.*\//, "", name)
-            if (!outside(path) || name == "" || known(name)) no()
+            if (!outside(path) || name == "" || known(tolower(name))) no()
             out = out "file " path "\n"
         }
         # Takes one word off the line. It ends at a blank, a sign that parts commands, or the end.
@@ -40,6 +41,8 @@ _only_stores_text() {
             else if (match(line, /^[A-Za-z0-9_.\/:@%+,=-]+/)) { quoted = 0; text = substr(line, 1, RLENGTH) }
             else no()
             line = substr(line, RLENGTH + 1)
+            # Some awks take a backslash into the signs above.
+            if (index(text, "\\")) no()
             if (line !~ /^([ \t;&|<>]|$)/) no()
             # A number before a redirect is a descriptor.
             if (!quoted && text ~ /^[0-9]+$/ && line ~ /^[<>]/) no()
@@ -88,22 +91,24 @@ _only_stores_text() {
             printf "%s", out
         }') || return 1
     mock=$(printf '%s' "$mock" | tr 'A-Z' 'a-z')
-    # The names are plain and the places may not be: a link leads elsewhere, and a file may have a second name.
+    [ -n "$mock" ] || return 1
+    # The names are plain and the places may not be: a link leads elsewhere, a file may have a second name, and one that can be run may be a program of the form. What cannot be told is not in the form.
     while IFS= read -r path; do
         [ -n "$path" ] || continue
         kind=${path%% *}; path=${path#* }
         if [ "$kind" = file ]; then
             if [ -L "$path" ] || [ -e "$path" ]; then
-                [ ! -L "$path" ] && [ -f "$path" ] && [ -n "$(find "$path" -prune -links 1 2>/dev/null)" ] || return 1
+                [ ! -L "$path" ] && [ -f "$path" ] && [ ! -x "$path" ] && [ -n "$(find "$path" -prune -links 1 2>/dev/null)" ] || return 1
             fi
-            path=$(dirname "$path")
+            path=${path%/*}; [ -n "$path" ] || path=/
         fi
         while [ ! -d "$path" ]; do
             [ ! -L "$path" ] || return 1
-            path=$(dirname "$path")
+            path=${path%/*}; [ -n "$path" ] || path=/
         done
         dir=$(cd "$path" 2>/dev/null && pwd -P) || return 1
         dir=$(printf '%s/' "$dir" | tr 'A-Z' 'a-z')
+        [ -n "$dir" ] || return 1
         case "$dir" in /proc/* | /dev/* | *"/$mock/"*) return 1 ;; esac
     done <<< "$written"
     return 0
