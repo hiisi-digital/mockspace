@@ -56,7 +56,7 @@ fi
     || deny "the message guard $_GUARD exited $_GRC and could not decide; it refuses rather than pass what was not read. $_GREASON"
 # A deny is carried through, and so is an ask: this gate has no way to ask,
 # and a question the guard put is not an answer to pass on.
-if printf '%s' "$_GOUT" | grep -qE '"permissionDecision"[[:space:]]*:[[:space:]]*"(deny|ask)"'; then
+if _matches "$_GOUT" -E '"permissionDecision"[[:space:]]*:[[:space:]]*"(deny|ask)"'; then
     deny "$(printf '%s' "$_GOUT" | jq -r '.hookSpecificOutput.permissionDecisionReason // .permissionDecisionReason // "the message guard refused this call"' 2>/dev/null)"
 fi
 "##

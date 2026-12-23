@@ -119,11 +119,11 @@ fn a_refused_registration_gives_the_manifest_back_as_it_was() {
 
     // one before: the same text after
     fs::create_dir_all(path.parent().unwrap()).unwrap();
-    fs::write(&path, "name = \"00-mockspace\"\n# old\n").unwrap();
+    fs::write(&path, "name = \"0-mockspace\"\n# old\n").unwrap();
     assert!(register_with(&dir, &hooks, Some(&bin)).is_err());
     assert_eq!(
         fs::read_to_string(&path).unwrap(),
-        "name = \"00-mockspace\"\n# old\n"
+        "name = \"0-mockspace\"\n# old\n"
     );
     let _ = fs::remove_dir_all(&dir);
 }
@@ -131,7 +131,7 @@ fn a_refused_registration_gives_the_manifest_back_as_it_was() {
 #[test]
 fn the_manifest_names_every_durable_hook_and_quotes_the_path() {
     let text = manifest_text(Path::new("/h/a \"b\"/hooks-v3"));
-    assert!(text.starts_with("name = \"00-mockspace\"\n"), "{text}");
+    assert!(text.starts_with("name = \"0-mockspace\"\n"), "{text}");
     for event in events() {
         assert!(
             text.contains(&format!(

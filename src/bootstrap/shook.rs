@@ -17,12 +17,16 @@ use mockspace_manifest::gate::{CHAIN_HOOKS, FOLLOW_UP_HOOKS, HOOK_NAMES};
 
 use super::*;
 
-/// The name the manifest, and so each registered entry, answers to. It leads
-/// with `00-` because git-shook runs an event's entries sorted by name and stops
-/// at the first refusal, and the gate is meant to refuse before any other tool's
-/// entry has run: an entry named `homma` posting a status would otherwise go
-/// first. Only `00-existing`, a hook git-shook kept, sorts ahead of it.
-pub(crate) const NAME: &str = "00-mockspace";
+/// The name the manifest, and so each registered entry, answers to. git-shook runs
+/// an event's entries sorted by name and stops at the first refusal, and the gate
+/// refuses before anything else has run: another tool's entry, which may post a
+/// status, and `00-existing`, the repository's own hook that git-shook adopted. The
+/// one `0` sorts ahead of every name that begins with `00-`.
+pub(crate) const NAME: &str = "0-mockspace";
+
+/// The name the gate was registered under before. An entry left under it would run
+/// the gate a second time, after the repository's own hook.
+const FORMER_NAME: &str = "00-mockspace";
 
 /// Whether a recorded `core.hooksPath` is this clone's own git-shook hooks
 /// directory, the exact `<common-git-dir>/shook/hooks` git-shook writes. A
@@ -40,9 +44,21 @@ fn shook_dir(repo_root: &Path) -> PathBuf {
 }
 
 fn manifest_path(repo_root: &Path) -> PathBuf {
+    manifest_of(repo_root, NAME)
+}
+
+fn manifest_of(repo_root: &Path, name: &str) -> PathBuf {
     shook_dir(repo_root)
         .join("manifests")
-        .join(format!("{NAME}.toml"))
+        .join(format!("{name}.toml"))
+}
+
+/// The files a registration under `name` leaves: its manifest and an entry for each event.
+fn files_of(repo_root: &Path, name: &str) -> Vec<PathBuf> {
+    let entries = shook_dir(repo_root).join("entries");
+    std::iter::once(manifest_of(repo_root, name))
+        .chain(events().map(|e| entries.join(e).join(name)))
+        .collect()
 }
 
 fn events() -> impl Iterator<Item = &'static str> {
@@ -71,12 +87,14 @@ pub(crate) fn manifest_text(hooks_dir: &Path) -> String {
     out
 }
 
-/// Whether the gate is registered with git-shook and current for `hooks_dir`.
+/// Whether the gate is registered with git-shook and current for `hooks_dir`, under
+/// its name and no other.
 pub(crate) fn is_registered(repo_root: &Path, hooks_dir: &Path) -> bool {
     let manifest_current = fs::read_to_string(manifest_path(repo_root))
         .map(|t| t == manifest_text(hooks_dir))
         .unwrap_or(false);
     manifest_current
+        && !files_of(repo_root, FORMER_NAME).iter().any(|f| f.exists())
         && events().all(|e| {
             shook_dir(repo_root)
                 .join("entries")
@@ -230,6 +248,8 @@ fn register_inner(
         ));
     }
     drop_own_kept_hooks(repo_root);
+    // after the new one is there, so the gate is never without an entry
+    take_out(repo_root, FORMER_NAME)?;
     if !is_registered(repo_root, hooks_dir) {
         return Err(
             "git shook install ran and the gate is still not registered; see `git shook doctor`"
@@ -242,16 +262,16 @@ fn register_inner(
 /// Take the gate out of git-shook: the manifest and the entries it registered.
 /// Everything else registered stays, which is the point of being an entry.
 pub(crate) fn unregister(repo_root: &Path) -> Result<(), String> {
-    let path = manifest_path(repo_root);
-    if path.exists() {
-        fs::remove_file(&path).map_err(|e| format!("could not remove {}: {e}", path.display()))?;
-    }
-    let entries = shook_dir(repo_root).join("entries");
-    for event in events() {
-        let entry = entries.join(event).join(NAME);
-        if entry.exists() {
-            fs::remove_file(&entry)
-                .map_err(|e| format!("could not remove {}: {e}", entry.display()))?;
+    take_out(repo_root, NAME)?;
+    take_out(repo_root, FORMER_NAME)
+}
+
+/// Remove what a registration under `name` left.
+fn take_out(repo_root: &Path, name: &str) -> Result<(), String> {
+    for file in files_of(repo_root, name) {
+        if file.exists() {
+            fs::remove_file(&file)
+                .map_err(|e| format!("could not remove {}: {e}", file.display()))?;
         }
     }
     Ok(())

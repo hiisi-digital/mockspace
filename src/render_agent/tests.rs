@@ -189,21 +189,17 @@ fn write_guard_phase_detection_is_cwd_independent() {
     let cfg = Config::from_dir(&mock_dir);
     let hook = builtin_write_guard(&cfg);
 
-    // Phase-detection ls-files calls (4) and the dirty-docs diff and
-    // the per-file --error-unmatch lookup all need the -C form.
+    // The one listing of the rounds the phase is read from and the per-file
+    // --error-unmatch lookup both need the -C form.
     let phase_marker = "git -C \"$REPO_ROOT\" ls-files \"${MOCK_ROOT}/design_rounds/\"";
     let phase_calls = hook.matches(phase_marker).count();
     assert_eq!(
-        phase_calls, 4,
-        "expected 4 phase-detection ls-files calls with `-C \"$REPO_ROOT\"`, got {phase_calls}"
+        phase_calls, 1,
+        "expected one phase-detection ls-files call with `-C \"$REPO_ROOT\"`, got {phase_calls}"
     );
 
     assert!(
-        hook.contains("git -C \"$REPO_ROOT\" diff --name-only"),
-        "DIRTY_DOCS query must use -C \"$REPO_ROOT\" so cwd-relative paths in the diff don't bypass the regex"
-    );
-    assert!(
-        hook.contains("git -C \"$REPO_ROOT\" ls-files --error-unmatch \"$FULL_GIT_PATH\""),
+        hook.contains("git -C \"$REPO_ROOT\" ls-files --error-unmatch \"$1\""),
         "FULL_GIT_PATH lookup must use -C \"$REPO_ROOT\" since the path is repo-rooted"
     );
 
@@ -264,7 +260,8 @@ fn gate_intact_in(clone: &std::path::Path) -> bool {
     let start = hook.find("_gate_intact() {").expect("the check is defined");
     let end = hook[start ..].find("\n}\n").expect("the check ends") + start + 3;
     let script = format!(
-        "root='{}'\nvalidator=\"$root/mock/target/hooks/pre-commit\"\n{}\n_gate_intact\n",
+        "set -uo pipefail\n{CLAUDE_HOOK_HELPERS}\n{}root='{}'\nvalidator=\"$root/mock/target/hooks/pre-commit\"\n{}\n_gate_intact; held=$?\ntrap - EXIT\nexit \"$held\"\n",
+        unread::refuses("commit gate"),
         clone.display(),
         &hook[start .. end]
     );
@@ -304,7 +301,7 @@ fn the_agent_gate_holds_where_git_shook_has_the_key_registered_whatever_the_path
     // the key is git-shook's and the gate is not registered with it: broken
     assert!(!gate_intact_in(&clone), "control: nothing registered");
     // registered as an entry: intact, though the path names no mockspace
-    let entry = common.join("shook/entries/pre-commit/00-mockspace");
+    let entry = common.join("shook/entries/pre-commit/0-mockspace");
     std::fs::create_dir_all(entry.parent().unwrap()).unwrap();
     std::fs::write(&entry, "x").unwrap();
     assert!(gate_intact_in(&clone), "registered with git-shook");
@@ -719,8 +716,8 @@ fn write_guard_shame_carve_out_matches_a_whole_path_component() {
 
     let line = hook
         .lines()
-        .find(|l| l.contains("SHAME") && l.contains("grep -qE"))
-        .expect("the write guard carves SHAME out with a grep -qE");
+        .find(|l| l.contains("SHAME") && l.contains("_is "))
+        .expect("the write guard carves SHAME out with a pattern");
     let open = line.find('\'').expect("pattern is single-quoted");
     let close = line[open + 1 ..].find('\'').expect("pattern is closed") + open + 1;
     let pattern = &line[open + 1 .. close];
@@ -741,20 +738,11 @@ fn write_guard_shame_carve_out_matches_a_whole_path_component() {
     ];
     for path in cases {
         let expected = mockspace_lint_rules::is_shame_template(path);
-        let out = std::process::Command::new("grep")
-            .args(["-qE", pattern])
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::null())
-            .spawn()
-            .and_then(|mut c| {
-                use std::io::Write;
-                c.stdin
-                    .as_mut()
-                    .expect("stdin")
-                    .write_all(path.as_bytes())?;
-                c.wait()
-            })
-            .expect("run grep");
+        // held against the path as the hook holds it, by the shell itself
+        let out = std::process::Command::new("bash")
+            .args(["-c", "[[ $1 =~ $2 ]]", "bash", path, pattern])
+            .status()
+            .expect("run bash");
         assert_eq!(
             out.success(),
             expected,

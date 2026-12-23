@@ -490,7 +490,7 @@ pub(super) fn check(cfg: &Config) -> Result<(), String> {
             .join("shook")
             .join("entries")
             .join(m.event)
-            .join("00-mockspace");
+            .join("0-mockspace");
         let at = dir.join(m.event);
         let hands_over = std::fs::read_to_string(&at)
             .is_ok_and(|t| t.contains("exec \"$own\" \"$@\"") || t.contains(m.mark));

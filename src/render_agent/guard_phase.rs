@@ -56,7 +56,7 @@ pub(super) fn name_flags() -> String {
                 ClStatus::Deprecated(_) => "; IS_DEPRECATED=true",
             });
             sh.push_str(&format!(
-                "    {word} echo \"$BASENAME\" | grep -qE '^{}$'; then\n        {sets}\n",
+                "    {word} _is \"$BASENAME\" '^{}$'; then\n        {sets}\n",
                 ChangelistName::ere(kind, status)
             ));
         }
@@ -93,12 +93,15 @@ pub(super) fn kind_patterns() -> String {
 }
 
 /// The shell that reads the facts of the round from the tracked changelists and sets `PHASE` by
-/// the rows of the phase table, in order.
+/// the rows of the phase table, in order. A list that git does not give is no round without
+/// changelists, which would read as the first phase, and refuses the call.
 pub(super) fn phase_detection() -> String {
-    let mut sh = String::new();
+    let mut sh = String::from(
+        "__HELD=$(git -C \"$REPO_ROOT\" ls-files \"${MOCK_ROOT}/design_rounds/\" 2>/dev/null) || _unread \"git does not list the files of the rounds\"\n",
+    );
     for (_, kind, status) in Facts::SINGLES {
         sh.push_str(&format!(
-            "{var}=$(git -C \"$REPO_ROOT\" ls-files \"${{MOCK_ROOT}}/design_rounds/\" 2>/dev/null \\\n    | grep -E \"^${{MOCK_ROOT}}/design_rounds/{name}$\" \\\n    | head -1) || true\n",
+            "{var}=$(_first_match \"$__HELD\" \"^${{MOCK_ROOT}}/design_rounds/{name}$\") || _unread \"the files of the rounds are not read\" \"${var}\"\n",
             var = variable(kind, status),
             name = ChangelistName::ere(kind, status),
         ));

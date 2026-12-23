@@ -19,7 +19,7 @@
 /// The fragment. It needs `$COMMAND`.
 pub(super) const COMMAND_STORED: &str = r##"# Whether the command only stores the text of its here-documents, in files outside the mock directory, and is written in the one plain form in which that can be told. A sign the form does not hold ends the reading.
 _only_stores_text() {
-    local mock="$1" written path kind dir
+    local mock="$1" written path kind dir IFS="$__NL"
     case "$COMMAND" in *"<<"*) ;; *) return 1 ;; esac
     written=$(printf '%s\n' "$COMMAND" | __MOCK="$mock" LC_ALL=C awk '
         function no() { bad = 1; exit 1 }
@@ -89,11 +89,10 @@ _only_stores_text() {
             if (bad || inside || !texts) exit 1
             printf "%s", out
         }') || return 1
-    mock=$(printf '%s' "$mock" | tr 'A-Z' 'a-z')
+    mock=$(printf '%s' "$mock" | tr 'A-Z' 'a-z') || return 1
     [ -n "$mock" ] || return 1
     # The names are plain and the places may not be: a link leads elsewhere, a file may have a second name, and one that can be run may be a program of the form. What cannot be told is not in the form.
-    while IFS= read -r path; do
-        [ -n "$path" ] || continue
+    for path in $written; do
         kind=${path%% *}; path=${path#* }
         if [ "$kind" = file ]; then
             if [ -L "$path" ] || [ -e "$path" ]; then
@@ -106,10 +105,10 @@ _only_stores_text() {
             path=${path%/*}; [ -n "$path" ] || path=/
         done
         dir=$(cd "$path" 2>/dev/null && pwd -P) || return 1
-        dir=$(printf '%s/' "$dir" | tr 'A-Z' 'a-z')
+        dir=$(printf '%s/' "$dir" | tr 'A-Z' 'a-z') || return 1
         [ -n "$dir" ] || return 1
         case "$dir" in /proc/* | /dev/* | *"/$mock/"*) return 1 ;; esac
-    done <<< "$written"
+    done
     return 0
 }
 "##;

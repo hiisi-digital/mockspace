@@ -211,14 +211,17 @@ pub(crate) fn generate_lint_derived_content(
     let hook_name = format!("{FORBIDDEN_IMPORTS_LINT}.sh");
     let ask = super::helpers::ask_check_edit(FORBIDDEN_IMPORTS_LINT, "forbidden-imports", "TREE");
     let command_tree = super::command_tree::command_tree();
+    let unread = super::unread::refuses("import check");
     let mock_rel = repo_relative(cfg, &cfg.mock_dir);
     let hook_body = format!(
         "#!/usr/bin/env bash\n\
          # Auto-generated: the `{FORBIDDEN_IMPORTS_LINT}` lint, asked about this edit.\n\
          # The verdict is the lint's, from `mock check-edit`; nothing here judges the text.\n\
          set -uo pipefail\n\
-         __INPUT=$(cat)\n\
          {{{{HOOK_HELPERS}}}}\n\
+         {unread}\
+         __INPUT=$(cat) || _unread \"its input does not come through\"\n\
+         [[ \"$__INPUT\" == *[![:space:]]* ]] || _unread \"it came with no input\"\n\
          # Without jq the path cannot be read, so a payload that never mentions a Rust file is\n\
          # passed unread and one that does is refused, even where the mention is only text inside\n\
          # a file that is not Rust. That over-refuses on a machine without jq and never passes\n\
@@ -228,7 +231,7 @@ pub(crate) fn generate_lint_derived_content(
          case \"$__INPUT\" in *'.rs\"'* | *'.rs\\\"'*) ;; *) allow ;; esac\n\
          command -v jq >/dev/null 2>&1 \\\n\
              || deny \"the forbidden-imports gate cannot run: jq is not installed, so the edit cannot be read and a verdict would be a guess.\"\n\
-         FILE_PATH=$(_extract \"file_path\")\n\
+         FILE_PATH=$(_extract \"file_path\") || _unread \"jq does not read the path in it\"\n\
          COMMAND=\"\"\n\
          # No scope test on the path here: a file reached through a link out of the repository,\n\
          # or by an alias to it, lies outside the repository's prefix and is still read by the\n\
@@ -236,7 +239,7 @@ pub(crate) fn generate_lint_derived_content(
          case \"$FILE_PATH\" in *.rs) ;; *) allow ;; esac\n\
          {command_tree}\
          # A linked worktree has its own crates, and the engine reads them from where it is run.\n\
-         TREE=$(_own_tree \"$FILE_PATH\" \"{mock_rel}\")\n\
+         TREE=$(_own_tree \"$FILE_PATH\" \"{mock_rel}\") || _unread \"git does not say which tree holds it\" \"$TREE\"\n\
          {ask}\
          if [ \"$_RC\" -eq 0 ]; then allow; fi\n\
          deny \"$_OUT\"\n"

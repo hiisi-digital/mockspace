@@ -145,7 +145,7 @@ esac
 gd=$(git rev-parse --absolute-git-dir) || exit 1
 sd="$gd/shook"
 mkdir -p "$sd/hooks"
-name=00-mockspace
+name=0-mockspace
 sed -n 's/^\[hooks\.\(.*\)\]$/\1/p' "$sd/manifests/$name.toml" | while read -r event; do
     mkdir -p "$sd/entries/$event"
     : > "$sd/entries/$event/$name"

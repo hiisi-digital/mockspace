@@ -58,6 +58,7 @@ mod command_stored;
 mod command_tree;
 mod guard_phase;
 mod message_guard;
+mod unread;
 pub(crate) use message_guard::*;
 mod guide_hook;
 pub(crate) use builtins::*;
@@ -75,6 +76,8 @@ mod bookend;
 pub(crate) use bookend::*;
 #[cfg(test)]
 mod command_hooks_tests;
+#[cfg(test)]
+mod command_list_tests;
 #[cfg(test)]
 mod command_moves_tests;
 #[cfg(test)]

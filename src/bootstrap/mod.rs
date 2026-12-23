@@ -63,6 +63,8 @@ mod driver_scope_tests;
 mod gitignore;
 pub(crate) use gitignore::*;
 mod shook;
+/// The name of the gate's entry in git-shook, for a generated hook that looks for it.
+pub(crate) use shook::NAME as SHOOK_ENTRY;
 /// The gate registered with git-shook, for the data refs' monitor that hands the hooks to it.
 pub(crate) use shook::register as register_gate_with_shook;
 #[cfg(test)]

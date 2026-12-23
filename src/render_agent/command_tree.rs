@@ -9,8 +9,9 @@
 //! or commits. A hook that reads a phase, a validator or a policy takes the tree from here, so every
 //! hook follows a command the same way.
 //!
-//! The fragment needs `jq`, the hook helpers and `__INPUT`, and is put after the hook's own check for
-//! `jq` where it has one. It holds the steps of a command ([`super::command_steps`]), the form of one
+//! The fragment needs the hook helpers, [`super::unread`] and `__INPUT`, and is put after the hook's
+//! own check for `jq` where it has one. A step of it that fails ends in `_unread`, so what a function
+//! below prints is taken only where the function ended well. It holds the steps of a command ([`super::command_steps`]), the form of one
 //! that only stores a text ([`super::command_stored`]) and the paths a command writes
 //! ([`super::command_paths`]), and defines:
 //!
@@ -32,9 +33,12 @@ pub(super) fn command_tree() -> String {
 
 const CALL_DIR: &str = r##"# --- Which tree the call works in ---
 # The directory the command starts in: the one the payload names, else the hook's own.
-__CALL_DIR=$(printf '%s' "$__INPUT" | jq -r '.cwd // ""' 2>/dev/null || echo "")
-[ -n "$__CALL_DIR" ] || __CALL_DIR=$(pwd)
-__CALL_TOP=$(git -C "$__CALL_DIR" rev-parse --show-toplevel 2>/dev/null || echo "")
+__CALL_DIR=$(printf '%s' "$__INPUT" | jq -r '.cwd // ""' 2>/dev/null) || _unread "jq does not read the directory in it"
+[ -n "$__CALL_DIR" ] || __CALL_DIR=$PWD
+__CALL_TOP=$(_git_top "$__CALL_DIR") || _unread "git does not say which tree it starts in" "$__CALL_TOP"
+# The shell of the call has it too. The hook's own moves are not to follow it.
+__CALL_CDPATH=${CDPATH:-}
+unset CDPATH
 "##;
 
 const TREES: &str = r##"_commit_dirs() {
@@ -56,22 +60,24 @@ const TREES: &str = r##"_commit_dirs() {
 
 # From the nearest directory above the path that is there, so a file whose directory is still to be made is in the tree it will be in.
 _tree_holding() {
-    local d
-    d=$(dirname "$1")
-    while [ ! -d "$d" ] && [ "$d" != "/" ] && [ "$d" != "." ]; do d=$(dirname "$d"); done
-    git -C "$d" rev-parse --show-toplevel 2>/dev/null || true
+    local d=$1
+    while :; do
+        while [ "$d" != / ] && [ "$d" != "${d%/}" ]; do d=${d%/}; done
+        case "$d" in /) ;; */*) d=${d%/*}; [ -n "$d" ] || d=/ ;; *) d=. ;; esac
+        if [ -d "$d" ] || [ "$d" = / ] || [ "$d" = . ]; then break; fi
+    done
+    _git_top "$d"
 }
-
-_git_common() { git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true; }
 
 # A linked worktree whose branch has no mock directory has no policy and no validator to read.
 _own_tree() {
-    local tree common
-    tree=$(_tree_holding "$1")
+    local tree common own top
+    tree=$(_tree_holding "$1") || _unread "git does not say which tree $1 is in" "$tree"
     if [ -n "$tree" ] && [ -d "$tree/$2" ]; then
-        common=$(_git_common "$tree")
-        if [ -n "$common" ] && [ "$common" = "$(_git_common "$__HOOK_REPO_ROOT")" ] \
-            && [ "$tree" != "$(git -C "$__HOOK_REPO_ROOT" rev-parse --show-toplevel 2>/dev/null)" ]; then
+        common=$(_git_common "$tree") || _unread "git does not say whose tree $tree is" "$common"
+        own=$(_git_common "$__HOOK_REPO_ROOT") || _unread "git does not say whose tree $__HOOK_REPO_ROOT is" "$own"
+        top=$(_git_top "$__HOOK_REPO_ROOT") || _unread "git does not say which tree $__HOOK_REPO_ROOT is" "$top"
+        if [ -n "$common" ] && [ "$common" = "$own" ] && [ "$tree" != "$top" ]; then
             printf '%s\n' "$tree"
             return
         fi
@@ -81,15 +87,16 @@ _own_tree() {
 
 # The trees of the commits in a command, each once; the hook's own repository where none is read.
 _commit_trees() {
-    local dirs d
-    dirs=$(_commit_dirs "$1")
+    local dirs d tree trees="$__NL" IFS="$__NL"
+    dirs=$(_commit_dirs "$1") || _unread "awk does not read the command" "$dirs"
     [ -n "$dirs" ] || dirs="?"
-    while IFS= read -r d; do
-        case "$d" in
-            "?"*) printf '%s\n' "$__HOOK_REPO_ROOT" ;;
-            *) _own_tree "$d/." "$2" ;;
-        esac
-    done <<< "$dirs" | awk '!seen[$0]++'
+    # The directories are listed with no file to read them from, which a full disk refuses.
+    set -f
+    for d in $dirs; do
+        tree=$__HOOK_REPO_ROOT
+        case "$d" in "?"*) ;; *) tree=$(_own_tree "$d/." "$2") || _unread "git does not say which tree $d is in" "$tree" ;; esac
+        case "$trees" in *"$__NL$tree$__NL"*) ;; *) trees="$trees$tree$__NL"; printf '%s\n' "$tree" ;; esac
+    done
 }
 # --- End which tree ---
 "##;

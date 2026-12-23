@@ -21,7 +21,7 @@
 /// [`super::command_stored::COMMAND_STORED`] and `$COMMAND`.
 pub(super) const COMMAND_PATHS: &str = r##"# Whether one of the words that always asked for a reading stands in the command. The first path the text names is judged where one does, whatever the command does with it.
 _names_a_writer() {
-    printf '%s\n' "$COMMAND" | grep -qE '(^|[[:space:]])(tee|mv|cp|rm|dd|install|sed[[:space:]]+-i|perl[[:space:]]+-i)([[:space:]]|$)'
+    _matches "$COMMAND" -E '(^|[[:space:]])(tee|mv|cp|rm|dd|install|sed[[:space:]]+-i|perl[[:space:]]+-i)([[:space:]]|$)'
 }
 
 _command_paths() {
@@ -30,8 +30,11 @@ _command_paths() {
     if _names_a_writer; then named=1; fi
     # The path in the first word of the text that holds the mock directory's name, cut where a quote or a bracket ends it.
     __FOUND=""
-    [ -z "$named" ] || __FOUND=$(printf '%s\n' "$COMMAND" | grep -oE "[^ ]*$1[^ ]*" | head -n 1 \
-        | grep -oE "[^[:space:]\"'()\`;&|<>=:,{}]*$1/[^[:space:]\"'()\`;&|<>,]*" | head -n 1 || true)
+    [ -z "$named" ] || __FOUND=$(printf '%s\n' "$COMMAND" | __MOCK="$1" LC_ALL=C awk '
+        !seen && match($0, "[^ ]*" ENVIRON["__MOCK"] "[^ ]*") {
+            seen = 1; word = substr($0, RSTART, RLENGTH)
+            if (match(word, "[^ \t\v\f\r\"\047()`;&|<>=:,{}]*" ENVIRON["__MOCK"] "/[^ \t\v\f\r\"\047()`;&|<>,]*")) print substr(word, RSTART, RLENGTH)
+        }') || _unread "awk does not read the command"
     _command_steps "$COMMAND" | __MOCK="$1" __NAMED="$named" __FOUND="$__FOUND" __FROM="$__CALL_DIR" awk -F '\t' '
         function under_mock(path) { return index("/" path "/", "/" mock "/") }
         function first_of(from) { sub(OR ".*", "", from); return from }
@@ -184,7 +187,13 @@ _command_paths() {
                 }
             }
         }
-        function is_there(path, how) { gsub(/\047/, "\047\\\047\047", path); return path !~ /^[?]/ && system("[ " (how ? how : "-d") " \047" path "\047 ]") == 0 }
+        # Whether a path is there, asked of a shell. One that does not run has said nothing.
+        function is_there(path, how,    said) {
+            if (path ~ /^[?]/) return 0
+            gsub(/\047/, "\047\\\047\047", path); said = system("[ " (how ? how : "-d") " \047" path "\047 ]")
+            if (said != 0 && said != 1) { broken = 1; exit 3 }
+            return said == 0
+        }
         function flush(    v, from, j, arg, last, target, in_place, script, skip, sources, writer, list, program, taken, ends, many, over) {
             if (!said) return
             for (j = 1; j <= said; j++) if (says[j] == ">") wrote(say[j])
@@ -297,6 +306,7 @@ _command_paths() {
         $1 == "W" { words[++count] = $2; say[++said] = $2; says[said] = count; spelt[said] = $3 }
         $1 == "R" { say[++said] = $3; says[said] = $2; spelt[said] = $4 }
         END {
+            if (broken) exit 3
             flush()
             if (found != "" && !placed && under_mock(found)) print_from(found, from_dir)
             if (first != "") print_from(first, first_from)

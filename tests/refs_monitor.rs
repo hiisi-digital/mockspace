@@ -353,7 +353,7 @@ fn a_monitor_of_the_persons_own_runs_beside_the_monitor_through_git_shook_and_an
         "git asks the dispatcher"
     );
     let listed = w.sh(&a.root, "git", &["shook", "list"]);
-    for entry in ["0-mockspace-data-refs", "0-mockspace-kept-fsmonitor", "00-mockspace"] {
+    for entry in ["0-mockspace-data-refs", "0-mockspace-kept-fsmonitor", "0-mockspace"] {
         assert!(
             listed.stdout.contains(entry),
             "{entry} is registered: {}",

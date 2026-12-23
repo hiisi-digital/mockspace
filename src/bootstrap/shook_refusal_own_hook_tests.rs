@@ -10,8 +10,8 @@
 //! that exits non-zero.
 //!
 //! Where the gate holds the key, the durable hook refuses and runs nothing past its own refusal.
-//! Where git-shook holds it and the gate is one of its entries, the own hook that git-shook kept
-//! as its first entry runs before the gate is asked. The tests that need the real `git shook` fail,
+//! Where git-shook holds it and the gate is one of its entries, the gate's entry sorts before the
+//! own hook git-shook adopted, and the dispatcher stops at the refusal. The tests that need the real `git shook` fail,
 //! saying so, where the machine has none.
 
 use std::path::PathBuf;
@@ -209,16 +209,9 @@ fn a_refused_commit_never_reaches_an_own_hook_that_arrived_after_git_shook_adopt
     both_refusals_stop_short_of_the_own_hook(&c);
 }
 
-// Catalogued: the locked sentence is that a refusal never ends in the repository's own hook. Where
-// git-shook holds the key, the own hook it adopted is its first entry, `00-existing`, which sorts
-// ahead of the gate's `00-mockspace`, so it runs before the gate is asked and the log is not empty.
-// The gate's entry name, and so the order, stands as it was; the assertion is what the sentence says. Run it on
-// request, with the real git-shook: `cargo test --lib -- --ignored refused_commit`.
+// Mutation: name the gate's entry `00-mockspace`, which sorts after the `00-existing` git-shook gives
+// the hook it adopted; the own hook then runs before the gate refuses.
 #[test]
-#[ignore = "catalogue: where git-shook holds the key, the repository's own hook it adopted is its \
-            entry 00-existing, which sorts before the gate's entry 00-mockspace, so the own hook \
-            runs on a commit the gate then refuses. The gate chose its entry's name, and renaming \
-            it is left to a further round."]
 fn a_refused_commit_never_reaches_the_repositorys_own_hook_where_git_shook_holds_the_key() {
     assert!(
         have_shook(),
@@ -231,8 +224,65 @@ fn a_refused_commit_never_reaches_the_repositorys_own_hook_where_git_shook_holds
         shook_dir(&c.dir)
             .join("entries/pre-commit/00-existing")
             .is_file(),
-        "control: git-shook kept the own hook as its first entry"
+        "control: git-shook kept the own hook as an entry"
     );
 
     both_refusals_stop_short_of_the_own_hook(&c);
+}
+
+#[test]
+fn a_commit_the_gate_lets_through_reaches_the_adopted_hook_once() {
+    // control: the same clone, a commit outside the design surface, which the gate passes
+    assert!(
+        have_shook(),
+        "this arm needs the real git shook, on the path or in GIT_SHOOK_DIR"
+    );
+    let c = Gated::new(Held::ByShook {
+        own_before_adoption: true,
+    });
+    c.stage("elsewhere.txt");
+
+    let out = c.commit();
+
+    assert!(out.status.success(), "{}", said(&out));
+    assert_eq!(c.own_ran(), "OWN\n", "the own hook ran once");
+}
+
+#[test]
+fn a_registration_under_the_earlier_name_is_taken_out_and_the_gate_runs_once() {
+    assert!(
+        have_shook(),
+        "this arm needs the real git shook, on the path or in GIT_SHOOK_DIR"
+    );
+    let c = Gated::new(Held::ByShook {
+        own_before_adoption: true,
+    });
+    let hooks = c.dir.join("durable");
+    let before = files_of(&c.dir, FORMER_NAME);
+    for (now, then) in files_of(&c.dir, NAME).iter().zip(&before) {
+        let text = fs::read_to_string(now).unwrap();
+        fs::write(then, text.replace(NAME, FORMER_NAME)).unwrap();
+    }
+    assert!(
+        !is_registered(&c.dir, &hooks),
+        "with the earlier name beside it the registration is not current"
+    );
+
+    register_t(&c.dir, &hooks).unwrap();
+
+    assert!(is_registered(&c.dir, &hooks));
+    let left: Vec<_> = before.iter().filter(|f| f.exists()).collect();
+    assert!(left.is_empty(), "left under the earlier name: {left:?}");
+    assert!(
+        shook_dir(&c.dir)
+            .join("entries/pre-commit/00-existing")
+            .is_file(),
+        "and the own hook's entry stays"
+    );
+    // what is taken down takes the earlier name with it
+    for then in &before {
+        fs::write(then, "x").unwrap();
+    }
+    unregister(&c.dir).unwrap();
+    assert!(!before.iter().any(|f| f.exists()));
 }

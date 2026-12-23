@@ -31,7 +31,7 @@
 /// The fragment. It needs `__CALL_DIR` and `__CALL_TOP`.
 pub(super) const COMMAND_STEPS: &str = r##"# Split as the shell splits. A frame is a group or a substitution: it has its own words and quotes, and its moves end with it. A block is what a keyword or a brace opens: its moves outlive it, where it ran.
 _command_steps() {
-    printf '%s\n' "$1" | __FROM="$__CALL_DIR" __TOP="$__CALL_TOP" LC_ALL=C awk '
+    printf '%s\n' "$1" | __FROM="$__CALL_DIR" __TOP="$__CALL_TOP" __CDPATH="$__CALL_CDPATH" LC_ALL=C awk '
         function unknown(path) { return path ~ /^[?]/ }
         # The directories a command may run in are one text, the likeliest first.
         function union(a, b,    parts, n, i) {
@@ -64,7 +64,30 @@ _command_steps() {
             was = dir; n = split(to, parts, OR); dir = ""
             for (i = 1; i <= n; i++) dir = union(dir, tidy(parts[i]))
         }
-        function is_there(path) { gsub(/\047/, "\047\\\047\047", path); return system("[ -d \047" path "\047 ]") == 0 }
+        # Where a relative target leads by way of `CDPATH`: into each directory of the list, and the plain one. `LIST` holds the values it may have.
+        function by_list(base, to, list,    ways, w, n, parts, p, i, all) {
+            all = join_dir(base, to)
+            if (list == "" || to ~ /^([\/~]|[.][.]?(\/|$))/) return all
+            w = split(list, ways, OR)
+            for (i = 1; i <= w; i++) {
+                if (ways[i] == RAW) { all = union(all, "?/" to); continue }
+                n = split(ways[i], parts, ":")
+                for (p = 1; p <= n; p++) if (parts[p] != "") all = union(join_dir(join_dir(base, parts[p]), to), all)
+            }
+            return all
+        }
+        # The list as the command at `k` has it: its own assignment before the one of the shell.
+        function list_at(k,    j, value) {
+            value = vars[LIST]
+            for (j = 1; j < k; j++) if (words[j] ~ /^CDPATH[+]?=/) value = (words[j] ~ /^CDPATH=/) ? substr(words[j], 8) : RAW
+            return (value ~ /[$`]/) ? RAW : value
+        }
+        # One that does not run has said nothing.
+        function is_there(path,    said) {
+            gsub(/\047/, "\047\\\047\047", path); said = system("[ -d \047" path "\047 ]")
+            if (said != 0 && said != 1) exit 3
+            return said == 0
+        }
         # A `cd` moves nothing where the command before it decides whether it runs, or where its directory is not there. One the command makes first is not there yet either, so both places stay.
         function may_stay(before,    parts, n, i) {
             if (joined) doubt = union(doubt, before)
@@ -80,6 +103,7 @@ _command_steps() {
         function value_of(name) { return (name in vars) ? vars[name] : RAW }
         # `latest` is what was set last in the text, on any way the shell goes on from.
         function set_var(name, value) {
+            if (name == "CDPATH") set_var(LIST, value)
             if (value != RAW) latest[name] = value
             if (joined || piped) unsure[blocks, name] = union(unsure[blocks, name], value_of(name))
             vars[name] = value
@@ -87,7 +111,8 @@ _command_steps() {
         function assign(text, again,    at, name, value) {
             at = index(text, "="); name = substr(text, 1, at - 1); value = substr(text, at + 1)
             if (name ~ /[+]$/) { sub(/[+]$/, "", name); value = (value_of(name) ~ ("[" RAW OR "]")) ? RAW : value_of(name) value }
-            if (again) vars[name] = union(vars[name], value); else set_var(name, value)
+            if (again) { vars[name] = union(vars[name], value); if (name == "CDPATH") vars[LIST] = union(vars[LIST], value) }
+            else set_var(name, value)
         }
         function settle_vars(sure,    name) {
             for (name in vars) if ((blocks, name) in unsure) { if (!sure) vars[name] = union(vars[name], unsure[blocks, name]); delete unsure[blocks, name] }
@@ -256,7 +281,7 @@ _command_steps() {
                         if (verb == "pushd") pushed[++pushes] = dir
                         print "N\t" words[j] "\t" spelt[j]
                         if (words[j] == "-") move(was == "" ? "?" : was)
-                        else move(join_dir(dir, words[j]))
+                        else move(by_list(dir, words[j], list_at(k)))
                     }
                     may_stay(at)
                     if (again) dir = union(moved, dir); moved = dir
@@ -292,12 +317,12 @@ _command_steps() {
             }
             if (verb == "set" && words[k + 1] ~ /^-[a-z]*e/) strict = 1
             if (verb == "for" || verb == "select") set_var(words[k + 1], RAW)
-            if (verb ~ /^(read|unset|mapfile|readarray|getopts)$/) for (j = k + 1; j <= count; j++) if (words[j] ~ /^[A-Za-z_][A-Za-z0-9_]*$/) set_var(words[j], RAW)
+            if (verb ~ /^(read|unset|mapfile|readarray|getopts)$/) for (j = k + 1; j <= count; j++) if (words[j] ~ /^[A-Za-z_][A-Za-z0-9_]*$/) { set_var(words[j], RAW); if (verb == "unset" && words[j] == "CDPATH") set_var(LIST, "") }
             # A loop over one item is that item.
             if (verb == "for" && count == k + 3 && words[k + 3] !~ /[$`*?\[]/) vars[words[k + 1]] = words[k + 3]
             if (verb == "for" || verb == "select") open_block("loop")
-            # What another file or a text says is run here, and may set any variable.
-            if (verb ~ /^(eval|source|[.])$/) for (name in vars) vars[name] = union(vars[name], RAW)
+            # What another file or a text says is run here, and may set any variable. That it sets the list a `cd` looks in is not supposed.
+            if (verb ~ /^(eval|source|[.])$/) for (name in vars) if (name != LIST) vars[name] = union(vars[name], RAW)
             if (verb == "printf" && words[k + 1] == "-v") set_var(words[k + 2], RAW)
         }
         # One into a substitution names no file.
@@ -419,7 +444,7 @@ _command_steps() {
             command_done(); naming = 1; i += RLENGTH - 1
             return 1
         }
-        BEGIN { depth = 0; blocks = 0; WAYS = 256; OR = "\034"; RAW = "\002"; SPLIT = "\003"; MARK = "\004"; MANY = "[" SPLIT MARK "]" }
+        BEGIN { depth = 0; blocks = 0; WAYS = 256; OR = "\034"; RAW = "\002"; SPLIT = "\003"; MARK = "\004"; MANY = "[" SPLIT MARK "]"; LIST = "\005"; vars[LIST] = ENVIRON["__CDPATH"] }
         { text = text $0 "\n" }
         END {
             size = length(text); dir = ENVIRON["__FROM"]; fresh_list()
