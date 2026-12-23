@@ -80,7 +80,7 @@ INPUT_ALL=$(printf '%s\n' "$__INPUT" | jq -r '.tool_input | tostring' 2>/dev/nul
 {command_tree}
 {command_message}
 # What the reader finds is asked beside each pattern below, so a command either of them finds is checked.
-_STEPS=$(_message_steps) || _unread "awk does not read the command"
+_STEPS=$(_message_steps) || _unread "awk does not read the command" "$_STEPS"
 # Only this repo's business. A command naming a repository (`git -C <path>`, `--git-dir <path>`) beats the cwd. Every root comparison is made as written and as resolved (`pwd -P`), since a root under a symlink is ordinary.
 _root_resolved=$(cd "$__HOOK_REPO_ROOT" 2>/dev/null && pwd -P) || _root_resolved=""
 [ -n "$_root_resolved" ] || _root_resolved="$__HOOK_REPO_ROOT"
@@ -462,11 +462,8 @@ if [[ -z "$TARGET" || "$TARGET" != *"$MOCK_ROOT"* ]]; then
     allow
 fi
 REL_PATH=${{TARGET##*"$MOCK_ROOT"/}}
-# A doubled slash and a `.` name the place they stand in, and git takes neither in the path of a commit.
-while [[ "$REL_PATH" == *//* ]]; do REL_PATH=${{REL_PATH//\/\//\/}}; done
-while [[ "$REL_PATH" == */./* ]]; do REL_PATH=${{REL_PATH//\/.\//\/}}; done
+# A path that begins in the place it is read from is the path without that, and the rules below begin at its first directory.
 while [[ "$REL_PATH" == ./* ]]; do REL_PATH=${{REL_PATH#./}}; done
-REL_PATH=${{REL_PATH%/.}}
 # --- Always allowed: agent templates ---
 if _is "$REL_PATH" '^agent/'; then
     allow
@@ -560,7 +557,11 @@ topic_edit_only_adds() {{
 }}
 # --- Design round files ---
 if _is "$REL_PATH" '^design_rounds/'; then
+    # A doubled slash and a `.` name the place they stand in, and git takes neither in the path of a commit.
     FULL_GIT_PATH="${{MOCK_ROOT}}/${{REL_PATH}}"
+    while [[ "$FULL_GIT_PATH" == *//* ]]; do FULL_GIT_PATH=${{FULL_GIT_PATH//\/\//\/}}; done
+    while [[ "$FULL_GIT_PATH" == */./* ]]; do FULL_GIT_PATH=${{FULL_GIT_PATH//\/.\//\/}}; done
+    FULL_GIT_PATH=${{FULL_GIT_PATH%/.}}
     BASENAME=${{REL_PATH%/}}; BASENAME=${{BASENAME##*/}}
     if [[ "$BASENAME" == "README.md" ]]; then
         allow

@@ -8,7 +8,7 @@
 //! The clone and the worktree are in different phases, so a path placed in one alone answers
 //! differently from one placed in both, and each list is run both ways round.
 
-use super::command_tree_tests::{IMPL, TOPIC, clone_and_tree, wrong};
+use super::command_tree_tests::{DOC, IMPL, TOPIC, clone_and_tree, guard_says, wrong};
 use super::write_guard_phase_tests::refused;
 
 const L: &str = "mock/crates/x/src/lib.rs";
@@ -274,4 +274,68 @@ fn variables_that_one_case_sets_are_read_together_however_many_ways_they_cross()
             "{command}"
         );
     }
+}
+
+#[test]
+fn a_place_only_the_shell_knows_is_not_dropped_from_where_it_says_it_stands() {
+    // Each was refused before `$PWD` was read as several places. The clone and its worktree differ, so
+    // a path in a tree only the shell can tell is refused, and one judged in the clone alone passes.
+    let (repo, _) = clone_and_tree(DOC, TOPIC);
+    let mut bad = Vec::new();
+    for moved in [
+        "true && cd \"$X\"",
+        "if a; then cd \"$X\"; fi",
+        "cd nothere",
+        "cd one || cd two",
+        "cd \"$X\" || true",
+    ] {
+        for asks in ["$PWD", "$(pwd)", "${PWD}"] {
+            for then in [
+                format!("tee \"{asks}/mock/crates/x/DESIGN.md.tmpl\""),
+                format!("W={asks}; tee $W/mock/crates/x/DESIGN.md.tmpl"),
+                format!("W=\"{asks}\"; cat a > \"$W/mock/crates/x/DESIGN.md.tmpl\""),
+                format!("cd \"{asks}/mock/crates/x\" && tee DESIGN.md.tmpl"),
+            ] {
+                let command = format!("{moved}; {then}");
+                if !refused(&guard_says(&repo, &command)) {
+                    bad.push(command);
+                }
+            }
+        }
+    }
+    let inside = "cd mock/crates; true && cd \"$X\"; rm \"$PWD/../x/src/lib.rs\"";
+    if !refused(&guard_says(&repo, inside)) {
+        bad.push(inside.to_string());
+    }
+    assert!(bad.is_empty(), "let by: {bad:#?}");
+    // the control: one place, which the reader can name, is the clone's
+    let one = "cd mock && tee \"$PWD/crates/x/DESIGN.md.tmpl\"";
+    assert!(!refused(&guard_says(&repo, one)));
+}
+
+#[test]
+fn the_directory_of_the_rounds_is_refused_by_the_name_it_has_from_inside() {
+    let (repo, _) = clone_and_tree(TOPIC, TOPIC);
+    let mut bad = Vec::new();
+    for place in ["cd mock/design_rounds", "cd mock; cd design_rounds"] {
+        for then in [
+            "find . -delete",
+            "git checkout main~0 .",
+            "git rm .",
+            "git rm -r ./",
+            "mv . /tmp/zz/q",
+            "rm -rf .",
+            "tee .",
+            "touch .",
+            "truncate -s0 .",
+            "sed -i s/a/b/ .",
+            "for f in .; do rm $f; done",
+        ] {
+            let command = format!("{place}; {then}");
+            if !refused(&guard_says(&repo, &command)) {
+                bad.push(command);
+            }
+        }
+    }
+    assert!(bad.is_empty(), "let by: {bad:#?}");
 }

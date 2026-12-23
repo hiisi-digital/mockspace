@@ -69,5 +69,6 @@ _message_steps() {
         $1 == "W" { words[++count] = $2 }
         $1 == "R" && $2 == "<" { fed_by = $3 }
         END { flush() }'
+    _read_through $?
 }
 "##;

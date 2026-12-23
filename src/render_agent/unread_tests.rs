@@ -682,11 +682,18 @@ fn a_path_with_a_slash_too_many_is_judged_as_the_path_it_is() {
     let repo = repo_with_rounds("r", TOPIC);
     let hook = guard_for(&repo);
     let none = programs(&[]);
-    for at in ["design_rounds//", "design_rounds/./", "./design_rounds/", "design_rounds/.//./"] {
+    // git is asked about the path without them, and the refusal is the one of a committed topic; what
+    // stands between two slashes was a directory of an archive to the rules, and is
+    for (at, says) in [
+        ("design_rounds//", "FROZEN"),
+        ("./design_rounds/", "FROZEN"),
+        ("./design_rounds//", "FROZEN"),
+        ("design_rounds/./", "round-archive"),
+    ] {
         let file = repo.display().to_string() + "/mock/" + at + TOPIC[0];
         let payload = write_payload(Path::new("x")).replace("\"x\"", &format!("\"{file}\""));
         let out = run_with(&repo, &none, &hook, &payload);
-        assert!(refused(&out) && out.contains("FROZEN"), "{at}: {out}");
+        assert!(refused(&out) && out.contains(says), "{at}: {out}");
     }
 }
 

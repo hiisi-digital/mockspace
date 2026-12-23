@@ -221,36 +221,22 @@ fn a_directory_of_the_list_that_is_not_there_is_passed_over() {
 }
 
 #[test]
-fn a_list_that_leads_to_more_places_than_can_be_judged_refuses_soon() {
-    // Each move doubles the places of a list that names the directory and the one above it.
+fn a_list_that_leads_to_more_places_than_are_judged_refuses_and_says_so() {
+    // The command makes a directory first, so none of the places is passed over, and each move leads
+    // from every one of them to several more.
     let repo = clone();
-    let mut deep = repo.join("deep");
-    for _ in 0 .. 12 {
-        deep = deep.join("d");
-    }
-    std::fs::create_dir_all(&deep).unwrap();
+    let hook = guard_for(&repo);
+    let none = programs(&[]);
     let moves = "cd d; ".repeat(12);
-    let command = format!("cd deep; CDPATH=.:..:../..:../../..; {moves}cat > notes.md");
-    let began = std::time::Instant::now();
-    let out = run_with(
-        &repo,
-        &programs(&[]),
-        &guard_for(&repo),
-        &bash_payload(&command),
-    );
-    // far above what it takes, and far below what the places without a limit take
-    assert!(began.elapsed().as_secs() < 30, "{:?}", began.elapsed());
-    let plain = format!("cd deep; CDPATH=.; {moves}cat > notes.md");
-    let plain = run_with(
-        &repo,
-        &programs(&[]),
-        &guard_for(&repo),
-        &bash_payload(&plain),
-    );
-    assert!(!refused(&plain), "the control: {plain}");
-    // whichever way it went, it was answered
+    let of = |list: &str| format!("mkdir -p zz; cd deep; CDPATH={list}; {moves}cat > notes.md");
+    let out = run_with(&repo, &none, &hook, &bash_payload(&of(".:..:../..")));
     assert!(
-        serde_json::from_str::<serde_json::Value>(&out).is_ok(),
+        refused(&out) && out.contains("more places than are judged"),
         "{out}"
+    );
+    let out = run_with(&repo, &none, &hook, &bash_payload(&of(".")));
+    assert!(
+        !refused(&out),
+        "the control, a list that leads to one: {out}"
     );
 }

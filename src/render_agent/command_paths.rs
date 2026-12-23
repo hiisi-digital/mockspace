@@ -315,5 +315,6 @@ _command_paths() {
             # A pattern over the rounds is marked as written, since one only named is read.
             for (j = 1; j <= w; j++) print ((written[j] in unindexed && !named_again(written[j])) ? "=" : "") (written[j] ~ ("/" mock "/design_rounds/[^/]*[*?[][^/]*$") ? "!" : "") written[j]
         }'
+    _read_through $?
 }
 "##;

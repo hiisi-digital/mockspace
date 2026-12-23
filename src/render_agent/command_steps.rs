@@ -12,7 +12,8 @@
 //! `D<tab><dirs>`, the directories it may run in, the likeliest first, with the byte 034 between
 //! them. There is more than one where only the shell can tell whether a move before it was made: a
 //! `cd` in a branch, in the body of a function, after `&&` or `||`, or into a directory that is not
-//! there. A directory only the shell can name starts with `?`. Then come
+//! there. A directory only the shell can name starts with `?`. It ends with 4 where a `CDPATH` leads to
+//! more places than are judged, and [`super::command_tree`]'s `_read_through` says so. Then come
 //!
 //! - `C<tab><dirs>`, for a `git` that names its directory itself, which is where it works;
 //! - a line for each word: `A` for an assignment, `N` for the target of a move, `W` for the program
@@ -78,7 +79,7 @@ _command_steps() {
                 }
             }
             # A list with directories of its own beside the plain place leads to more places with each move.
-            if (split(all, more, OR) > PLACES) exit 3
+            if (split(all, more, OR) > PLACES) exit 4
             return all
         }
         # The list as the command at `k` has it: its own assignment before the one of the shell.
@@ -94,11 +95,11 @@ _command_steps() {
             if (said != 0 && said != 1) exit 3
             return there[path] = (said == 0)
         }
-        # The places of `from` the reader can name.
-        function known(from,    parts, n, i, all) {
+        # What a word that asks where the shell stands may say. One place is that place. Of several it says each the reader can name, and what only the shell can tell beside them, so a path from it is judged as an unknown one too.
+        function stood_in(from,    parts, n, i, all) {
             n = split(from, parts, OR); all = ""
             for (i = 1; i <= n; i++) if (!unknown(parts[i])) all = union(all, parts[i])
-            return all
+            return (n > 1 && all != "") ? all OR RAW : all
         }
         # A `cd` moves nothing where the command before it decides whether it runs, or where its directory is not there. One the command makes first is not there yet either, so both places stay.
         function may_stay(before,    parts, n, i) {
@@ -364,12 +365,12 @@ _command_steps() {
         # What a substitution prints, where the reader has it: the directory, and the root of the tree the call starts in.
         function printed(    did) {
             did = ran[depth]; sub(/ > \/dev\/null;$/, ";", did)
-            if (did == " pwd;" && known(dir) != "") return index(known(dir), OR) ? PLACED : known(dir)
+            if (did == " pwd;" && stood_in(dir) != "") return index(stood_in(dir), OR) ? PLACED : stood_in(dir)
             if (did == " git rev-parse --show-toplevel;" && dir == ENVIRON["__FROM"] && ENVIRON["__TOP"] != "") return ENVIRON["__TOP"]
             return "$()"
         }
         function close_frame(    j, prints, name, stands) {
-            step_done(); prints = printed(); stands = known(dir)
+            step_done(); prints = printed(); stands = stood_in(dir)
             quote = quotes[depth]; word = held[depth]; raw = spelled[depth]; has = full[depth]; count = counts[depth]
             for (j = 1; j <= count; j++) { words[j] = saved[depth, j]; spelt[j] = saved_raw[depth, j] }
             blocks = bases[depth]; dir = b_dir[blocks]; drop_latest(); for (name in vars) vars[name] = was_in(name); drop_vars(); drop_block(); pushes = stacks[depth]
@@ -400,7 +401,7 @@ _command_steps() {
                 name = substr(text, i + 1, end - i)
             }
             spelling = substr(text, i, end - i + 1); has = 1
-            if (name == "PWD" && known(dir) != "") { value = known(dir); if (index(value, OR)) vars[name] = value }
+            if (name == "PWD" && stood_in(dir) != "") { value = stood_in(dir); if (index(value, OR)) vars[name] = value }
             else if (value_of(name) != RAW) value = vars[name]
             else { add(spelling); return end }
             if (index(value, OR)) { word = word (quote == "" ? SPLIT name SPLIT : MARK name MARK); raw = raw spelling; return end }

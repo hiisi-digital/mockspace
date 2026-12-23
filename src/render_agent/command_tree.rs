@@ -41,7 +41,14 @@ __CALL_CDPATH=${CDPATH:-}
 unset CDPATH
 "##;
 
-const TREES: &str = r##"_commit_dirs() {
+const TREES: &str = r##"# What the reader of a command ended with, for the function that read what it printed.
+_read_through() {
+    [ "$1" -ne 0 ] || return 0
+    [ "$1" -ne 4 ] || _unread "a cd in it may lead by way of CDPATH to more places than are judged, so its directory has to be written out"
+    _unread "awk does not read the command"
+}
+
+_commit_dirs() {
     _command_steps "$COMMAND" | __VERBS="^($1)\$" awk -F '\t' '
         BEGIN { verbs = ENVIRON["__VERBS"] }
         $1 == "D" { dir = $2; at = 0; found = 0; skip = 0 }
@@ -56,6 +63,7 @@ const TREES: &str = r##"_commit_dirs() {
             found = 1
             if ($2 ~ verbs) print dir
         }' | tr '\034' '\n'
+    _read_through $?
 }
 
 # From the nearest directory above the path that is there, so a file whose directory is still to be made is in the tree it will be in.

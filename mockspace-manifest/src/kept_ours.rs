@@ -46,11 +46,12 @@ ms_kept_live() {
     IFS= read -r rec 2>/dev/null < "$ms_kept" || true
     # a record that names no commit is one that was cut short, and stands until the next generation
     case "$rec" in "" | *[!0-9a-f]*) return 0 ;; esac
-    now=$(git rev-parse -q --verify HEAD 2>/dev/null)
-    case $? in
-        0 | 1) ;;
-        *) ms_kept_unread="git does not say what HEAD is"; return 0 ;;
-    esac
+    if ! now=$(git rev-parse -q --verify HEAD 2>/dev/null); then
+        # a branch with no commit names a ref that is not there; any other HEAD that is no commit was not read
+        ref=$(git symbolic-ref -q HEAD 2>/dev/null) && at=$(git rev-parse --git-path "$ref" 2>/dev/null) \
+            && [ -n "$at" ] && [ ! -e "$at" ] || { ms_kept_unread="git does not say what HEAD is"; return 0; }
+        now=""
+    fi
     # nothing is behind a branch with no commit
     if [ -n "$now" ] && [ "$rec" != "$now" ]; then
         # a commit that is not there any more is behind nothing

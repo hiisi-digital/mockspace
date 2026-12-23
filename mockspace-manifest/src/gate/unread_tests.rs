@@ -325,6 +325,16 @@ fn a_record_left_on_a_branch_with_no_commit_is_dropped_and_one_cut_short_stands(
         assert!(passes, "{said}");
         assert!(!c.record().exists(), "no commit is before anything");
     }
+    // a branch whose commit cannot be read is not one with none
+    let c = Clone::new("");
+    c.kept_at(&git_in(&c.work, &["rev-parse", "HEAD~1"]));
+    let refs = branch(&c);
+    for text in ["", "no commit\n"] {
+        std::fs::write(c.work.join(".git/refs/heads/main"), text).unwrap();
+        let (passes, said) = c.run(&push(), &refs, &[]);
+        assert!(!passes && said.contains("what HEAD is"), "{text:?}: {said}");
+        assert!(c.record().is_file(), "{text:?}: the record was dropped");
+    }
     // cut short, it says nothing of its merge: held, with the words that end it
     for text in ["", "\n", "half a rec"] {
         let c = Clone::new("");
