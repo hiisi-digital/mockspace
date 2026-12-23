@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: MPL-2.0     https://mozilla.org/MPL/2.0        contact@hiisi.digital
 //--------------------------------------------------------------------------------------------------
 
+use mockspace_manifest::call::{self, Call};
+
 use super::*;
 
 /// Whether a pack contributes no lints of any kind.
@@ -152,31 +154,31 @@ fn dispatchable_tool_names(mock_dir: &Path, pack: &LintPack) -> Vec<String> {
 /// be forwarded to one.
 pub(super) const VALUE_GLOBALS: [&str; 3] = ["--dir", "--scope", "--mockspace-lint-rules-dep"];
 
-/// Whether a call keeps the gate installed and active before it runs. Hook validation
-/// (`--lint-only`) and the explicit `activate` and `deactivate` manage the gate themselves, and
-/// `search` only reads, so the engine writes no hook and moves no setting of the clone for it.
-/// The launcher in front of the engine plants the gate before the engine starts, on `search` as
-/// on every verb, and this does not reach that.
-fn sets_the_gate_up(args: &[String]) -> bool {
-    !args
-        .iter()
-        .any(|a| a == "--lint-only" || a == "activate" || a == "deactivate")
-        && first_positional(args) != Some("search")
+/// The words of a call without the program, as [`mockspace_manifest::call`] reads them.
+fn words(args: &[String]) -> &[String] {
+    args.get(1 ..).unwrap_or_default()
 }
 
-/// The first argument that is neither a flag nor a value-global's value.
+/// Whether a call keeps the gate installed and active before it runs: work alone does. A query
+/// changes nothing, the gate a hook's call belongs to is there, and `deactivate` takes it down. The
+/// launcher in front of the engine asks the same function.
+fn sets_the_gate_up(args: &[String]) -> bool {
+    call::of(words(args)) == Call::Work
+}
+
+/// The first argument that is neither a flag nor a flag's value.
 fn first_positional(args: &[String]) -> Option<&str> {
-    let mut skip_next = false;
-    for arg in args.iter().skip(1) {
-        if skip_next {
-            skip_next = false;
-        } else if VALUE_GLOBALS.contains(&arg.as_str()) {
-            skip_next = true;
-        } else if !arg.starts_with('-') {
-            return Some(arg.as_str());
-        }
+    call::verb(words(args))
+}
+
+/// Prints the general help where what a call for help asked about cannot be loaded, with the reason
+/// ahead of it: a call for help is not refused.
+fn general_help_since(why: &str) -> ExitCode {
+    eprintln!("mock: the project's tools could not be read, so this is the general help.");
+    for line in why.lines() {
+        eprintln!("  {line}");
     }
-    None
+    help::print_help()
 }
 
 /// The tool this run is of, when it is a run of one project tool and nothing
@@ -342,12 +344,13 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
     // all, which is what this ordering exists for. Left as the one case the
     // relocated collision check does not reach.
     //
-    // `mock help <name>` is the one shape let through: a builtin is described
-    // here, with no project, and a project tool is described once the pack is
-    // loaded below, since its declaration lives there. Outside a project there
-    // is no pack to describe it from, so the general help answers instead, as
-    // it did before the name could be asked about.
-    if args.iter().skip(1).any(|a| help::is_help_request(a)) {
+    // `mock help <name>`, and `mock <name> --help`, which asks the same, is
+    // the one shape let through: a builtin is described here, with no project,
+    // and a project tool is described once the pack is loaded below, since its
+    // declaration lives there. Outside a project there is no pack to describe
+    // it from, so the general help answers instead, as it did before the name
+    // could be asked about.
+    if call::asks_for_help(words(&args)) {
         match super::help_for::target(&args) {
             Some(name) if super::help_for::is_builtin(name) => {
                 return super::help_for::print_builtin(name);
@@ -415,6 +418,13 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
         },
     };
 
+    // Before anything is read or written: cargo writes over what it checked out for itself.
+    if call::is_cargos(&cfg.repo_root) && call::of(words(&args)) != Call::Deactivate {
+        eprintln!("error: {}", call::refusal_in_cargos(&cfg.repo_root));
+        return ExitCode::FAILURE;
+    }
+    let asked_about = super::help_for::target(&args);
+
     // The pre-commit guard over the test-history files runs on every commit that
     // stages one, so it answers before the gate, the lint pack and the rest are
     // brought up.
@@ -444,6 +454,9 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
         && first_positional(&args) != Some("data-refs")
         && let Err(why) = crate::data_refs::standing(&cfg)
     {
+        if asked_about.is_some() {
+            return general_help_since(&why.join("\n"));
+        }
         eprintln!();
         for line in why {
             eprintln!("BLOCKED: {line}");
@@ -454,9 +467,7 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
     // Keep the durable gate installed and active with no user involvement. This
     // is the whole engine-side setup under the launcher+pin model; the dissolved
     // proxy model's self-install (the `.cargo` alias, the proxy, proxy-pin lock
-    // tracking) is gone, not conditional. Skip inside hook validation
-    // (`--lint-only`) and for the explicit activate/deactivate commands, which
-    // manage the gate themselves.
+    // tracking) is gone, not conditional. For work alone: see `sets_the_gate_up`.
     if sets_the_gate_up(&args) {
         bootstrap::ensure_gate(
             &cfg.repo_root,
@@ -528,6 +539,9 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
                     //
                     // The recovery and inspection commands are exempt, because
                     // some of them are how the failure gets fixed.
+                    Err(e) if asked_about.is_some() => {
+                        return general_help_since(&explain_lint_load_failure(&cfg, &e));
+                    },
                     Err(e) if !is_recovery_command(&args) => {
                         eprintln!();
                         eprintln!("BLOCKED: {}", explain_lint_load_failure(&cfg, &e));
@@ -586,7 +600,7 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
 
     // The second half of `mock help <name>`, for a name that is not a builtin:
     // the early help check let it through so the pack could be loaded.
-    if let Some(name) = super::help_for::target(&args) {
+    if let Some(name) = asked_about {
         return super::help_for::print_tool(
             pack,
             name,
@@ -1683,6 +1697,12 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
     let mut registry_errors = 0usize;
 
     // Printed and counted by one function, shared with the commit gate.
+    // The schemas an editor reads are generated, so the run that generates writes them and a gate,
+    // which `mock check` runs as well, writes nothing.
+    let schemas = registry::generate_schemas(&cfg.repo_root, &cfg.mock_dir, &cfg.registry_kinds);
+    if schemas > 0 {
+        eprintln!("--- generated {schemas} schema files of the registry ---");
+    }
     registry_errors += registry_gate(&cfg, &loaded, &registry, &cycle_findings, mode);
 
     // --- Every markdown document, through one pipeline ---
@@ -1865,14 +1885,15 @@ mod tests {
         ])));
         // the hook validation and the explicit pair manage the gate themselves
         assert!(!sets_the_gate_up(&args(&["--lint-only", "--commit"])));
-        assert!(!sets_the_gate_up(&args(&["activate"])));
+        // it needs the hooks the setup writes, in a clone where nothing has run
+        assert!(sets_the_gate_up(&args(&["activate"])));
         assert!(!sets_the_gate_up(&args(&["deactivate"])));
         // control: anything else, the bare run and a word that only has `search` after it, does
         assert!(sets_the_gate_up(&args(&[])));
-        assert!(sets_the_gate_up(&args(&["check"])));
-        // the locked text names `search` alone: a message check builds the lint pack and appends
-        // to the findings file, and is no verb that only reads
-        assert!(sets_the_gate_up(&args(&[
+        // a report asks, and a hook that has a message checked has the gate it belongs to
+        assert!(!sets_the_gate_up(&args(&["check"])));
+        assert!(!sets_the_gate_up(&args(&["lock", "--help"])));
+        assert!(!sets_the_gate_up(&args(&[
             "check-message",
             "--domain",
             "commit-message",
@@ -1880,6 +1901,28 @@ mod tests {
             "m"
         ])));
         assert!(sets_the_gate_up(&args(&["tickets", "search"])));
+    }
+
+    #[test]
+    fn a_read_only_run_is_a_query_wherever_the_verb_reads_it_as_one() {
+        // The verb has a reader of its own for its words, and the launcher cannot ask it.
+        for line in [
+            &["test", "--read-only"][..],
+            &["test", "-p", "a", "--read-only"],
+            &["test", "--read-only", "--", "x"],
+            &["--dir", "m", "test", "--release", "--read-only"],
+            &["test"],
+            &["test", "--full"],
+            &["test", "--", "--read-only"],
+        ] {
+            let all = args(line);
+            let own = subcommand_args(&all, "test");
+            assert_eq!(
+                sets_the_gate_up(&all),
+                !crate::suite::args::parse(&own).read_only,
+                "{line:?}"
+            );
+        }
     }
 
     #[test]
@@ -2450,10 +2493,6 @@ fn registry_gate(
     let changed = registry_scope::Changed::of_run(mode, &cfg.repo_root);
     let mut demoted = 0usize;
     eprintln!("--- registry ---");
-    let schemas = registry::generate_schemas(&cfg.repo_root, &cfg.mock_dir, &cfg.registry_kinds);
-    if schemas > 0 {
-        eprintln!("  generated {schemas} schema files");
-    }
     eprintln!(
         "  {} rows across {} namespaces",
         view.len(),

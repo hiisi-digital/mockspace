@@ -18,7 +18,8 @@
 //! In every one of those cases the repo is left with no gate at all, silently, and
 //! the next commit goes unchecked. The launcher runs *before* the engine and
 //! cannot fail for any of those reasons, so it plants the gate first. The engine
-//! then keeps it current.
+//! then keeps it current. Both do it for a call that is work, which [`crate::call`]
+//! tells, and for no query.
 //!
 //! Living in this crate rather than in either binary is what makes that possible:
 //! both already depend on it for the pin schema, and a second copy of the script

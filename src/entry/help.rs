@@ -154,7 +154,7 @@ const COMMANDS: &[Cmd] = &[
         summary: "say whether the mockspace git hooks are active",
         args:    &[],
         help:    "Reports whether the mockspace git hooks are active, and how to \
-                  flip that if not.",
+                  flip that if not. Asking does not set them up, as no query does.",
     },
     Cmd {
         name:    "check",
@@ -423,7 +423,8 @@ const COMMANDS: &[Cmd] = &[
         name:    "activate",
         summary: "point core.hooksPath at the mockspace gate",
         args:    &[],
-        help:    "Sets core.hooksPath at the generated mockspace hooks. Whatever the \
+        help:    "Writes the mockspace hooks where they are not there yet and sets \
+                  core.hooksPath at them. Whatever the \
                   repository keeps under .git/hooks/ still runs, after the gate has \
                   passed, with the same arguments and stdin.",
     },
@@ -455,18 +456,12 @@ const COMMANDS: &[Cmd] = &[
             description: "a subcommand or project tool to describe in full",
         }],
         help:    "With a name, prints that command's entry as `mock tools --long` \
-                  does: usage, summary, what a project tool is for, declared \
+                  does, and so does the command with `--help`, `-h` or `-?`: usage, summary, what a project tool is for, declared \
                   arguments and longer help. A builtin is answered without a \
                   project; a project tool needs its pack, so run that through \
                   `cargo mock help <name>`.",
     },
 ];
-
-/// Whether `arg` asks for help in any of its spellings.
-#[must_use]
-pub(crate) fn is_help_request(arg: &str) -> bool {
-    matches!(arg, "help" | "--help" | "-h" | "-?")
-}
 
 /// Every known subcommand name, for suggestion and validation.
 #[must_use]
@@ -515,7 +510,7 @@ pub(crate) fn print_help() -> ExitCode {
     println!("    --auto-commit      commit the state transition a subcommand makes");
     println!("                       (writes the commit with git plumbing, so no hook");
     println!("                       runs and the commit is not signed)");
-    println!("    -h, --help         show this message");
+    println!("    -h, --help         show this message, or with a subcommand its entry");
     println!();
     println!("    --scope and --doc-only are verified against what is staged: a");
     println!("    narrower claim than the staged set is refused rather than obeyed.");
@@ -595,16 +590,6 @@ fn suggest_among(given: &str, tools: &[String]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn every_help_spelling_is_recognised() {
-        for arg in ["help", "--help", "-h", "-?"] {
-            assert!(is_help_request(arg), "{arg} should ask for help");
-        }
-        for arg in ["lock", "--strict", "helper", "-x"] {
-            assert!(!is_help_request(arg), "{arg} should not ask for help");
-        }
-    }
 
     #[test]
     fn a_close_typo_gets_the_command_it_meant() {

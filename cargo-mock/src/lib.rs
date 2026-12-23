@@ -27,6 +27,7 @@ mod legacy;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use mockspace_manifest::call::{self, Call};
 use mockspace_manifest::gate::HOOK_VERSION;
 use renki::{Anchor, Hooks, Locate, Resolved, Tool, Workdir, pin_keys};
 
@@ -65,7 +66,7 @@ pub const TOOL: Tool = Tool {
         engine_args_local: Some(lint_rules_from_checkout),
         verify_engine_dir: Some(has_lint_rules),
         legacy_pin: Some(legacy::pin_from_lock_at),
-        verify_repo_state: Some(no_retired_alias),
+        verify_repo_state: Some(may_run_here),
         ..Hooks::NONE
     },
     // Everything renki already answers: the flags, the retention, the skip
@@ -149,6 +150,35 @@ fn has_lint_rules(abs: &Path) -> Result<(), String> {
          not link",
         abs.display()
     ))
+}
+
+/// The words of this call: without the program, and without the `mock` cargo repeats for a binary
+/// named `cargo-mock`. renki reads its own the same way and hands a hook none of them.
+fn words_of(mut argv: impl Iterator<Item = String>) -> Vec<String> {
+    let program = argv.next().unwrap_or_default();
+    let mut words: Vec<String> = argv.collect();
+    let repeats = Path::new(&program)
+        .file_stem()
+        .is_some_and(|name| name == "cargo-mock");
+    if repeats && words.first().is_some_and(|w| w == "mock") {
+        words.remove(0);
+    }
+    words
+}
+
+fn this_call() -> Call {
+    call::of(&words_of(
+        std::env::args_os().map(|a| a.to_string_lossy().into_owned()),
+    ))
+}
+
+/// What a repository is refused for before anything is prepared in it.
+fn may_run_here(root: &Path) -> Result<(), String> {
+    // before the alias, whose remedy is an edit of a file cargo keeps
+    if call::is_cargos(root) && this_call() != Call::Deactivate {
+        return Err(call::refusal_in_cargos(root));
+    }
+    no_retired_alias(root)
 }
 
 /// Refuse a repo still carrying the retired `cargo mock` alias.
@@ -271,7 +301,13 @@ fn legacy_alias_present(config: &str) -> bool {
 ///
 /// Best-effort and quiet on success. A gate that cannot be written is worth
 /// reporting, and it must not stop the command the user ran.
+///
+/// Planted for work alone. A query changes nothing, a call of a hook has the gate it belongs to, and
+/// `deactivate` would be handed a gate to take down.
 fn plant_gate(root: &Path) {
+    if this_call() != Call::Work {
+        return;
+    }
     let Some(dir) = mockspace_manifest::gate::durable_hooks_dir(HOOK_VERSION) else {
         return; // no home directory to write into; nothing to do
     };
@@ -289,6 +325,22 @@ fn plant_gate(root: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_words_of_a_call_are_read_without_the_program_and_the_name_cargo_repeats() {
+        let of = |line: &str| words_of(line.split(' ').map(str::to_string)).join(" ");
+        assert_eq!(of("/bin/cargo-mock mock status"), "status");
+        assert_eq!(of("cargo-mock.exe mock status"), "status");
+        assert_eq!(of("cargo-mock status"), "status");
+        assert_eq!(of("cargo-mock mock mock"), "mock");
+        assert_eq!(
+            of("/bin/mock mock status"),
+            "mock status",
+            "`mock` repeats nothing"
+        );
+        assert_eq!(of("mock"), "");
+        assert_eq!(words_of(std::iter::empty()), Vec::<String>::new());
+    }
 
     #[test]
     fn a_retired_alias_is_detected_only_under_its_table() {

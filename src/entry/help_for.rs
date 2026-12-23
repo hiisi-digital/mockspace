@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: MPL-2.0     https://mozilla.org/MPL/2.0        contact@hiisi.digital
 //--------------------------------------------------------------------------------------------------
 
-//! `mock help <name>`: one command described in full.
+//! `mock help <name>`, and `mock <name> --help`: one command described in full.
 //!
 //! # Why it answers in two places
 //!
@@ -19,35 +19,28 @@
 use std::process::ExitCode;
 
 use mockspace_lint_rules::LintPack;
+use mockspace_manifest::call;
 
 use crate::tool_catalogue::{Source, enumerate, render_one};
 
-/// The name `mock help <name>` asks about, when the invocation is that shape.
+/// The name a call for help asks about: the one after the word `help`, as in `mock help <name>`, or
+/// the one a help flag stands after, as in `mock <name> --help`. `None` where it asks about nothing
+/// in particular, the bare word `help` after a name included.
 ///
-/// The first positional must be the word `help` and the second is the name.
-/// The value-taking globals and their values are skipped the way the
-/// dispatcher skips them, so `mock --dir x help greet` asks about `greet`
-/// rather than about `x`.
+/// A flag's value is no name, so `mock --dir x help greet` asks about `greet` and not about `x`.
 pub(crate) fn target(args: &[String]) -> Option<&str> {
-    let mut positional = Vec::new();
-    let mut skip_next = false;
-    for a in args.iter().skip(1) {
-        if skip_next {
-            skip_next = false;
-            continue;
-        }
-        if super::dispatch::VALUE_GLOBALS.contains(&a.as_str()) {
-            skip_next = true;
-            continue;
-        }
-        if a.starts_with('-') {
-            continue;
-        }
-        positional.push(a.as_str());
+    let words = args.get(1 ..).unwrap_or_default();
+    if !call::asks_for_help(words) {
+        return None;
     }
-    match positional.as_slice() {
-        ["help", name, ..] => Some(name),
-        _ => None,
+    let mut named = call::words(words).filter(|a| !a.starts_with('-'));
+    match (named.next()?, named.next()) {
+        ("help", name) => name,
+        (name, _) => {
+            call::words(words)
+                .any(|a| a != "help" && call::is_help(a))
+                .then_some(name)
+        },
     }
 }
 
@@ -128,7 +121,34 @@ mod tests {
     }
 
     #[test]
-    fn help_alone_or_a_help_flag_asks_about_nothing_in_particular() {
+    fn a_help_flag_asks_about_the_name_before_it() {
+        for flag in ["--help", "-h", "-?"] {
+            assert_eq!(target(&args(&["mock", "lock", flag])), Some("lock"));
+            assert_eq!(target(&args(&["mock", flag, "lock"])), Some("lock"));
+            assert_eq!(
+                target(&args(&[
+                    "mock",
+                    "--dir",
+                    "x",
+                    "close",
+                    "--auto-commit",
+                    flag
+                ])),
+                Some("close")
+            );
+            assert_eq!(target(&args(&["mock", "help", "lock", flag])), Some("lock"));
+            assert_eq!(target(&args(&["mock", "help", flag])), None);
+        }
+        // no call for help asks about nothing
+        assert_eq!(target(&args(&["mock", "lock"])), None);
+        assert_eq!(
+            target(&args(&["mock", "check-message", "--command", "-h"])),
+            None
+        );
+    }
+
+    #[test]
+    fn help_alone_asks_about_nothing_in_particular() {
         // The control: these keep printing the general help, as before.
         assert_eq!(target(&args(&["mock", "help"])), None);
         assert_eq!(target(&args(&["mock", "--help"])), None);

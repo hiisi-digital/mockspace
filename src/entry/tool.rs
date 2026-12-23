@@ -67,13 +67,13 @@ use super::*;
 /// **Called from [`super::dispatch`], before the subcommand is matched, not
 /// from here.** `run` is reached only through the dispatcher's catch-all arm,
 /// which is reached only for a name no literal match arm (and no
-/// [`super::help::is_help_request`] check ahead of it) already claimed. So by
+/// [`mockspace_manifest::call::asks_for_help`] check ahead of it) already claimed. So by
 /// the time `name` reaches this function it can never equal a builtin name,
 /// and a check here would be provably dead code: exactly the bug this
 /// function used to be. See `tool_is_shadowed_by_a_builtin` in `dispatch.rs`
 /// for the real enforcement point.
 pub(crate) fn builtin_collision(name: &str) -> bool {
-    super::help::known_commands().contains(&name) || super::help::is_help_request(name)
+    super::help::known_commands().contains(&name) || mockspace_manifest::call::is_help(name)
 }
 
 /// Why a named tool is not in the pack.

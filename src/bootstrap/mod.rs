@@ -154,7 +154,8 @@ pub fn bootstrap_from_buildscript() {
     std::process::exit(1);
 }
 
-/// The slim, launcher-era setup the engine runs on a normal invocation,
+/// The slim, launcher-era setup the engine runs for a call that is work (see
+/// [`mockspace_manifest::call`]),
 /// replacing what the `build.rs` bootstrap did: write the generated
 /// validator, ensure the durable hooks that delegate to it, point
 /// `core.hooksPath` (with no user involvement), and keep `target/`
