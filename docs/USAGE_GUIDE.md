@@ -200,7 +200,7 @@ Common flags:
 | `--doc-only`        | Skip source lints; run only doc-related checks               |
 | `--scope <csv>`     | Restrict the per-crate lints to named crates (comma-separated, by directory name under any `src_dirs` entry); the lints that compare crates read every crate |
 | `--scope infra`     | Infrastructure-only mode (no crate check, no crate lints)    |
-| `--deps-unchanged`  | The pre-push hook's claim that the pushed range changes no manifest, lockfile, `deny.toml` or `.cargo/config*`; not verified, and it stands the dependency gate down on push |
+| `--deps-unchanged=<from>..<to>,...` | Says no dependency input changes in these ranges of commit ids (the dependency gate section names the inputs). The engine takes the diff of each itself, and with `--strict` the dependency gate stands down only where that is so |
 | `--commit`          | Lint mode: `Commit` (typically most permissive gate)         |
 | `--strict`          | Lint mode: `Push` (strictest gate)                           |
 | `--nuke`            | Take the source down, leaving the designs. Names every file, then asks. |
@@ -214,10 +214,11 @@ The generated hooks lint as follows:
 - The scope narrows the per-crate lints only. Every workspace lint, built-in or from a pack, reads every crate, so a clash between a touched and an untouched crate is found at the commit that makes it, and a standing finding stops the next commit as it stops the next push. Take a standing finding off the gate through the lint's `crates` binding under `[lints.<name>]`, never through the scope.
 - A shared input staged or pushed is never bounded to the crates beside it: the hook passes no `--scope`, and every crate and repo lint runs. Shared inputs are a file under `<mock>/lints/`, a file under the directory of a `[lint-crates]` pack declared by `path` (not scoped as a crate even under a source directory), and a `mockspace.toml` at the repo root or in the mock directory.
 - A shared input can still carry `--doc-only`. Pre-commit adds it only when nothing staged is source: no `.rs`, no crate `Cargo.toml` or `Cargo.lock` under a source directory, no workspace manifest or lockfile, no file of a project lint or a path pack. The engine checks the claim against the same layout. Pre-push passes `--strict` without `--doc-only` whenever a shared input is pushed.
-- A file under `<mock>/registry/` is not a shared input. Registry rows staged beside a crate scope the commit to that crate. A commit or push of registry rows alone runs `--scope infra` (repo lints, no crate's) and the push adds `--deps-unchanged`. The commit adds `--doc-only` there, checked against the staged index. The push never carries it, because the engine checks it against what is staged at push time and not against the pushed commits, and the repo lints that read the registry are skipped by it.
+- A file under `<mock>/registry/` is not a shared input. Registry rows staged beside a crate scope the commit to that crate. A commit or push of registry rows alone runs `--scope infra` (repo lints, no crate's) and the push adds `--deps-unchanged` with the pushed ranges. The commit adds `--doc-only` there, checked against the staged index. The push never carries it, because the engine checks it against what is staged at push time and not against the pushed commits, and the repo lints that read the registry are skipped by it.
 - The pre-commit `cargo clippy --fix` runs only in the packages that own a staged `.rs` file.
 - A crate's own `Cargo.toml` and `Cargo.lock` are its source: they scope the commit to it with the source lints on. A staged or pushed `Cargo.toml` or `Cargo.lock` reaches only the crates of its own workspace: the nearest directory at or above a source directory, up to the mock directory, whose `Cargo.toml` has a `[workspace]` table (the mock directory when none does). A nested workspace under the mock directory, such as a console with its own lockfile, is scoped by its own manifest and lockfile.
 - A push of only deleted refs prints `scope: none` and runs no lint; the repository's own hook still runs after it, and its refusal is the push's. A deletion beside a publishing ref leaves the scope to that ref. A push git feeds no ref line for (already up to date) takes the full scope and gives `no ref given` as the reason. The scope and its reason are printed under `MOCKSPACE_VERBOSE=1`.
+- A pushed ref whose every new commit the rows gate passed at commit, on the very tree it carries and with no merge among them, runs no lint again. That holds for a fast-forward only. A ref whose remote end is not behind its local one is read as any other, since the two may differ in what no new commit changed.
 - A push is refused while the record of generated files kept from one side of a merge stands, since it would publish them. A push of only deleted refs publishes nothing and is let by; one with no ref line is refused, since the hook cannot tell what it is. Where the generated hook is missing and cannot be built, the durable gate that stands in for it refuses every push while the record stands, one of only deleted refs too.
 - The nuked-workspace shortcut on push applies only when every crate under the source directories carries the configured nuke marker, as the engine decides it.
 - A green hook prints nothing. A red one prints `blocked: <gate>`, a line per lint or check with its count of errors, the number of warnings (counted, never listed), and the log path.
@@ -327,8 +328,8 @@ not installed (`cargo install cargo-deny`); a workspace root's path carries a wh
 `research` path component, since that is a spike tree such as a panel's probe or a
 feasibility sketch, and nothing it depends on reaches a consumer; a workspace
 root's `cargo metadata` resolves to no packages at all, the shape a repository has
-when every crate carries its own `[workspace]`; or the push carries
-`--deps-unchanged`, described below. A non-spike root whose package graph
+when every crate carries its own `[workspace]`; or the push carries a
+`--deps-unchanged` that is so, described below. A non-spike root whose package graph
 cannot be read at all is the one case that still blocks rather than skips, since a
 broken manifest says nothing about whether it is clean. Set `deny_check = false` to
 opt out.
@@ -346,18 +347,30 @@ there after it, so a push leaves no untracked file behind. A lockfile that stood
 left as cargo left it, so a root whose lockfile is tracked is not touched. A repository
 that wants a lockfile for a root commits one.
 
-The generated pre-push hook sends `--deps-unchanged` with the repo-lints scope
-(`--scope infra`) for a push that changes only registry rows, and the dependency gate
-stands down on that flag. The flag is the sender's claim and the engine does not check it,
-since the pushed range is not visible to it, so a hand-typed `--deps-unchanged` stands the
-gate down as well; a hook generated before the flag existed
-cannot send it, so such a hook keeps the gate, and `--scope infra` on its own never
-stands the gate down. The hook takes the diff of every pushed ref and gives a push that
-touches a `Cargo.toml`, a `Cargo.lock`, a `deny.toml` or a `.cargo/config*` anywhere in
-the repository, not only under the mock directory, the full scope instead, without the
-flag, so the gate runs for it. That list is what cargo-deny reads from the repository.
-What it reads from outside it, the advisory database and the yank state of a crate,
-changes with no push at all, and a push that stands the gate down does not see it.
+The dependency inputs are `Cargo.toml`, `Cargo.lock`, `deny.toml`, `deny.exceptions.toml`
+(with or without a leading dot), `LICENSE*`, `COPYING*` and `.cargo/config*`, anywhere in
+the repository. They are the files that settle what its checks find in the ordinary case,
+and not all that can change it. A licence text a manifest names under another name, the
+file a manifest that is a link points at, what a submodule holds, a file a crate builds
+with where `[bans.build]` asks after those, and a toolchain file are not among them. What
+cargo-deny reads from outside the repository, the advisory database and the yank state of
+a crate, changes with no push at all.
+
+`--deps-unchanged=<from>..<to>,...` says no dependency input changes in these ranges of
+commit ids. The engine takes the diff of each itself, whoever sent the flag, and the
+dependency gate stands down only where that is so. Where a range changes one the gate runs,
+and the run names the range and the file. The gate runs as well where there is nothing to
+check: a flag with no range, an end that is not the whole id of a commit, or an id git does
+not have here. The engine checks the ranges it is given and cannot tell whether they are
+the ones being pushed.
+
+The generated pre-push hook sends the flag with the repo-lints scope (`--scope infra`) for
+a push that changes only registry rows, with the range of every ref it pushes. A push that
+touches a dependency input, under the mock directory or not, gets the full scope instead,
+without the flag, so the gate runs for it. The hook and the engine read a range against the
+same list. `--scope infra` on its own never stands the gate down. A hook generated before
+the flag took ranges sends it alone, so the gate runs until the next `cargo mock` writes
+the hook again.
 
 ### Tests: `[test]`
 

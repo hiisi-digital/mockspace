@@ -6,6 +6,7 @@
 use mockspace_manifest::kept_ours::KEPT_OURS_SHELL;
 
 use super::*;
+use crate::shell_word::sh_quote;
 
 /// Where generated hooks live. Build artifact, gitignored.
 pub(crate) fn generated_hooks_dir(mock_dir: &Path) -> PathBuf {
@@ -328,6 +329,11 @@ pub(crate) fn gen_pre_push(mock_rel: &str, layout: &HookLayout, user_hook: &Path
     let layout = src_layout_shell(layout);
     let gate = gate_shell();
     let byline = message_prepush_scan_body();
+    let deps_unchanged = crate::deny::claim::FLAG;
+    let deny_inputs = crate::deny::claim::INPUTS.map(sh_quote).join(" ");
+    let pathspec_variables = crate::deny::claim::PATHSPEC_VARIABLES
+        .map(|v| format!("-u {v}"))
+        .join(" ");
 
     format!(
         r##"#!/usr/bin/env bash
@@ -430,11 +436,17 @@ CHANGED_CRATES=""
 PUSH_REPO_ONLY=""
 PUSH_NOT_REGISTRY=""
 PUSH_ROWS_GATED=0
+# The range of every ref that publishes commits, which `--deps-unchanged` below speaks of.
+PUSH_RANGES=""
 # The trees `mock rows-gate` passed at commit, one to a line, in this worktree's git directory.
 MS_ROWS_RECORD=$(git rev-parse --git-path mockspace/gated-rows 2>/dev/null || true)
 ms_rows_gated() {{
     local c n=0
     if [ -z "$MS_ROWS_RECORD" ] || [ ! -f "$MS_ROWS_RECORD" ]; then
+        return 1
+    fi
+    # On a push that is no fast-forward the ends may differ in what no new commit changed.
+    if ! git merge-base --is-ancestor "$1" "$2" 2>/dev/null; then
         return 1
     fi
     if [ -n "$(git rev-list --min-parents=2 "$1..$2" 2>/dev/null)" ]; then
@@ -466,6 +478,7 @@ while IFS=' ' read -r _local_ref local_sha _remote_ref remote_sha; do
         FULL_REASON="remote sha not fetched"
         break
     fi
+    PUSH_RANGES="${{PUSH_RANGES:+$PUSH_RANGES,}}$remote_sha..$local_sha"
     # Every commit of the range passed `rows-gate` at commit on the very tree it carries, and
     # none is a merge: the range is console-direct rows alone, already held to the registry
     # check on each tree, so the push lints none of it again.
@@ -482,15 +495,15 @@ while IFS=' ' read -r _local_ref local_sha _remote_ref remote_sha; do
     PUSH_FILES=$(git diff --name-only --no-renames "$remote_sha".."$local_sha" -- "$MOCK_DIR/" 2>/dev/null || true)
     PUSH_CHANGED=$(ms_union "$(ms_crates_of "$PUSH_FILES")" "$(ms_ws_crates_of "$PUSH_FILES")")
     # A dependency input anywhere in the repository, not only under the mock
-    # directory the diff above is limited to: cargo-deny reads manifests,
-    # lockfiles, its own config and cargo's (`[source]` and `[patch]` sit in
-    # `.cargo/config`). A push free of them in every ref is what `--deps-unchanged`
-    # below claims, and what lets the dependency gate stand down, so a ref that
-    # touches one is not for it. A diff that fails to run counts as a change,
+    # directory the diff above is limited to: what cargo-deny reads. A push free of
+    # them in every ref is what `--deps-unchanged` below says, and what lets the
+    # dependency gate stand down once the engine has checked it, so a ref that
+    # touches one is not for it. The variables taken off would have git read the
+    # patterns as something else. A diff that fails to run counts as a change,
     # which keeps the gate. What cargo-deny reads from outside the repository, the
     # advisory database and the yank state of a crate, moves with no push at all.
     PUSH_DEPS=""
-    if ! git diff --quiet "$remote_sha".."$local_sha" -- '*Cargo.toml' '*Cargo.lock' '*deny.toml' '*.cargo/config*' 2>/dev/null; then
+    if ! env {pathspec_variables} git --no-replace-objects diff --quiet "$remote_sha".."$local_sha" -- {deny_inputs} 2>/dev/null; then
         PUSH_DEPS=1
     fi
     if [ -z "$PUSH_CHANGED" ]; then
@@ -551,7 +564,7 @@ elif [ -z "$FULL_REASON" ] && [ -z "$CHANGED_CRATES" ] && [ -n "$PUSH_REPO_ONLY"
     # The flag is checked against whatever is staged when the push runs, not against the pushed commits, so it
     # would also vouch for nothing about them.
     ms_say "  scope: repo lints only (the push changes nothing a crate's lints read)"
-    ARGS=(--lint-only --strict --scope infra --deps-unchanged)
+    ARGS=(--lint-only --strict --scope infra "{deps_unchanged}=$PUSH_RANGES")
 elif [ -n "$FULL_REASON" ] || [ -z "$CHANGED_CRATES" ]; then
     ms_say "  scope: full project (${{FULL_REASON:-no crate changes}})"
     ARGS=(--lint-only --strict)
