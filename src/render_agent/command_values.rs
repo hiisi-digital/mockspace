@@ -80,7 +80,6 @@ macro_rules! command_values {
         }
         function settle_vars(sure,    name) {
             for (name in vars) {
-                if ((blocks, name) in apart) vars[name] = union(vars[name], apart[blocks, name])
                 if (!sure && (blocks, name) in unsure) vars[name] = union(vars[name], unsure[blocks, name])
                 forget(blocks, name)
             }

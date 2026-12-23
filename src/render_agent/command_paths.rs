@@ -13,10 +13,12 @@
 //! Every path the command is read to write is one. Beside them stands an older and wider test: where
 //! one of the words `_names_a_writer` looks for is in the text, the first path the command names is
 //! given too, whatever the command does with it, and the first one a plain search of the text finds
-//! where no word the reader placed holds it. The source of a copy, the message of a commit and a path
-//! that a program only prints from are the three it leaves; after the last the search goes on to the
-//! next path. A command of the form that only stores a text ([`super::command_stored`]) writes nothing
-//! under the mock directory, and none is printed for it.
+//! where no word the reader placed holds it. The source of a copy and the message of a commit are the
+//! two it leaves. Where that first path is one a program only prints from it is marked with a `~`, and
+//! each other path the text names follows with a `+`: the first is no write, so where it would be
+//! refused they are judged in its place, and where it would not nothing changes for it. A command of
+//! the form that only stores a text ([`super::command_stored`]) writes nothing under the mock
+//! directory, and none is printed for it.
 
 /// The fragment. It needs [`super::command_steps::COMMAND_STEPS`],
 /// [`super::command_stored::COMMAND_STORED`] and `$COMMAND`.
@@ -95,15 +97,23 @@ _command_paths() {
             return match(text, "[^ \"\047()`;&|<>=:,{}]*" mock "/[^ \"\047()`;&|<>,]*") ? substr(text, RSTART, RLENGTH) : ""
         }
         # Named, written or not: the first such path of the command is judged whatever the command does with it. A word of several, a script for one, names the first of them. The path the plain search found is placed where the word that holds it names it, and is left to the end where no word does.
-        # The next path the plain search found, where the one before it was only read.
-        function find_next() { found = finds[++looked]; sub(/^-+/, "", found); if (found == "") placed = 1 }
-        # `unjudged` is 2 for a path that is only read. It is named all the same, as another step may be asked.
+        # Every path a text names, beside the first: what is asked where the first is only read. The directory is the one its step runs in.
+        function add_each(text) {
+            while (match(text, "[^ \"\047()`;&|<>=:,{}]*" mock "/[^ \"\047()`;&|<>,]*")) { rest[++left] = substr(text, RSTART, RLENGTH); rest_from[left] = dir; text = substr(text, RSTART + RLENGTH) }
+        }
+        # Which of the paths of the plain search a word holds, each taken once.
+        function hold(spelling,    i, at) {
+            for (i = 1; i <= mentions; i++) if (!(i in held) && (at = index(spelling, finds[i]))) { held[i] = 1; spelling = substr(spelling, at + length(finds[i])) }
+        }
+        # `unjudged` is 2 for a path that is only read, which is named all the same.
         function names(word, spelling, unjudged,    parts, n, i, hit) {
             if (!named) return
             if (unjudged != 1) others = others "\n" word
+            if (!again) hold(spelling)
+            if (!unjudged) add_each(word)
             hit = found != "" && !placed && index(spelling, found)
             if (hit) from_dir = dir
-            if (unjudged) { if (hit && unjudged == 1) placed = 1; else if (hit && !again) find_next(); return }
+            if (unjudged == 1) { if (hit) placed = 1; return }
             if (word ~ / / && word !~ /^[~\/]/ && !((whole(word, first_of(dir))) in given)) {
                 n = split(word, parts, " ")
                 for (i = 1; i <= n && !under_mock(parts[i]); i++) { }
@@ -113,7 +123,7 @@ _command_paths() {
             if (!under_mock(word)) word = buried(word)
             if (!under_mock(word)) return
             if (hit) placed = 1
-            if (first == "") { first = word; first_from = dir }
+            if (first == "") { first = word; first_from = dir; first_read = (unjudged == 2) }
         }
         # Whether the letters of an option hold `letter`, before one that takes the rest of the word for its value.
         function has_letter(arg, letter, takes,    i, c) {
@@ -327,16 +337,22 @@ _command_paths() {
         # Whether the word after an option is a script or the file of one. `-E` is a script to perl and a syntax to sed.
         function takes_script(v, arg) { return arg ~ /^(-[A-Za-z0-9]*[ef]|--expression|--file)$/ || (v == "perl" && arg ~ /^-[A-Za-z0-9]*E$/) }
         # Each place of a path the text names, where it is not written as well.
-        function print_from(word, from,    n, i, dirs, path) {
+        function print_from(word, from, mark,    n, i, dirs, path) {
             n = split(from, dirs, OR)
-            for (i = 1; i <= n; i++) { path = whole(word, dirs[i]); if (!(path in given) && !(path in shown)) { given[path] = 1; print path } }
+            for (i = 1; i <= n; i++) {
+                path = whole(word, dirs[i])
+                # One that may be written is asked of though the same path was read before it.
+                if (path in shown || (path in given && mark != "+") || (path in asked)) continue
+                if (mark == "+") asked[path] = 1; else given[path] = 1
+                print ((path ~ /^[?]/ && mark == "~") ? "" : mark) path
+            }
         }
         # What is taken off the index and named again by another step, whatever stands between, may be written there. It is known by its round or its directory, since a step may name it from inside the place that holds it.
         function named_again(path,    parts) {
             sub("^.*/" mock "/", "", path); split(path, parts, "/")
             return index(others, parts[2] != "" ? parts[2] : parts[1])
         }
-        BEGIN { OR = "\034"; mock = ENVIRON["__MOCK"]; named = ENVIRON["__NAMED"]; split(ENVIRON["__FOUND"], finds, "\n"); looked = 1; found = finds[1]; from_dir = ENVIRON["__FROM"]; sub(/^-+/, "", found) }
+        BEGIN { OR = "\034"; mock = ENVIRON["__MOCK"]; named = ENVIRON["__NAMED"]; mentions = split(ENVIRON["__FOUND"], finds, "\n"); found = finds[1]; from_dir = ENVIRON["__FROM"]; sub(/^-+/, "", found) }
         # A step printed again for another value of a variable is handed what the first was, and hands on what both print.
         $1 == "P" { flush(); handed = fed; for (j = 1; j <= fed; j++) hands[j] = feeding[j]; again = 0; goes_with = 1; next }
         $1 == "O" { flush(); again = 1; goes_with = 1; next }
@@ -352,7 +368,11 @@ _command_paths() {
             if (broken) exit 3
             flush()
             if (found != "" && !placed && under_mock(found)) print_from(found, from_dir)
-            if (first != "") print_from(first, first_from)
+            if (first != "") print_from(first, first_from, first_read ? "~" : "")
+            if (first_read) {
+                for (j = 1; j <= left; j++) print_from(rest[j], rest_from[j], "+")
+                for (j = 1; j <= mentions; j++) if (!(j in held) && under_mock(finds[j])) print_from(finds[j], ENVIRON["__FROM"], "+")
+            }
             # A pattern over the rounds is marked as written, since one only named is read.
             for (j = 1; j <= w; j++) print ((written[j] in unindexed && !named_again(written[j])) ? "=" : "") (written[j] ~ ("/" mock "/design_rounds/[^/]*[*?[][^/]*$") ? "!" : "") written[j]
         }'

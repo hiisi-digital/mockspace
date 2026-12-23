@@ -8,7 +8,7 @@
 //! The clone is in TOPIC, where nothing under the crates may be written, so a command is refused
 //! exactly where one of its paths there is judged.
 
-use super::command_tree_tests::{TOPIC, clone_and_tree, wrong};
+use super::command_tree_tests::{DOC, TOPIC, clone_and_tree, wrong};
 use super::write_guard_phase_tests::{passed, refused};
 
 const L: &str = "mock/crates/x/src/lib.rs";
@@ -62,6 +62,13 @@ fn a_path_beside_one_that_is_only_printed_from_is_judged() {
         format!("cat {L}; echo x | tee ${{OUT:-{L}}}"),
         format!("cat {L}; F=${{F:-{L}}}; rm $F"),
         format!("cat {L}; bash -c 'f=${{1:-{L}}}; rm \"$f\"'"),
+        // after another path that is no write, named, copied or told of
+        format!("cat {L}; cp {L} /tmp/o; rm \"${{Y:-{L}}}\""),
+        format!("cp {L} /tmp/o; cat {L}; rm \"${{Y:-{L}}}\""),
+        format!("cat {L}; git commit -m 'fix {L}'; rm \"${{Y:-{L}}}\""),
+        format!("cat {L}; wc -l mock/a.md.tmpl; rm \"${{Y:-{L}}}\""),
+        format!("cat {L}; wc -l mock/a.md.tmpl; rm /tmp/x # {L}"),
+        format!("cat {L}; bash -c 'wc mock/a.md.tmpl; rm {L}'; rm /tmp/x"),
         // or by what stands for it
         format!("cat {L} && rm $_"),
         format!("head -n 3 {L} && rm -- \"${{_}}\""),
@@ -99,6 +106,30 @@ fn a_script_or_an_option_that_is_not_known_to_print_alone_is_no_reading() {
         format!("sed -n '/a/p;1w /tmp/x' {L}; rm /tmp/x"),
         format!("tail --follow=name {L}; rm /tmp/x"),
     ];
+    let bad = wrong(&repo, all, refused);
+    assert!(bad.is_empty(), "let by: {bad:#?}");
+}
+
+/// Where the path read is one that may be written, the answer is what it was before a path was known
+/// to be only read: nothing named after it is asked.
+#[test]
+fn a_path_read_that_may_be_written_leaves_the_rest_as_it_was() {
+    let (repo, _) = clone_and_tree(DOC, DOC);
+    let doc = "mock/crates/x/DESIGN.md.tmpl";
+    let all = vec![
+        format!("cat {doc} | tee /tmp/o; ls {L}"),
+        format!("cat {doc}; grep x {L}; rm /tmp/x"),
+        format!("sed -n 1,9p {doc}; git diff -- {L} | tee /tmp/o"),
+        format!("cat {doc}; echo 'see {L}'; rm /tmp/x"),
+        format!("cat {doc}; rm /tmp/x # see {L}"),
+    ];
+    let bad = wrong(&repo, all, passed);
+    assert!(
+        bad.is_empty(),
+        "refused for a path that is only named: {bad:#?}"
+    );
+    // the control: what is written is judged whatever was read before it
+    let all = vec![format!("cat {doc}; rm {L}"), format!("cat {L}; grep x {L}; rm /tmp/x")];
     let bad = wrong(&repo, all, refused);
     assert!(bad.is_empty(), "let by: {bad:#?}");
 }

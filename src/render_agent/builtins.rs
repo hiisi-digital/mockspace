@@ -735,12 +735,18 @@ _is_none_of_the_branchs() {{
 }}
 # The first refusal is the answer. The paths are listed with no file to read them from: a full disk refuses one, and a loop that does not run passes them all.
 __TREES=""
+__GAVE_WAY=""
 __IFS=$IFS
 IFS=$__NL; set -f
 for __target in $TARGETS; do
     IFS=$__IFS; set +f
     # A pattern the command writes to is marked, since one it only reads is no write.
     __PATTERN=""
+    # What the command only reads is no write. Refused, it gives way to every other path the text names; let by, they are not asked.
+    case "$__target" in
+        "~"*) _verdict_on "${{__target#\~}}" || __GAVE_WAY=yes; continue ;;
+        "+"*) [[ -n "$__GAVE_WAY" ]] || continue; __target=${{__target#+}} ;;
+    esac
     case "$__target" in "="*)
         __target=${{__target#=}}
         if _is_none_of_the_branchs "$__target"; then continue; fi ;;

@@ -445,6 +445,7 @@ fn a_closed_round_a_data_ref_holds_is_taken_off_the_branch() {
             format!("git rm -r --sparse -q -- {CLOSED}"),
             format!("rm -r {CLOSED}"),
             format!("git rm -r --cached {CLOSED}; rm -r {CLOSED}"),
+            format!("git rm -r -q --cached {CLOSED}; cat {CLOSED}/202608010101-ab12_topic.x.md"),
             format!(
                 "git rm -r --cached {CLOSED} && echo x > {CLOSED}/202608010101-ab12_topic.x.md"
             ),
