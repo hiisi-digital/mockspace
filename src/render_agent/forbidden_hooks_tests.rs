@@ -377,6 +377,10 @@ fn refused(out: &str) -> bool {
     super::write_guard_phase_tests::refused(out)
 }
 
+fn passed(out: &str) -> bool {
+    super::write_guard_phase_tests::passed(out)
+}
+
 #[test]
 fn a_write_hands_the_engine_the_whole_text_and_names_the_lint() {
     let tmp = mockspace_manifest::scratch::tempdir().unwrap();
@@ -403,7 +407,7 @@ fn a_write_hands_the_engine_the_whole_text_and_names_the_lint() {
         "{args:?}"
     );
     assert_eq!(run.stdin.as_deref(), Some("fn f() {}"));
-    assert!(!refused(&run.stdout), "a pass was refused: {}", run.stdout);
+    assert!(passed(&run.stdout), "a pass was refused: {}", run.stdout);
 }
 
 #[test]
@@ -462,7 +466,7 @@ fn a_file_that_is_not_rust_never_reaches_the_engine_and_a_path_outside_the_repos
     let manifest = tmp.path().join("mock/crates/sim-core/Cargo.toml");
     let run = run_against_stub(tmp.path(), &call(&manifest), 1, true);
     assert!(run.args.is_none(), "a manifest reached the engine");
-    assert!(!refused(&run.stdout));
+    assert!(passed(&run.stdout));
     // A Rust file outside the repository may be a crate's through a link, so the engine is the
     // one to say; here the stub says it is not.
     let run = run_against_stub(
@@ -475,7 +479,7 @@ fn a_file_that_is_not_rust_never_reaches_the_engine_and_a_path_outside_the_repos
         run.args.is_some(),
         "a path outside the repository was passed unread"
     );
-    assert!(!refused(&run.stdout));
+    assert!(passed(&run.stdout));
 }
 
 #[test]

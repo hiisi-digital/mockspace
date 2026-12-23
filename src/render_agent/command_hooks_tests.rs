@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use super::command_tree_tests::{DOC, IMPL, clone_and_tree};
-use super::write_guard_phase_tests::{bash_payload, git, refused, repo_with_rounds, write_payload};
+use super::write_guard_phase_tests::{bash_payload, git, passed, refused, repo_with_rounds, write_payload};
 use super::*;
 
 /// A directory of programs put in front of the path, each a shell script.
@@ -118,7 +118,7 @@ fn the_gate_reads_and_repairs_the_validator_of_the_tree_the_commit_is_made_in() 
             "{command}: {out}"
         );
         assert!(
-            !refused(&gate_says(&repo, true, &command)),
+            passed(&gate_says(&repo, true, &command)),
             "{command}: not repaired"
         );
         assert!(
@@ -132,7 +132,7 @@ fn the_gate_reads_and_repairs_the_validator_of_the_tree_the_commit_is_made_in() 
     std::fs::remove_file(repo.join(VALIDATOR)).unwrap();
     for command in commits_in(&tree) {
         assert!(
-            !refused(&gate_says(&repo, false, &command)),
+            passed(&gate_says(&repo, false, &command)),
             "{command}: held for the clone"
         );
     }
@@ -175,7 +175,7 @@ fn a_worktree_whose_branch_has_no_mock_directory_is_not_held_for_a_validator() {
     }
     std::fs::remove_dir_all(tree.join("mock")).unwrap();
     for command in commits_in(&tree) {
-        assert!(!refused(&gate_says(&repo, false, &command)), "{command}");
+        assert!(passed(&gate_says(&repo, false, &command)), "{command}");
     }
 }
 
@@ -193,7 +193,7 @@ fn message_seen(repo: &Path, command: &str) -> (Vec<PathBuf>, String) {
         &rendered(repo, &builtin_check_message(&cfg)),
         &bash_payload(command),
     );
-    assert!(!refused(&out), "{command}: {out}");
+    assert!(passed(&out), "{command}: {out}");
     let dirs = std::fs::read_to_string(log.join("dirs")).unwrap_or_default();
     let text = std::fs::read_to_string(log.join("text")).unwrap_or_default();
     (dirs.lines().map(PathBuf::from).collect(), text)
@@ -210,6 +210,29 @@ fn a_message_is_judged_by_the_policy_of_the_tree_it_is_committed_in() {
     // a commit in each is judged in each
     let both = format!("git commit -m x && git -C {} commit -m y", tree.display());
     assert_eq!(message_seen(&repo, &both).0, [real(&repo), real(&tree)]);
+}
+
+#[test]
+fn a_commit_in_a_loop_over_a_place_only_the_shell_knows_has_its_message_checked() {
+    // The call stands in another repository or, where the `cd` was made, in this one.
+    let repo = repo_with_rounds("r", DOC);
+    let other = mockspace_manifest::scratch::held();
+    git(&other, &["init", "-q", "-b", "main"]);
+    let moved = format!("cd {}; true && cd \"$X\"", other.display());
+    let real = std::fs::canonicalize(&repo).unwrap();
+    for then in [
+        "git -C \"$PWD\" commit -m said",
+        "for d in \"$PWD\"; do git -C \"$d\" commit -m said; done",
+        "for d in $(pwd); do git -C $d commit -m said; done",
+        "for d in $PWD; do cd $d; git commit -m said; done",
+        "W=$PWD; for d in $W; do git -C $d commit -m said; done",
+    ] {
+        let (dirs, text) = message_seen(&repo, &format!("{moved}; {then}"));
+        assert!(
+            dirs.contains(&real) && text.contains("said"),
+            "{then}: {dirs:?}"
+        );
+    }
 }
 
 #[test]
@@ -266,7 +289,7 @@ fn an_import_is_judged_in_the_tree_that_holds_the_file() {
     )]);
     let asked_in = |file: PathBuf| {
         let out = run_with(&repo, &bin, &hook, &write_payload(&file));
-        assert!(!refused(&out), "{out}");
+        assert!(passed(&out), "{out}");
         PathBuf::from(std::fs::read_to_string(log.join("dir")).unwrap().trim_end())
     };
     let real = |p: &Path| std::fs::canonicalize(p).unwrap();
@@ -335,7 +358,7 @@ fn the_gate_finds_a_commit_whatever_stands_before_its_verb() {
         format!("git -C \"{}\" help commit", tree.display()),
         format!("echo git -C \"{}\" commit", tree.display()),
     ] {
-        assert!(!refused(&gate_says(&repo, false, &command)), "{command}");
+        assert!(passed(&gate_says(&repo, false, &command)), "{command}");
     }
 }
 

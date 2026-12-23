@@ -19,7 +19,7 @@ use super::*;
 const RECORDED: &[(u32, u64)] = &[
     (3, 0x1E0E_F16F_2E7E_8D51),
     (4, 0xA5B4_C78A_6DD6_01C7),
-    (5, 0x4885_50FE_A5FF_1C06),
+    (5, 0x2391_EEC9_A39E_4266),
 ];
 
 /// The digest of every durable hook's text, written with a placeholder for the version, so that

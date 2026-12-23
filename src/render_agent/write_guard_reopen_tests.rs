@@ -21,6 +21,7 @@ use mockspace_lint_rules::changelist_helpers::{
 use super::write_guard_phase_tests::{
     git,
     guard_for,
+    passed,
     refused,
     repo_with_rounds,
     run_from,
@@ -118,7 +119,7 @@ fn the_write_guard_lets_a_topic_be_written_after_unlock() {
         let guard = guard_for(&repo);
         let out = run_from(&repo, &guard, &write_payload(&topic));
         assert!(
-            !refused(&out),
+            passed(&out),
             "{from}: a topic is written after the unlock: {out}"
         );
 
@@ -127,7 +128,7 @@ fn the_write_guard_lets_a_topic_be_written_after_unlock() {
             .join(name(ClKind::Doc, ClStatus::Active));
         let out = run_from(&repo, &guard, &write_payload(&new_doc));
         assert!(
-            !refused(&out),
+            passed(&out),
             "{from}: a doc changelist is written after the unlock: {out}"
         );
 

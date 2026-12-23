@@ -24,6 +24,7 @@ mod chain;
 pub mod exec;
 mod follow_up;
 pub mod gate;
+pub mod head;
 pub mod kept_ours;
 /// Internal and unstable, for this repository's tests only: where they make scratch directories.
 #[cfg(any(test, feature = "_internal-test-scratch"))]

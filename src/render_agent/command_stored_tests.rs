@@ -14,7 +14,7 @@ use std::process::Command;
 
 use super::command_hooks_tests::{programs, run_with};
 use super::command_tree_tests::{TOPIC, clone_and_tree, wrong};
-use super::write_guard_phase_tests::{bash_payload, guard_for, refused};
+use super::write_guard_phase_tests::{bash_payload, guard_for, passed, refused};
 
 const L: &str = "mock/crates/x/src/lib.rs";
 
@@ -261,7 +261,7 @@ fn one_step_outside() -> Vec<String> {
 #[test]
 fn a_text_a_command_only_stores_is_not_judged() {
     let (repo, _) = clone_and_tree(TOPIC, TOPIC);
-    let bad = wrong(&repo, stored(), |o| !refused(o));
+    let bad = wrong(&repo, stored(), |o| passed(o));
     assert!(
         bad.is_empty(),
         "refused for a word of a stored text: {bad:#?}"
@@ -314,7 +314,7 @@ fn a_file_that_is_not_only_where_its_name_says_is_judged_as_before() {
     let to = |name: &str| given(&format!("cat > {}", place.join(name).display()));
 
     let good = vec![to("old.md"), to("new.md"), to("plain/new.md"), to("made/here/new.md")];
-    let bad = wrong(&repo, good, |o| !refused(o));
+    let bad = wrong(&repo, good, |o| passed(o));
     assert!(bad.is_empty(), "the control, files of one name: {bad:#?}");
 
     let mut elsewhere: Vec<String> = [
@@ -355,7 +355,7 @@ fn a_place_no_tool_can_tell_is_judged_as_before() {
         let bin = programs(&[(failing, "exit 1")]);
         run_with(&repo, &bin, &guard_for(&repo), &bash_payload(&command))
     };
-    assert!(!refused(&says("no-such-tool")), "the control");
+    assert!(passed(&says("no-such-tool")), "the control");
     // Without awk the whole guard lets everything by, as it did.
     for tool in ["tr", "find"] {
         assert!(refused(&says(tool)), "let by without {tool}");

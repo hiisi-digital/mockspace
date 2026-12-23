@@ -325,6 +325,13 @@ fn a_record_left_on_a_branch_with_no_commit_is_dropped_and_one_cut_short_stands(
         assert!(passes, "{said}");
         assert!(!c.record().exists(), "no commit is before anything");
     }
+    // where a call that says so fails, nothing has said it
+    for asked in ["rev-parse -q --verify HEAD", "symbolic-ref", "show-ref", "--git-path refs/heads"] {
+        c.kept_at(ONE);
+        let (passes, said) = c.run(&push(), &refs, &[("git", &git_failing_at(asked))]);
+        assert!(!passes && said.contains("what HEAD is"), "{asked}: {said}");
+        assert!(c.record().is_file(), "{asked}: the record was dropped");
+    }
     // a branch whose commit cannot be read is not one with none
     let c = Clone::new("");
     c.kept_at(&git_in(&c.work, &["rev-parse", "HEAD~1"]));
@@ -334,6 +341,21 @@ fn a_record_left_on_a_branch_with_no_commit_is_dropped_and_one_cut_short_stands(
         let (passes, said) = c.run(&push(), &refs, &[]);
         assert!(!passes && said.contains("what HEAD is"), "{text:?}: {said}");
         assert!(c.record().is_file(), "{text:?}: the record was dropped");
+    }
+    // nor is a packed one, which has no file, whichever of the calls that ask where it is fails
+    let c = Clone::new("");
+    c.kept_at(&git_in(&c.work, &["rev-parse", "HEAD~1"]));
+    let refs = branch(&c);
+    git_in(&c.work, &["pack-refs", "--all"]);
+    assert!(!c.work.join(".git/refs/heads/main").exists(), "it is packed");
+    let (passes, said) = c.run(&push(), &refs, &[]);
+    assert!(!passes && said.contains("have not been regenerated"), "{said}");
+    let asked = "rev-parse -q --verify HEAD";
+    for ends in ["exit 128", "exit 1", "kill -9 $$"] {
+        let git = git_failing_at(asked).replace("exit 128", ends);
+        let (passes, said) = c.run(&push(), &refs, &[("git", &git)]);
+        assert!(!passes && said.contains("what HEAD is"), "{ends}: {said}");
+        assert!(c.record().is_file(), "{ends}: the record was dropped");
     }
     // cut short, it says nothing of its merge: held, with the words that end it
     for text in ["", "\n", "half a rec"] {

@@ -388,6 +388,7 @@ pub(crate) fn builtin_write_guard(cfg: &Config) -> String {
     let kind_patterns = super::guard_phase::kind_patterns();
     let command_tree = super::command_tree::command_tree();
     let unread = super::unread::refuses("write guard");
+    let head = mockspace_manifest::head::HEAD_SHELL;
     format!(
         r##"#!/usr/bin/env bash
 # Built-in mockspace hook: phase gate enforcement
@@ -401,12 +402,33 @@ MOCK_ROOT="{mock_rel}"
 [[ "$__INPUT" == *[![:space:]]* ]] || _unread "it came with no input"
 FILE_PATH=$(_extract file_path) || _unread "jq does not read the path in it"
 COMMAND=$(_extract command) || _unread "jq does not read the command in it"
-_scope_or_allow
+# A path without a doubled slash, a `.` on its way or a `./` it begins with, in `__PLAIN`. One it ends in stays, and so does a `..`.
+_plainly() {{
+    __PLAIN=$1
+    while [[ "$__PLAIN" == *//* ]]; do __PLAIN=${{__PLAIN//\/\//\/}}; done
+    while [[ "$__PLAIN" == */./* ]]; do __PLAIN=${{__PLAIN//\/.\//\/}}; done
+    while [[ "$__PLAIN" == ./?* ]]; do __PLAIN=${{__PLAIN#./}}; done
+}}
+# A path from the root with each `..` taken together with the directory before it, in `__TAKEN`.
+_step_back() {{
+    local part IFS=/
+    __TAKEN=""
+    set -f
+    for part in $1; do
+        case "$part" in "") ;; ..) __TAKEN=${{__TAKEN%/*}} ;; *) __TAKEN="$__TAKEN/$part" ;; esac
+    done
+    set +f
+}}
+# The rules read a path by its spelling. One that steps back leads elsewhere than it is spelled where a directory on the way is a link, so it is judged both ways.
+__TAKEN=""
+_plainly "$FILE_PATH"; FILE_PATH=$__PLAIN
+case "$FILE_PATH/" in /*/../*) _step_back "$FILE_PATH" ;; esac
+case "$__TAKEN" in "$__HOOK_REPO_ROOT"/*) ;; *) __TAKEN=""; _scope_or_allow ;; esac
 {command_tree}
 # --- Determine the paths to judge ---
 TARGETS=""
 if [[ -n "$FILE_PATH" ]]; then
-    TARGETS="$FILE_PATH"
+    TARGETS="$FILE_PATH${{__TAKEN:+$__NL$__TAKEN}}"
 elif [[ -n "$COMMAND" ]]; then
     # The reader says what a command writes, by its programs and their options.
     TARGETS=$(_command_paths "$MOCK_ROOT") || _unread "awk does not read what the command writes" "$TARGETS"
@@ -446,24 +468,22 @@ _tracked() {{
     case $? in 0) return 0 ;; 1) return 1 ;; esac
     _unread "git does not say whether it tracks $1"
 }}
-# Whether HEAD holds a path of a tree. A branch with no commit holds none.
+{head}# Whether HEAD holds a path of a tree. A branch with no commit holds none.
 _in_head() {{
-    local held
-    git -C "$1" rev-parse -q --verify HEAD >/dev/null 2>&1
-    case $? in 0) ;; 1) return 1 ;; *) _unread "git does not say what HEAD is" ;; esac
+    local held said=0
+    ms_head "$1" || said=$?
+    case $said in 0) ;; 1) return 1 ;; *) _unread "git does not say what HEAD is" ;; esac
     held=$(git -C "$1" ls-tree --name-only HEAD -- "$2" 2>/dev/null) || _unread "git does not say whether HEAD holds $2"
     [[ -n "$held" ]]
 }}
 # One path's verdict in the tree read, in the words of `allow` and `deny`. Both end the shell they run in, so each path is judged in a shell of its own.
 _judge() {{
-TARGET="$1"
+_plainly "$1"; TARGET=$__PLAIN
 # Not targeting the mock subdir? Allow (scope-to-repo already passed).
 if [[ -z "$TARGET" || "$TARGET" != *"$MOCK_ROOT"* ]]; then
     allow
 fi
 REL_PATH=${{TARGET##*"$MOCK_ROOT"/}}
-# A path that begins in the place it is read from is the path without that, and the rules below begin at its first directory.
-while [[ "$REL_PATH" == ./* ]]; do REL_PATH=${{REL_PATH#./}}; done
 # --- Always allowed: agent templates ---
 if _is "$REL_PATH" '^agent/'; then
     allow
@@ -557,10 +577,7 @@ topic_edit_only_adds() {{
 }}
 # --- Design round files ---
 if _is "$REL_PATH" '^design_rounds/'; then
-    # A doubled slash and a `.` name the place they stand in, and git takes neither in the path of a commit.
     FULL_GIT_PATH="${{MOCK_ROOT}}/${{REL_PATH}}"
-    while [[ "$FULL_GIT_PATH" == *//* ]]; do FULL_GIT_PATH=${{FULL_GIT_PATH//\/\//\/}}; done
-    while [[ "$FULL_GIT_PATH" == */./* ]]; do FULL_GIT_PATH=${{FULL_GIT_PATH//\/.\//\/}}; done
     FULL_GIT_PATH=${{FULL_GIT_PATH%/.}}
     BASENAME=${{REL_PATH%/}}; BASENAME=${{BASENAME##*/}}
     if [[ "$BASENAME" == "README.md" ]]; then

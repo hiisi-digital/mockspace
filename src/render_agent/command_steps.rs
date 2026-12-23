@@ -30,7 +30,8 @@
 //! the text.
 
 /// The fragment. It needs `__CALL_DIR` and `__CALL_TOP`.
-pub(super) const COMMAND_STEPS: &str = r##"# Split as the shell splits. A frame is a group or a substitution: it has its own words and quotes, and its moves end with it. A block is what a keyword or a brace opens: its moves outlive it, where it ran.
+pub(super) const COMMAND_STEPS: &str = concat!(
+    r##"# Split as the shell splits. A frame is a group or a substitution: it has its own words and quotes, and its moves end with it. A block is what a keyword or a brace opens: its moves outlive it, where it ran.
 _command_steps() {
     printf '%s\n' "$1" | __FROM="$__CALL_DIR" __TOP="$__CALL_TOP" __CDPATH="$__CALL_CDPATH" LC_ALL=C awk '
         function unknown(path) { return path ~ /^[?]/ }
@@ -112,31 +113,9 @@ _command_steps() {
             if (has) { words[++count] = word; spelt[count] = raw }
             word = ""; raw = ""; has = 0
         }
-        # A variable holds each value it may have, the likeliest first, and RAW where only the shell has it. It is kept over branches and lists the way the directory is.
-        function value_of(name) { return (name in vars) ? vars[name] : RAW }
-        # `latest` is what was set last in the text, on any way the shell goes on from.
-        function set_var(name, value) {
-            if (name == "CDPATH") set_var(LIST, value)
-            if (value != RAW) latest[name] = value
-            if (joined || piped) unsure[blocks, name] = union(unsure[blocks, name], value_of(name))
-            vars[name] = value
-        }
-        function assign(text, again,    at, name, value) {
-            at = index(text, "="); name = substr(text, 1, at - 1); value = substr(text, at + 1)
-            if (name ~ /[+]$/) { sub(/[+]$/, "", name); value = (value_of(name) ~ ("[" RAW OR "]")) ? RAW : value_of(name) value }
-            if (again) { vars[name] = union(vars[name], value); if (name == "CDPATH") vars[LIST] = union(vars[LIST], value) }
-            else set_var(name, value)
-        }
-        function settle_vars(sure,    name) {
-            for (name in vars) if ((blocks, name) in unsure) { if (!sure) vars[name] = union(vars[name], unsure[blocks, name]); delete unsure[blocks, name] }
-        }
-        # What was set last is as it was where a branch or a frame began, once that one leaves the shell or ends.
-        function hold_latest(    name) { for (name in vars) if (name in latest) b_latest[blocks, name] = latest[name]; else delete b_latest[blocks, name] }
-        function drop_latest(    name) { for (name in vars) if ((blocks, name) in b_latest) latest[name] = b_latest[blocks, name]; else delete latest[name] }
-        function hold_vars(    name) { for (name in vars) { b_vars[blocks, name] = vars[name]; delete b_after[blocks, name]; delete unsure[blocks, name] } }
-        function was_in(name) { return ((blocks, name) in b_vars) ? b_vars[blocks, name] : RAW }
-        function drop_vars(    name) { for (name in vars) delete b_vars[blocks, name] }
-        function fresh_list() { joined = 0; orred = 0; quits = 0; dies = 0; doubt = ""; listed = dir; begun = dir }
+"##,
+    super::command_values::command_values!(),
+    r##"        function fresh_list() { joined = 0; orred = 0; quits = 0; dies = 0; doubt = ""; listed = dir; begun = dir }
         # Where the shell stands once a list of `&&` and `||` is over. `sure` is where it stands if the list succeeded.
         function list_done() {
             settle_vars(orred && quits)
@@ -229,28 +208,6 @@ _command_steps() {
             }
             count = 0; split("", pick)
         }
-        # The word with one value of each variable in it, by the nth of the ways to choose them. One out of quotes is split as the shell splits it.
-        function put_words(word, spelling, n,    parts, held, name, i, value, values, splits, total) {
-            splits = index(word, SPLIT); i = n
-            for (name in pick) {
-                split(vars[name], values, OR)
-                held = pick[name]
-                if (n < WAYS) { value = values[i % held + 1]; i = int(i / held) }
-                else if (n < WAYS + crossed) value = values[int((n - WAYS) / every[held]) % held + 1]
-                else if (n == WAYS + crossed && (name in latest)) value = latest[name]
-                else value = (n > WAYS + crossed + 1) ? RAW : (values[held] == RAW && held > 1) ? values[held - 1] : values[held]
-                if (value == RAW) value = "$" name
-                word = swapped(swapped(word, MARK name MARK, value), SPLIT name SPLIT, value)
-            }
-            if (!splits || word !~ / /) { words[++count] = word; spelt[count] = spelling; return }
-            total = split(word, parts, " ")
-            for (i = 1; i <= total; i++) { words[++count] = parts[i]; spelt[count] = spelling }
-        }
-        function swapped(text, from, to,    at, out) {
-            out = ""
-            while ((at = index(text, from))) { out = out substr(text, 1, at - 1) to; text = substr(text, at + length(from)) }
-            return out text
-        }
         function run_command(again,    k, j, at, verb, bare, fed) {
             if (!again) {
                 for (j = 1; j <= count; j++) ran[depth] = ran[depth] " " words[j]
@@ -287,12 +244,14 @@ _command_steps() {
             }
             if (k <= count) {
                 if (!again) change_shell(k, verb, fed)
+                # The item may have several values, and the variable then has each.
+                else if (verb == "for") vars[words[k + 1]] = union(vars[words[k + 1]], one_item(k))
                 if (verb == "cd" || verb == "pushd") {
                     j = k + 1; at = dir
                     while (j <= count && words[j] ~ /^-./) j++
                     if (j > count || words[j] ~ /^[<>]$/) { if (verb == "cd") move(ENVIRON["HOME"]); else move("?") }
                     else {
-                        if (verb == "pushd") pushed[++pushes] = dir
+                        if (verb == "pushd" && !again) pushed[++pushes] = dir
                         print "N\t" words[j] "\t" spelt[j]
                         if (words[j] == "-") move(was == "" ? "?" : was)
                         else move(by_list(dir, words[j], list_at(k)))
@@ -332,8 +291,7 @@ _command_steps() {
             if (verb == "set" && words[k + 1] ~ /^-[a-z]*e/) strict = 1
             if (verb == "for" || verb == "select") set_var(words[k + 1], RAW)
             if (verb ~ /^(read|unset|mapfile|readarray|getopts)$/) for (j = k + 1; j <= count; j++) if (words[j] ~ /^[A-Za-z_][A-Za-z0-9_]*$/) { set_var(words[j], RAW); if (verb == "unset" && words[j] == "CDPATH") set_var(LIST, "") }
-            # A loop over one item is that item.
-            if (verb == "for" && count == k + 3 && words[k + 3] !~ /[$`*?\[]/) vars[words[k + 1]] = words[k + 3]
+            if (verb == "for") vars[words[k + 1]] = one_item(k)
             if (verb == "for" || verb == "select") open_block("loop")
             # What another file or a text says is run here, and may set any variable. That it sets the list a `cd` looks in is not supposed.
             if (verb ~ /^(eval|source|[.])$/) for (name in vars) if (name != LIST) vars[name] = union(vars[name], RAW)
@@ -519,4 +477,5 @@ _command_steps() {
             step_done()
         }'
 }
-"##;
+"##
+);

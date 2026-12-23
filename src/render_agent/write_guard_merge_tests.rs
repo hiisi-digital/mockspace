@@ -18,6 +18,7 @@ use super::write_guard_phase_tests::{
     bash_payload,
     git,
     guard_for,
+    passed,
     refused,
     repo_with_rounds,
     run_from,
@@ -72,14 +73,14 @@ fn edit(repo: &std::path::Path, rel: &str) -> String {
 fn a_template_in_conflict_can_be_resolved_in_topic() {
     let d = merging();
     let out = edit(&d, "mock/crates/x/DESIGN.md.tmpl");
-    assert!(!refused(&out), "the conflicted template was refused: {out}");
+    assert!(passed(&out), "the conflicted template was refused: {out}");
 }
 
 #[test]
 fn a_source_file_in_conflict_can_be_resolved_outside_impl() {
     let d = merging();
     let out = edit(&d, "mock/crates/x/src/lib.rs");
-    assert!(!refused(&out), "the conflicted source was refused: {out}");
+    assert!(passed(&out), "the conflicted source was refused: {out}");
 }
 
 #[test]
@@ -181,7 +182,7 @@ fn an_edit_of_a_file_in_conflict_is_let_through_and_of_another_is_not() {
         &edit_payload(&d.join("mock/crates/x/DESIGN.md.tmpl")),
     );
     assert!(
-        !refused(&conflicted),
+        passed(&conflicted),
         "the conflicted template was refused to an Edit: {conflicted}"
     );
     let other = run_from(
@@ -211,7 +212,7 @@ fn a_conflicted_source_file_is_open_in_the_doc_phase() {
     let d = merging_in("merge-doc", "202609062251_changelist.doc.md");
     let out = edit(&d, "mock/crates/x/src/lib.rs");
     assert!(
-        !refused(&out),
+        passed(&out),
         "the conflicted source was refused in DOC: {out}"
     );
     end_merge_keeping_conflicts(&d);
@@ -228,7 +229,7 @@ fn a_conflicted_template_is_open_in_the_impl_phase() {
     let d = merging_in("merge-impl", "202609062251_changelist.src.md");
     let out = edit(&d, "mock/crates/x/DESIGN.md.tmpl");
     assert!(
-        !refused(&out),
+        passed(&out),
         "the conflicted template was refused in IMPL: {out}"
     );
     end_merge_keeping_conflicts(&d);
@@ -249,7 +250,7 @@ fn a_conflicted_file_is_open_once_the_round_is_sealed_or_closed() {
         let d = merging_in(tag, round);
         for rel in ["mock/crates/x/DESIGN.md.tmpl", "mock/crates/x/src/lib.rs"] {
             let out = edit(&d, rel);
-            assert!(!refused(&out), "{rel} was refused in {tag}: {out}");
+            assert!(passed(&out), "{rel} was refused in {tag}: {out}");
         }
         end_merge_keeping_conflicts(&d);
         let after = edit(&d, "mock/crates/x/DESIGN.md.tmpl");

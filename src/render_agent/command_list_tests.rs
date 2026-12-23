@@ -12,7 +12,7 @@ use std::process::{Command, Stdio};
 
 use super::command_hooks_tests::{programs, run_with};
 use super::command_tree_tests::TOPIC;
-use super::write_guard_phase_tests::{bash_payload, guard_for, refused, repo_with_rounds};
+use super::write_guard_phase_tests::{bash_payload, guard_for, passed, refused, repo_with_rounds};
 
 /// A clone in TOPIC, where nothing under the crates may be written, with a crate that has its source
 /// directory and a directory of the crate's name at the root.
@@ -137,7 +137,7 @@ fn a_list_of_the_environment_is_read_as_one_the_call_sets() {
         String::from_utf8_lossy(&child.wait_with_output().unwrap().stdout).to_string()
     };
     assert!(refused(&says(Some("mock/crates"))));
-    assert!(!refused(&says(None)), "the control, with none");
+    assert!(passed(&says(None)), "the control, with none");
 }
 
 /// Commands that write or remove a gated path from where the shell stands without the list, each
@@ -236,7 +236,7 @@ fn a_list_that_leads_to_more_places_than_are_judged_refuses_and_says_so() {
     );
     let out = run_with(&repo, &none, &hook, &bash_payload(&of(".")));
     assert!(
-        !refused(&out),
+        passed(&out),
         "the control, a list that leads to one: {out}"
     );
 }

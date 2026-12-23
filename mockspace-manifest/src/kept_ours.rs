@@ -32,7 +32,9 @@ pub const KEPT_OURS_FILE: &str = "mockspace-kept-ours";
 /// no commit holds until a generation removes it, which is what `ms_kept_say` asks
 /// for. Where git does not say, the record holds too: `ms_kept_live` succeeds with `ms_kept_unread` naming what
 /// was not read, and `ms_kept_say` says that instead.
-pub const KEPT_OURS_SHELL: &str = r##"ms_kept="$(git rev-parse --git-path mockspace-kept-ours 2>/dev/null)"
+pub const KEPT_OURS_SHELL: &str = concat!(
+    crate::head::head_shell!(),
+    r##"ms_kept="$(git rev-parse --git-path mockspace-kept-ours 2>/dev/null)"
 ms_kept_unread=""
 ms_kept_live() {
     ms_kept_unread=""
@@ -46,14 +48,10 @@ ms_kept_live() {
     IFS= read -r rec 2>/dev/null < "$ms_kept" || true
     # a record that names no commit is one that was cut short, and stands until the next generation
     case "$rec" in "" | *[!0-9a-f]*) return 0 ;; esac
-    if ! now=$(git rev-parse -q --verify HEAD 2>/dev/null); then
-        # a branch with no commit names a ref that is not there; any other HEAD that is no commit was not read
-        ref=$(git symbolic-ref -q HEAD 2>/dev/null) && at=$(git rev-parse --git-path "$ref" 2>/dev/null) \
-            && [ -n "$at" ] && [ ! -e "$at" ] || { ms_kept_unread="git does not say what HEAD is"; return 0; }
-        now=""
-    fi
+    ms_head_said=0; ms_head . || ms_head_said=$?
+    [ "$ms_head_said" -ne 2 ] || { ms_kept_unread="git does not say what HEAD is"; return 0; }
     # nothing is behind a branch with no commit
-    if [ -n "$now" ] && [ "$rec" != "$now" ]; then
+    if [ -n "$ms_head_at" ] && [ "$rec" != "$ms_head_at" ]; then
         # a commit that is not there any more is behind nothing
         git cat-file -e "$rec" 2>/dev/null
         case $? in
@@ -78,7 +76,8 @@ ms_kept_say() {
     fi
     echo "mockspace: generated files kept from one side of a merge or rebase ($(tail -n +2 "$ms_kept" | tr '\n' ' ')) have not been regenerated since, so they may be stale. Run \`cargo mock\`, then commit what it changes." >&2
 }
-"##;
+"##
+);
 
 #[cfg(test)]
 mod tests {

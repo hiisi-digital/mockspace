@@ -11,7 +11,7 @@
 use std::path::PathBuf;
 
 use super::command_tree_tests::{DOC, IMPL, TOPIC, clone_and_tree, guard_says, wrong};
-use super::write_guard_phase_tests::{git, refused};
+use super::write_guard_phase_tests::{git, passed, refused};
 
 const L: &str = "mock/crates/x/src/lib.rs";
 const X: &str = "mock/crates/x";
@@ -109,7 +109,7 @@ fn a_command_that_only_reads_a_gated_path_passes() {
         format!("git diff main -- {L} > /tmp/d.patch"),
         format!("echo \"touch {L}\""),
     ];
-    let bad = wrong(&repo, all, |o| !refused(o));
+    let bad = wrong(&repo, all, |o| passed(o));
     assert!(bad.is_empty(), "refused: {bad:#?}");
 }
 
@@ -144,7 +144,7 @@ fn what_git_takes_from_another_commit_is_written_and_what_it_puts_back_is_not() 
         "git checkout side".to_string(),
         "git checkout -b fix/mock/crates/x.rs".to_string(),
     ];
-    let bad = wrong(&repo, put_back, |o| !refused(o));
+    let bad = wrong(&repo, put_back, |o| passed(o));
     assert!(bad.is_empty(), "refused: {bad:#?}");
 }
 
@@ -187,7 +187,7 @@ fn a_topic_of_an_archived_round_is_copied_out_to_be_filed_again() {
         format!("cp -t mock/design_rounds {old}"),
     ];
     let repo = with_an_archived_round(TOPIC);
-    let bad = wrong(&repo, copies.clone(), |o| !refused(o));
+    let bad = wrong(&repo, copies.clone(), |o| passed(o));
     assert!(
         bad.is_empty(),
         "the source was judged, or the directory: {bad:#?}"
@@ -229,6 +229,6 @@ fn a_copy_into_a_directory_is_judged_by_the_file_that_lands_there() {
         assert!(refused(&guard_says(&repo, &command)), "{command}");
     }
     for command in [format!("cp /tmp/DESIGN.md.tmpl {X}/"), format!("mv /tmp/DESIGN.md.tmpl {X}")] {
-        assert!(!refused(&guard_says(&repo, &command)), "{command}");
+        assert!(passed(&guard_says(&repo, &command)), "{command}");
     }
 }

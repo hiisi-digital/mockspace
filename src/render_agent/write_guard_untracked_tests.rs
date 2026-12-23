@@ -15,6 +15,7 @@ use super::write_guard_phase_tests::{
     bash_payload,
     git,
     guard_for,
+    passed,
     refused,
     repo_with_rounds,
     run_from,
@@ -53,7 +54,7 @@ fn rm_of_an_untracked_source_file_passes_in_doc() {
     let d = doc_round();
     let out = out_of(&d, &format!("rm {}", p(&d, "mock/crates/x/src/stray.rs")));
     assert!(
-        !refused(&out),
+        passed(&out),
         "an untracked file could not be removed in DOC: {out}"
     );
     let cmd = format!(
@@ -62,7 +63,7 @@ fn rm_of_an_untracked_source_file_passes_in_doc() {
         p(&d, "mock/crates/x/src/stray2.rs")
     );
     assert!(
-        !refused(&out_of(&d, &cmd)),
+        passed(&out_of(&d, &cmd)),
         "rm -f of two untracked files was refused"
     );
 }
@@ -72,7 +73,7 @@ fn rm_of_an_untracked_source_file_passes_by_a_relative_path() {
     let d = doc_round();
     let out = out_of(&d, "rm mock/crates/x/src/stray.rs");
     assert!(
-        !refused(&out),
+        passed(&out),
         "a relative untracked path was refused: {out}"
     );
 }
@@ -225,7 +226,7 @@ fn a_relative_path_is_read_against_the_cwd_the_payload_names() {
     // The command has to name the repository to be in this guard's scope; its cwd is the payload's.
     payload["cwd"] = d.display().to_string().into();
     let out = run_from(&d, &guard_for(&d), &payload.to_string());
-    assert!(!refused(&out), "the payload's cwd was not used: {out}");
+    assert!(passed(&out), "the payload's cwd was not used: {out}");
     payload["cwd"] = elsewhere.display().to_string().into();
     let out = run_from(&d, &guard_for(&d), &payload.to_string());
     assert!(

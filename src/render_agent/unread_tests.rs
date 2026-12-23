@@ -21,6 +21,7 @@ use super::super::write_guard_phase_tests::{
     cfg_at,
     git,
     guard_for,
+    passed,
     refused,
     repo_with_rounds,
     write_payload,
@@ -236,7 +237,7 @@ fn an_edit_that_cannot_be_written_out_is_refused() {
     assert!(refused(&out) && out.contains("written to a file"), "{out}");
     std::fs::create_dir(&nowhere).unwrap();
     let out = run_with(&repo, &bin, &hook, &payload);
-    assert!(!refused(&out), "the control, a place that takes one: {out}");
+    assert!(passed(&out), "the control, a place that takes one: {out}");
 }
 
 // --- the other hooks that decide ----------------------------------------------------------------
@@ -429,7 +430,7 @@ fn a_long_command_is_refused_as_its_first_lines_are() {
         &bash_payload(&long(&first)),
     );
     assert!(
-        !refused(&out),
+        passed(&out),
         "the control, a reader that leaves early: {out}"
     );
 }
@@ -449,7 +450,7 @@ fn a_long_pull_request_is_checked_and_a_long_refusal_of_the_projects_guard_holds
         &bash_payload(&command),
     );
     assert!(
-        !refused(&out),
+        passed(&out),
         "the control, a reader that leaves early: {out}"
     );
 
@@ -464,7 +465,7 @@ fn a_long_pull_request_is_checked_and_a_long_refusal_of_the_projects_guard_holds
     assert!(refused(&out) && out.contains("the guard says no"), "{out}");
     let out = run_with(&repo, &launcher, &leaves_early(&check), &bash_payload("ls"));
     assert!(
-        !refused(&out),
+        passed(&out),
         "the control, a reader that leaves early: {out}"
     );
 }
@@ -597,7 +598,7 @@ fn a_shell_that_awk_cannot_start_is_no_answer() {
             &unchecked(&gone(&hook, end)),
             &bash_payload(into),
         );
-        assert!(!refused(&out), "the control, its end unread: {end}: {out}");
+        assert!(passed(&out), "the control, its end unread: {end}: {out}");
     }
     assert_ne!(gone(&hook, "exit 1"), hook);
     assert_ne!(unchecked(&hook), hook);
@@ -618,7 +619,7 @@ fn a_repository_with_no_commit_is_read() {
     let hook = guard_for(&repo);
     // in the index and in no commit, so it is written as any other
     let out = run_with(&repo, &none, &hook, &write_payload(&topic));
-    assert!(!refused(&out), "{out}");
+    assert!(passed(&out), "{out}");
     let source = write_payload(&repo.join(T));
     assert!(
         refused(&run_with(&repo, &none, &hook, &source)),
@@ -634,7 +635,7 @@ fn an_untracked_file_is_still_removed_in_any_phase() {
     let hook = guard_for(&repo);
     let none = programs(&[]);
     let out = run_with(&repo, &none, &hook, &bash_payload(&format!("rm {L}")));
-    assert!(!refused(&out), "{out}");
+    assert!(passed(&out), "{out}");
     let out = run_with(&repo, &none, &hook, &bash_payload(&format!("rm {T}")));
     assert!(refused(&out), "the control, a tracked one: {out}");
 }
@@ -646,7 +647,7 @@ fn a_message_file_that_is_not_there_yet_is_not_one_that_is_unread() {
     let launcher = programs(&[("mock", "/bin/cat > /dev/null")]);
     let command = "echo x > /tmp/zz-not-there && git commit -F /tmp/zz-not-there";
     let out = run_with(&repo, &launcher, &check, &bash_payload(command));
-    assert!(!refused(&out), "{out}");
+    assert!(passed(&out), "{out}");
 }
 
 #[test]
@@ -664,7 +665,7 @@ fn a_directory_in_no_repository_is_an_answer() {
         &hook,
         &bash_payload(&format!("tee {round}")),
     );
-    assert!(!refused(&out), "{out}");
+    assert!(passed(&out), "{out}");
     let out = run_with(
         &outside,
         &none,
@@ -675,22 +676,66 @@ fn a_directory_in_no_repository_is_an_answer() {
 }
 
 #[test]
-fn a_path_with_a_slash_too_many_is_judged_as_the_path_it_is() {
-    let repo = repo_with_rounds("r", TOPIC);
-    let hook = guard_for(&repo);
+fn a_topic_whose_branch_cannot_be_read_is_not_one_no_commit_holds() {
     let none = programs(&[]);
-    // git is asked about the path without them, and the refusal is the one of a committed topic; what
-    // stands between two slashes was a directory of an archive to the rules, and is
-    for (at, says) in [
-        ("design_rounds//", "FROZEN"),
-        ("./design_rounds/", "FROZEN"),
-        ("./design_rounds//", "FROZEN"),
-        ("design_rounds/./", "round-archive"),
+    for (text, says) in [(None, "FROZEN"), (Some(""), "HEAD is"), (Some("no commit\n"), "HEAD is")] {
+        let repo = repo_with_rounds("r", TOPIC);
+        if let Some(text) = text {
+            std::fs::write(repo.join(".git/refs/heads/main"), text).unwrap();
+        }
+        let topic = repo.join("mock/design_rounds").join(TOPIC[0]);
+        let out = run_with(&repo, &none, &guard_for(&repo), &write_payload(&topic));
+        assert!(refused(&out) && out.contains(says), "{text:?}: {out}");
+    }
+}
+
+/// What the write guard says to a file tool about `file`, handed over as it is spelled.
+fn file_says(repo: &Path, file: &str) -> String {
+    let payload = write_payload(Path::new("x")).replace("\"x\"", &format!("\"{file}\""));
+    run_with(repo, &programs(&[]), &guard_for(repo), &payload)
+}
+
+#[test]
+fn a_path_is_judged_as_the_path_it_is_however_it_is_spelled() {
+    let repo = repo_with_rounds("r", TOPIC);
+    let root = repo.display().to_string();
+    let (above, name) = root.rsplit_once('/').unwrap();
+    let doubled = format!("{above}//{name}");
+    let up = format!("{root}/../{name}");
+    let topic = format!("design_rounds/{}", TOPIC[0]);
+    for (file, says) in [
+        // the refusal is the one of a committed topic, so git was asked about the path itself
+        (format!("{root}/mock/design_rounds//{}", TOPIC[0]), "FROZEN"),
+        (format!("{root}/mock/./{topic}"), "FROZEN"),
+        (format!("{root}/mock//{topic}"), "FROZEN"),
+        (format!("{root}/mock/.//{topic}"), "FROZEN"),
+        (format!("{root}/mock/././/./{topic}"), "FROZEN"),
+        (format!("{root}/mock/design_rounds/.//./{}", TOPIC[0]), "FROZEN"),
+        (format!("{root}//mock/{topic}"), "FROZEN"),
+        (format!("{doubled}/mock/{topic}"), "FROZEN"),
+        (format!("{root}/mock/agent/../{topic}"), "FROZEN"),
+        (format!("{up}/mock/{topic}"), "FROZEN"),
+        // a source file and a template, which the phase refuses
+        (format!("{root}/mock//crates/x/src/lib.rs"), "IMPL"),
+        (format!("{root}/mock/agent/../crates/x/src/lib.rs"), "IMPL"),
+        (format!("{root}/mock/x/y/../../crates/x/src/lib.rs"), "IMPL"),
+        (format!("{root}/mock//crates/x/DESIGN.md.tmpl"), "DOC"),
+        // a file of a closed round
+        (format!("{root}/mock/design_rounds//202609010101/a.md"), "round-archive"),
+        // and refused by the spelling alone, where the steps lead out of the crate
+        (format!("{root}/mock/crates/x/../../notes.md"), "DOC"),
     ] {
-        let file = repo.display().to_string() + "/mock/" + at + TOPIC[0];
-        let payload = write_payload(Path::new("x")).replace("\"x\"", &format!("\"{file}\""));
-        let out = run_with(&repo, &none, &hook, &payload);
-        assert!(refused(&out) && out.contains(says), "{at}: {out}");
+        let out = file_says(&repo, &file);
+        assert!(refused(&out) && out.contains(says), "{file}: {out}");
+    }
+    // the controls: a template of the agent's, however it is spelled, and what is out of the repository
+    for file in [
+        format!("{root}/mock//agent/a.md"),
+        format!("{root}/mock/x/../agent/a.md"),
+        format!("{above}/elsewhere/mock//crates/x/src/lib.rs"),
+    ] {
+        let out = file_says(&repo, &file);
+        assert!(passed(&out), "{file}: {out}");
     }
 }
 
@@ -708,7 +753,8 @@ fn a_copilot_call_with_no_arguments_is_read_and_one_that_is_no_json_is_not() {
     let writes = serde_json::json!({ "command": format!("tee {T}") });
     assert!(refused(&says(writes.clone())), "an object");
     assert!(refused(&says(writes.to_string().into())), "a string of one");
-    assert!(!refused(&says(serde_json::json!({ "command": "ls" }))));
-    assert!(!refused(&says("".into())), "no arguments");
+    // where this host's call is let by the hook prints nothing
+    assert_eq!(says(serde_json::json!({ "command": "ls" })), "");
+    assert_eq!(says("".into()), "", "no arguments");
     assert!(refused(&says("{\"command\": \"tee".into())), "cut short");
 }

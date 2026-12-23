@@ -127,6 +127,12 @@ pub(super) fn refused(out: &str) -> bool {
     out.contains("permissionDecision")
 }
 
+/// Whether a hook let a call by: it answered, and with no refusal. One that ended without a word
+/// has done neither.
+pub(super) fn passed(out: &str) -> bool {
+    !refused(out) && serde_json::from_str::<serde_json::Value>(out).is_ok()
+}
+
 /// A repository with no rounds at all, standing in for a workspace root: the
 /// place a session actually runs from when it addresses members by path.
 fn elsewhere(_tag: &str) -> std::path::PathBuf {
@@ -151,7 +157,7 @@ fn a_design_template_edited_from_another_repository_reads_the_right_phase() {
     let target = repo.join("mock/crates/x/DESIGN.md.tmpl");
     let out = run_from(&outside, &guard, &write_payload(&target));
     assert!(
-        !refused(&out),
+        passed(&out),
         "the guard read a phase out of the wrong repository: {out}"
     );
 }
@@ -185,7 +191,7 @@ fn standing_inside_the_repository_still_works() {
     let target = repo.join("mock/crates/x/DESIGN.md.tmpl");
     let out = run_from(&repo, &guard, &write_payload(&target));
     assert!(
-        !refused(&out),
+        passed(&out),
         "an edit from inside the repo was refused: {out}"
     );
 }
@@ -246,7 +252,7 @@ fn a_command_writing_into_this_repository_is_judged_by_this_ones() {
     );
     let out = run_from(&mine, &guard, &bash_payload(&cmd));
     assert!(
-        !refused(&out),
+        passed(&out),
         "a design template was refused on a round in DOC: {out}"
     );
 }
@@ -261,7 +267,7 @@ fn a_file_in_neither_repository_is_none_of_this_guards_business() {
     let target = outside.join("a.txt");
     let out = run_from(&outside, &guard, &write_payload(&target));
     assert!(
-        !refused(&out),
+        passed(&out),
         "the guard claimed a file outside its own repository: {out}"
     );
 }
@@ -279,7 +285,7 @@ fn a_topic_staged_and_not_yet_committed_can_still_be_written() {
     let guard = guard_for(&repo);
     let out = run_from(&repo, &guard, &write_payload(&repo.join(TOPIC)));
     assert!(
-        !refused(&out),
+        passed(&out),
         "a topic no commit holds was refused as frozen: {out}"
     );
 }
@@ -330,7 +336,7 @@ fn a_committed_topic_takes_a_section_appended_by_a_write() {
         "Write",
         serde_json::json!({ "content": format!("{HELD}\n## The second pass\n") }),
     );
-    assert!(!refused(&out), "an append was refused as a rewrite: {out}");
+    assert!(passed(&out), "an append was refused as a rewrite: {out}");
 }
 
 #[test]
@@ -344,7 +350,7 @@ fn a_committed_topic_takes_an_edit_that_keeps_its_anchor() {
         }),
     );
     assert!(
-        !refused(&out),
+        passed(&out),
         "an insertion was refused as a rewrite: {out}"
     );
 }
@@ -448,7 +454,7 @@ fn a_section_appended_since_the_commit_can_be_edited_and_nothing_above_it() {
     };
     let within = edit("draft\n", "the argument, written out\n", false);
     assert!(
-        !refused(&within),
+        passed(&within),
         "an edit inside the new section was refused: {within}"
     );
     // `round` sits in the committed line only; `a` sits in both, so replacing
@@ -485,7 +491,7 @@ fn a_topic_in_a_repository_with_no_commit_yet_can_be_written() {
     let guard = guard_for(&d);
     let out = run_from(&d, &guard, &write_payload(&d.join(TOPIC)));
     assert!(
-        !refused(&out),
+        passed(&out),
         "a topic in a repository with no commits was refused: {out}"
     );
 }
@@ -509,7 +515,7 @@ fn a_first_src_changelist_is_allowed_once_the_doc_one_is_locked() {
         &write_to_round(&repo, "202610301702_changelist.src.md"),
     );
     assert!(
-        !refused(&out),
+        passed(&out),
         "the round's src changelist was refused: {out}"
     );
 }
@@ -553,7 +559,7 @@ fn rewriting_the_one_src_changelist_is_not_a_second_one() {
         &write_to_round(&repo, "202610301702_changelist.src.md"),
     );
     assert!(
-        !refused(&out),
+        passed(&out),
         "the same file was taken for a second one: {out}"
     );
 }

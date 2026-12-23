@@ -56,6 +56,7 @@ mod command_paths;
 mod command_steps;
 mod command_stored;
 mod command_tree;
+mod command_values;
 mod guard_phase;
 mod message_guard;
 mod unread;

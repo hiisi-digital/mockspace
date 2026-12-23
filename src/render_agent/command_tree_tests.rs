@@ -18,6 +18,7 @@ use super::write_guard_phase_tests::{
     bash_payload,
     git,
     guard_for,
+    passed,
     refused,
     repo_with_rounds,
     run_from,
@@ -105,7 +106,7 @@ fn a_topic_written_into_a_tree_in_impl_is_refused_though_the_shells_clone_is_in_
         .collect();
     assert!(wrong.is_empty(), "passed by the clone's phase: {wrong:#?}");
     assert!(
-        !refused(&guard_says(&repo, &format!("tee {NEW_TOPIC}"))),
+        passed(&guard_says(&repo, &format!("tee {NEW_TOPIC}"))),
         "the control"
     );
 }
@@ -137,11 +138,11 @@ fn a_path_named_from_inside_the_mock_directory_is_still_a_path_under_it() {
         );
     }
     // the controls: the clone's template is writable in DOC, and a file elsewhere is nobody's
-    assert!(!refused(&guard_says(
+    assert!(passed(&guard_says(
         &repo,
         "cd mock && rm crates/x/DESIGN.md.tmpl"
     )));
-    assert!(!refused(&guard_says(
+    assert!(passed(&guard_says(
         &repo,
         &format!("cd {t} && rm README.md")
     )));
@@ -178,7 +179,7 @@ fn a_path_in_a_directory_that_is_not_there_yet_is_judged_by_the_tree_it_would_be
         "by a command: {out}"
     );
     // the control: the clone is in DOC, where the same new template is allowed
-    assert!(!refused(&run_from(
+    assert!(passed(&run_from(
         &repo,
         &guard,
         &write_payload(&repo.join(new))
@@ -191,7 +192,7 @@ fn a_copy_is_judged_by_where_it_lands_and_a_move_by_both_ends() {
     let (here, there) = (repo.join(TEMPLATE), tree.join(TEMPLATE));
     let (here, there) = (here.display(), there.display());
     assert!(
-        !refused(&guard_says(&repo, &format!("cp {there} {here}"))),
+        passed(&guard_says(&repo, &format!("cp {there} {here}"))),
         "into the tree in DOC"
     );
     let out = guard_says(&repo, &format!("cp {here} {there}"));
@@ -219,7 +220,7 @@ fn every_path_a_command_writes_is_judged_by_its_own_tree() {
         "the second write went unread: {out}"
     );
     assert!(
-        !refused(&guard_says(&repo, &format!("rm {TEMPLATE}"))),
+        passed(&guard_says(&repo, &format!("rm {TEMPLATE}"))),
         "the control"
     );
 }
@@ -229,7 +230,7 @@ fn a_move_inside_a_group_ends_with_the_group() {
     let (repo, tree) = clone_and_tree(DOC, IMPL);
     let command = format!("(cd {} && ls) && rm {TEMPLATE}", tree.display());
     let out = guard_says(&repo, &command);
-    assert!(!refused(&out), "the group's directory outlived it: {out}");
+    assert!(passed(&out), "the group's directory outlived it: {out}");
 }
 
 /// Commands that write [`NEW_TOPIC`] from a directory only the shell can tell.
@@ -264,14 +265,14 @@ fn a_directory_the_reader_has_is_never_asked_for() {
         format!("tee \"$PWD/{NEW_TOPIC}\""),
         format!("tee $(pwd)/{NEW_TOPIC}"),
     ];
-    let bad = wrong(&repo, here, |o| !refused(o));
+    let bad = wrong(&repo, here, |o| passed(o));
     assert!(bad.is_empty(), "the clone is in TOPIC: {bad:#?}");
     let there = vec![
         format!("cd {t} && tee \"$PWD/{l}\""),
         format!("cd {t} && D=$(pwd) && cd / && tee $D/{l}"),
         format!("for w in {t}; do tee $w/{l}; done"),
     ];
-    let bad = wrong(&repo, there, |o| !refused(o));
+    let bad = wrong(&repo, there, |o| passed(o));
     assert!(bad.is_empty(), "the worktree is in IMPL: {bad:#?}");
 }
 
@@ -294,12 +295,12 @@ fn a_directory_only_the_shell_can_tell_is_asked_for_only_where_the_trees_differ(
     );
     let whole = format!("cd \"$TREE\" && tee {}", repo.join(NEW_TOPIC).display());
     assert!(
-        !refused(&guard_says(&repo, &whole)),
+        passed(&guard_says(&repo, &whole)),
         "an absolute path needs no directory"
     );
     // every tree would let it by, and then every tree would refuse it, in the words of the phase
     let (repo, _) = clone_and_tree(TOPIC, TOPIC);
-    let bad = wrong(&repo, writes_from_nowhere_known(), |o| !refused(o));
+    let bad = wrong(&repo, writes_from_nowhere_known(), |o| passed(o));
     assert!(
         bad.is_empty(),
         "refused though every tree is in TOPIC: {bad:#?}"
@@ -315,7 +316,7 @@ fn a_directory_only_the_shell_can_tell_is_asked_for_only_where_the_trees_differ(
     // a clone with no worktree beside it has one answer, and it is never asked
     drop(tree);
     let alone = repo_with_rounds("alone", TOPIC);
-    let bad = wrong(&alone, writes_from_nowhere_known(), |o| !refused(o));
+    let bad = wrong(&alone, writes_from_nowhere_known(), |o| passed(o));
     assert!(
         bad.is_empty(),
         "refused in a repository of one tree: {bad:#?}"
@@ -392,7 +393,7 @@ fn a_move_that_ends_does_not_place_what_comes_after_it() {
     // the mirror: a `)` of a case pattern ends no group
     let still = format!("(cd {t}; case a in a) ls ;; esac; rm {l})");
     assert!(
-        !refused(&guard_says(&repo, &still)),
+        passed(&guard_says(&repo, &still)),
         "the group ended early"
     );
 }
@@ -411,7 +412,7 @@ fn a_command_that_writes_nothing_gated_is_let_by() {
         "cd mock/crates && cargo test >&2 | tee /tmp/log 2>&1".to_string(),
         format!("git commit -m \"fix: rm {l} at last\" && rm /tmp/x"),
     ];
-    let bad = wrong(&repo, all, |o| !refused(o));
+    let bad = wrong(&repo, all, |o| passed(o));
     assert!(bad.is_empty(), "refused: {bad:#?}");
 }
 
@@ -449,7 +450,7 @@ fn many_paths_of_one_tree_read_its_phase_once() {
     let listed = |command: &str| {
         let _ = std::fs::remove_file(&log);
         let out = run_with(&repo, &bin, &guard_for(&repo), &bash_payload(command));
-        assert!(!refused(&out), "{command}: {out}");
+        assert!(passed(&out), "{command}: {out}");
         std::fs::read_to_string(&log).unwrap().lines().count()
     };
     let one = listed(&format!("rm {TEMPLATE}"));
@@ -483,7 +484,7 @@ fn an_expression_beside_a_path_is_no_path_and_a_name_that_only_holds_the_mock_di
         format!("cd {t} && rm mockup/crates/x/src/lib.rs"),
         "cd \"$ANYWHERE\" && rm mockup.txt".to_string(),
     ] {
-        assert!(!refused(&guard_says(&repo, &command)), "{command}");
+        assert!(passed(&guard_says(&repo, &command)), "{command}");
     }
     let named = format!("cd {t} && dd if=/dev/null of={TEMPLATE}");
     assert!(

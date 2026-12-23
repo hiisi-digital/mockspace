@@ -9,7 +9,7 @@ use std::path::Path;
 use std::process::Command;
 
 use super::command_tree_tests::{DOC, IMPL, TOPIC, clone_and_tree, guard_says, wrong};
-use super::write_guard_phase_tests::{bash_payload, cfg_at, git, guard_of, refused, run_from};
+use super::write_guard_phase_tests::{bash_payload, cfg_at, git, guard_of, passed, refused, run_from};
 
 const R: &str = "mock/design_rounds";
 
@@ -55,7 +55,7 @@ fn a_topic_whose_name_only_the_shell_can_tell_is_not_filed_over_what_a_round_hol
         "rm mock/../README.md".to_string(),
         "rm mock/crates/../../README.md".to_string(),
     ];
-    let bad = wrong(&repo, new, |o| !refused(o));
+    let bad = wrong(&repo, new, |o| passed(o));
     assert!(bad.is_empty(), "refused: {bad:#?}");
 }
 
@@ -68,7 +68,7 @@ fn a_directory_left_by_the_one_after_it_is_judged_in_its_own_phase() {
     ];
     let bad = wrong(&repo, all, refused);
     assert!(bad.is_empty(), "let through: {bad:#?}");
-    assert!(!refused(&guard_says(
+    assert!(passed(&guard_says(
         &repo,
         "cd mock/design_rounds && rm ../crates/x/DESIGN.md.tmpl"
     )));
@@ -85,7 +85,7 @@ fn a_pattern_that_is_only_named_is_read_and_one_committed_file_is_judged() {
             format!("bash -c 'set -e; rm {R}/{what}'"),
         ]
     };
-    let bad = wrong(&repo, named("*_topic.*.md"), |o| !refused(o));
+    let bad = wrong(&repo, named("*_topic.*.md"), |o| passed(o));
     assert!(bad.is_empty(), "refused: {bad:#?}");
     let bad = wrong(&repo, named(TOPIC[0]), refused);
     assert!(bad.is_empty(), "let through: {bad:#?}");
@@ -336,7 +336,7 @@ fn what_an_earlier_reader_refused_and_this_one_lets_by_changes_nothing_that_was_
             .replace("@T", &tree.display().to_string())
             .replace("@C", &repo.display().to_string())
             .replace("/tmp/none", &incoming.display().to_string());
-        assert!(!refused(&guard_says(&repo, &command)), "refused: {command}");
+        assert!(passed(&guard_says(&repo, &command)), "refused: {command}");
         // a mark of its own at the end, so a command that does nothing is one that ran
         let ran = incoming.join("ran");
         let run = Command::new("bash")

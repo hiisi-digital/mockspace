@@ -9,7 +9,7 @@
 //! differently from one placed in both, and each list is run both ways round.
 
 use super::command_tree_tests::{DOC, IMPL, TOPIC, clone_and_tree, guard_says, wrong};
-use super::write_guard_phase_tests::refused;
+use super::write_guard_phase_tests::{passed, refused};
 
 const L: &str = "mock/crates/x/src/lib.rs";
 
@@ -101,7 +101,7 @@ fn moved(t: &str) -> Vec<String> {
 #[test]
 fn a_write_that_is_made_only_where_the_move_was_is_judged_there_alone() {
     let (repo, tree) = clone_and_tree(TOPIC, IMPL);
-    let bad = wrong(&repo, moved(&tree.display().to_string()), |o| !refused(o));
+    let bad = wrong(&repo, moved(&tree.display().to_string()), |o| passed(o));
     assert!(bad.is_empty(), "refused by the clone: {bad:#?}");
     let (repo, tree) = clone_and_tree(IMPL, TOPIC);
     let bad = wrong(&repo, moved(&tree.display().to_string()), |o| {
@@ -133,7 +133,7 @@ fn a_write_the_move_cannot_reach_is_judged_where_the_shell_stands_alone() {
     });
     assert!(bad.is_empty(), "passed by the worktree: {bad:#?}");
     let (repo, tree) = clone_and_tree(IMPL, TOPIC);
-    let bad = wrong(&repo, stayed(&tree.display().to_string()), |o| !refused(o));
+    let bad = wrong(&repo, stayed(&tree.display().to_string()), |o| passed(o));
     assert!(bad.is_empty(), "refused by the worktree: {bad:#?}");
 }
 
@@ -197,7 +197,7 @@ fn a_variable_set_on_one_way_only_is_read_with_each_value_it_may_have() {
         format!("if a; then W={r}; cd $W; rm {L}; fi"),
         format!("W={t}; W={r} || exit 1; cd $W; rm {L}"),
     ];
-    let bad = wrong(&repo, certain, |o| !refused(o));
+    let bad = wrong(&repo, certain, |o| passed(o));
     assert!(bad.is_empty(), "a value it cannot have was read: {bad:#?}");
 }
 
@@ -295,6 +295,12 @@ fn a_place_only_the_shell_knows_is_not_dropped_from_where_it_says_it_stands() {
                 format!("W={asks}; tee $W/mock/crates/x/DESIGN.md.tmpl"),
                 format!("W=\"{asks}\"; cat a > \"$W/mock/crates/x/DESIGN.md.tmpl\""),
                 format!("cd \"{asks}/mock/crates/x\" && tee DESIGN.md.tmpl"),
+                // the variable of a loop over the place has each of them
+                format!("for d in \"{asks}\"; do tee \"$d/mock/crates/x/DESIGN.md.tmpl\"; done"),
+                format!("for f in {asks}/mock/crates/x/DESIGN.md.tmpl; do cat a > $f; done"),
+                format!("W={asks}; for d in $W; do tee $d/mock/crates/x/DESIGN.md.tmpl; done"),
+                format!("for d in {asks}; do cd $d; tee mock/crates/x/DESIGN.md.tmpl; done"),
+                format!("for d in {asks}; do for e in $d; do rm $e/{L}; done; done"),
             ] {
                 let command = format!("{moved}; {then}");
                 if !refused(&guard_says(&repo, &command)) {
@@ -310,7 +316,29 @@ fn a_place_only_the_shell_knows_is_not_dropped_from_where_it_says_it_stands() {
     assert!(bad.is_empty(), "let by: {bad:#?}");
     // the control: one place, which the reader can name, is the clone's
     let one = "cd mock && tee \"$PWD/crates/x/DESIGN.md.tmpl\"";
-    assert!(!refused(&guard_says(&repo, one)));
+    assert!(passed(&guard_says(&repo, one)));
+}
+
+#[test]
+fn a_place_is_pushed_once_however_many_values_the_word_has() {
+    // After as many `popd` as `pushd` the shell is back in the crate it started from, and writes the
+    // template there. Pushed once for each value, the last `popd` landed where the one before had.
+    let (repo, _) = clone_and_tree(IMPL, TOPIC);
+    let start = "cd mock/crates/x; pushd ../../..; true && cd \"$X\"";
+    let mut all = Vec::new();
+    for asks in ["\"$PWD\"", "$PWD", "$(pwd)"] {
+        for then in ["tee DESIGN.md.tmpl", "pwd; cp /tmp/a DESIGN.md.tmpl"] {
+            all.push(format!("{start}; pushd {asks}; popd; popd; {then}"));
+            all.push(format!(
+                "{start}; pushd {asks}; pushd {asks}; popd; popd; popd; {then}"
+            ));
+        }
+    }
+    let bad = wrong(&repo, all, refused);
+    assert!(bad.is_empty(), "let by: {bad:#?}");
+    // the control: nothing of the mock is written where the stack leads
+    let one = format!("{start}; pushd \"$PWD\"; popd; popd; tee notes.txt");
+    assert!(passed(&guard_says(&repo, &one)));
 }
 
 #[test]
