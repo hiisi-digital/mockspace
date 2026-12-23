@@ -14,16 +14,19 @@
 //! one of the words `_names_a_writer` looks for is in the text, the first path the command names is
 //! given too, whatever the command does with it, and the first one a plain search of the text finds
 //! where no word the reader placed holds it. The source of a copy and the message of a commit are
-//! the two it leaves.
+//! the two it leaves. A command that only stores its here-documents is read as though they were
+//! empty ([`super::command_stored`]).
 
-/// The fragment. It needs [`super::command_steps::COMMAND_STEPS`] and `$COMMAND`.
+/// The fragment. It needs [`super::command_steps::COMMAND_STEPS`],
+/// [`super::command_stored::COMMAND_STORED`] and `$COMMAND`.
 pub(super) const COMMAND_PATHS: &str = r##"# Whether one of the words that always asked for a reading stands in the command. The first path the text names is judged where one does, whatever the command does with it.
 _names_a_writer() {
     printf '%s\n' "$COMMAND" | grep -qE '(^|[[:space:]])(tee|mv|cp|rm|dd|install|sed[[:space:]]+-i|perl[[:space:]]+-i)([[:space:]]|$)'
 }
 
 _command_paths() {
-    local named=""
+    local named="" COMMAND="$COMMAND" without
+    if without=$(_without_stored_text); then COMMAND="$without"; fi
     if _names_a_writer; then named=1; fi
     # The path in the first word of the text that holds the mock directory's name, cut where a quote or a bracket ends it.
     __FOUND=""

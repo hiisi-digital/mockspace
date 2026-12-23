@@ -25,8 +25,14 @@
 //! command that reads one is printed once for each value.
 //!
 //! A line `P` before a command says that it is fed by the one before it. The text of a here-document
-//! is a line `H` with the directories of the command it is given to, 1 where that is a commit, and
-//! the text.
+//! is a line `H` with the directories of the command it is given to, 1 where that is a commit, the
+//! text, and 1 where the text is no more than text: its end was found, and the shell runs nothing in
+//! it as it reads it.
+//!
+//! A line `S` says that the shell may run something, or make a word of it, that no line here gives in
+//! full: a substitution, a sum, a variable read in any other way than by its name, or a program that
+//! runs another by options of its own. The last line is `T` and the command with the text of every
+//! here-document taken out and the marks around it left, the byte 034 for the end of a line.
 
 /// The fragment. It needs `__CALL_DIR` and `__CALL_TOP`.
 pub(super) const COMMAND_STEPS: &str = r##"# Split as the shell splits. A frame is a group or a substitution: it has its own words and quotes, and its moves end with it. A block is what a keyword or a brace opens: its moves outlive it, where it ran.
@@ -226,7 +232,7 @@ _command_steps() {
                 else if (words[k] ~ /^([{]|!|if|then|else|elif|do|while|until|time|command|exec|builtin|nohup|export|local|declare|readonly|typeset)$/) { if (!again) keyword(words[k]); k++ }
                 else if (words[k] == "function") { naming = 1; k += 2 }
                 else if (words[k] ~ /^(env|sudo|nice|timeout|stdbuf|setsid)$/) {
-                    verb = words[k++]; bare = 0
+                    verb = words[k++]; bare = 0; print "S"
                     while (k <= count && words[k] ~ /^-/) { if (words[k] ~ /^(-n|-u|-s|-k)$/) k++; k++ }
                     if (verb == "timeout") k++
                 }
@@ -315,7 +321,7 @@ _command_steps() {
             orred = 1; quits = 0; dies = 0; dir = union(dir, listed); other = dir; begun = dir
         }
         function open_frame(kind,    j) {
-            if (kind == "(") step_done()
+            if (kind == "(") step_done(); else print "S"
             naming = 0; open_block("frame")
             depth++
             kinds[depth] = kind; quotes[depth] = quote; held[depth] = word; spelled[depth] = raw; full[depth] = has; counts[depth] = count
@@ -346,15 +352,18 @@ _command_steps() {
             if (next_c == "(") {
                 if (substr(text, i + 2, 1) == "(") {
                     end = index(substr(text, i), "))")
-                    if (end) { add("$(())"); return i + end }
+                    # A sum is stepped over whole, and may run a command in it or in the value of a name.
+                    if (end) { print "S"; add("$(())"); return i + end }
                 }
                 open_frame("$("); return i + 1
             }
             if (next_c == "\047" && quote == "") { quote = "$"; has = 1; return i + 1 }
+            if (next_c == "[") print "S"
             if (next_c == "{") {
                 end = index(substr(text, i), "}")
                 if (!end) { add("$"); return i }
                 name = substr(text, i + 2, end - 3); end = i + end - 1
+                if (name !~ /^[A-Za-z_][A-Za-z0-9_]*$/) print "S"
             } else {
                 for (end = i; substr(text, end + 1, 1) ~ /[A-Za-z0-9_]/; end++) { }
                 name = substr(text, i + 1, end - i)
@@ -381,30 +390,33 @@ _command_steps() {
             return 0
         }
         # A here-document belongs to the command it is given to, and its text runs or is read where that command does.
-        function heredoc_mark(i,    c, strip, mark) {
-            strip = 0; mark = ""
+        function heredoc_mark(i,    c, strip, mark, quoted) {
+            strip = 0; mark = ""; quoted = 0
             if (substr(text, i, 1) == "-") { strip = 1; i++ }
             while (substr(text, i, 1) ~ /[ \t]/) i++
             for (; i <= size; i++) {
                 c = substr(text, i, 1)
                 if (c ~ /[ \t\n;&|<>()]/) break
-                if (c != "\047" && c != "\"" && c != "\\") mark = mark c
+                if (c != "\047" && c != "\"" && c != "\\") mark = mark c; else quoted = 1
             }
-            marks[++waiting] = mark; strips[waiting] = strip; owners[waiting] = dir "\t" in_commit()
+            marks[++waiting] = mark; strips[waiting] = strip; owners[waiting] = dir "\t" in_commit(); quoteds[waiting] = quoted
             return i - 1
         }
-        function skip_heredocs(i,    m, end, line, body) {
+        function skip_heredocs(i,    m, end, line, body, ended, runs) {
             for (m = 1; m <= waiting; m++) {
-                body = ""
+                body = ""; ended = 0; runs = 0
+                outside = outside substr(text, taken_to, i - taken_to + 1); taken_to = i + 1
                 while (i < size) {
                     end = index(substr(text, i + 1), "\n")
                     line = substr(text, i + 1, end - 1)
                     i += end
                     if (strips[m]) sub(/^\t+/, "", line)
-                    if (line == marks[m]) break
-                    gsub(/\t/, " ", line); body = body " " line
+                    if (line == marks[m]) { ended = 1; taken_to = i - end + 1; break }
+                    # Out of quotes the shell joins a line that ends in a backslash to the next, which may make a substitution or the end of the text.
+                    if (!quoteds[m] && line ~ /[$][(]|`|\\$/) runs = 1
+                    gsub(/\t/, " ", line); body = body " " line; taken_to = i + 1
                 }
-                print "H\t" owners[m] "\t" body
+                print "H\t" owners[m] "\t" body "\t" (ended && !runs && marks[m] ~ /^[A-Za-z_][A-Za-z0-9_]*$/)
             }
             waiting = 0
             return i
@@ -422,7 +434,7 @@ _command_steps() {
         BEGIN { depth = 0; blocks = 0; WAYS = 256; OR = "\034"; RAW = "\002"; SPLIT = "\003"; MARK = "\004"; MANY = "[" SPLIT MARK "]" }
         { text = text $0 "\n" }
         END {
-            size = length(text); dir = ENVIRON["__FROM"]; fresh_list()
+            size = length(text); dir = ENVIRON["__FROM"]; outside = ""; taken_to = 1; fresh_list()
             for (i = 1; i <= size; i++) {
                 c = substr(text, i, 1); next_c = substr(text, i + 1, 1)
                 if (quote == "\047") { if (c == quote) quote = ""; else if (i < size) add(c ~ /[\t\n]/ ? " " : c) }
@@ -455,7 +467,7 @@ _command_steps() {
                 else if (c == "&") { step_done(); dir = listed; fresh_list() }
                 else if (c == "|" && next_c == "|") { i++; and_or(1) }
                 else if (c == "|") { pipe_on(); if (next_c == "&") i++ }
-                else if (c == "(" && next_c == "(" && !count && !has && index(substr(text, i), "))")) i += index(substr(text, i), "))")
+                else if (c == "(" && next_c == "(" && !count && !has && index(substr(text, i), "))")) { print "S"; i += index(substr(text, i), "))") }
                 else if (c == "(" && names_function()) continue
                 else if (c == "(") open_frame("(")
                 else if (c == ")") {
@@ -476,6 +488,7 @@ _command_steps() {
             }
             while (depth) close_frame()
             step_done()
+            outside = outside substr(text, taken_to); gsub(/\n/, OR, outside); print "T\t" outside
         }'
 }
 "##;
