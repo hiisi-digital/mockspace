@@ -1,0 +1,4 @@
+#!/bin/sh
+# Adds the cfg to every rustc call for the package probe, and to no other.
+[ "$CARGO_PKG_NAME" = probe ] && exec "$@" --cfg 'probe_mutant="silent"'
+exec "$@"
