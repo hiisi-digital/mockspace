@@ -218,6 +218,7 @@ The generated hooks lint as follows:
 - The pre-commit `cargo clippy --fix` runs only in the packages that own a staged `.rs` file.
 - A crate's own `Cargo.toml` and `Cargo.lock` are its source: they scope the commit to it with the source lints on. A staged or pushed `Cargo.toml` or `Cargo.lock` reaches only the crates of its own workspace: the nearest directory at or above a source directory, up to the mock directory, whose `Cargo.toml` has a `[workspace]` table (the mock directory when none does). A nested workspace under the mock directory, such as a console with its own lockfile, is scoped by its own manifest and lockfile.
 - A push of only deleted refs prints `scope: none` and runs no lint; the repository's own hook still runs after it, and its refusal is the push's. A deletion beside a publishing ref leaves the scope to that ref. A push git feeds no ref line for (already up to date) takes the full scope and gives `no ref given` as the reason. The scope and its reason are printed under `MOCKSPACE_VERBOSE=1`.
+- A pushed ref whose every new commit the rows gate passed at commit, on the very tree it carries and with no merge among them, runs no lint again. That holds for a fast-forward only. A ref whose remote end is not behind its local one is read as any other, since the two may differ in what no new commit changed.
 - A push is refused while the record of generated files kept from one side of a merge stands, since it would publish them. A push of only deleted refs publishes nothing and is let by; one with no ref line is refused, since the hook cannot tell what it is. Where the generated hook is missing and cannot be built, the durable gate that stands in for it refuses every push while the record stands, one of only deleted refs too.
 - The nuked-workspace shortcut on push applies only when every crate under the source directories carries the configured nuke marker, as the engine decides it.
 - A green hook prints nothing. A red one prints `blocked: <gate>`, a line per lint or check with its count of errors, the number of warnings (counted, never listed), and the log path.
@@ -347,11 +348,13 @@ left as cargo left it, so a root whose lockfile is tracked is not touched. A rep
 that wants a lockfile for a root commits one.
 
 The dependency inputs are `Cargo.toml`, `Cargo.lock`, `deny.toml`, `deny.exceptions.toml`
-(with or without a leading dot), `LICENSE*` and `.cargo/config*`, anywhere in the
-repository. They are what cargo-deny reads from it, less what no name gives away: a licence
-text under another name, and the file a manifest that is a link points at or a submodule
-holds. What it reads from outside, the advisory database and the yank state of a crate,
-changes with no push at all.
+(with or without a leading dot), `LICENSE*`, `COPYING*` and `.cargo/config*`, anywhere in
+the repository. They are the files that settle what its checks find in the ordinary case,
+and not all that can change it. A licence text a manifest names under another name, the
+file a manifest that is a link points at, what a submodule holds, a file a crate builds
+with where `[bans.build]` asks after those, and a toolchain file are not among them. What
+cargo-deny reads from outside the repository, the advisory database and the yank state of
+a crate, changes with no push at all.
 
 `--deps-unchanged=<from>..<to>,...` says no dependency input changes in these ranges of
 commit ids. The engine takes the diff of each itself, whoever sent the flag, and the
