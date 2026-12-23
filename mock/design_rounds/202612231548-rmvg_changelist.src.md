@@ -9,6 +9,10 @@ The `[env]` of a trial forces `CARGO_TARGET_DIR` beside the others, to the direc
 
 Two things the topic did not know. Of two configurations on a line cargo takes a variable from the last and nextest from the first, so given last alone the caller's stood under nextest. And cargo takes no table on the line, and nextest no part of one, so what a line can name is a file that holds the entry.
 
+## The verdicts the topic lists
+
+Each kind of call the topic names was asked of the guard as it was before the two rounds and as it is now: refused before, let by now, and let by before where the write stood alone. One does not fit the last part, a function that takes the name of a reader and is put together by `eval`, `eval 'c''at() { rm "$1"; }'; cat <path>`. It was refused before for the `rm` in its text, with nothing beside it.
+
 ## CHANGE: tests
 
 - `src/suite/mutants/wrapper_tests.rs`: the variable is among those that are forced.
