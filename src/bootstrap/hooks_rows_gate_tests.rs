@@ -165,6 +165,31 @@ fn a_deleted_ref_beside_commits_the_rows_gate_passed_adds_no_lint() {
 }
 
 #[test]
+fn a_ref_the_rows_gate_passed_is_named_in_the_claim_of_the_one_beside_it() {
+    let tmp = fixture();
+    let root = tmp.path();
+    let second: (&str, &str) = (
+        "mock/registry/ticket/items/b.toml",
+        "[[ticket]]\nid = \"b\"\n",
+    );
+    let (base, heads) = base_and_head(root, &[&[ROW], &[second]]);
+    record_gated(root, &heads[0]);
+    let hook = gen_pre_push("mock", &HookLayout::of(KASKI), &root.join("no-user-hook"));
+    let (one, two) = (&heads[0], &heads[1]);
+    let (out, calls) = run_full(
+        &hook,
+        root,
+        &format!("refs/heads/a {one} refs/heads/a {base}\nrefs/heads/b {two} refs/heads/b {one}\n"),
+    );
+    let passes = lint_passes(&calls);
+    assert_eq!(passes.len(), 1, "{calls:?}\n{out}");
+    assert!(
+        passes[0].ends_with(&format!("--deps-unchanged={base}..{one},{one}..{two}")),
+        "{passes:?}\n{out}"
+    );
+}
+
+#[test]
 fn a_push_with_one_commit_the_rows_gate_did_not_pass_lints_as_before() {
     let tmp = fixture();
     let root = tmp.path();

@@ -519,9 +519,10 @@ pub(crate) fn print_help() -> ExitCode {
     println!();
     println!("    --scope and --doc-only are verified against what is staged: a");
     println!("    narrower claim than the staged set is refused rather than obeyed.");
-    println!("    --deps-unchanged is the pre-push hook's claim that the pushed range");
-    println!("    changes no manifest, lockfile, deny.toml or .cargo/config; it is not");
-    println!("    verified, and with --strict it stands the dependency gate down.");
+    println!("    --deps-unchanged=<from>..<to>,... says no Cargo.toml, Cargo.lock,");
+    println!("    deny.toml or .cargo/config* changes in these ranges of commit ids. The");
+    println!("    engine takes the diff of each itself, and with --strict the dependency");
+    println!("    gate stands down only where that is so.");
     println!();
     println!("Configuration lives in mockspace.toml at the repo root.");
     println!();

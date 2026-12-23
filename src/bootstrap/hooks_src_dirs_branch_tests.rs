@@ -11,6 +11,7 @@
 use super::hooks_src_dirs_tests::{
     CONSOLE_SRC,
     KASKI,
+    by_name,
     commit_run,
     fixture,
     git,
@@ -118,17 +119,17 @@ pub(super) const PUSH_TABLE: &[Branch] = &[
     (
         "registry row alone: the repo lints and no crate's, and the claim the range changes no dependency input",
         &[("mock/registry/tenets.toml", "x = 1\n")],
-        "mock --lint-only --strict --scope infra --deps-unchanged",
+        "mock --lint-only --strict --scope infra --deps-unchanged={base}..{head}",
     ),
     (
         "registry rows alone, a ticket and its page under docs",
         &[("mock/registry/ticket/items/a.toml", "x = 1\n"), ("docs/TICKET-MOVE.md", "x\n")],
-        "mock --lint-only --strict --scope infra --deps-unchanged",
+        "mock --lint-only --strict --scope infra --deps-unchanged={base}..{head}",
     ),
     (
         "registry row beside a file outside the mock directory that cargo-deny does not read: the claim stays",
         &[("mock/registry/ticket/items/a.toml", "id = \"a\"\n"), ("docs/notes.md", "x\n")],
-        "mock --lint-only --strict --scope infra --deps-unchanged",
+        "mock --lint-only --strict --scope infra --deps-unchanged={base}..{head}",
     ),
     (
         "registry row beside a note: the full run a push of anything else has",
@@ -286,7 +287,12 @@ fn push_two_refs(first: &[(&str, &str)], second: &[(&str, &str)], swap: bool) ->
         root,
         &lines.concat(),
     );
-    (printed, scope_call(&calls))
+    let call = by_name(&scope_call(&calls), &[
+        (&base, "{base}"),
+        (&one, "{one}"),
+        (&two, "{two}"),
+    ]);
+    (printed, call)
 }
 
 /// A dependency input in any one of the refs pushed together keeps the gate for
@@ -309,8 +315,11 @@ fn a_dependency_input_in_either_of_two_refs_keeps_the_dependency_gate() {
             "swap {swap}: hook said:\n{out}"
         );
         let (out, args) = push_two_refs(&[row_a], &[row_b], swap);
+        // The claim speaks of the range of each ref, in the order git listed them.
+        let ranges = if swap { "{one}..{two},{base}..{one}" } else { "{base}..{one},{one}..{two}" };
         assert_eq!(
-            args, "mock --lint-only --strict --scope infra --deps-unchanged",
+            args,
+            format!("mock --lint-only --strict --scope infra --deps-unchanged={ranges}"),
             "swap {swap}, the control: hook said:\n{out}"
         );
     }
@@ -318,15 +327,17 @@ fn a_dependency_input_in_either_of_two_refs_keeps_the_dependency_gate() {
 
 /// What the pre-push hook prints, and the launcher calls it made, for `lines` on
 /// stdin after a commit of `files` on top of a base commit, the lines filled in
-/// by [`Pushed::stdin`].
+/// by [`Pushed::stdin`] and the calls with the same names in them.
 pub(super) fn push_lines(files: &[(&str, &str)], lines: &[&str]) -> (String, Vec<String>) {
     let repo = Pushed::of(files);
     let root = repo.tmp.path();
-    run_full(
+    let (printed, calls) = run_full(
         &gen_pre_push("mock", &HookLayout::of(KASKI), &root.join("no-user-hook")),
         root,
         &repo.stdin(lines),
-    )
+    );
+    let ids = [(repo.base.as_str(), "{base}"), (repo.head.as_str(), "{head}")];
+    (printed, calls.iter().map(|c| by_name(c, &ids)).collect())
 }
 
 /// A repository with a base commit and one commit of the pushed files on top of it.
