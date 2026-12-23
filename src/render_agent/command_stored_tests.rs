@@ -261,7 +261,7 @@ fn one_step_outside() -> Vec<String> {
 #[test]
 fn a_text_a_command_only_stores_is_not_judged() {
     let (repo, _) = clone_and_tree(TOPIC, TOPIC);
-    let bad = wrong(&repo, stored(), |o| passed(o));
+    let bad = wrong(&repo, stored(), passed);
     assert!(
         bad.is_empty(),
         "refused for a word of a stored text: {bad:#?}"
@@ -314,7 +314,7 @@ fn a_file_that_is_not_only_where_its_name_says_is_judged_as_before() {
     let to = |name: &str| given(&format!("cat > {}", place.join(name).display()));
 
     let good = vec![to("old.md"), to("new.md"), to("plain/new.md"), to("made/here/new.md")];
-    let bad = wrong(&repo, good, |o| passed(o));
+    let bad = wrong(&repo, good, passed);
     assert!(bad.is_empty(), "the control, files of one name: {bad:#?}");
 
     let mut elsewhere: Vec<String> = [

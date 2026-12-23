@@ -265,14 +265,14 @@ fn a_directory_the_reader_has_is_never_asked_for() {
         format!("tee \"$PWD/{NEW_TOPIC}\""),
         format!("tee $(pwd)/{NEW_TOPIC}"),
     ];
-    let bad = wrong(&repo, here, |o| passed(o));
+    let bad = wrong(&repo, here, passed);
     assert!(bad.is_empty(), "the clone is in TOPIC: {bad:#?}");
     let there = vec![
         format!("cd {t} && tee \"$PWD/{l}\""),
         format!("cd {t} && D=$(pwd) && cd / && tee $D/{l}"),
         format!("for w in {t}; do tee $w/{l}; done"),
     ];
-    let bad = wrong(&repo, there, |o| passed(o));
+    let bad = wrong(&repo, there, passed);
     assert!(bad.is_empty(), "the worktree is in IMPL: {bad:#?}");
 }
 
@@ -300,7 +300,7 @@ fn a_directory_only_the_shell_can_tell_is_asked_for_only_where_the_trees_differ(
     );
     // every tree would let it by, and then every tree would refuse it, in the words of the phase
     let (repo, _) = clone_and_tree(TOPIC, TOPIC);
-    let bad = wrong(&repo, writes_from_nowhere_known(), |o| passed(o));
+    let bad = wrong(&repo, writes_from_nowhere_known(), passed);
     assert!(
         bad.is_empty(),
         "refused though every tree is in TOPIC: {bad:#?}"
@@ -316,7 +316,7 @@ fn a_directory_only_the_shell_can_tell_is_asked_for_only_where_the_trees_differ(
     // a clone with no worktree beside it has one answer, and it is never asked
     drop(tree);
     let alone = repo_with_rounds("alone", TOPIC);
-    let bad = wrong(&alone, writes_from_nowhere_known(), |o| passed(o));
+    let bad = wrong(&alone, writes_from_nowhere_known(), passed);
     assert!(
         bad.is_empty(),
         "refused in a repository of one tree: {bad:#?}"
@@ -392,10 +392,7 @@ fn a_move_that_ends_does_not_place_what_comes_after_it() {
     assert!(bad.is_empty(), "placed in the worktree: {bad:#?}");
     // the mirror: a `)` of a case pattern ends no group
     let still = format!("(cd {t}; case a in a) ls ;; esac; rm {l})");
-    assert!(
-        passed(&guard_says(&repo, &still)),
-        "the group ended early"
-    );
+    assert!(passed(&guard_says(&repo, &still)), "the group ended early");
 }
 
 #[test]
@@ -412,7 +409,7 @@ fn a_command_that_writes_nothing_gated_is_let_by() {
         "cd mock/crates && cargo test >&2 | tee /tmp/log 2>&1".to_string(),
         format!("git commit -m \"fix: rm {l} at last\" && rm /tmp/x"),
     ];
-    let bad = wrong(&repo, all, |o| passed(o));
+    let bad = wrong(&repo, all, passed);
     assert!(bad.is_empty(), "refused: {bad:#?}");
 }
 

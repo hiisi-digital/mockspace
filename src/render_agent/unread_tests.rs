@@ -676,17 +676,71 @@ fn a_directory_in_no_repository_is_an_answer() {
 }
 
 #[test]
-fn a_topic_whose_branch_cannot_be_read_is_not_one_no_commit_holds() {
-    let none = programs(&[]);
-    for (text, says) in [(None, "FROZEN"), (Some(""), "HEAD is"), (Some("no commit\n"), "HEAD is")] {
+fn a_topic_whose_head_cannot_be_read_is_not_one_no_commit_holds() {
+    let branch = |git: &Path| git.join("refs/heads/main");
+    type Damage<'a> = &'a dyn Fn(&Path);
+    let ways: [(&str, Damage, &str); 7] = [
+        ("whole", &|_| {}, "FROZEN"),
+        (
+            "an empty branch",
+            &|g| std::fs::write(branch(g), "").unwrap(),
+            "HEAD is",
+        ),
+        (
+            "a branch of no commit",
+            &|g| std::fs::write(branch(g), "no commit\n").unwrap(),
+            "HEAD is",
+        ),
+        (
+            "a branch that is a link to nothing",
+            &|g| {
+                std::fs::remove_file(branch(g)).unwrap();
+                std::os::unix::fs::symlink("nowhere", branch(g)).unwrap();
+            },
+            "HEAD is",
+        ),
+        (
+            "a packed branch, the pack cut short",
+            &|g| {
+                git(g.parent().unwrap(), &["pack-refs", "--all"]);
+                std::fs::write(g.join("packed-refs"), "").unwrap();
+            },
+            "HEAD is",
+        ),
+        (
+            "an empty HEAD",
+            &|g| std::fs::write(g.join("HEAD"), "").unwrap(),
+            "which repository",
+        ),
+        (
+            "a HEAD of nothing",
+            &|g| std::fs::write(g.join("HEAD"), "nothing\n").unwrap(),
+            "which repository",
+        ),
+    ];
+    for (what, damage, says) in ways {
         let repo = repo_with_rounds("r", TOPIC);
-        if let Some(text) = text {
-            std::fs::write(repo.join(".git/refs/heads/main"), text).unwrap();
-        }
+        damage(&repo.join(".git"));
         let topic = repo.join("mock/design_rounds").join(TOPIC[0]);
-        let out = run_with(&repo, &none, &guard_for(&repo), &write_payload(&topic));
-        assert!(refused(&out) && out.contains(says), "{text:?}: {out}");
+        let out = run_with(
+            &repo,
+            &programs(&[]),
+            &guard_for(&repo),
+            &write_payload(&topic),
+        );
+        assert!(refused(&out) && out.contains(says), "{what}: {out}");
     }
+    // one inside another repository, which git answers with where the inner one is damaged
+    let outer = mockspace_manifest::scratch::held();
+    git(&outer, &["init", "-q", "-b", "main"]);
+    let inner = outer.join("inner");
+    std::fs::rename(repo_with_rounds("r", TOPIC), &inner).unwrap();
+    let topic = write_payload(&inner.join("mock/design_rounds").join(TOPIC[0]));
+    let says = || run_with(&inner, &programs(&[]), &guard_for(&inner), &topic);
+    assert!(says().contains("FROZEN"), "{}", says());
+    std::fs::write(inner.join(".git/HEAD"), "nothing\n").unwrap();
+    let out = says();
+    assert!(refused(&out) && out.contains("passes over"), "{out}");
 }
 
 /// What the write guard says to a file tool about `file`, handed over as it is spelled.
@@ -710,18 +764,26 @@ fn a_path_is_judged_as_the_path_it_is_however_it_is_spelled() {
         (format!("{root}/mock//{topic}"), "FROZEN"),
         (format!("{root}/mock/.//{topic}"), "FROZEN"),
         (format!("{root}/mock/././/./{topic}"), "FROZEN"),
-        (format!("{root}/mock/design_rounds/.//./{}", TOPIC[0]), "FROZEN"),
+        (
+            format!("{root}/mock/design_rounds/.//./{}", TOPIC[0]),
+            "FROZEN",
+        ),
         (format!("{root}//mock/{topic}"), "FROZEN"),
         (format!("{doubled}/mock/{topic}"), "FROZEN"),
         (format!("{root}/mock/agent/../{topic}"), "FROZEN"),
         (format!("{up}/mock/{topic}"), "FROZEN"),
+        (format!("/..{root}/mock/{topic}"), "FROZEN"),
+        (format!("/../..{root}/mock/{topic}"), "FROZEN"),
         // a source file and a template, which the phase refuses
         (format!("{root}/mock//crates/x/src/lib.rs"), "IMPL"),
         (format!("{root}/mock/agent/../crates/x/src/lib.rs"), "IMPL"),
         (format!("{root}/mock/x/y/../../crates/x/src/lib.rs"), "IMPL"),
         (format!("{root}/mock//crates/x/DESIGN.md.tmpl"), "DOC"),
         // a file of a closed round
-        (format!("{root}/mock/design_rounds//202609010101/a.md"), "round-archive"),
+        (
+            format!("{root}/mock/design_rounds//202609010101/a.md"),
+            "round-archive",
+        ),
         // and refused by the spelling alone, where the steps lead out of the crate
         (format!("{root}/mock/crates/x/../../notes.md"), "DOC"),
     ] {

@@ -89,14 +89,30 @@ _first_match() {
     [ $? -le 1 ] || _unread "grep does not run over it"
     printf '%s\n' "${found%%"$__NL"*}"
 }
+# Whether a directory, or one above it and under `$2`, holds a repository git did not take for one, which is what it says of one whose HEAD is damaged.
+_passed_over() {
+    local d
+    d=$(cd "$1" 2>/dev/null && pwd -P) || return 1
+    case "$d/" in "$2"/*) ;; *) return 1 ;; esac
+    while [ -n "$d" ] && [ "$d" != "$2" ]; do
+        if [ -f "$d/.git" ] || [ -d "$d/.git/objects" ]; then return 0; fi
+        d=${d%/*}
+    done
+    return 1
+}
 # What git prints about the repository a directory is in, nothing where git says that it is in none. git ends the same way for that and for a failure, so its words tell them apart.
 _git_of() {
     local said dir=$1
     shift
-    if said=$(git -C "$dir" rev-parse "$@" 2>/dev/null); then printf '%s\n' "$said"; return 0; fi
+    if said=$(git -C "$dir" rev-parse "$@" 2>/dev/null); then
+        [ "$1" != --show-toplevel ] || ! _passed_over "$dir" "$said" || _unread "git passes over a repository that $dir is in"
+        printf '%s\n' "$said"
+        return 0
+    fi
     said=$(LC_ALL=C git -C "$dir" rev-parse "$@" 2>&1)
     case "$said" in
-        *"not a git repository"* | *"must be run in a work tree"* | *"cannot change to"*"No such file or directory"*) return 0 ;;
+        *"not a git repository"*) _passed_over "$dir" "" || return 0 ;;
+        *"must be run in a work tree"* | *"cannot change to"*"No such file or directory"*) return 0 ;;
     esac
     _unread "git does not say which repository $dir is in (${said%%"$__NL"*})"
 }

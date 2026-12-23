@@ -101,7 +101,7 @@ fn moved(t: &str) -> Vec<String> {
 #[test]
 fn a_write_that_is_made_only_where_the_move_was_is_judged_there_alone() {
     let (repo, tree) = clone_and_tree(TOPIC, IMPL);
-    let bad = wrong(&repo, moved(&tree.display().to_string()), |o| passed(o));
+    let bad = wrong(&repo, moved(&tree.display().to_string()), passed);
     assert!(bad.is_empty(), "refused by the clone: {bad:#?}");
     let (repo, tree) = clone_and_tree(IMPL, TOPIC);
     let bad = wrong(&repo, moved(&tree.display().to_string()), |o| {
@@ -133,7 +133,7 @@ fn a_write_the_move_cannot_reach_is_judged_where_the_shell_stands_alone() {
     });
     assert!(bad.is_empty(), "passed by the worktree: {bad:#?}");
     let (repo, tree) = clone_and_tree(IMPL, TOPIC);
-    let bad = wrong(&repo, stayed(&tree.display().to_string()), |o| passed(o));
+    let bad = wrong(&repo, stayed(&tree.display().to_string()), passed);
     assert!(bad.is_empty(), "refused by the worktree: {bad:#?}");
 }
 
@@ -180,6 +180,16 @@ fn a_variable_set_on_one_way_only_is_read_with_each_value_it_may_have() {
     ];
     let bad = wrong(&repo, either, |o| refused(o) && o.contains("Phase: TOPIC"));
     assert!(bad.is_empty(), "one value alone was read: {bad:#?}");
+    // a text put to its end is put to each
+    let longer = vec![
+        format!("W={r}; [ -d x ] && W={t}; W+=/mock; rm $W/crates/x/src/lib.rs"),
+        format!("W={t}; [ -d x ] && W={r}; W+=/mock; rm $W/crates/x/src/lib.rs"),
+        format!(
+            "W={r}; [ -d x ] && W={t}; E=/no; [ -d x ] && E=/mock; W+=$E; rm $W/crates/x/src/lib.rs"
+        ),
+    ];
+    let bad = wrong(&repo, longer, |o| refused(o) && o.contains("Phase: TOPIC"));
+    assert!(bad.is_empty(), "put to one alone: {bad:#?}");
     // one only the shell has is asked for
     let asked = vec![
         format!("W={r}; read -r W < x; rm $W/{L}"),
@@ -197,7 +207,7 @@ fn a_variable_set_on_one_way_only_is_read_with_each_value_it_may_have() {
         format!("if a; then W={r}; cd $W; rm {L}; fi"),
         format!("W={t}; W={r} || exit 1; cd $W; rm {L}"),
     ];
-    let bad = wrong(&repo, certain, |o| passed(o));
+    let bad = wrong(&repo, certain, passed);
     assert!(bad.is_empty(), "a value it cannot have was read: {bad:#?}");
 }
 
@@ -295,16 +305,9 @@ fn a_place_only_the_shell_knows_is_not_dropped_from_where_it_says_it_stands() {
                 format!("W={asks}; tee $W/mock/crates/x/DESIGN.md.tmpl"),
                 format!("W=\"{asks}\"; cat a > \"$W/mock/crates/x/DESIGN.md.tmpl\""),
                 format!("cd \"{asks}/mock/crates/x\" && tee DESIGN.md.tmpl"),
-                // the variable of a loop over the place has each of them
-                format!("for d in \"{asks}\"; do tee \"$d/mock/crates/x/DESIGN.md.tmpl\"; done"),
-                format!("for f in {asks}/mock/crates/x/DESIGN.md.tmpl; do cat a > $f; done"),
-                format!("W={asks}; for d in $W; do tee $d/mock/crates/x/DESIGN.md.tmpl; done"),
-                format!("for d in {asks}; do cd $d; tee mock/crates/x/DESIGN.md.tmpl; done"),
-                format!("for d in {asks}; do for e in $d; do rm $e/{L}; done; done"),
             ] {
-                let command = format!("{moved}; {then}");
-                if !refused(&guard_says(&repo, &command)) {
-                    bad.push(command);
+                if !told_apart(&repo, &format!("{moved}; {then}")) {
+                    bad.push(format!("{moved}; {then}"));
                 }
             }
         }
@@ -317,6 +320,46 @@ fn a_place_only_the_shell_knows_is_not_dropped_from_where_it_says_it_stands() {
     // the control: one place, which the reader can name, is the clone's
     let one = "cd mock && tee \"$PWD/crates/x/DESIGN.md.tmpl\"";
     assert!(passed(&guard_says(&repo, one)));
+}
+
+/// Whether a write that one tree of the repository takes and another does not is refused for that.
+fn told_apart(repo: &std::path::Path, command: &str) -> bool {
+    let out = guard_says(repo, command);
+    refused(&out) && out.contains("only the shell can tell")
+}
+
+#[test]
+fn a_variable_that_took_its_value_from_such_a_place_has_each_place_it_may_be() {
+    let (repo, _) = clone_and_tree(DOC, TOPIC);
+    let mut bad = Vec::new();
+    for asks in ["$PWD", "$(pwd)"] {
+        for then in [
+            // the variable of a loop over the place has each of them
+            format!("for d in \"{asks}\"; do tee \"$d/mock/crates/x/DESIGN.md.tmpl\"; done"),
+            format!("for f in {asks}/mock/crates/x/DESIGN.md.tmpl; do cat a > $f; done"),
+            format!("W={asks}; for d in $W; do tee $d/mock/crates/x/DESIGN.md.tmpl; done"),
+            format!("for d in {asks}; do cd $d; tee mock/crates/x/DESIGN.md.tmpl; done"),
+            format!(
+                "for d in {asks}; do for e in $d; do rm $e/mock/crates/x/DESIGN.md.tmpl; done; done"
+            ),
+            format!("for d in \"{asks}/mock\"; do cd \"$d\"; rm crates/x/DESIGN.md.tmpl; done"),
+            // a command that sets the variable it reads reads each value it had
+            format!("W={asks}; W=$W; rm $W/mock/crates/x/DESIGN.md.tmpl"),
+            format!("W={asks}; W=$W/mock; rm $W/crates/x/DESIGN.md.tmpl"),
+            format!("W={asks}; W+=/mock; rm $W/crates/x/DESIGN.md.tmpl"),
+            format!("for d in {asks}; do d=$d/mock; rm $d/crates/x/DESIGN.md.tmpl; done"),
+            format!("for d in {asks}; do d+=/mock; rm $d/crates/x/DESIGN.md.tmpl; done"),
+            format!(
+                "for d in {asks}; do for d in $d/mock; do rm $d/crates/x/DESIGN.md.tmpl; done; done"
+            ),
+        ] {
+            let command = format!("true && cd \"$X\"; {then}");
+            if !told_apart(&repo, &command) {
+                bad.push(command);
+            }
+        }
+    }
+    assert!(bad.is_empty(), "let by: {bad:#?}");
 }
 
 #[test]

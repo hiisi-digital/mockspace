@@ -9,7 +9,15 @@ use std::path::Path;
 use std::process::Command;
 
 use super::command_tree_tests::{DOC, IMPL, TOPIC, clone_and_tree, guard_says, wrong};
-use super::write_guard_phase_tests::{bash_payload, cfg_at, git, guard_of, passed, refused, run_from};
+use super::write_guard_phase_tests::{
+    bash_payload,
+    cfg_at,
+    git,
+    guard_of,
+    passed,
+    refused,
+    run_from,
+};
 
 const R: &str = "mock/design_rounds";
 
@@ -55,7 +63,7 @@ fn a_topic_whose_name_only_the_shell_can_tell_is_not_filed_over_what_a_round_hol
         "rm mock/../README.md".to_string(),
         "rm mock/crates/../../README.md".to_string(),
     ];
-    let bad = wrong(&repo, new, |o| passed(o));
+    let bad = wrong(&repo, new, passed);
     assert!(bad.is_empty(), "refused: {bad:#?}");
 }
 
@@ -85,7 +93,7 @@ fn a_pattern_that_is_only_named_is_read_and_one_committed_file_is_judged() {
             format!("bash -c 'set -e; rm {R}/{what}'"),
         ]
     };
-    let bad = wrong(&repo, named("*_topic.*.md"), |o| passed(o));
+    let bad = wrong(&repo, named("*_topic.*.md"), passed);
     assert!(bad.is_empty(), "refused: {bad:#?}");
     let bad = wrong(&repo, named(TOPIC[0]), refused);
     assert!(bad.is_empty(), "let through: {bad:#?}");

@@ -23,7 +23,11 @@ ms_head() {
     [ $? -eq 1 ] || return 2
     ms_head_file=$(git -C "$1" rev-parse --git-path "$ms_head_ref" 2>/dev/null) || return 2
     case "$ms_head_file" in "") return 2 ;; /*) ;; *) ms_head_file="$1/$ms_head_file" ;; esac
-    [ ! -e "$ms_head_file" ] || [ -d "$ms_head_file" ] || return 2
+    if [ -L "$ms_head_file" ] || [ -f "$ms_head_file" ]; then return 2; fi
+    # git writes a heading into the file of the packed refs, and one with nothing in it was cut short
+    ms_head_file=$(git -C "$1" rev-parse --git-path packed-refs 2>/dev/null) || return 2
+    case "$ms_head_file" in "") return 2 ;; /*) ;; *) ms_head_file="$1/$ms_head_file" ;; esac
+    if [ -f "$ms_head_file" ] && [ ! -s "$ms_head_file" ]; then return 2; fi
     return 1
 }
 "##

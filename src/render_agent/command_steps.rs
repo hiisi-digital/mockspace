@@ -191,7 +191,10 @@ _command_steps() {
             most = 1; read = 0
             for (j = 1; j <= count; j++) {
                 was_words[j] = words[j]; was_spelt[j] = spelt[j]
-                if (words[j] ~ MANY) for (name in vars) if (!(name in pick) && (index(words[j], MARK name MARK) || index(words[j], SPLIT name SPLIT))) { pick[name] = gsub(OR, OR, vars[name]) + 1; most *= pick[name]; read = 1 }
+                if (words[j] ~ MANY) for (name in vars) if (!(name in pick) && (index(words[j], MARK name MARK) || index(words[j], SPLIT name SPLIT))) {
+                    pick[name] = gsub(OR, OR, vars[name]) + 1; most *= pick[name]; read = 1
+                    had[name] = vars[name]; delete had_latest[name]; if (name in latest) had_latest[name] = latest[name]
+                }
             }
             was_count = count
             # Every way to choose one value of each, up to a limit. Past it come the ways that take the nth value of every variable with as many of them, as the arms of one `case` set them, with each value of those that have another number, up to twice the limit; then the one where each has what was set last, the one where it has the last of the values it may still have, and the one where only the shell has them.
@@ -240,7 +243,7 @@ _command_steps() {
                 if (words[j] ~ /^[<>]$/) { said(words[j], j + 1); j++; continue }
                 if (words[j] !~ /^[A-Za-z_][A-Za-z0-9_]*[+]?=/) continue
                 print "A\t" words[j] "\t" spelt[j]
-                if (k > count && bare) assign(words[j], again)
+                if (k > count && bare) assign(words[j], again, j)
             }
             if (k <= count) {
                 if (!again) change_shell(k, verb, fed)

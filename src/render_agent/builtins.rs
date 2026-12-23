@@ -422,7 +422,7 @@ _step_back() {{
 # The rules read a path by its spelling. One that steps back leads elsewhere than it is spelled where a directory on the way is a link, so it is judged both ways.
 __TAKEN=""
 _plainly "$FILE_PATH"; FILE_PATH=$__PLAIN
-case "$FILE_PATH/" in /*/../*) _step_back "$FILE_PATH" ;; esac
+case "$FILE_PATH/" in /../* | /*/../*) _step_back "$FILE_PATH" ;; esac
 case "$__TAKEN" in "$__HOOK_REPO_ROOT"/*) ;; *) __TAKEN=""; _scope_or_allow ;; esac
 {command_tree}
 # --- Determine the paths to judge ---

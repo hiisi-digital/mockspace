@@ -54,7 +54,7 @@ fn a_commits_message_is_not_judged_wherever_it_is_written() {
         format!("git -C . commit -F - <<'EOF'\nfix: touch {L}\nEOF\nrm -f /tmp/x"),
         format!("git commit -m 'fix: touch {L}' && rm -f /tmp/x"),
     ];
-    let bad = wrong(&repo, messages.clone(), |o| passed(o));
+    let bad = wrong(&repo, messages.clone(), passed);
     assert!(bad.is_empty(), "a message was taken for a path: {bad:#?}");
     // the control: the same commands with the file removed after them
     let removing = messages.iter().map(|m| format!("{m}\nrm {L}")).collect();
@@ -101,7 +101,7 @@ fn a_copy_is_judged_by_its_destination_whichever_way_it_is_given() {
         format!("install {L} /tmp/a.rs -m 644"),
         format!("install -Dm644 {L} /tmp/a.rs"),
     ];
-    let bad = wrong(&repo, out_of, |o| passed(o));
+    let bad = wrong(&repo, out_of, passed);
     assert!(bad.is_empty(), "the source was judged: {bad:#?}");
 }
 
