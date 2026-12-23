@@ -200,7 +200,7 @@ Common flags:
 | `--doc-only`        | Skip source lints; run only doc-related checks               |
 | `--scope <csv>`     | Restrict the per-crate lints to named crates (comma-separated, by directory name under any `src_dirs` entry); the lints that compare crates read every crate |
 | `--scope infra`     | Infrastructure-only mode (no crate check, no crate lints)    |
-| `--deps-unchanged=<from>..<to>,...` | Says no `Cargo.toml`, `Cargo.lock`, `deny.toml` or `.cargo/config*` changes in these ranges of commit ids. The engine takes the diff of each itself, and with `--strict` the dependency gate stands down only where that is so |
+| `--deps-unchanged=<from>..<to>,...` | Says no dependency input changes in these ranges of commit ids (the dependency gate section names the inputs). The engine takes the diff of each itself, and with `--strict` the dependency gate stands down only where that is so |
 | `--commit`          | Lint mode: `Commit` (typically most permissive gate)         |
 | `--strict`          | Lint mode: `Push` (strictest gate)                           |
 | `--nuke`            | Take the source down, leaving the designs. Names every file, then asks. |
@@ -346,24 +346,28 @@ there after it, so a push leaves no untracked file behind. A lockfile that stood
 left as cargo left it, so a root whose lockfile is tracked is not touched. A repository
 that wants a lockfile for a root commits one.
 
-`--deps-unchanged=<from>..<to>,...` says no `Cargo.toml`, `Cargo.lock`, `deny.toml` or
-`.cargo/config*` changes in these ranges of commit ids. The engine takes the diff of each
-itself, whoever sent the flag, and the dependency gate stands down only where that is so.
-Where a range changes one the gate runs, and the run names the range and the file. The gate
-runs as well where there is nothing to check: a flag with no range, an end that is not a
-commit id, or an id git does not have here. The engine checks the ranges it is given and
-cannot tell whether they are the ones being pushed.
+The dependency inputs are `Cargo.toml`, `Cargo.lock`, `deny.toml`, `deny.exceptions.toml`
+(with or without a leading dot), `LICENSE*` and `.cargo/config*`, anywhere in the
+repository. They are what cargo-deny reads from it, less what no name gives away: a licence
+text under another name, and the file a manifest that is a link points at or a submodule
+holds. What it reads from outside, the advisory database and the yank state of a crate,
+changes with no push at all.
+
+`--deps-unchanged=<from>..<to>,...` says no dependency input changes in these ranges of
+commit ids. The engine takes the diff of each itself, whoever sent the flag, and the
+dependency gate stands down only where that is so. Where a range changes one the gate runs,
+and the run names the range and the file. The gate runs as well where there is nothing to
+check: a flag with no range, an end that is not the whole id of a commit, or an id git does
+not have here. The engine checks the ranges it is given and cannot tell whether they are
+the ones being pushed.
 
 The generated pre-push hook sends the flag with the repo-lints scope (`--scope infra`) for
 a push that changes only registry rows, with the range of every ref it pushes. A push that
-touches one of those files anywhere in the repository, not only under the mock directory,
-gets the full scope instead, without the flag, so the gate runs for it. `--scope infra` on
-its own never stands the gate down. A hook generated before the flag took ranges sends it
-alone, so the gate runs until the next `cargo mock` writes the hook again. The list is what
-cargo-deny reads from the repository, and the hook and the engine read a range against the
-same one. What cargo-deny reads from outside it, the advisory database and the yank state
-of a crate, changes with no push at all, and a push that stands the gate down does not see
-it.
+touches a dependency input, under the mock directory or not, gets the full scope instead,
+without the flag, so the gate runs for it. The hook and the engine read a range against the
+same list. `--scope infra` on its own never stands the gate down. A hook generated before
+the flag took ranges sends it alone, so the gate runs until the next `cargo mock` writes
+the hook again.
 
 ### Tests: `[test]`
 
