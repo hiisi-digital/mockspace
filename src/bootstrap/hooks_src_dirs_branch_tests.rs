@@ -156,6 +156,19 @@ pub(super) const PUSH_TABLE: &[Branch] = &[
         "mock --lint-only --strict",
     ),
     (
+        "registry row beside the exceptions of the deny config",
+        &[
+            ("mock/registry/ticket/items/a.toml", "x = 1\n"),
+            ("deny.exceptions.toml", "x = 1\n"),
+        ],
+        "mock --lint-only --strict",
+    ),
+    (
+        "registry row beside a licence text",
+        &[("mock/registry/ticket/items/a.toml", "x = 1\n"), ("LICENSE", "x\n")],
+        "mock --lint-only --strict",
+    ),
+    (
         "registry row beside a nested manifest",
         &[
             ("mock/registry/ticket/items/a.toml", "x = 1\n"),

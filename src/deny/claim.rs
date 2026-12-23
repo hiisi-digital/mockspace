@@ -5,9 +5,9 @@
 
 //! What a caller says of the dependency inputs of a push, and whether it is so.
 //!
-//! `--deps-unchanged=<from>..<to>,...` says that no `Cargo.toml`, `Cargo.lock`, `deny.toml` or
-//! `.cargo/config*` changes in the ranges it names. The engine takes the diff of each range itself,
-//! and the dependency gate stands down only where that is so.
+//! `--deps-unchanged=<from>..<to>,...` says no dependency input ([`INPUTS`]) changes in these ranges
+//! of commit ids. The engine takes the diff of each itself, and the dependency gate stands down only
+//! where that is so.
 
 use std::fmt;
 use std::path::Path;
@@ -16,11 +16,29 @@ use std::process::Command;
 /// The flag, which takes its ranges after a `=`.
 pub(crate) const FLAG: &str = "--deps-unchanged";
 
-/// What cargo-deny reads from the repository, wherever in it, as pathspecs of git: manifests,
-/// lockfiles, its own config, and cargo's, where `[source]` and `[patch]` sit. The generated
-/// pre-push hook reads a pushed range against this list too.
-pub(crate) const INPUTS: [&str; 4] =
-    ["*Cargo.toml", "*Cargo.lock", "*deny.toml", "*.cargo/config*"];
+/// The dependency inputs: what cargo-deny reads from the repository, wherever in it, as pathspecs of
+/// git. They are manifests, lockfiles, its own config, the exceptions it takes from beside a
+/// workspace's manifest, the text it reads the licence of a crate from where the manifest names none,
+/// and cargo's config, where `[source]` and `[patch]` sit. What no name gives away is not among them:
+/// a licence text under another name, and what a link or a submodule holds. The generated pre-push
+/// hook reads a pushed range against this list too.
+pub(crate) const INPUTS: [&str; 6] = [
+    "*Cargo.toml",
+    "*Cargo.lock",
+    "*deny.toml",
+    "*deny.exceptions.toml",
+    "*LICENSE*",
+    "*.cargo/config*",
+];
+
+/// What git reads from its environment on how to read a pathspec, any of which leaves [`INPUTS`]
+/// matching less than it says. The hook and the engine both compare a range without them.
+pub(crate) const PATHSPEC_VARIABLES: [&str; 4] = [
+    "GIT_LITERAL_PATHSPECS",
+    "GIT_GLOB_PATHSPECS",
+    "GIT_NOGLOB_PATHSPECS",
+    "GIT_ICASE_PATHSPECS",
+];
 
 /// What the caller says of the dependency inputs of a push.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -92,20 +110,26 @@ pub(super) fn refuted(ranges: &[String], repo_root: &Path) -> Option<Refuted> {
 }
 
 /// The dependency inputs that differ between the two ends of `range`, or nothing where they cannot
-/// be compared. The ends are ids and nothing else, so no end is read as an option or as a name that
-/// may move.
+/// be compared. An end is the whole id of a commit, in either hash git has, so none is read as an
+/// option or as a name that may move. The inputs are those of the whole repository, wherever in it
+/// `repo_root` is.
 fn changed_inputs(range: &str, repo_root: &Path) -> Option<Vec<String>> {
     let (from, to) = range.split_once("..")?;
-    let is_id = |end: &str| !end.is_empty() && end.bytes().all(|b| b.is_ascii_hexdigit());
+    let is_id =
+        |end: &str| matches!(end.len(), 40 | 64) && end.bytes().all(|b| b.is_ascii_hexdigit());
     if !is_id(from) || !is_id(to) {
         return None;
     }
-    let out = Command::new("git")
-        .args(["diff", "--name-only", "--no-renames", from, to, "--"])
+    let mut git = Command::new("git");
+    git.args(["diff", "--name-only", "--no-renames", "--no-relative"])
+        .args([from, to].map(|end| format!("{end}^{{commit}}")))
+        .arg("--")
         .args(INPUTS.map(|input| format!(":(top){input}")))
-        .current_dir(repo_root)
-        .output()
-        .ok()?;
+        .current_dir(repo_root);
+    for variable in PATHSPEC_VARIABLES {
+        git.env_remove(variable);
+    }
+    let out = git.output().ok()?;
     out.status.success().then(|| {
         String::from_utf8_lossy(&out.stdout)
             .lines()
@@ -116,6 +140,7 @@ fn changed_inputs(range: &str, repo_root: &Path) -> Option<Vec<String>> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::lock_tests::git;
     use super::*;
 
     fn claim(args: &[&str]) -> Claim {
@@ -147,19 +172,55 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_range_that_is_not_two_ids_is_not_read() {
+    /// A repository of two commits, the second of which writes `file`, and the ids of the two.
+    fn two_commits(file: &str) -> (tempfile::TempDir, String, String) {
         let tmp = mockspace_manifest::scratch::tempdir().unwrap();
-        for range in ["HEAD~1..HEAD", "a..", "..a", "a...b", "abc", "--output=x..a", "a..b c"] {
+        let root = tmp.path();
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        git(root, &["init", "-q", "-b", "dev"]);
+        let commit = |name: &str| {
+            std::fs::write(root.join(name), "x\n").unwrap();
+            git(root, &["add", name]);
+            git(root, &["commit", "-q", "-m", "chore: a file"]);
+            git(root, &["rev-parse", "HEAD"]).trim().to_string()
+        };
+        let (from, to) = (commit("sub/a.md"), commit(file));
+        (tmp, from, to)
+    }
+
+    #[test]
+    fn a_range_that_is_not_two_whole_ids_is_not_read() {
+        // In a repository where git can compare what each of these names.
+        let (tmp, from, to) = two_commits("b.md");
+        let not_read = [
+            "HEAD~1..HEAD".to_string(),
+            format!("{from}.."),
+            format!("..{to}"),
+            format!("{from}...{to}"),
+            from.clone(),
+            format!("{}..{}", &from[.. 39], &to[.. 39]),
+            format!("--output=x..{to}"),
+        ];
+        for range in not_read {
             assert_eq!(
-                refuted(&[range.to_string()], tmp.path()),
-                Some(Refuted::Unread(range.to_string())),
-                "{range}"
+                refuted(std::slice::from_ref(&range), tmp.path()),
+                Some(Refuted::Unread(range))
             );
         }
         assert_eq!(
             refuted(&[String::new()], tmp.path()),
             Some(Refuted::NoRange)
+        );
+        assert_eq!(refuted(&[format!("{from}..{to}")], tmp.path()), None);
+    }
+
+    #[test]
+    fn an_input_above_the_directory_the_engine_works_from_is_seen() {
+        let (tmp, from, to) = two_commits("Cargo.toml");
+        let range = format!("{from}..{to}");
+        assert_eq!(
+            refuted(std::slice::from_ref(&range), &tmp.path().join("sub")),
+            Some(Refuted::Changed(range, vec!["Cargo.toml".to_string()]))
         );
     }
 

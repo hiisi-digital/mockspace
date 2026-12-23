@@ -19,7 +19,7 @@ use super::run_deny_with;
 
 const WRITTEN: &str = "# written by the check\n";
 
-fn git(dir: &Path, args: &[&str]) -> String {
+pub(super) fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
         .args([
             "-c",

@@ -331,6 +331,9 @@ pub(crate) fn gen_pre_push(mock_rel: &str, layout: &HookLayout, user_hook: &Path
     let byline = message_prepush_scan_body();
     let deps_unchanged = crate::deny::claim::FLAG;
     let deny_inputs = crate::deny::claim::INPUTS.map(sh_quote).join(" ");
+    let pathspec_variables = crate::deny::claim::PATHSPEC_VARIABLES
+        .map(|v| format!("-u {v}"))
+        .join(" ");
 
     format!(
         r##"#!/usr/bin/env bash
@@ -488,16 +491,15 @@ while IFS=' ' read -r _local_ref local_sha _remote_ref remote_sha; do
     PUSH_FILES=$(git diff --name-only --no-renames "$remote_sha".."$local_sha" -- "$MOCK_DIR/" 2>/dev/null || true)
     PUSH_CHANGED=$(ms_union "$(ms_crates_of "$PUSH_FILES")" "$(ms_ws_crates_of "$PUSH_FILES")")
     # A dependency input anywhere in the repository, not only under the mock
-    # directory the diff above is limited to: cargo-deny reads manifests,
-    # lockfiles, its own config and cargo's (`[source]` and `[patch]` sit in
-    # `.cargo/config`). A push free of them in every ref is what `--deps-unchanged`
-    # below says, and what lets the dependency gate stand down once the engine has
-    # checked it, so a ref that touches one is not for it. A diff that fails to run
-    # counts as a change, which keeps the gate. What cargo-deny reads from outside
-    # the repository, the advisory database and the yank state of a crate, moves
-    # with no push at all.
+    # directory the diff above is limited to: what cargo-deny reads. A push free of
+    # them in every ref is what `--deps-unchanged` below says, and what lets the
+    # dependency gate stand down once the engine has checked it, so a ref that
+    # touches one is not for it. The variables taken off would have git read the
+    # patterns as something else. A diff that fails to run counts as a change,
+    # which keeps the gate. What cargo-deny reads from outside the repository, the
+    # advisory database and the yank state of a crate, moves with no push at all.
     PUSH_DEPS=""
-    if ! git diff --quiet "$remote_sha".."$local_sha" -- {deny_inputs} 2>/dev/null; then
+    if ! env {pathspec_variables} git diff --quiet --no-relative "$remote_sha".."$local_sha" -- {deny_inputs} 2>/dev/null; then
         PUSH_DEPS=1
     fi
     if [ -z "$PUSH_CHANGED" ]; then

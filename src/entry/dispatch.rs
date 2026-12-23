@@ -1162,7 +1162,7 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
         crate::deny::Gate::StandDown => {
             if crate::deny::has_config(&cfg.repo_root) {
                 eprintln!(
-                    "--- deny: skipped, --deps-unchanged (the ranges it names change no Cargo.toml, Cargo.lock, deny.toml or .cargo/config*) ---"
+                    "--- deny: skipped, --deps-unchanged (no dependency input changes in the ranges it names) ---"
                 );
             }
         },

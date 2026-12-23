@@ -122,6 +122,10 @@ fn a_range_that_changes_one_runs_the_gate_and_is_named() {
         ".cargo/config.toml",
         "tools/probe/Cargo.toml",
         "tools/probe/.cargo/config",
+        "deny.exceptions.toml",
+        "tools/probe/.deny.exceptions.toml",
+        "LICENSE",
+        "tools/probe/LICENSE-MIT",
     ] {
         let range = range_of(&repo, &["docs/x.md", input]);
         let why = format!("{range} changes {input}");
@@ -129,13 +133,14 @@ fn a_range_that_changes_one_runs_the_gate_and_is_named() {
             &push_claiming(&repo, &format!("--deps-unchanged={range}")),
             &why,
         );
-        // Beside a range that changes none, on either side of it.
-        for ranges in [format!("{clean},{range}"), format!("{range},{clean}")] {
-            ran_in_spite_of(
-                &push_claiming(&repo, &format!("--deps-unchanged={ranges}")),
-                &why,
-            );
-        }
+    }
+    // Beside a range that changes none, on either side of it.
+    let range = range_of(&repo, &["Cargo.toml"]);
+    for ranges in [format!("{clean},{range}"), format!("{range},{clean}")] {
+        ran_in_spite_of(
+            &push_claiming(&repo, &format!("--deps-unchanged={ranges}")),
+            &format!("{range} changes Cargo.toml"),
+        );
     }
 }
 
@@ -152,6 +157,78 @@ fn a_claim_the_engine_cannot_check_runs_the_gate() {
         &push_claiming(&repo, &format!("--deps-unchanged={gone}")),
         &format!("git cannot compare {gone}"),
     );
+}
+
+#[test]
+fn an_end_that_is_not_the_whole_id_of_a_commit_is_not_taken() {
+    // Each of these is something git can compare, and none of them changes an input.
+    let repo = fixture();
+    let range = range_of(&repo, &["docs/x.md"]);
+    let (from, to) = range.split_once("..").unwrap();
+    repo.git(&["branch", "beef", from]);
+    repo.git(&["branch", "feed", to]);
+    let tree = repo.git(&["rev-parse", "HEAD^{tree}"]).trim().to_string();
+    for claimed in [
+        "beef..feed".to_string(),
+        format!("{}..{}", &from[.. 12], &to[.. 12]),
+        format!("{from}..HEAD"),
+        format!("{tree}..{tree}"),
+    ] {
+        ran_in_spite_of(
+            &push_claiming(&repo, &format!("--deps-unchanged={claimed}")),
+            &format!("git cannot compare {claimed}"),
+        );
+    }
+    stood_down(&push_claiming(&repo, &format!("--deps-unchanged={range}")));
+}
+
+/// What git takes from its environment on how a pathspec is read. Each blinds one form of the list.
+const PATHSPEC_VARIABLES: [&str; 3] =
+    ["GIT_LITERAL_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_GLOB_PATHSPECS"];
+
+#[test]
+fn no_variable_of_git_hides_a_changed_input() {
+    let repo = fixture();
+    let range = range_of(&repo, &["tools/probe/Cargo.toml"]);
+    for variable in PATHSPEC_VARIABLES {
+        let out = repo
+            .cmd(BIN)
+            .current_dir(repo.root.join("mock"))
+            .env(variable, "1")
+            .args(["--lint-only", "--strict", "--scope", "infra"])
+            .arg(format!("--deps-unchanged={range}"))
+            .output()
+            .expect("the binary runs");
+        ran_in_spite_of(
+            &said(&out),
+            &format!("{range} changes tools/probe/Cargo.toml"),
+        );
+    }
+}
+
+#[test]
+fn no_variable_of_git_hides_a_changed_input_from_the_generated_hook() {
+    let repo = fixture();
+    repo.remote();
+    repo.git(&["push", "-q", "--no-verify", "origin", "HEAD:refs/heads/dev"]);
+    range_of(&repo, &[
+        "mock/registry/note/a.toml",
+        "tools/probe/Cargo.toml",
+    ]);
+    for variable in PATHSPEC_VARIABLES {
+        let out = repo.git_env(&[("MOCKSPACE_VERBOSE", "1"), (variable, "1")], &[
+            "push",
+            "--dry-run",
+            "origin",
+            "HEAD:refs/heads/dev",
+        ]);
+        let said = said(&out);
+        assert!(
+            said.contains("scope: full project") && !said.contains("repo lints only"),
+            "{variable}: the hook did not see the manifest:\n{said}"
+        );
+        ran(&said);
+    }
 }
 
 #[test]

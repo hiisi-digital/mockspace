@@ -164,9 +164,8 @@ pub struct Config {
     /// Run `cargo deny check` on push against the repo's `deny.toml` (advisories,
     /// license compatibility, bans, sources). Blocks on a violation; skipped when
     /// cargo-deny or the config is absent, and for a push whose `--deps-unchanged`
-    /// says no `Cargo.toml`, `Cargo.lock`, `deny.toml` or `.cargo/config*` changes
-    /// in the ranges it names, where the engine finds that so. A pass shows one
-    /// line per workspace root. Default true.
+    /// says no dependency input changes in the ranges it names, where the engine
+    /// finds that so. A pass shows one line per workspace root. Default true.
     pub deny_check:      bool,
 
     /// Everything read from `mock/agent/config.toml`. Grouped rather than
