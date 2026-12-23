@@ -166,23 +166,21 @@ fn migrated_with(setup: Setup, monitor: Monitor) {
                 own.display().to_string(),
                 "`deactivate` puts the person's `core.hooksPath` back"
             );
-            // there the hook that copies an edit is not reached, and `verify` says so where nothing
-            // takes the path again first
-            let off = c.w.sh(&c.root, "sh", &[
-                "-c",
-                "MOCKSPACE_NO_AUTO_ACTIVATE=1 mock data-refs verify",
-            ]);
+            // there the hook that copies an edit is not reached, and `verify` says so and takes
+            // nothing back
+            let off = c.run(&["data-refs", "verify"]);
             assert!(
                 !off.ok && off.all().contains("core.hooksPath"),
                 "`verify` names a `core.hooksPath` that does not reach the hook: {}",
                 off.all()
             );
+            c.ok(&["activate"]);
             c.ok(&["data-refs", "verify"]);
             let gate = c.git(&["config", "core.hooksPath"]).trim().to_string();
             assert_ne!(
                 gate,
                 own.display().to_string(),
-                "the next engine run takes the path again"
+                "`activate` takes the path again"
             );
         },
         Setup::Shook => {

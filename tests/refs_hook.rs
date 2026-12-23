@@ -209,9 +209,10 @@ fn the_hook_survives_the_gate_directory_made_again_and_a_clean_of_the_build() {
     let a = fixture::migrated_with_an_old_branch_editing_the_notes(&w);
     let key = hooks_path(&a).expect("activated");
     // the durable directory as a version bump leaves it: a new, empty directory that the next run
-    // of the engine fills, and the build directory gone
+    // of the engine that acts fills, and the build directory gone
     std::fs::remove_dir_all(&key).unwrap();
     let _ = std::fs::remove_dir_all(a.path("mock/target"));
+    a.ok(&["activate"]);
     a.ok(&["data-refs", "verify"]);
     a.write(NOTES, b"an edit no commit holds\n");
     merge_the_old_branch(&a);

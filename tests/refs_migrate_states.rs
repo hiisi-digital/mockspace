@@ -281,7 +281,8 @@ fn a_fresh_clone_that_instantiated_and_fell_out_of_keep_off_refuses_the_migratio
         b.ok(&["data-refs", "instantiate"]);
         assert!(b.exists("mock/research"), "{way}: the instance is made");
         break_it(&b);
-        // a launcher run first, so the gate has done what it does to the config before it is read
+        // the gate first does what it does to the config on a run that acts, before it is read
+        b.ok(&["activate"]);
         let kept_off = b.run(&["data-refs", "verify"]);
         let before = check::at(&b, "HEAD");
         let config = b.git(&["config", "--list", "--local"]);

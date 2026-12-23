@@ -249,7 +249,7 @@ fn a_monitor_of_the_persons_own_with_no_git_shook_to_run_it_is_refused_and_nothi
         &a,
         Path::new(refs_e2e::world::BIN),
         Some(&path_without_shook(&a)),
-        &["status"],
+        &["activate"],
     );
     let before = refs_e2e::whole::capture(&a);
     let o = run_engine(
