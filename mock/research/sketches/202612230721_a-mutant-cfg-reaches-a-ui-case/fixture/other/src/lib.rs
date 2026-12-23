@@ -1,1 +1,3 @@
-pub fn one() -> u32 { 1 }
+pub fn one() -> u32 {
+    1
+}

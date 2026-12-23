@@ -1,1 +1,3 @@
-fn main() { probe::takes(1u64); }
+fn main() {
+    probe::takes(1u64);
+}

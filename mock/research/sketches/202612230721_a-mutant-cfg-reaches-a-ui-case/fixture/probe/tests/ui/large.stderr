@@ -1,10 +1,10 @@
 error[E0277]: the trait bound `u64: Small` is not satisfied
- --> tests/ui/large.rs:1:26
+ --> tests/ui/large.rs:2:18
   |
-1 | fn main() { probe::takes(1u64); }
-  |             ------------ ^^^^ the trait `Small` is not implemented for `u64`
-  |             |
-  |             required by a bound introduced by this call
+2 |     probe::takes(1u64);
+  |     ------------ ^^^^ the trait `Small` is not implemented for `u64`
+  |     |
+  |     required by a bound introduced by this call
   |
 help: the trait `Small` is implemented for `u8`
  --> src/lib.rs
