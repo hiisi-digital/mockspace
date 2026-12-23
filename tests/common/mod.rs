@@ -132,6 +132,8 @@ impl Repo {
             .env("PATH", path)
             .env("HOME", &self.home)
             .env("XDG_CONFIG_HOME", self.home.join("config"))
+            // the person's file is the home's, so a test that reads the home sees a write to it
+            .env("GIT_CONFIG_GLOBAL", self.home.join(".gitconfig"))
             .env("MOCKSPACE_BIN", BIN)
             .env(
                 "REAL_CARGO",

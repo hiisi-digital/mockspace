@@ -199,7 +199,10 @@ fn git_env(fx: &Fixture, args: &[&str], who: (&str, &str), envs: &[(&str, &str)]
         .env("PATH", path)
         .env("HOME", &fx.repo)
         .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env(
+            "GIT_CONFIG_GLOBAL",
+            mockspace_manifest::ambient::NO_GLOBAL_CONFIG,
+        )
         .env("GIT_AUTHOR_NAME", who.0)
         .env("GIT_AUTHOR_EMAIL", who.1)
         .env("GIT_COMMITTER_NAME", who.0)

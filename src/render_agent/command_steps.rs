@@ -63,8 +63,10 @@ _command_steps() {
             return all
         }
         function move(to,    parts, n, i) {
-            named_pwd = 0
-            was = dir; n = split(to, parts, OR); dir = ""
+            was_pwd = vars["PWD"]; set_var("PWD", HERE)
+            # The way back is to what `PWD` said, which is where the shell stands unless the command set it.
+            was = dir; if (was_pwd != HERE) { was = union(read_now(was_pwd), dir); gsub(RAW, "?", was) }
+            n = split(to, parts, OR); dir = ""
             for (i = 1; i <= n; i++) dir = union(dir, tidy(parts[i]))
         }
         # Where a relative target leads by way of `CDPATH`: to the plain place, which stays the first, and into each directory of the list that is there. One that is not there is passed over by the shell, unless the command may have made it. `LIST` holds the values it may have.
@@ -108,7 +110,7 @@ _command_steps() {
             if (joined) doubt = union(doubt, before)
             if (joined || strict) return
             n = split(dir, parts, OR)
-            for (i = 1; i <= n; i++) if (!unknown(parts[i]) && !is_there(parts[i])) { doubt = union(doubt, before); return }
+            for (i = 1; i <= n; i++) if (!unknown(parts[i]) && !is_there(parts[i])) { doubt = union(doubt, before); vars["PWD"] = union(vars["PWD"], was_pwd); return }
         }
         function word_done() {
             if (has) { words[++count] = word; spelt[count] = raw }
@@ -133,6 +135,8 @@ _command_steps() {
             b_kind[blocks] = kind; b_dir[blocks] = dir; b_listed[blocks] = listed; b_begun[blocks] = begun; b_piped[blocks] = piped
             b_joined[blocks] = joined; b_orred[blocks] = orred; b_quits[blocks] = quits; b_dies[blocks] = dies; b_doubt[blocks] = doubt
             b_kept[blocks] = kept; b_other[blocks] = other; b_left[blocks] = left
+            # The body of a function may be any block, and is run by a call alone.
+            b_named[blocks] = naming; naming = 0
             b_ends[blocks] = ""; b_else[blocks] = dir
             piped = 0; left = 0; fresh_list()
             hold_vars(); hold_latest()
@@ -158,9 +162,10 @@ _command_steps() {
             for (name in vars) b_after[b, name] = union(b_after[b, name], vars[name])
             return 1
         }
-        function close_block(kind,    from, gone, name) {
+        function close_block(kind,    from, gone, name, was_there) {
             if (!blocks || b_kind[blocks] !~ kind) return
             list_done(); from = b_dir[blocks]
+            if (b_named[blocks]) b_else[blocks] = union(b_else[blocks], from)
             if (b_kind[blocks] == "{") { gone = left; for (name in vars) vars[name] = union(vars[name], was_in(name)) }
             else {
                 branch_done(dir)
@@ -172,13 +177,15 @@ _command_steps() {
                     if (b_kind[blocks] != "if" || b_else[blocks] != "") vars[name] = union(vars[name], was_in(name))
                 }
             }
+            for (name in vars) was_there[name] = was_in(name)
             drop_vars(); drop_block()
+            for (name in vars) if (vars[name] != was_there[name]) held_at(blocks, name, was_there[name], piped, joined)
             if (gone && !piped) { quits = 1; dies = 1 }
             if (joined && dir != from) doubt = union(doubt, from)
         }
         # What a word that opens or parts a block does to the directory.
         function keyword(word) {
-            if (word == "{") { open_block(naming ? "fn" : "{"); naming = 0 }
+            if (word == "{") open_block(naming ? "fn" : "{")
             else if (word == "if") open_block("if")
             else if (word ~ /^(while|until)$/) open_block("loop")
             else if (blocks && word ~ /^(then|do)$/) { b_else[blocks] = dir; dir = sure; fresh_list() }
@@ -235,7 +242,7 @@ _command_steps() {
             if (again) dir = stood; else stood = dir
             if (words[k] ~ /^(.*\/)?(mkdir|git|cp|mv|ln|tar|unzip|rsync|install|cargo)$/) makes = 1
             verb = (k <= count) ? words[k] : ""; sub(/^.*\//, "", verb); at = dir
-            if (verb != "") naming = 0
+            if (verb !~ /^(for|select|case)?$/) naming = 0
             # What a block is given is opened where the block starts.
             if (blocks && verb ~ /^([}]|fi|done|esac)$/) at = b_dir[blocks]
             if (fed && !again) print "P"
@@ -245,7 +252,7 @@ _command_steps() {
                 if (words[j] ~ /^[<>]$/) { said(words[j], j + 1); j++; continue }
                 if (words[j] !~ /^[A-Za-z_][A-Za-z0-9_]*[+]?=/) continue
                 print "A\t" words[j] "\t" spelt[j]
-                if (k > count && bare) assign(words[j], again)
+                if (k > count && bare) assign(words[j], spelt[j], again)
             }
             if (k <= count) {
                 if (!again) change_shell(k, verb, fed)
@@ -266,7 +273,8 @@ _command_steps() {
                     for (; j <= count; j++) if (words[j] ~ /^[<>]$/) said(words[j], ++j)
                 }
                 else if (verb == "popd") {
-                    if (!again) { at = dir; move(pushes ? pushed[pushes--] : "?"); may_stay(at) }
+                # The shell stays where nothing was pushed, or goes where a loop or a call of a function pushed more than was read.
+                    if (!again) { at = dir; move(pushes ? pushed[pushes--] : union(dir, "?")); may_stay(at) }
                     for (j = k + 1; j <= count; j++) if (words[j] ~ /^[<>]$/) said(words[j], ++j)
                 }
                 else {
@@ -298,18 +306,18 @@ _command_steps() {
             if (verb ~ /^(read|unset|mapfile|readarray|getopts)$/) for (j = k + 1; j <= count; j++) if (words[j] ~ /^[A-Za-z_][A-Za-z0-9_]*$/) { set_var(words[j], RAW); if (verb == "unset" && words[j] == "CDPATH") set_var(LIST, "") }
             if (verb == "for") vars[words[k + 1]] = one_item(k)
             if (verb == "for" || verb == "select") open_block("loop")
-            # What another file or a text says is run here, and may set any variable. That it sets the list a `cd` looks in is not supposed.
-            if (verb ~ /^(eval|source|[.])$/) for (name in vars) if (name != LIST) vars[name] = union(vars[name], RAW)
+            # What another file or a text says is run here, and may set any variable. That it sets the list a `cd` looks in or the name of where the shell stands is not supposed.
+            if (verb ~ /^(eval|source|[.])$/) for (name in vars) if (name != LIST && name != "PWD") vars[name] = union(vars[name], RAW)
             if (verb == "printf" && words[k + 1] == "-v") set_var(words[k + 2], RAW)
         }
         # One into a substitution names no file.
         function said(sign, j) { if (j <= count && words[j] !~ /^[<>]$/) print "R\t" sign "\t" words[j] "\t" spelt[j] }
         # Every part of a pipeline runs in a shell of its own, so a move or an exit in one ends with it.
-        function pipe_on(    q, d) { q = quits; d = dies; command_done(); quits = q; dies = d; dir = begun; piped = 1; goes_on = 1 }
-        function step_done() { command_done(); if (piped) dir = begun; piped = 0; begun = dir }
+        function pipe_on(    q, d) { q = quits; d = dies; command_done(); part_done(!piped); quits = q; dies = d; dir = begun; piped = 1; goes_on = 1 }
+        function step_done() { command_done(); if (piped) { dir = begun; part_done(0) } piped = 0; begun = dir }
         # What follows `&&` runs where the left side stands, and what follows `||` there or where the list began.
         function and_or(is_or) {
-            step_done(); goes_on = 1; joined = 1
+            step_done(); new_part(); goes_on = 1; joined = 1
             # What stands after `|| exit 1 &&` runs only where the shell did not leave.
             if (quits && !is_or) { if (orred) { dir = kept; begun = dir }; quits = 0; dies = 0; orred = 0; doubt = "" }
             if (!is_or) return
@@ -364,10 +372,10 @@ _command_steps() {
                 name = substr(text, i + 1, end - i)
             }
             spelling = substr(text, i, end - i + 1); has = 1
-            # One the command set itself is what it was set to, until a move sets it.
-            if (name == "PWD" && !named_pwd && stood_in(dir) != "") { value = stood_in(dir); if (index(value, OR)) vars[name] = value }
-            else if (value_of(name) != RAW) value = vars[name]
-            else { add(spelling); return end }
+            value = value_of(name)
+            if (value == RAW) { add(spelling); return end }
+            # Where the shell stands may be several places, and a move after this changes none of them.
+            if (name == "PWD" && index(value, OR)) { name = PLACED ++placed; vars[name] = value }
             if (index(value, OR)) { word = word (quote == "" ? SPLIT name SPLIT : MARK name MARK); raw = raw spelling; return end }
             if (quote == "" && value ~ / /) {
                 n = split(value, parts, " ")
@@ -424,7 +432,7 @@ _command_steps() {
             command_done(); naming = 1; i += RLENGTH - 1
             return 1
         }
-        BEGIN { depth = 0; blocks = 0; WAYS = 256; OR = "\034"; RAW = "\002"; SPLIT = "\003"; MARK = "\004"; MANY = "[" SPLIT MARK "]"; LIST = "\005"; PLACED = "\006"; PLACES = 32; vars[LIST] = ENVIRON["__CDPATH"] }
+        BEGIN { depth = 0; blocks = 0; WAYS = 256; OR = "\034"; RAW = "\002"; SPLIT = "\003"; MARK = "\004"; MANY = "[" SPLIT MARK "]"; LIST = "\005"; PLACED = "\006"; HERE = "\007"; PLACES = 32; vars[LIST] = ENVIRON["__CDPATH"]; vars["PWD"] = HERE }
         { text = text $0 "\n" }
         END {
             size = length(text); dir = ENVIRON["__FROM"]; fresh_list()
@@ -457,7 +465,7 @@ _command_steps() {
                 else if (c == "&" && next_c == ">") word_done()
                 else if (c == "&" && next_c == "&") { i++; and_or(0) }
                 # A list sent to the background runs in a shell of its own.
-                else if (c == "&") { step_done(); dir = listed; fresh_list() }
+                else if (c == "&") { step_done(); undo_list(); dir = listed; fresh_list() }
                 else if (c == "|" && next_c == "|") { i++; and_or(1) }
                 else if (c == "|") { pipe_on(); if (next_c == "&") i++ }
                 else if (c == "(" && next_c == "(" && !count && !has && index(substr(text, i), "))")) i += index(substr(text, i), "))")

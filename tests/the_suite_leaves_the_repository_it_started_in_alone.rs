@@ -50,7 +50,10 @@ fn git(dir: &Path, args: &[&str]) -> String {
     ambient::clean_of_the_machine(&mut c);
     let out = c
         .current_dir(dir)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env(
+            "GIT_CONFIG_GLOBAL",
+            mockspace_manifest::ambient::NO_GLOBAL_CONFIG,
+        )
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .args(["-c", "user.name=Guard", "-c", "user.email=guard@example.com"])
         .args(["-c", "commit.gpgsign=false"])

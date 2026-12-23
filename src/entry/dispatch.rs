@@ -192,6 +192,11 @@ fn general_help_since(why: &str) -> ExitCode {
 /// A builtin's name is never cut, because `tool_is_shadowed_by_a_builtin`
 /// answers for it against the whole pack.
 fn scoped_tool<'a>(args: &'a [String], tools_dir: &Path) -> Option<&'a str> {
+    // A tool asked about is described from the whole pack, whichever way it is asked, and a name
+    // declared twice refuses no call for help.
+    if super::help_for::target(args).is_some() {
+        return None;
+    }
     let name = first_positional(args)?;
     if super::tool::builtin_collision(name) || name.contains(['/', '\\']) || name.starts_with('.') {
         return None;
@@ -522,14 +527,7 @@ pub(crate) fn run_inner(pack: &LintPack) -> ExitCode {
     let mut loaded = if pack_is_empty(pack) {
         match arg_value(&args, "--mockspace-lint-rules-dep") {
             Some(dep) => {
-                // A tool asked about is described from the whole pack, whichever way it is asked,
-                // and a name declared twice refuses no call for help.
-                let scoped = if asked_about.is_some() {
-                    None
-                } else {
-                    scoped_tool(&args, &cfg.mock_dir.join("tools"))
-                };
-                let built = match scoped {
+                let built = match scoped_tool(&args, &cfg.mock_dir.join("tools")) {
                     Some(tool) => {
                         match crate::custom_lints::load_tool(&cfg, &cfg.config_path, &dep, tool) {
                             Ok(crate::custom_lints::ToolLoad::Refused(d)) => {
@@ -2628,6 +2626,20 @@ mod scoped_tool_tests {
         ] {
             assert_eq!(scoped_tool(&a, t.path()), None, "{a:?}");
         }
+    }
+
+    #[test]
+    fn a_tool_asked_about_is_not_cut() {
+        let t = tools(&["gen"]);
+        for a in [
+            args(&["gen", "--help"]),
+            args(&["gen", "-h"]),
+            args(&["help", "gen"]),
+            args(&["--dir", "mock", "gen", "--help"]),
+        ] {
+            assert_eq!(scoped_tool(&a, t.path()), None, "{a:?}");
+        }
+        assert_eq!(scoped_tool(&args(&["gen"]), t.path()), Some("gen"));
     }
 
     #[test]

@@ -38,7 +38,10 @@ fn clone(extra: &str) -> (tempfile::TempDir, PathBuf) {
 /// here rather than borrowed from whoever runs the suite.
 fn git(root: &Path, args: &[&str]) {
     let ok = Command::new("git")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env(
+            "GIT_CONFIG_GLOBAL",
+            mockspace_manifest::ambient::NO_GLOBAL_CONFIG,
+        )
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .args(["-c", "user.name=probe", "-c", "user.email=probe@invalid"])
         .args(args)

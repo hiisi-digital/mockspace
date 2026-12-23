@@ -79,6 +79,11 @@ fn is_config_variable(k: &str) -> bool {
         || k.starts_with("GIT_CONFIG_VALUE_")
 }
 
+/// The global configuration file a test hands git: none, at a path nothing can make. git reads one
+/// it cannot find as none. A write to it is refused, where one to the null device itself, by a
+/// person who may, puts a plain file in the place of the machine's device.
+pub const NO_GLOBAL_CONFIG: &str = "/dev/null/none";
+
 /// Drop what the machine says about git and say what a test may rely on: no
 /// repository selected, no configuration from the environment, no global or system
 /// configuration file, and one fixed identity that a test may override per child.
@@ -109,7 +114,7 @@ pub unsafe fn scrub_process() {
         unsafe { std::env::remove_var(k) };
     }
     for (k, v) in [
-        ("GIT_CONFIG_GLOBAL", "/dev/null"),
+        ("GIT_CONFIG_GLOBAL", NO_GLOBAL_CONFIG),
         ("GIT_CONFIG_NOSYSTEM", "1"),
         ("GIT_AUTHOR_NAME", "mockspace test"),
         ("GIT_AUTHOR_EMAIL", "test@example.invalid"),
@@ -174,9 +179,24 @@ mod tests {
     fn this_test_binary_ran_the_scrub_before_main() {
         assert_eq!(
             std::env::var("GIT_CONFIG_GLOBAL").as_deref(),
-            Ok("/dev/null")
+            Ok(NO_GLOBAL_CONFIG)
         );
         assert_eq!(std::env::var("GIT_CONFIG_NOSYSTEM").as_deref(), Ok("1"));
+    }
+
+    #[test]
+    fn a_git_of_a_test_reads_no_global_configuration_and_can_write_none() {
+        let git = |args: &[&str]| {
+            let mut c = Command::new("git");
+            c.args(args).env("GIT_CONFIG_GLOBAL", NO_GLOBAL_CONFIG);
+            c.output().unwrap()
+        };
+        let read = git(&["config", "--global", "--get", "user.name"]);
+        assert_eq!(read.status.code(), Some(1), "{read:?}");
+        let wrote = git(&["config", "--global", "user.name", "t"]);
+        assert!(!wrote.status.success(), "{wrote:?}");
+        // the device is no plain file, whoever runs this
+        assert!(!std::fs::metadata("/dev/null").unwrap().is_file());
     }
 
     #[test]

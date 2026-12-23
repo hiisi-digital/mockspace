@@ -110,7 +110,7 @@ fn what_the_guide_says_is_judged_though_it_is_only_read_is_judged() {
     let (repo, _) = clone_and_tree(DOC, DOC);
     let template = "mock/crates/x/DESIGN.md.tmpl";
     for command in [
-        format!("cp {template} /tmp/old.md && cat {L}"),
+        format!("cp {template} /tmp/old.md && wc -l {L}"),
         format!("for f in {template} {L}; do wc -l $f; done | tee /tmp/log"),
     ] {
         assert!(refused(&guard_says(&repo, &command)), "{command}");

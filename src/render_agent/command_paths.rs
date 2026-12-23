@@ -13,9 +13,10 @@
 //! Every path the command is read to write is one. Beside them stands an older and wider test: where
 //! one of the words `_names_a_writer` looks for is in the text, the first path the command names is
 //! given too, whatever the command does with it, and the first one a plain search of the text finds
-//! where no word the reader placed holds it. The source of a copy and the message of a commit are
-//! the two it leaves. A command of the form that only stores a text ([`super::command_stored`]) writes
-//! nothing under the mock directory, and none is printed for it.
+//! where no word the reader placed holds it. The source of a copy, the message of a commit and a path
+//! that a program only prints from are the three it leaves; after the last the search goes on to the
+//! next path. A command of the form that only stores a text ([`super::command_stored`]) writes nothing
+//! under the mock directory, and none is printed for it.
 
 /// The fragment. It needs [`super::command_steps::COMMAND_STEPS`],
 /// [`super::command_stored::COMMAND_STORED`] and `$COMMAND`.
@@ -24,18 +25,26 @@ _names_a_writer() {
     _matches "$COMMAND" -E '(^|[[:space:]])(tee|mv|cp|rm|dd|install|sed[[:space:]]+-i|perl[[:space:]]+-i)([[:space:]]|$)'
 }
 
+# Whether a program that prints may be another here, or a word may name what an earlier one did: by a function or an alias of its name, another place for programs, or `$_`.
+_names_may_be_others() {
+    _matches "$COMMAND" -E '[$][{]?_([^[:alnum:]_]|$)|(^|[^[:alnum:]_])(cat|nl|head|tail|g?sed)[[:space:]]*[(]|(^|[[:space:];&|(])((function|alias)[[:space:]]|PATH=)'
+}
+
 _command_paths() {
-    local named=""
+    local named="" others=""
     if _only_stores_text "$1"; then return 0; fi
     if _names_a_writer; then named=1; fi
-    # The path in the first word of the text that holds the mock directory's name, cut where a quote or a bracket ends it.
+    if [ -n "$named" ] && _names_may_be_others; then others=1; fi
+    # The paths of the text that hold the mock directory's name, a line each, cut where a quote or a bracket ends one. Where the first word that holds the name has no such path there is none.
     __FOUND=""
     [ -z "$named" ] || __FOUND=$(printf '%s\n' "$COMMAND" | __MOCK="$1" LC_ALL=C awk '
-        !seen && match($0, "[^ ]*" ENVIRON["__MOCK"] "[^ ]*") {
-            seen = 1; word = substr($0, RSTART, RLENGTH)
-            if (match(word, "[^ \t\v\f\r\"\047()`;&|<>=:,{}]*" ENVIRON["__MOCK"] "/[^ \t\v\f\r\"\047()`;&|<>,]*")) print substr(word, RSTART, RLENGTH)
+        { rest = $0
+          while (!none && match(rest, "[^ ]*" ENVIRON["__MOCK"] "[^ ]*")) {
+            word = substr(rest, RSTART, RLENGTH); rest = substr(rest, RSTART + RLENGTH); none = !seen
+            while (match(word, "[^ \t\v\f\r\"\047()`;&|<>=:,{}]*" ENVIRON["__MOCK"] "/[^ \t\v\f\r\"\047()`;&|<>,]*")) { seen = 1; none = 0; print substr(word, RSTART, RLENGTH); word = substr(word, RSTART + RLENGTH) }
+          }
         }') || _unread "awk does not read the command"
-    _command_steps "$COMMAND" | __MOCK="$1" __NAMED="$named" __FOUND="$__FOUND" __FROM="$__CALL_DIR" awk -F '\t' '
+    _command_steps "$COMMAND" | __MOCK="$1" __NAMED="$named" __OTHERS="$others" __FOUND="$__FOUND" __FROM="$__CALL_DIR" awk -F '\t' '
         function under_mock(path) { return index("/" path "/", "/" mock "/") }
         function first_of(from) { sub(OR ".*", "", from); return from }
         # Whether a word is a path under it from any of the directories of its step.
@@ -86,12 +95,15 @@ _command_paths() {
             return match(text, "[^ \"\047()`;&|<>=:,{}]*" mock "/[^ \"\047()`;&|<>,]*") ? substr(text, RSTART, RLENGTH) : ""
         }
         # Named, written or not: the first such path of the command is judged whatever the command does with it. A word of several, a script for one, names the first of them. The path the plain search found is placed where the word that holds it names it, and is left to the end where no word does.
+        # The next path the plain search found, where the one before it was only read.
+        function find_next() { found = finds[++looked]; sub(/^-+/, "", found); if (found == "") placed = 1 }
+        # `unjudged` is 2 for a path that is only read. It is named all the same, as another step may be asked.
         function names(word, spelling, unjudged,    parts, n, i, hit) {
             if (!named) return
-            if (!unjudged) others = others "\n" word
+            if (unjudged != 1) others = others "\n" word
             hit = found != "" && !placed && index(spelling, found)
             if (hit) from_dir = dir
-            if (unjudged) { if (hit) placed = 1; return }
+            if (unjudged) { if (hit && unjudged == 1) placed = 1; else if (hit && !again) find_next(); return }
             if (word ~ / / && word !~ /^[~\/]/ && !((whole(word, first_of(dir))) in given)) {
                 n = split(word, parts, " ")
                 for (i = 1; i <= n && !under_mock(parts[i]); i++) { }
@@ -127,6 +139,34 @@ _command_paths() {
         # Whether the program at `at`, handed paths by another, writes them.
         function writes_what_it_is_handed(at) {
             return words[at] ~ /^(.*\/)?(tee|sponge|mv|rm|cp|install|touch|truncate|unlink|shred)$/ || edits(at)
+        }
+        # Whether the program only prints what is in the files it is given, and names none of them in what it prints: a path it is given is read and no more. An option or a script that is not known here is no such reading, nor is a word that may be several files where several are named.
+        function only_reads(    v, j, files, script) {
+            v = words[1]; sub(/^(\/usr)?\/bin\//, "", v)
+            if (ENVIRON["__OTHERS"] || v !~ /^(cat|nl|head|tail|g?sed)$/) return 0
+            files = 0; script = ""
+            for (j = 2; j <= count; j++) {
+                if (words[j] ~ /^[<>]/) continue
+                if (v ~ /sed$/) {
+                    if (words[j] ~ /^-[nErsu]+$/ || words[j] == "--quiet" || words[j] == "--silent") continue
+                    if (words[j] ~ /^-/) return 0
+                    if (script == "") { script = words[j]; if (!only_prints(script)) return 0; continue }
+                }
+                else if (v ~ /^(head|tail)$/ && words[j] ~ /^-[nc]$/) { j++; continue }
+                else if (words[j] ~ /^-[A-Za-z0-9]+$/) { if (words[j] ~ /[vfF]/ && v ~ /^(head|tail)$/) return 0; continue }
+                else if (words[j] ~ /^-./) return 0
+                if (v !~ /^(cat|nl)$/ && words[j] ~ /[*?\[{$`]/) return 0
+                files++
+            }
+            return v ~ /^(cat|nl)$/ || files == 1
+        }
+        # Whether a script of `sed` is made of addresses and the commands that print, drop, number or end, and has none that writes or runs.
+        function only_prints(script,    parts, n, i) {
+            # A variable and the last line are spelled alike, and at the front it is more often the variable.
+            if (script ~ /^[$][A-Za-z_{(]/) return 0
+            n = split(script, parts, ";")
+            for (i = 1; i <= n; i++) if (parts[i] !~ /^[ ]*([0-9]+|[$]|\/[^\/\\]*\/)?([ ]*,[ ]*([+~]?[0-9]+|[$]|\/[^\/\\]*\/))?[ ]*[pdq=]?[ ]*$/) return 0
+            return 1
         }
         # The program `xargs` runs, past its own options.
         function run_by_xargs(    j) {
@@ -196,7 +236,7 @@ _command_paths() {
             if (said != 0 && said != 1) { broken = 1; exit 3 }
             return said == 0
         }
-        function flush(    v, from, j, arg, last, target, in_place, script, skip, sources, writer, list, program, taken, ends, many, over) {
+        function flush(    v, from, j, arg, last, target, in_place, script, skip, sources, writer, list, program, taken, ends, many, over, reads) {
             if (!said) return
             for (j = 1; j <= said; j++) if (says[j] == ">") wrote(say[j])
             v = words[1]; sub(/^.*\//, "", v); from = 2; writer = 0; last = 0; stays = 0; over = 0; target = ""; script = 0; taken = 0; split("", sources)
@@ -237,6 +277,7 @@ _command_paths() {
                 for (j = from; j <= count; j++) if (words[j] == "--remove-source-files") { wrote_each(from, "^$"); break }
                 wrote_last(from, "^(-[A-Za-z0-9]*[efTMB]|--(rsh|filter|exclude|include|exclude-from|include-from|files-from|temp-dir|backup-dir|suffix|partial-dir|compare-dest|copy-dest|link-dest|log-file|chmod|chown))$", 0)
             }
+            reads = only_reads()
             in_place = edits(1)
             if (in_place) {
                 script = 1
@@ -278,8 +319,8 @@ _command_paths() {
             for (j = 1; j <= count; j++) feeding[++fed] = words[j]
             for (j = 1; j <= said; j++) {
                 arg = say[j]; sub(/^[A-Za-z_-]+=/, "", arg)
-                # A message is no path, whatever it names.
-                names(arg, spelt[j], (says[j] in sources) || v == "commit" || stays)
+                # A message is no path, whatever it names, and a path that is only read is not judged for standing beside a writer. A word of several is no such path: it may be a text the reader took wrong.
+                names(arg, spelt[j], ((says[j] in sources) || v == "commit" || stays) ? 1 : (reads && says[j] != ">" && arg !~ / /) ? 2 : 0)
             }
             count = 0; said = 0; stays = 0; split("", words)
         }
@@ -295,7 +336,7 @@ _command_paths() {
             sub("^.*/" mock "/", "", path); split(path, parts, "/")
             return index(others, parts[2] != "" ? parts[2] : parts[1])
         }
-        BEGIN { OR = "\034"; mock = ENVIRON["__MOCK"]; named = ENVIRON["__NAMED"]; found = ENVIRON["__FOUND"]; from_dir = ENVIRON["__FROM"]; sub(/^-+/, "", found) }
+        BEGIN { OR = "\034"; mock = ENVIRON["__MOCK"]; named = ENVIRON["__NAMED"]; split(ENVIRON["__FOUND"], finds, "\n"); looked = 1; found = finds[1]; from_dir = ENVIRON["__FROM"]; sub(/^-+/, "", found) }
         # A step printed again for another value of a variable is handed what the first was, and hands on what both print.
         $1 == "P" { flush(); handed = fed; for (j = 1; j <= fed; j++) hands[j] = feeding[j]; again = 0; goes_with = 1; next }
         $1 == "O" { flush(); again = 1; goes_with = 1; next }

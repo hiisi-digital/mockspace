@@ -831,7 +831,10 @@ mod tests {
             .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.hooksPath=/dev/null"])
             .args(args)
             .current_dir(dir)
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env(
+                "GIT_CONFIG_GLOBAL",
+                mockspace_manifest::ambient::NO_GLOBAL_CONFIG,
+            )
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .output()
             .unwrap();

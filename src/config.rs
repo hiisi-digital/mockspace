@@ -860,7 +860,7 @@ impl Config {
     /// The config of the tree at `mock_dir`, or why the clone cannot answer for it: a git call that
     /// fails, or a clone setting git will not read. A command reports the refusal and stops, so a git
     /// failure part way through a migration is a refusal naming the call, which the same call then
-    /// finishes, and never a panic. A malformed config still panics.
+    /// finishes, and never a panic. A config that does not parse is refused the same way.
     pub fn try_from_dir(mock_dir: &Path) -> Result<Self, String> {
         let mock_dir = mock_dir.to_path_buf();
 
@@ -882,16 +882,14 @@ impl Config {
         // project that keeps none is ordinary.
         let mut raw: RawConfig = match toml_edit::de::from_str(&toml_content) {
             Ok(raw) => raw,
+            Err(_) if toml_content.trim().is_empty() => RawConfig::default(),
             Err(e) => {
-                assert!(
-                    toml_content.trim().is_empty(),
-                    "mockspace.toml at {} does not parse, so nothing in it was \
-                     read: {e}\n  Every key it declares would default instead, \
-                     which is a run that reports success over a configuration it \
-                     never opened.",
+                return Err(format!(
+                    "mockspace.toml at {} does not parse, so nothing in it was read: {e}\n  Every key \
+                     it declares would default instead, which is a run that reports success over a \
+                     configuration it never opened.",
                     toml_path.display(),
-                );
-                RawConfig::default()
+                ));
             },
         };
 

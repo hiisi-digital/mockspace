@@ -82,6 +82,8 @@ mod command_list_tests;
 #[cfg(test)]
 mod command_moves_tests;
 #[cfg(test)]
+mod command_reads_tests;
+#[cfg(test)]
 mod command_rounds_tests;
 #[cfg(test)]
 mod command_stored_tests;
@@ -89,6 +91,8 @@ mod command_stored_tests;
 mod command_tree_tests;
 #[cfg(test)]
 mod command_tree_text_tests;
+#[cfg(test)]
+mod command_values_tests;
 #[cfg(test)]
 mod command_writers_tests;
 #[cfg(test)]

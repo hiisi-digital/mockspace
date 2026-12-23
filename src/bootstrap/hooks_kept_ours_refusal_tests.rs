@@ -40,7 +40,10 @@ fn refusal_run(block: &[String], repo: &Path) -> (i32, Vec<String>) {
         .arg(script)
         .current_dir(repo)
         .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env(
+            "GIT_CONFIG_GLOBAL",
+            mockspace_manifest::ambient::NO_GLOBAL_CONFIG,
+        )
         .output()
         .unwrap();
     let err = String::from_utf8_lossy(&out.stderr)
@@ -57,7 +60,10 @@ fn repo_with_a_kept_record() -> tempfile::TempDir {
             .current_dir(tmp.path())
             .args(args)
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env(
+                "GIT_CONFIG_GLOBAL",
+                mockspace_manifest::ambient::NO_GLOBAL_CONFIG,
+            )
             .output()
             .unwrap();
         assert!(out.status.success(), "git {args:?}: {out:?}");

@@ -756,7 +756,10 @@ fn a_configured_value_is_what_the_repository_sets_and_nothing_otherwise() {
         let mut c = Command::new("git");
         c.args(args)
             .current_dir(dir.path())
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env(
+                "GIT_CONFIG_GLOBAL",
+                mockspace_manifest::ambient::NO_GLOBAL_CONFIG,
+            )
             .env("GIT_CONFIG_NOSYSTEM", "1");
         c
     };
@@ -764,7 +767,10 @@ fn a_configured_value_is_what_the_repository_sets_and_nothing_otherwise() {
     let query = || {
         let mut q = core_ssh_command_query();
         q.current_dir(dir.path())
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env(
+                "GIT_CONFIG_GLOBAL",
+                mockspace_manifest::ambient::NO_GLOBAL_CONFIG,
+            )
             .env("GIT_CONFIG_NOSYSTEM", "1");
         q
     };
@@ -863,7 +869,10 @@ fn this_process_in(dir: &Path, env: &[(&str, &str)], name: &str) -> String {
         .env_remove("GIT_SSH_COMMAND")
         .env_remove("GIT_SSH")
         .env_remove("GIT_DIR")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env(
+            "GIT_CONFIG_GLOBAL",
+            mockspace_manifest::ambient::NO_GLOBAL_CONFIG,
+        )
         .env("GIT_CONFIG_NOSYSTEM", "1");
     for (k, v) in env {
         child.env(k, v);

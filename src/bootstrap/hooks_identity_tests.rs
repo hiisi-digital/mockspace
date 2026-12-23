@@ -78,7 +78,10 @@ pub(super) fn git_command(
         .env("PATH", path)
         .env("HOME", repo)
         .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null");
+        .env(
+            "GIT_CONFIG_GLOBAL",
+            mockspace_manifest::ambient::NO_GLOBAL_CONFIG,
+        );
     clean_of_the_machine(&mut c);
     for (k, v) in envs {
         c.env(k, v);
@@ -225,7 +228,10 @@ fn run_hook(fx: &Fixture, envs: &[(&str, &str)]) -> std::process::Output {
         .env("PATH", path_for(fx))
         .env("HOME", &fx.repo)
         .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null");
+        .env(
+            "GIT_CONFIG_GLOBAL",
+            mockspace_manifest::ambient::NO_GLOBAL_CONFIG,
+        );
     clean_of_the_machine(&mut c);
     for (k, v) in envs {
         c.env(k, v);
