@@ -829,14 +829,14 @@ The guard judges every path under `mock/` that a command writes: what is given t
 
 The plain form of a command that only stores a here-document, all of which has to hold:
 
-- Its programs are `cat`, `tee`, `mkdir`, `chmod`, `ls`, `wc` and `echo`, each by that bare name, joined by `&&`, `;`, `|` or the end of a line.
+- Its programs are `cat`, `tee`, `mkdir`, `ls`, `wc` and `echo`, each by that bare name, joined by `&&`, `;`, `|` or the end of a line. No line ends in `&&` or `|`.
 - Its words are letters, digits and `_ . / : @ % + , = -`, bare or in one pair of quotes, with blanks where quoted. No variable, pattern, escape, assignment or remark stands in it, and no redirect but `>`, `>>` and the here-document.
-- `tee` is given `-a` or no option. The first word of `chmod` that is no option is a mode of digits or of `u g o a + r w x X s t = ,`. An option that takes a word of its own, such as `mkdir -m 755`, is not in the form.
-- Each file given to `>`, `>>` or `tee`, and each path of `mkdir` and `chmod`, is a whole path with no `..`, outside `mock/` by its name and by where the links in it lead, and not under `/proc` or `/dev` but for `/dev/null`.
+- `tee` is given `-a` or no option, and `mkdir` no option that takes a word of its own, such as `-m 755`.
+- Each file given to `>`, `>>` or `tee`, and each path of `mkdir`, is a whole path with no `..`, outside `mock/` by its name and by where the links in it lead, and not under `/proc` or `/dev`. A file may be `/dev/null`.
 - Such a file is no link, has no second name, cannot be run already, and is not named as one of the programs in any case of letters.
 - A line holds one here-document at most. Its mark is a name (letters, digits and `_`), bare or in one pair of quotes, and it is closed. Under a bare mark its text holds no `$`, backtick or backslash.
 
-Two things are not seen. A link under `mock/` that leads out of it lets a file under `mock/` be written by its path outside, as the guard has it for every other command. And a function, an alias or a program put in the place of one of these before the call runs in its place.
+Two things are not seen. Where `mock/` is a link or is mounted at a second place, or a link under it leads out of it, a file under `mock/` can be written by its other path, as the guard has it for every other command. And a function, an alias or a program put in the place of one of these before the call runs in its place.
 
 `mockspace-gate.sh`, `check-message.sh` and `no-yagni-guard.sh` find a git command by its verb, whatever options and whatever directory stand before it. `mockspace-gate.sh`, `check-message.sh` and `forbidden-imports.sh` read the linked worktree that a commit is made in or a file lies in, where it is a worktree of the repository the hooks were generated for, and that repository's own clone otherwise, a directory that cannot be told included. A message file is read however its option is written, `-F m.txt`, `-aF m.txt`, `-Fm.txt` or `-F - < m.txt`, and one given by a relative path is read from the directory of the command it is given to, and from the hook's own where that cannot be told. A message another command writes into a pipe is not read here, and the `commit-msg` hook reads it.
 
