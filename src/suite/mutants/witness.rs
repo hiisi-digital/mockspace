@@ -21,6 +21,8 @@ pub enum Target {
     Lib,
     Test(String),
     Bin(String),
+    Example(String),
+    Bench(String),
 }
 
 impl Target {
@@ -36,22 +38,23 @@ impl Target {
             None => Target::Test(rest.to_string()),
             Some(("proc-macro", _)) => Target::Lib,
             Some(("bin", name)) => Target::Bin(name.to_string()),
+            Some(("example", name)) => Target::Example(name.to_string()),
+            Some(("bench", name)) => Target::Bench(name.to_string()),
             Some(_) => return None,
         })
     }
 
-    /// The target of the file cargo says it is running, in the two places cargo finds a test
-    /// by itself. One a manifest puts elsewhere is not known.
-    pub fn of_running(what: &str) -> Option<Target> {
-        let file = what.strip_prefix("unittests ").unwrap_or(what);
-        if file == "src/lib.rs" {
-            return Some(Target::Lib);
+    /// The target of an artifact cargo reports, by the kind it gives it and its name.
+    pub fn of_kind(kind: &str, name: &str) -> Target {
+        let name = name.to_string();
+        match kind {
+            "test" => Target::Test(name),
+            "bin" => Target::Bin(name),
+            "example" => Target::Example(name),
+            "bench" => Target::Bench(name),
+            // `lib` and its forms, a proc macro's among them
+            _ => Target::Lib,
         }
-        let name = file.strip_prefix("tests/")?;
-        let name = name
-            .strip_suffix("/main.rs")
-            .or_else(|| name.strip_suffix(".rs"))?;
-        (!name.contains('/')).then(|| Target::Test(name.to_string()))
     }
 
     /// The flags that build this one and no other.
@@ -60,23 +63,33 @@ impl Target {
             Target::Lib => vec!["--lib".to_string()],
             Target::Test(name) => vec!["--test".to_string(), name.clone()],
             Target::Bin(name) => vec!["--bin".to_string(), name.clone()],
+            Target::Example(name) => vec!["--example".to_string(), name.clone()],
+            Target::Bench(name) => vec!["--bench".to_string(), name.clone()],
         }
     }
 }
 
-/// A test, by what its binary is built from and its name in it.
+/// A test, by what its binary is built from and its name in it. One with no name is the whole
+/// binary: it has no tests of its own to name, or it ended before it said which had failed.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Witness {
     pub target: Target,
-    pub test:   String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub test:   Option<String>,
 }
 
 impl fmt::Display for Witness {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match &self.target {
-            Target::Lib => write!(f, "{} in the library", self.test),
-            Target::Test(name) => write!(f, "{} in tests/{name}", self.test),
-            Target::Bin(name) => write!(f, "{} in the binary {name}", self.test),
+        let place = match &self.target {
+            Target::Lib => "the library".to_string(),
+            Target::Test(name) => format!("tests/{name}"),
+            Target::Bin(name) => format!("the binary {name}"),
+            Target::Example(name) => format!("the example {name}"),
+            Target::Bench(name) => format!("the bench {name}"),
+        };
+        match &self.test {
+            Some(test) => write!(f, "{test} in {place}"),
+            None => f.write_str(&place),
         }
     }
 }

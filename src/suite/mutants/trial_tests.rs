@@ -78,41 +78,27 @@ fn the_environment_names_the_script_and_a_directory_of_the_trials_own() {
 }
 
 #[test]
-fn the_first_failed_test_is_named_with_what_its_binary_is_built_from() {
-    let log = "   Compiling probe\n     Running unittests src/lib.rs (target/x)\n\
-               test one ... ok\n     Running tests/plain.rs (target/y)\n\
-               test two ... FAILED\ntest three ... FAILED\n";
-    assert_eq!(first_red(log), Came::Red {
-        test: Witness {
-            target: Target::Test("plain".to_string()),
-            test:   "two".to_string(),
-        },
-        hung: false,
-    });
-    // a ui case that fails is a line of its own, and the test that runs it is the one named
-    let ui = "     Running tests/ui.rs (target/y)\ntest tests/ui/a.rs ... error\n\
-              Expected test case to fail to compile, but it succeeded.\ntest refused ... FAILED\n";
-    let Came::Red {
-        test,
-        ..
-    } = first_red(ui)
-    else {
-        panic!("{:?}", first_red(ui));
-    };
-    assert_eq!(test.to_string(), "refused in tests/ui");
-    for (log, says) in [
-        (
-            "     Running tests/plain.rs (target/y)\nerror: aborted\n",
-            "named no failed test",
-        ),
-        (
-            "     Running checks/odd.rs (target/y)\ntest two ... FAILED\n",
-            "no target",
-        ),
-    ] {
-        let Came::NotRun(why) = first_red(log) else {
-            panic!("{:?}", first_red(log));
-        };
-        assert!(why.contains(says), "{why}");
-    }
+fn a_trial_is_given_no_word_that_says_where_it_builds_or_what_it_prints() {
+    let words = |line: &[&str]| line.iter().map(|w| w.to_string()).collect::<Vec<_>>();
+    let line = words(&[
+        "--features",
+        "a",
+        "--target-dir",
+        "x",
+        "--target-dir=y",
+        "-q",
+        "-vv",
+        "--color=always",
+        "--message-format",
+        "json",
+        "--no-fail-fast",
+        "--max-fail=3",
+        "--retries",
+        "2",
+        "--release",
+    ]);
+    assert_eq!(
+        given(&line),
+        words(&["--features", "a", "--retries", "2", "--release"])
+    );
 }

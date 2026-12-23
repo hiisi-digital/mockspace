@@ -99,11 +99,43 @@ fn what_is_no_red_test_shows_no_mutant() {
     }
 }
 
+/// A run that leaves the mutants out says where it cannot tell whether there are any.
+#[test]
+fn a_declaration_that_cannot_be_read_is_said_by_every_run() {
+    let p = Project::of(&[Member {
+        name:  "probe",
+        cfgs:  "",
+        rest:  "",
+        lib:   "",
+        tests: "#[test]\nfn holds() {}\n",
+    }]);
+    // the compiler reads this one, and this engine does not
+    let manifest = p.root.join("mock/crates/probe/Cargo.toml");
+    let text_of = fs::read_to_string(&manifest).unwrap();
+    write(
+        &manifest,
+        &text_of.replace(
+            "check-cfg = []",
+            "check-cfg = ['cfg(mutant, values(\"\\x41\"))']",
+        ),
+    );
+    for (args, code, says) in [
+        (&[][..], 0, "mutants : not known ("),
+        (&["--mutants"], 4, "so the mutants are not known"),
+    ] {
+        let o = p.test(args);
+        let t = text(&o);
+        assert_eq!(o.status.code(), Some(code), "{args:?}:\n{t}");
+        assert!(t.contains(says), "{args:?} says `{says}`:\n{t}");
+    }
+}
+
 /// A mutant that never ends is shown by the test that ran past its time, which is not made to
 /// do so again. `cargo test` has no such limit.
 #[test]
 fn a_test_that_hangs_under_a_mutant_shows_it() {
     if !nextest_here() {
+        eprintln!("cargo-nextest is not installed, so nothing was tried");
         return;
     }
     let p = Project::of(&[Member {
@@ -241,6 +273,12 @@ fn a_mutant_of_the_workspace_that_no_member_names_fails_the_run() {
         &p.root.join("mock/crates/probe/Cargo.toml"),
         "[package]\nname = \"probe\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n[lints]\nworkspace = true\n",
     );
+    // a run without the mutants counts it, and one of a member alone is not failed by it
+    let t = text(&p.test(&[]));
+    assert!(
+        t.contains("mutants : 2 not run (--full or --mutants runs them)"),
+        "{t}"
+    );
     let o = p.test(&["--mutants"]);
     let t = text(&o);
     assert_eq!(o.status.code(), Some(1), "{t}");
@@ -290,6 +328,7 @@ fn the_mutants_run_with_the_whole_run_and_a_run_without_them_says_so() {
         // refused, since a part of the tests can say of no mutant that no test shows it
         (&["--mutants", "holds"], 4, "so nothing was run"),
         (&["--mutants", "--lib"], 4, "so nothing was run"),
+        (&["--mutants", "--no-run"], 4, "so nothing was run"),
     ] {
         let o = p.test(args);
         let t = text(&o);

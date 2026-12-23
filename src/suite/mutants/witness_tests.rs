@@ -11,7 +11,12 @@ fn a_binary_nextest_names_is_the_target_it_was_built_from() {
         ("probe::it", Some(Target::Test("it".to_string()))),
         ("probe::proc-macro/probe", Some(Target::Lib)),
         ("probe::bin/tool", Some(Target::Bin("tool".to_string()))),
-        ("probe::bench/fast", None),
+        ("probe::bench/fast", Some(Target::Bench("fast".to_string()))),
+        (
+            "probe::example/shown",
+            Some(Target::Example("shown".to_string())),
+        ),
+        ("probe::other/kind", None),
         ("probes", None),
         ("other", None),
     ] {
@@ -20,17 +25,18 @@ fn a_binary_nextest_names_is_the_target_it_was_built_from() {
 }
 
 #[test]
-fn a_file_cargo_runs_is_the_target_it_was_built_from() {
-    for (what, want) in [
-        ("unittests src/lib.rs", Some(Target::Lib)),
-        ("tests/it.rs", Some(Target::Test("it".to_string()))),
-        ("tests/it/main.rs", Some(Target::Test("it".to_string()))),
-        // a file cargo was pointed at names no target
-        ("tests/deep/it.rs", None),
-        ("checks/it.rs", None),
-        ("unittests src/main.rs", None),
+fn an_artifact_cargo_reports_is_the_target_its_kind_says() {
+    let named = |of: fn(String) -> Target| of("it".to_string());
+    for (kind, want) in [
+        ("lib", Target::Lib),
+        ("proc-macro", Target::Lib),
+        ("cdylib", Target::Lib),
+        ("test", named(Target::Test)),
+        ("bin", named(Target::Bin)),
+        ("example", named(Target::Example)),
+        ("bench", named(Target::Bench)),
     ] {
-        assert_eq!(Target::of_running(what), want, "{what}");
+        assert_eq!(Target::of_kind(kind, "it"), want, "{kind}");
     }
 }
 
@@ -39,7 +45,7 @@ fn shown(features: Option<&str>) -> Shown {
         features: features.map(str::to_string),
         witness:  Witness {
             target: Target::Test("it".to_string()),
-            test:   "holds".to_string(),
+            test:   Some("holds".to_string()),
         },
     }
 }

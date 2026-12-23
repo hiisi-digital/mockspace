@@ -314,15 +314,15 @@ pub fn run(cfg: &Config, copy: Option<&Path>, args: &[&str]) -> ExitCode {
         return exit::code(exit::NOTHING_TO_TEST);
     }
 
-    let mut failed = Vec::new();
+    let mut failed: Vec<(&'static str, PathBuf)> = Vec::new();
     // A tree the run could not start is not a tree that failed its tests: the verb then ends
     // with the code for a run that could not run.
     let mut could_not_run = false;
-    let fail = |failed: &mut Vec<String>, what: &str, dir: &Path| {
+    let fail = |failed: &mut Vec<(&'static str, PathBuf)>, what: &'static str, dir: &Path| {
         if inv.read_only {
             crate::suite::read_only::add_tree(cfg, what, dir);
         }
-        failed.push(format!("{what} at {}", dir.display()));
+        failed.push((what, dir.to_path_buf()));
     };
     // Counted rather than derived from `trees`, because the benches tree is
     // run below and is deliberately not in it. Reporting `trees.len()` said
@@ -407,8 +407,7 @@ pub fn run(cfg: &Config, copy: Option<&Path>, args: &[&str]) -> ExitCode {
     // The members' tests once more under each mutant they declare, where the members passed:
     // a test that is red already says nothing of a mutant.
     if let Some(members) = trees.iter().find(|t| t.members) {
-        let members = format!("{} at {}", members.what, members.dir.display());
-        let left_out = if failed.contains(&members) {
+        let left_out = if failed.iter().any(|(what, _)| *what == members.what) {
             Some("the members failed")
         } else if !inv.mutants_asked() {
             Some("--full or --mutants runs them")
@@ -474,8 +473,8 @@ pub fn run(cfg: &Config, copy: Option<&Path>, args: &[&str]) -> ExitCode {
         println!("{}", test_benches::summary(ran, skipped_benches));
         ExitCode::SUCCESS
     } else {
-        for f in &failed {
-            eprintln!("mock test: FAILED {f}");
+        for (what, dir) in &failed {
+            eprintln!("mock test: FAILED {what} at {}", dir.display());
         }
         eprintln!(
             "{}",

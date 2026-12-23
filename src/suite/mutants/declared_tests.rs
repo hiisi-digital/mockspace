@@ -37,6 +37,10 @@ fn a_cfg_is_a_mutant_by_a_word_of_its_name() {
         ("cfg(loom)", vec![]),
         ("cfg(docsrs, values(\"mutant\"))", vec![]),
         ("cfg(any())", vec![]),
+        ("cfg(r#mutant_a)", vec![plain("mutant_a")]),
+        // What cannot be read is no matter where nothing of it is a mutant.
+        ("cfg(other, values(\"a\\x41\"))", vec![]),
+        ("cfg(other", vec![]),
     ] {
         assert_eq!(in_check_cfg(entry), Ok(held), "{entry}");
     }
@@ -64,6 +68,10 @@ fn each_value_of_a_declaration_is_a_mutant() {
             valued("b_mutant", "y"),
         ])
     );
+    // written with an escape, a value is what the escape stands for, there and back
+    let read = in_check_cfg("cfg(a_mutant, values(\"a\\\"b\"))").unwrap();
+    assert_eq!(read, vec![valued("a_mutant", "a\"b")]);
+    assert_eq!(read[0].to_string(), "a_mutant=\"a\\\"b\"");
     // a value it can be given is none that is given
     for entry in ["cfg(a_mutant, values(any()))", "cfg(a_mutant, values())"] {
         let e = in_check_cfg(entry).unwrap_err();
@@ -74,7 +82,7 @@ fn each_value_of_a_declaration_is_a_mutant() {
 
 #[test]
 fn an_entry_that_cannot_be_read_is_an_error_that_names_it() {
-    for entry in ["cfg(a_mutant", "a_mutant", "not(a_mutant)", "cfg(a_mutant, values(\"a\\\"b\"))"]
+    for entry in ["cfg(a_mutant", "a_mutant", "not(a_mutant)", "cfg(a_mutant, values(\"a\\x41\"))"]
     {
         let e = in_check_cfg(entry).expect_err(entry);
         assert!(e.contains(entry), "{e}");
@@ -92,6 +100,7 @@ fn no_two_mutants_share_a_directory() {
     let all = [
         plain("mutant"),
         plain("mutant_a"),
+        plain("mutant_A"),
         valued("mutant", "a"),
         valued("mutant", ""),
         valued("mutant", "a b"),
@@ -102,6 +111,8 @@ fn no_two_mutants_share_a_directory() {
     let names: std::collections::BTreeSet<String> = all.iter().map(Mutant::directory).collect();
     assert_eq!(names.len(), all.len(), "{names:?}");
     assert!(names.iter().all(|n| !n.contains('/')), "{names:?}");
+    // nor where the file system reads two cases of a letter as one
+    assert!(names.iter().all(|n| *n == n.to_lowercase()), "{names:?}");
 }
 
 /// A workspace of members, each with its manifest's end and its library.
@@ -169,10 +180,42 @@ fn a_mutant_of_the_workspace_belongs_to_each_member_that_takes_its_lints_and_nam
     assert_eq!(all.of["a"], vec![valued("mutant", "x")]);
     assert_eq!(all.of["b"], vec![plain("other_mutant")]);
     assert_eq!(all.nobody, vec![plain("lost_mutant")]);
-    // What no member names is judged over every member, whichever were asked about.
+    assert_eq!(all.count(), 3);
+    // Which one no member names is told where every member is asked about.
     let one = read(&graph, &asked(&["a"]), &manifest).unwrap();
     assert_eq!(one.of.keys().collect::<Vec<_>>(), ["a"]);
-    assert_eq!(one.nobody, vec![plain("lost_mutant")]);
+    assert_eq!(one.nobody, vec![]);
+    assert_eq!(
+        read(&graph, &asked(&["d"]), &manifest),
+        Ok(Declared::default())
+    );
+}
+
+/// The package at the root of a workspace has the others below it.
+#[test]
+fn a_member_does_not_take_the_mutants_of_a_package_below_it() {
+    let shared = own("'cfg(upper_mutant)', 'cfg(lower_mutant)'")
+        .replace("[lints.rust]", "[workspace.lints.rust]");
+    let takes = "[lints]\nworkspace = true\n";
+    let (_tmp, graph, manifest) = workspace(&shared, &[
+        ("a", takes, "#[cfg(upper_mutant)] fn f() {}"),
+        ("a/b", takes, "#[cfg(lower_mutant)] fn f() {}"),
+    ]);
+    let all = read(&graph, &asked(&["a", "a/b"]), &manifest).unwrap();
+    assert_eq!(all.of["a"], vec![plain("upper_mutant")]);
+    assert_eq!(all.of["a/b"], vec![plain("lower_mutant")]);
+}
+
+/// What is wrong in the list of a member that is not asked about is for a run that asks.
+#[test]
+fn an_unread_entry_stops_only_a_run_that_asks_about_its_member() {
+    let (_tmp, graph, manifest) = workspace("", &[
+        ("a", &own("'cfg(mutant_x)'"), ""),
+        ("b", &own("'cfg(mutant_y'"), ""),
+    ]);
+    assert_eq!(read(&graph, &asked(&["a"]), &manifest).unwrap().count(), 1);
+    let e = read(&graph, &asked(&["a", "b"]), &manifest).unwrap_err();
+    assert!(e.contains("cfg(mutant_y"), "{e}");
 }
 
 #[test]

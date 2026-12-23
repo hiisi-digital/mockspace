@@ -10,7 +10,7 @@
 //! values is one. A member that takes the workspace's lints has no list of its own,
 //! so a mutant declared there belongs to each such member whose sources name it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::Path;
 
@@ -30,28 +30,32 @@ pub struct Mutant {
 impl fmt::Display for Mutant {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.value {
-            Some(v) => write!(f, "{}=\"{v}\"", self.name),
+            Some(v) => write!(f, "{}={v:?}", self.name),
             None => f.write_str(&self.name),
         }
     }
 }
 
 impl Mutant {
-    /// A directory name of its own: what is no letter, digit or underscore is written as
-    /// its bytes, so no two mutants share one.
+    /// A directory name of its own: what is no small letter, digit or underscore is written
+    /// as its bytes, so no two mutants share one, nor on a file system that reads two cases
+    /// of a letter as one.
     pub fn directory(&self) -> String {
-        let mut out = self.name.clone();
-        if let Some(v) = &self.value {
-            out.push('-');
-            for b in v.bytes() {
-                if b.is_ascii_alphanumeric() || b == b'_' {
-                    out.push(b as char);
-                } else {
-                    out.push_str(&format!("%{b:02x}"));
-                }
-            }
+        let written = |text: &str| -> String {
+            text.bytes()
+                .map(|b| {
+                    if b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' {
+                        (b as char).to_string()
+                    } else {
+                        format!("%{b:02x}")
+                    }
+                })
+                .collect()
+        };
+        match &self.value {
+            Some(v) => format!("{}-{}", written(&self.name), written(v)),
+            None => written(&self.name),
         }
-        out
     }
 }
 
@@ -59,28 +63,32 @@ impl Mutant {
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Declared {
     pub of:     BTreeMap<String, Vec<Mutant>>,
-    /// Those the workspace declares and no member's sources name.
+    /// Those the workspace declares and no member's sources name, which only a run that asks
+    /// about every member can tell.
     pub nobody: Vec<Mutant>,
 }
 
 impl Declared {
     pub fn count(&self) -> usize {
-        self.of.values().map(Vec::len).sum()
+        self.of.values().map(Vec::len).sum::<usize>() + self.nobody.len()
     }
 }
 
-/// Reads the manifests of `members`, and the workspace's at `workspace` for those that take
-/// its lints.
+/// Reads the manifests of `members`, and the workspace's at `workspace` where one of them takes
+/// its lints. What another member declares is not read, so nothing wrong there is this run's.
 pub fn read(graph: &Graph, members: &[String], workspace: &Path) -> Result<Declared, String> {
     let mut out = Declared::default();
-    let shared = in_lints(
-        document(workspace)?
-            .get("workspace")
-            .and_then(|w| w.get("lints")),
-    )
-    .map_err(|e| format!("{}: {e}", workspace.display()))?;
-    let mut named = vec![false; shared.len()];
-    for name in &graph.members {
+    let of_workspace = || {
+        in_lints(
+            document(workspace)?
+                .get("workspace")
+                .and_then(|w| w.get("lints")),
+        )
+        .map_err(|e| format!("{}: {e}", workspace.display()))
+    };
+    let mut shared: Option<Vec<Mutant>> = None;
+    let mut named = BTreeSet::new();
+    for name in members {
         let Some(package) = graph.packages.get(name) else {
             continue;
         };
@@ -92,27 +100,25 @@ pub fn read(graph: &Graph, members: &[String], workspace: &Path) -> Result<Decla
             .and_then(Item::as_bool)
             == Some(true);
         let mutants = if takes {
-            let words = words_of(&package.dir);
-            let mut held = Vec::new();
-            for (i, m) in shared.iter().enumerate() {
-                if words.contains(&m.name) {
-                    named[i] = true;
-                    held.push(m.clone());
-                }
+            if shared.is_none() {
+                shared = Some(of_workspace()?);
             }
+            let words = words_of(&package.dir);
+            let mut held = shared.clone().unwrap_or_default();
+            held.retain(|m| words.contains(&m.name));
+            named.extend(held.iter().cloned());
             held
         } else {
             in_lints(lints).map_err(|e| format!("{}: {e}", manifest.display()))?
         };
-        if !mutants.is_empty() && members.contains(name) {
+        if !mutants.is_empty() {
             out.of.insert(name.clone(), mutants);
         }
     }
-    out.nobody = shared
-        .into_iter()
-        .zip(named)
-        .filter_map(|(m, named)| (!named).then_some(m))
-        .collect();
+    if graph.members.iter().all(|m| members.contains(m)) {
+        out.nobody = shared.map_or_else(of_workspace, Ok)?;
+        out.nobody.retain(|m| !named.contains(m));
+    }
     Ok(out)
 }
 
@@ -123,12 +129,21 @@ fn document(manifest: &Path) -> Result<DocumentMut, String> {
         .map_err(|e| format!("could not read {}: {e}", manifest.display()))
 }
 
-/// Every word of the Rust sources of a package.
-fn words_of(dir: &Path) -> std::collections::BTreeSet<String> {
-    let mut out = std::collections::BTreeSet::new();
-    for file in fingerprint::walk_outside(dir) {
+/// Every word of the Rust sources of a package that a mutant could be named by. A directory
+/// below it with a manifest of its own is another package's.
+fn words_of(dir: &Path) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    let files = fingerprint::walk_outside(dir);
+    let others: Vec<&Path> = files
+        .iter()
+        .filter(|f| f.file_name().is_some_and(|n| n == "Cargo.toml"))
+        .filter_map(|f| f.parent())
+        .filter(|d| *d != dir)
+        .collect();
+    for file in &files {
         if file.extension().is_some_and(|e| e == "rs")
-            && let Ok(text) = std::fs::read_to_string(&file)
+            && !others.iter().any(|d| file.starts_with(d))
+            && let Ok(text) = std::fs::read_to_string(file)
         {
             out.extend(
                 text.split(|c: char| !c.is_alphanumeric() && c != '_')
@@ -156,6 +171,12 @@ fn in_lints(lints: Option<&Item>) -> Result<Vec<Mutant>, String> {
     Ok(out)
 }
 
+/// The words of a text that a mutant could be named by.
+fn mutant_words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| !c.is_alphanumeric() && c != '_')
+        .filter(|w| is_mutant(w))
+}
+
 /// Whether one of the words the underscores of a cfg's name divide it into is `mutant`.
 fn is_mutant(name: &str) -> bool {
     name.split('_').any(|w| w == "mutant")
@@ -181,9 +202,22 @@ fn called<'t>(
     ))
 }
 
+/// The string a literal in a declaration stands for.
+fn string_of(literal: &str) -> Option<String> {
+    if let Some(plain) = units::literal_value(literal) {
+        return Some(plain.to_string());
+    }
+    // The escapes TOML and Rust write alike. One of Rust's alone is not read.
+    let doc: DocumentMut = format!("v = {literal}").parse().ok()?;
+    doc["v"].as_str().map(str::to_string)
+}
+
 /// The mutants of one entry, `cfg(a, b)` or `cfg(a, values("x", none()))`, which is read as
-/// the Rust expression it is spelled as.
+/// the Rust expression it is spelled as. One with no word of a mutant's is not read further.
 fn in_check_cfg(entry: &str) -> Result<Vec<Mutant>, String> {
+    if mutant_words(entry).next().is_none() {
+        return Ok(Vec::new());
+    }
     let source = format!("const _: () = {entry};");
     let unread = || format!("`{entry}` in check-cfg could not be read");
     let mut parser = tree_sitter::Parser::new();
@@ -208,21 +242,23 @@ fn in_check_cfg(entry: &str) -> Result<Vec<Mutant>, String> {
         return Err(unread());
     }
     let mut names = Vec::new();
-    let mut values: Option<Vec<Option<String>>> = None;
+    let mut values: Option<Vec<Result<Option<String>, String>>> = None;
     for argument in arguments {
         match call(argument) {
-            None if argument.kind() == "identifier" => names.push(text(argument)),
+            None if argument.kind() == "identifier" => {
+                let name = text(argument);
+                names.push(name.strip_prefix("r#").unwrap_or(&name).to_string());
+            },
             Some((of, given)) if of == "values" => {
                 let held = values.get_or_insert_with(Vec::new);
                 for v in given {
                     match call(v) {
                         None => {
-                            let text = text(v);
-                            let read = units::literal_value(&text).ok_or_else(unread)?;
-                            held.push(Some(read.to_string()));
+                            let read = string_of(&text(v)).ok_or_else(unread);
+                            held.push(read.map(Some));
                         },
                         // `none()` is the cfg with no value, and `any()` names none to set.
-                        Some((of, _)) if of == "none" => held.push(None),
+                        Some((of, _)) if of == "none" => held.push(Ok(None)),
                         _ => {},
                     }
                 }
@@ -232,8 +268,12 @@ fn in_check_cfg(entry: &str) -> Result<Vec<Mutant>, String> {
         }
     }
     names.retain(|n| is_mutant(n));
-    let values = values.unwrap_or_else(|| vec![None]);
-    if values.is_empty() && !names.is_empty() {
+    // A value of a cfg that is no mutant may be anything.
+    if names.is_empty() {
+        return Ok(Vec::new());
+    }
+    let values: Vec<Option<String>> = values.map_or(Ok(vec![None]), |v| v.into_iter().collect())?;
+    if values.is_empty() {
         return Err(format!(
             "`{entry}` in check-cfg names a mutant and no value to set it to"
         ));

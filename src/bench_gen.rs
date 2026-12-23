@@ -454,21 +454,7 @@ pub fn driver_name(bench_dir: &Path) -> String {
 /// build and run the one driver of that tree, and stage into one `results/`.
 /// A second run waits, saying so, rather than replacing the first's driver.
 pub fn lock_tree(gen_dir: &Path) -> std::io::Result<std::fs::File> {
-    std::fs::create_dir_all(gen_dir)?;
-    let file = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(gen_dir.join(".run-lock"))?;
-    match file.try_lock() {
-        Ok(()) => {},
-        Err(std::fs::TryLockError::WouldBlock) => {
-            eprintln!("  waiting for another bench run of this tree to finish...");
-            file.lock()?;
-        },
-        Err(std::fs::TryLockError::Error(e)) => return Err(e),
-    }
-    Ok(file)
+    crate::build_dir::lock_run(&gen_dir.join(".run-lock"), "bench run")
 }
 
 /// Where a generated arm manifest lives (the crate points back at

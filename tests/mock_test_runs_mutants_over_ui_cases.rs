@@ -83,7 +83,7 @@ fn with_trybuild() -> String {
     )
 }
 
-/// What the first trial of a mutant built and ran, from its log.
+/// What the first trial of a mutant built, from the records of its build.
 fn first_trial(p: &Project, mutant: &str) -> String {
     let dir = p
         .root
@@ -93,7 +93,7 @@ fn first_trial(p: &Project, mutant: &str) -> String {
         .unwrap()
         .flatten()
         .map(|e| e.path())
-        .filter(|f| f.extension().is_some_and(|x| x == "txt"))
+        .filter(|f| f.extension().is_some_and(|x| x == "json"))
         .collect();
     logs.sort();
     fs::read_to_string(&logs[0]).unwrap()

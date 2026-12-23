@@ -264,6 +264,28 @@ fn configured_within(
     None
 }
 
+/// Holds the lock at `path` for as long as the returned file lives, so that one `what` at a time
+/// uses what is beside it. A second says that it waits, and waits.
+pub fn lock_run(path: &Path, what: &str) -> std::io::Result<fs::File> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(path)?;
+    match file.try_lock() {
+        Ok(()) => {},
+        Err(fs::TryLockError::WouldBlock) => {
+            eprintln!("  waiting for another {what} of this tree to finish...");
+            file.lock()?;
+        },
+        Err(fs::TryLockError::Error(e)) => return Err(e),
+    }
+    Ok(file)
+}
+
 /// Whether this run may pass a `--target-dir` of its own.
 ///
 /// Split out from `shared_target_dir` in `entry/test.rs` with what the

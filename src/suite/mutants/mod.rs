@@ -13,6 +13,7 @@
 //! test binaries are all built for a mutant once and one of them after that.
 
 pub mod declared;
+mod plain;
 mod trial;
 mod witness;
 
@@ -49,6 +50,8 @@ pub fn narrowed(inv: &Invocation) -> Option<&'static str> {
         Some("the run is narrowed to some of the tests")
     } else if nextest::selects_targets(&inv.passed) {
         Some("the run names which targets are built")
+    } else if inv.passed.iter().any(|w| w == "--no-run") {
+        Some("the run builds the tests and runs none")
     } else {
         None
     }
@@ -62,12 +65,16 @@ fn asked_about(cfg: &Config, inv: &Invocation) -> Result<(graph::Graph, Declared
     Ok((graph, declared))
 }
 
-/// The line of a run that leaves the mutants out for `why`, where there are any.
+/// The line of a run that leaves the mutants out for `why`, where there are any or where that
+/// cannot be told.
 pub fn left_out(cfg: &Config, inv: &Invocation, why: &str) -> Option<String> {
-    // A workspace or a manifest that cannot be read is said by the run of the members.
-    let (_, declared) = asked_about(cfg, inv).ok()?;
-    let n = declared.count();
-    (n > 0).then(|| format!("mutants : {n} not run ({why})"))
+    match asked_about(cfg, inv) {
+        Ok((_, declared)) => {
+            let n = declared.count();
+            (n > 0).then(|| format!("mutants : {n} not run ({why})"))
+        },
+        Err(e) => Some(format!("mutants : not known ({e})")),
+    }
 }
 
 /// Runs the mutants of the members `inv` asks about.
@@ -85,11 +92,7 @@ pub fn run(cfg: &Config, inv: &Invocation) -> Outcome {
         }
         return Outcome::None;
     }
-    println!(
-        "\n=== mutants : {} in {} crate(s) ===",
-        declared.count(),
-        declared.of.len()
-    );
+    println!("\n=== mutants : {} declared ===", declared.count(),);
     println!("    (each crate's tests once more for each cfg it declares as a mutant)");
     for named in cfg.test.mutant_features.keys() {
         if !graph.members.contains(named) {
@@ -100,6 +103,17 @@ pub fn run(cfg: &Config, inv: &Invocation) -> Outcome {
     }
 
     let state = crate::build_dir::ensure_under_target(&cfg.mock_dir, &["mockspace-test-state"]);
+    // Two runs of one tree build in one place and write the same logs, so one waits.
+    let _alone = match crate::build_dir::lock_run(&state.join("mutants.lock"), "run of mutants") {
+        Ok(held) => held,
+        Err(e) => {
+            eprintln!(
+                "mock test: could not lock {}: {e}, so no mutant was run",
+                state.display()
+            );
+            return Outcome::CouldNotRun;
+        },
+    };
     let kept = state.join("mutants");
     // The logs of a run before this one may name mutants that are gone.
     let _ = std::fs::remove_dir_all(&kept);
@@ -160,8 +174,8 @@ enum Verdict {
     DoesNotBuild(PathBuf),
     /// The test failed under the mutant once and passed the next time.
     Unsteady(Witness, PathBuf),
-    /// The test fails with no mutant set as well.
-    NoControl(Witness, PathBuf),
+    /// The test does not pass with no mutant set, and what it does in place of it.
+    NoControl(Witness, String, PathBuf),
     NotRun(String, PathBuf),
 }
 
@@ -203,19 +217,22 @@ impl fmt::Display for Verdict {
             Verdict::Unsteady(test, log) => {
                 write!(f, "{test} failed and then passed  ({})", log.display())
             },
-            Verdict::NoControl(test, log) => {
-                write!(f, "{test} fails with no mutant set  ({})", log.display())
+            Verdict::NoControl(test, does, log) => {
+                write!(f, "{test} {does} with no mutant set  ({})", log.display())
             },
             Verdict::NotRun(why, log) => write!(f, "{why}  ({})", log.display()),
         }
     }
 }
 
+/// Whether a test passes with no mutant set, or what it does in place of it and the log of that.
+type Control = Result<(), (String, PathBuf)>;
+
 struct Run<'a> {
     bench:    Bench<'a>,
     record:   Record,
     /// How each test asked with no mutant set came out, for the member being run.
-    controls: BTreeMap<(Option<String>, Witness), Result<(), PathBuf>>,
+    controls: BTreeMap<(Option<String>, Witness), Control>,
 }
 
 impl Run<'_> {
@@ -254,7 +271,10 @@ impl Run<'_> {
             match came {
                 Came::Green => green = log,
                 Came::DoesNotBuild => return Verdict::DoesNotBuild(log),
-                Came::NotRun(why) => return Verdict::NotRun(why, log),
+                // of one test alone, and not of the whole
+                other @ (Came::Absent | Came::NotRun(_)) => {
+                    return Verdict::NotRun(other.said().to_string(), log);
+                },
                 Came::Red {
                     test,
                     hung,
@@ -287,15 +307,25 @@ impl Run<'_> {
             .entry((features.map(str::to_string), test.clone()))
             .or_insert_with(|| {
                 let ended = bench.run(alone(None));
-                if ended.came == Came::Green { Ok(()) } else { Err(ended.log) }
+                match ended.came {
+                    Came::Green => Ok(()),
+                    other => Err((other.said().to_string(), ended.log)),
+                }
             });
-        if let Err(log) = control {
-            return Verdict::NoControl(test, log.clone());
+        if let Err((does, log)) = control {
+            return Verdict::NoControl(test, does.clone(), log.clone());
         }
         if !hung {
             let again = self.bench.run(alone(Some(mutant)));
-            if !matches!(again.came, Came::Red { .. }) {
-                return Verdict::Unsteady(test, again.log);
+            match again.came {
+                Came::Red {
+                    ..
+                } => {},
+                Came::Green => return Verdict::Unsteady(test, again.log),
+                other => {
+                    let why = format!("{test} failed, and asked again it {}", other.said());
+                    return Verdict::NotRun(why, again.log);
+                },
             }
         }
         Verdict::Shown(Shown {

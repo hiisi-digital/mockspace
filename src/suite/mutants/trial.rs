@@ -23,6 +23,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus};
 
 use super::declared::Mutant;
+use super::plain;
 use super::witness::{Target, Witness};
 use crate::suite::flags::{self, Runner};
 use crate::suite::junit::{self, Outcome};
@@ -81,8 +82,10 @@ pub enum Came {
         test: Witness,
         hung: bool,
     },
-    /// Every test that ran passed.
+    /// Every test that ran passed, and the one asked for did run.
     Green,
+    /// The one test asked for is not among what ran: it is not there, or it is left out.
+    Absent,
     /// The crate or a test of it does not build.
     DoesNotBuild,
     /// The tests did not run to an answer, and why.
@@ -93,6 +96,52 @@ pub enum Came {
 pub struct Ended {
     pub came: Came,
     pub log:  PathBuf,
+}
+
+impl Came {
+    /// What is said of the test asked for, after its name.
+    pub fn said(&self) -> &str {
+        match self {
+            Came::Red {
+                ..
+            } => "fails",
+            Came::Green => "passes",
+            Came::Absent => "does not run by its name",
+            Came::DoesNotBuild => "does not build",
+            Came::NotRun(why) => why,
+        }
+    }
+}
+
+/// The caller's words a trial is not given: where the builds go, which is the trial's own to
+/// say, how much is printed and in what form, which the trial reads, and when a run stops,
+/// which is at the first test that fails.
+const NOT_GIVEN: &[&str] = &[
+    "--target-dir",
+    "-q",
+    "--quiet",
+    "-v",
+    "--verbose",
+    "--color",
+    "--message-format",
+    "--no-fail-fast",
+    "--nff",
+    "--max-fail",
+    "--no-tests",
+];
+
+/// The caller's words that a trial is given.
+fn given(passed: &[String]) -> Vec<String> {
+    flags::units(passed)
+        .into_iter()
+        .filter(|unit| {
+            let short = |s: &str| unit[0].starts_with(s);
+            let named = unit[0].split('=').next().unwrap_or_default();
+            !(NOT_GIVEN.contains(&named) || short("-v") || short("-q"))
+        })
+        .flatten()
+        .cloned()
+        .collect()
 }
 
 impl Bench<'_> {
@@ -136,7 +185,7 @@ impl Bench<'_> {
                 env_table(&script, &between.0)
             ),
         )?;
-        let start = |mut cmd: Command| -> std::io::Result<ExitStatus> {
+        let start = |mut cmd: Command, records: Option<File>| -> std::io::Result<ExitStatus> {
             cmd.env("RUSTC_WORKSPACE_WRAPPER", &script)
                 // Empty, it is no wrapper, whatever a configuration names: a compiler cache may
                 // answer for a call without having seen the cfg.
@@ -145,12 +194,22 @@ impl Bench<'_> {
                 .env("CARGO_BUILD_BUILD_DIR", self.builds)
                 // With `overwrite` a case that fails rewrites its expected text and passes.
                 .env_remove("TRYBUILD")
-                .stdout(out.try_clone()?)
+                // The log is read: it has the lines cargo and libtest print, whole and plain.
+                .env("CARGO_TERM_QUIET", "false")
+                .env("CARGO_TERM_VERBOSE", "false")
+                .env("CARGO_TERM_COLOR", "never")
+                .env_remove("RUST_TEST_NOCAPTURE")
+                .stdout(match records {
+                    Some(file) => file,
+                    None => out.try_clone()?,
+                })
                 .stderr(out.try_clone()?)
                 .status()
         };
 
-        let mut passed = self.passed.to_vec();
+        // By name, which is over whatever a configuration of the caller's says.
+        let mut passed = given(self.passed);
+        passed.extend(["--target-dir".to_string(), self.builds.display().to_string()]);
         if let Some(f) = trial.features {
             passed.extend(["--features".to_string(), f.to_string()]);
         }
@@ -172,21 +231,26 @@ impl Bench<'_> {
 
         // A build is given what says how things are built, and no word that shapes a run.
         let mut build = cargo_test(&flags::for_listing(&passed));
-        build.arg("--no-run");
-        if !start(build)?.success() {
+        build.args(["--no-run", "--message-format=json-render-diagnostics"]);
+        let records = log.with_extension("json");
+        if !start(build, Some(File::create(&records)?))?.success() {
             return Ok(Came::DoesNotBuild);
         }
         if self.nextest {
-            self.under_nextest(trial, dir, &config, passed, start)
+            self.under_nextest(trial, dir, &config, passed, |cmd| start(cmd, None))
         } else {
             let mut test = cargo_test(&passed);
-            if let Some(w) = trial.one {
-                test.args(["--", "--exact", &w.test]);
+            let one = trial.one.and_then(|w| w.test.as_deref());
+            if let Some(name) = one {
+                test.args(["--", "--exact", name]);
             }
-            if start(test)?.success() {
-                return Ok(Came::Green);
-            }
-            Ok(first_red(&std::fs::read_to_string(log)?))
+            let passed = start(test, None)?.success();
+            let log = std::fs::read_to_string(log)?;
+            Ok(match one {
+                Some(_) if passed && !plain::ran(&log) => Came::Absent,
+                _ if passed => Came::Green,
+                _ => plain::red_of(&log, &plain::built(&std::fs::read_to_string(records)?)),
+            })
         }
     }
 
@@ -208,7 +272,8 @@ impl Bench<'_> {
         if !flags::says_when_to_stop(Runner::Nextest, &passed) {
             passed.push("--fail-fast".to_string());
         }
-        let filter = trial.one.map(|w| format!("test(={})", w.test));
+        let one = trial.one.and_then(|w| w.test.as_deref());
+        let filter = one.map(|name| format!("test(={name})"));
         let ended = start(nextest::command(&nextest::RunSpec {
             mock_dir:     self.mock_dir,
             tool_config:  &tool,
@@ -218,10 +283,15 @@ impl Bench<'_> {
             filterset:    filter.as_deref(),
             test_args:    &[],
         }))?;
-        if ended.success() {
-            return Ok(Came::Green);
-        }
         let cases = junit::parse(&std::fs::read_to_string(&report).unwrap_or_default());
+        if ended.success() {
+            let ran = |name: &str| {
+                cases
+                    .iter()
+                    .any(|c| c.name == name && c.outcome == Outcome::Pass)
+            };
+            return Ok(if one.is_none_or(ran) { Came::Green } else { Came::Absent });
+        }
         let Some(red) = cases.iter().find(|c| c.outcome == Outcome::Fail) else {
             return Ok(Came::NotRun(format!(
                 "nextest ended with {ended} and reported no failed test"
@@ -232,14 +302,14 @@ impl Bench<'_> {
                 Came::Red {
                     test: Witness {
                         target,
-                        test: red.name.clone(),
+                        test: Some(red.name.clone()),
                     },
                     hung: red.secs >= self.settings.timeout_secs as f64,
                 }
             },
             None => {
                 Came::NotRun(format!(
-                    "{} failed in {}, which is no library, test or binary",
+                    "{} failed in {}, which is no target of the crate",
                     red.name, red.binary
                 ))
             },
@@ -299,38 +369,6 @@ fn env_table(script: &Path, between: &Path) -> String {
         ));
     }
     out
-}
-
-/// The first test libtest reports as failed, in the binary cargo said it was running.
-fn first_red(log: &str) -> Came {
-    let mut running = "";
-    for line in log.lines() {
-        let line = line.trim();
-        if let Some(rest) = line.strip_prefix("Running ") {
-            running = rest.split(" (").next().unwrap_or(rest);
-        } else if let Some(name) = line
-            .strip_prefix("test ")
-            .and_then(|l| l.strip_suffix(" ... FAILED"))
-        {
-            return match Target::of_running(running) {
-                Some(target) => {
-                    Came::Red {
-                        test: Witness {
-                            target,
-                            test: name.to_string(),
-                        },
-                        hung: false,
-                    }
-                },
-                None => {
-                    Came::NotRun(format!(
-                        "{name} failed in {running}, which no target can be told from"
-                    ))
-                },
-            };
-        }
-    }
-    Came::NotRun(format!("{running} ended and named no failed test"))
 }
 
 #[cfg(test)]

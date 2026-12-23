@@ -25,11 +25,17 @@ fn a_line_that_asks_for_a_part_of_the_tests_is_told() {
 }
 
 #[test]
+fn a_line_that_runs_nothing_is_told() {
+    let why = narrowed(&parse(&["--full", "--no-run"])).unwrap();
+    assert!(why.contains("runs none"), "{why}");
+}
+
+#[test]
 fn a_verdict_names_the_test_and_is_shown_by_one_thing_alone() {
     let test = || {
         Witness {
             target: witness::Target::Lib,
-            test:   "a::holds".to_string(),
+            test:   Some("a::holds".to_string()),
         }
     };
     let log = || PathBuf::from("log.txt");
@@ -49,7 +55,10 @@ fn a_verdict_names_the_test_and_is_shown_by_one_thing_alone() {
         (Verdict::NotShown(log()), "not shown"),
         (Verdict::DoesNotBuild(log()), "not judged"),
         (Verdict::Unsteady(test(), log()), "not judged"),
-        (Verdict::NoControl(test(), log()), "not judged"),
+        (
+            Verdict::NoControl(test(), "fails".to_string(), log()),
+            "not judged",
+        ),
         (Verdict::NotRun("why".to_string(), log()), "not judged"),
     ] {
         assert_eq!(verdict.counted(), counted, "{verdict:?}");
