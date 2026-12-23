@@ -1,0 +1,11 @@
+[package]
+name = "pm"
+version = "0.0.0"
+edition = "2021"
+publish = false
+[lints]
+workspace = true
+[lib]
+proc-macro = true
+[dev-dependencies]
+trybuild = "1"

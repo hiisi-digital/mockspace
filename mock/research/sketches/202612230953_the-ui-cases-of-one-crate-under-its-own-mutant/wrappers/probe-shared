@@ -1,0 +1,4 @@
+#!/bin/sh
+# Adds the cfg to every call of the compiler for the package probe, and to no other.
+[ "$CARGO_PKG_NAME" = probe ] && exec "$@" --cfg 'ws_mutant="shared"'
+exec "$@"

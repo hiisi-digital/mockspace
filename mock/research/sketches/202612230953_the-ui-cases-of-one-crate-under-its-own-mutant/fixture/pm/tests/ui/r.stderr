@@ -1,0 +1,7 @@
+error: refused
+ --> tests/ui/r.rs:2:5
+  |
+2 |     pm::refuse!();
+  |     ^^^^^^^^^^^^^
+  |
+  = note: this error originates in the macro `pm::refuse` (in Nightly builds, run with -Z macro-backtrace for more info)

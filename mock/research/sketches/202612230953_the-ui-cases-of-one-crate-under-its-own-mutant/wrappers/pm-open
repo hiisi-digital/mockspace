@@ -1,0 +1,4 @@
+#!/bin/sh
+# Adds the cfg to every call of the compiler for the package pm, and to no other.
+[ "$CARGO_PKG_NAME" = pm ] && exec "$@" --cfg 'ws_mutant="open"'
+exec "$@"
