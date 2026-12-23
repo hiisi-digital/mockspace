@@ -112,7 +112,9 @@ pub fn write_index(root: &Path) -> Result<Option<IndexWritten>, BenchError> {
     let ignore = root.join(layout::GITIGNORE_FILE);
     let ignored = match std::fs::read_to_string(&ignore) {
         Ok(text) => {
-            text.lines().any(|l| l.trim() == format!("/{}", layout::INDEX_FILE)) || ignored_by_git(root)
+            text.lines()
+                .any(|l| l.trim() == format!("/{}", layout::INDEX_FILE))
+                || ignored_by_git(root)
         },
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             std::fs::write(&ignore, layout::RESULTS_GITIGNORE)
@@ -131,14 +133,25 @@ pub fn write_index(root: &Path) -> Result<Option<IndexWritten>, BenchError> {
 /// Whether git tracks `results/INDEX.md` in the clone `root` sits in. Outside
 /// a clone, or with no git to ask, it is not.
 fn tracked(root: &Path) -> bool {
-    git_says(root, &["ls-files", "--error-unmatch", "--", layout::INDEX_FILE])
+    git_says(root, &[
+        "ls-files",
+        "--error-unmatch",
+        "--",
+        layout::INDEX_FILE,
+    ])
 }
 
 /// Whether an ignore pattern of the clone `root` sits in, any of its ignore
 /// files or its exclude file, names `results/INDEX.md`, tracked or not.
 /// Outside a clone, or with no git to ask, none does.
 fn ignored_by_git(root: &Path) -> bool {
-    git_says(root, &["check-ignore", "-q", "--no-index", "--", layout::INDEX_FILE])
+    git_says(root, &[
+        "check-ignore",
+        "-q",
+        "--no-index",
+        "--",
+        layout::INDEX_FILE,
+    ])
 }
 
 /// Whether `git -C root <args>` succeeds, its output dropped. The variables a

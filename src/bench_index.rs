@@ -47,7 +47,10 @@ pub fn cmd(cfg: &Config, args: &[&str]) -> ExitCode {
             ExitCode::SUCCESS
         },
         Ok(None) => {
-            eprintln!("no runs yet: {} does not exist, so there is no index", results.display());
+            eprintln!(
+                "no runs yet: {} does not exist, so there is no index",
+                results.display()
+            );
             ExitCode::SUCCESS
         },
         Err(e) => {

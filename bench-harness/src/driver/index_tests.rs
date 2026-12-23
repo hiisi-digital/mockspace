@@ -21,22 +21,29 @@ const BENCH_TREE: &str = "mock/benches";
 
 /// One run directory the way the harness leaves it: a report and a summary.
 fn run(results: &Path, bench: &str, sweep: &str, n: usize, machine: &str, run: &str) -> PathBuf {
-    let cell = layout::Cell { sweep: sweep.into(), n: n as u64 };
+    let cell = layout::Cell {
+        sweep: sweep.into(),
+        n:     n as u64,
+    };
     let dir = results.join(layout::run_rel(bench, &cell, machine, run));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join(layout::REPORT_FILE), "# f\n").unwrap();
     let e = crate::history::HistoryEntry {
-        timestamp:  1,
+        timestamp: 1,
         git_commit: "a".into(),
-        benchmark:  format!("{sweep}_n{n}"),
-        variant:    "fnv1a".into(),
+        benchmark: format!("{sweep}_n{n}"),
+        variant: "fnv1a".into(),
         n,
-        mode:       "warm".into(),
-        median_ns:  10.0,
-        ci_lo_ns:   10.0,
-        ci_hi_ns:   10.0,
+        mode: "warm".into(),
+        median_ns: 10.0,
+        ci_lo_ns: 10.0,
+        ci_hi_ns: 10.0,
     };
-    std::fs::write(dir.join(layout::SUMMARY_FILE), crate::history::render_summary(&[e])).unwrap();
+    std::fs::write(
+        dir.join(layout::SUMMARY_FILE),
+        crate::history::render_summary(&[e]),
+    )
+    .unwrap();
     dir
 }
 
@@ -60,7 +67,10 @@ fn the_generated_index_lists_every_run_that_is_there() {
     for (b, s, n, m, r) in runs {
         run(&results, b, s, n, m, r);
     }
-    let path = write_index(&results).unwrap().expect("a results tree writes an index").path;
+    let path = write_index(&results)
+        .unwrap()
+        .expect("a results tree writes an index")
+        .path;
     assert_eq!(path, results.join(layout::INDEX_FILE));
     let md = std::fs::read_to_string(&path).unwrap();
     for (b, s, n, m, r) in runs {
@@ -68,11 +78,22 @@ fn the_generated_index_lists_every_run_that_is_there() {
         assert!(md.contains(&l), "{l} is not listed:\n{md}");
     }
     // Control: the list follows the tree.
-    let gone = results.join(layout::run_rel("lock", &layout::Cell { sweep: "room".into(), n: 7 }, M2, "20261117T000000Z-e"));
+    let gone = results.join(layout::run_rel(
+        "lock",
+        &layout::Cell {
+            sweep: "room".into(),
+            n:     7,
+        },
+        M2,
+        "20261117T000000Z-e",
+    ));
     std::fs::remove_dir_all(gone).unwrap();
     write_index(&results).unwrap();
     let md = std::fs::read_to_string(&path).unwrap();
-    assert!(!md.contains("20261117T000000Z-e"), "a run no longer there is still listed:\n{md}");
+    assert!(
+        !md.contains("20261117T000000Z-e"),
+        "a run no longer there is still listed:\n{md}"
+    );
 }
 
 /// A copy left from an earlier state of the tree, naming a run that is not
@@ -94,7 +115,10 @@ fn a_stale_generated_copy_is_rebuilt_and_never_trusted() {
     assert!(!before.contains("20261115T000000Z-real") && before.contains("ghost"));
     write_index(&results).unwrap();
     let md = std::fs::read_to_string(&index).unwrap();
-    assert!(md.contains(&link("hash", "hash_n64", M, "20261115T000000Z-real")), "{md}");
+    assert!(
+        md.contains(&link("hash", "hash_n64", M, "20261115T000000Z-real")),
+        "{md}"
+    );
     assert!(!md.contains("ghost"), "the stale copy survived:\n{md}");
 }
 
@@ -111,11 +135,19 @@ fn git(dir: &Path, args: &[&str]) -> std::process::Output {
 
 fn git_ok(dir: &Path, args: &[&str]) {
     let out = git(dir, args);
-    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 fn index_rel() -> String {
-    format!("{BENCH_TREE}/{}/{}", layout::RESULTS_DIR, layout::INDEX_FILE)
+    format!(
+        "{BENCH_TREE}/{}/{}",
+        layout::RESULTS_DIR,
+        layout::INDEX_FILE
+    )
 }
 
 /// How the trunk holds the index when the result branches are cut from it.
@@ -171,7 +203,11 @@ fn merge_all(how: Trunk) -> bool {
     for (i, id) in ids.iter().enumerate() {
         result_branch(&root, &results, &format!("bench/{i}"), id);
     }
-    ids.iter().enumerate().all(|(i, _)| git(&root, &["merge", "-q", "--no-edit", &format!("bench/{i}")]).status.success())
+    ids.iter().enumerate().all(|(i, _)| {
+        git(&root, &["merge", "-q", "--no-edit", &format!("bench/{i}")])
+            .status
+            .success()
+    })
 }
 
 /// Three result branches cut from one trunk commit, each adding its own run
@@ -180,9 +216,18 @@ fn merge_all(how: Trunk) -> bool {
 /// that tracks the index, where the second merge conflicts in it.
 #[test]
 fn result_branches_cut_from_one_trunk_merge_with_no_conflict() {
-    assert!(merge_all(Trunk::Ignored), "a result branch conflicted with the index ignored");
-    assert!(merge_all(Trunk::Fresh), "two branches that each add the ignore file conflicted");
-    assert!(!merge_all(Trunk::Tracked), "control: the tracked index should conflict");
+    assert!(
+        merge_all(Trunk::Ignored),
+        "a result branch conflicted with the index ignored"
+    );
+    assert!(
+        merge_all(Trunk::Fresh),
+        "two branches that each add the ignore file conflicted"
+    );
+    assert!(
+        !merge_all(Trunk::Tracked),
+        "control: the tracked index should conflict"
+    );
 }
 
 /// A branch cut while the trunk tracked the index, merged after the trunk took
@@ -198,7 +243,10 @@ fn a_branch_cut_while_the_index_was_tracked_stops_on_the_index_alone() {
     let merged = git(&root, &["merge", "-q", "--no-edit", "bench/old"]);
     let unmerged = git(&root, &["diff", "--name-only", "--diff-filter=U"]);
     assert!(!merged.status.success(), "the merge stops");
-    assert_eq!(String::from_utf8_lossy(&unmerged.stdout).trim(), index_rel());
+    assert_eq!(
+        String::from_utf8_lossy(&unmerged.stdout).trim(),
+        index_rel()
+    );
     git_ok(&root, &["rm", "-q", "--cached", &index_rel()]);
     git_ok(&root, &["commit", "-q", "--no-edit"]);
     let ls = git(&root, &["ls-files", "--", &index_rel()]);
@@ -216,7 +264,11 @@ fn a_run_changes_no_tracked_file_outside_its_run_directory() {
         let a = run(&results, "levels", "room", 7, M2, "20261215T000000Z-new");
         let b = run(&results, "levels", "room", 8, M2, "20261215T000000Z-new");
         write_index(&results).unwrap();
-        let out = git(&root, &["status", "--porcelain=v1", "--untracked-files=all"]);
+        let out = git(&root, &[
+            "status",
+            "--porcelain=v1",
+            "--untracked-files=all",
+        ]);
         let rel = |p: &Path| p.strip_prefix(&root).unwrap().display().to_string();
         let (a, b) = (rel(&a), rel(&b));
         String::from_utf8_lossy(&out.stdout)
@@ -228,7 +280,11 @@ fn a_run_changes_no_tracked_file_outside_its_run_directory() {
     assert_eq!(outside(Trunk::Ignored), Vec::<String>::new());
     assert_eq!(
         outside(Trunk::Fresh),
-        [format!("{BENCH_TREE}/{}/{}", layout::RESULTS_DIR, layout::GITIGNORE_FILE)],
+        [format!(
+            "{BENCH_TREE}/{}/{}",
+            layout::RESULTS_DIR,
+            layout::GITIGNORE_FILE
+        )],
         "a first run on a trunk without it adds the ignore file and nothing else"
     );
     assert_eq!(outside(Trunk::Tracked), [index_rel()]);
@@ -246,22 +302,42 @@ fn the_write_ignores_the_index_by_the_results_ignore_file_alone() {
     std::fs::write(&exclude, "/mock/research/\n").unwrap();
     write_index(&results).unwrap();
     write_index(&results).unwrap();
-    assert_eq!(std::fs::read_to_string(&exclude).unwrap(), "/mock/research/\n");
+    assert_eq!(
+        std::fs::read_to_string(&exclude).unwrap(),
+        "/mock/research/\n"
+    );
     let ignore = results.join(layout::GITIGNORE_FILE);
-    assert_eq!(std::fs::read_to_string(&ignore).unwrap(), layout::RESULTS_GITIGNORE);
+    assert_eq!(
+        std::fs::read_to_string(&ignore).unwrap(),
+        layout::RESULTS_GITIGNORE
+    );
     let why = git(&root, &["check-ignore", "-v", &index_rel()]);
     let why = String::from_utf8_lossy(&why.stdout);
-    assert!(why.starts_with(&format!("{BENCH_TREE}/{}/{}", layout::RESULTS_DIR, layout::GITIGNORE_FILE)), "{why}");
+    assert!(
+        why.starts_with(&format!(
+            "{BENCH_TREE}/{}/{}",
+            layout::RESULTS_DIR,
+            layout::GITIGNORE_FILE
+        )),
+        "{why}"
+    );
     // Control: without the ignore file git sees the index.
     std::fs::remove_file(&ignore).unwrap();
-    let out = git(&root, &["status", "--porcelain=v1", "--untracked-files=all"]);
+    let out = git(&root, &[
+        "status",
+        "--porcelain=v1",
+        "--untracked-files=all",
+    ]);
     assert!(String::from_utf8_lossy(&out.stdout).contains(layout::INDEX_FILE));
 
     let bare = mockspace_manifest::scratch::held();
     run(&bare, "levels", "room", 7, M2, "20261214T182715Z-first");
     write_index(&bare).unwrap();
     assert!(bare.join(layout::INDEX_FILE).is_file());
-    assert_eq!(std::fs::read_to_string(bare.join(layout::GITIGNORE_FILE)).unwrap(), layout::RESULTS_GITIGNORE);
+    assert_eq!(
+        std::fs::read_to_string(bare.join(layout::GITIGNORE_FILE)).unwrap(),
+        layout::RESULTS_GITIGNORE
+    );
 }
 
 /// An ignore file the repository already has in the results directory is
@@ -274,7 +350,10 @@ fn an_ignore_file_already_there_is_left_as_it_is() {
         run(&results, "levels", "room", 7, M2, "20261214T182715Z-first");
         std::fs::write(results.join(layout::GITIGNORE_FILE), body).unwrap();
         let w = write_index(&results).unwrap().expect("an index");
-        assert_eq!(std::fs::read_to_string(results.join(layout::GITIGNORE_FILE)).unwrap(), body);
+        assert_eq!(
+            std::fs::read_to_string(results.join(layout::GITIGNORE_FILE)).unwrap(),
+            body
+        );
         assert_eq!(w.ignored, ignored, "{body}");
     }
 }
@@ -299,20 +378,39 @@ fn a_tracked_index_is_reported_by_the_write() {
 fn the_warning_names_its_command_where_it_fires_and_is_silent_otherwise() {
     let (root, results) = trunk(Trunk::Ignored);
     let w = write_index(&results).unwrap().expect("an index");
-    assert_eq!(w.warning(), None, "an ignored, untracked index warns of nothing");
+    assert_eq!(
+        w.warning(),
+        None,
+        "an ignored, untracked index warns of nothing"
+    );
 
     let (_, tracked) = trunk(Trunk::Tracked);
     let w = write_index(&tracked).unwrap().expect("an index");
     let line = w.warning().expect("a tracked index warns");
-    assert!(line.contains(&format!("git rm --cached {}", w.path.display())), "{line}");
+    assert!(
+        line.contains(&format!("git rm --cached {}", w.path.display())),
+        "{line}"
+    );
 
     std::fs::write(results.join(layout::GITIGNORE_FILE), "*.tmp\n").unwrap();
-    let ignore_rel = format!("{BENCH_TREE}/{}/{}", layout::RESULTS_DIR, layout::GITIGNORE_FILE);
+    let ignore_rel = format!(
+        "{BENCH_TREE}/{}/{}",
+        layout::RESULTS_DIR,
+        layout::GITIGNORE_FILE
+    );
     git_ok(&root, &["add", &ignore_rel]);
-    git_ok(&root, &["commit", "-q", "-m", "an ignore file of the owner's"]);
+    git_ok(&root, &[
+        "commit",
+        "-q",
+        "-m",
+        "an ignore file of the owner's",
+    ]);
     let w = write_index(&results).unwrap().expect("an index");
     let line = w.warning().expect("an index the ignore file misses warns");
-    assert!(line.contains(&format!("`/{}`", layout::INDEX_FILE)), "{line}");
+    assert!(
+        line.contains(&format!("`/{}`", layout::INDEX_FILE)),
+        "{line}"
+    );
     assert!(line.contains(layout::GITIGNORE_FILE), "{line}");
 }
 
@@ -325,10 +423,19 @@ fn an_index_ignored_by_the_root_ignore_file_is_not_warned_of() {
         let (root, results) = trunk(Trunk::Fresh);
         std::fs::write(results.join(layout::GITIGNORE_FILE), "*.tmp\n").unwrap();
         if root_line {
-            std::fs::write(root.join(".gitignore"), format!("target/\n/{}\n", index_rel())).unwrap();
+            std::fs::write(
+                root.join(".gitignore"),
+                format!("target/\n/{}\n", index_rel()),
+            )
+            .unwrap();
         }
         let w = write_index(&results).unwrap().expect("an index");
         assert_eq!(w.ignored, !warned, "root line {root_line}");
-        assert_eq!(w.warning().is_some(), warned, "root line {root_line}: {:?}", w.warning());
+        assert_eq!(
+            w.warning().is_some(),
+            warned,
+            "root line {root_line}: {:?}",
+            w.warning()
+        );
     }
 }

@@ -22,7 +22,10 @@ fn write(path: &Path, contents: &str) {
 }
 
 fn run(results: &Path, n: u64, run: &str) {
-    let cell = layout::Cell { sweep: "room".into(), n };
+    let cell = layout::Cell {
+        sweep: "room".into(),
+        n,
+    };
     let dir = results.join(layout::run_rel("levels", &cell, M, run));
     write(&dir.join(layout::REPORT_FILE), "# f\n");
     let e = HistoryEntry {
@@ -54,13 +57,23 @@ fn the_index_verb_writes_the_index_from_the_runs_over_a_stale_copy() {
     run(&results, 7, "20261214T193148Z-merged");
     run(&results, 8, "20261214T193148Z-merged");
     let index = results.join(layout::INDEX_FILE);
-    write(&index, "# Bench Results Index\n\n- [ghost](levels/room_n7/x/ghost/report.md)\n");
+    write(
+        &index,
+        "# Bench Results Index\n\n- [ghost](levels/room_n7/x/ghost/report.md)\n",
+    );
     let cfg = mockspace::config::Config::from_dir(&mock_dir);
 
-    assert_eq!(code(mockspace::bench::cmd(&cfg, &["index"])), code(ExitCode::SUCCESS));
+    assert_eq!(
+        code(mockspace::bench::cmd(&cfg, &["index"])),
+        code(ExitCode::SUCCESS)
+    );
     let md = std::fs::read_to_string(&index).unwrap();
     assert!(!md.contains("ghost"), "the stale copy survived:\n{md}");
-    for (n, r) in [(7, "20261214T182715Z-first"), (7, "20261214T193148Z-merged"), (8, "20261214T193148Z-merged")] {
+    for (n, r) in [
+        (7, "20261214T182715Z-first"),
+        (7, "20261214T193148Z-merged"),
+        (8, "20261214T193148Z-merged"),
+    ] {
         let l = format!("(levels/room_n{n}/{M}/{r}/report.md)");
         assert!(md.contains(&l), "{l} is not listed:\n{md}");
     }
@@ -71,8 +84,14 @@ fn the_index_verb_writes_the_index_from_the_runs_over_a_stale_copy() {
     );
 
     // Refusals: an argument, and a tree with no benches.
-    assert_eq!(code(mockspace::bench::cmd(&cfg, &["index", "levels"])), code(ExitCode::FAILURE));
+    assert_eq!(
+        code(mockspace::bench::cmd(&cfg, &["index", "levels"])),
+        code(ExitCode::FAILURE)
+    );
     let bare = mockspace_manifest::scratch::tempdir().unwrap();
     let bare_cfg = mockspace::config::Config::from_dir(&bare.path().join("mock"));
-    assert_eq!(code(mockspace::bench::cmd(&bare_cfg, &["index"])), code(ExitCode::FAILURE));
+    assert_eq!(
+        code(mockspace::bench::cmd(&bare_cfg, &["index"])),
+        code(ExitCode::FAILURE)
+    );
 }
