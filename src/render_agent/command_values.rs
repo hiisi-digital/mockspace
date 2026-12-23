@@ -18,23 +18,32 @@ macro_rules! command_values {
         # `latest` is what was set last in the text, on any way the shell goes on from.
         function set_var(name, value) {
             if (name == "CDPATH") set_var(LIST, value)
+            if (name == "PWD") named_pwd = 1
             if (value != RAW) latest[name] = last_of(value)
             if (joined || piped) unsure[blocks, name] = union(unsure[blocks, name], value_of(name))
             vars[name] = value
         }
         function last_of(from) { sub("^.*" OR, "", from); return from }
+        # One time through sets a variable to one value, and one it was set to on the way is none it may have.
+        function join_value(name, value) {
+            if (!(name in kept_of)) kept_of[name] = vars[name]
+            vars[name] = union(kept_of[name], value)
+        }
         # Each value with a text put to its end. One only the shell has is the variable with it, so what is added to it is read.
         function each_with(from, name, end,    parts, n, i, all) {
+            if (from == "") return end
             n = split(from, parts, OR); all = ""
             for (i = 1; i <= n; i++) all = union(all, (parts[i] == RAW ? "$" name : parts[i]) end)
             return all
         }
-        # `at_word` is the place of the word in its command. A command run through again adds to what the variable was before it.
-        function assign(text, again, at_word,    at, name, value) {
+        # A command run through again starts from what each variable was before it, and adds to what the same time through has set. `old_of` holds the first and `new_of` the second.
+        function assign(text, again,    at, name, value) {
             at = index(text, "="); name = substr(text, 1, at - 1); value = substr(text, at + 1)
-            if (name ~ /[+]$/) { sub(/[+]$/, "", name); if (!again) grown[at_word] = value_of(name); value = each_with(grown[at_word], name, value) }
-            if (again) { vars[name] = union(vars[name], value); if (name == "CDPATH") vars[LIST] = union(vars[LIST], value) }
+            if (name ~ /[+]$/) { sub(/[+]$/, "", name); value = each_with((name in new_of) ? new_of[name] : (name in old_of) ? old_of[name] : value_of(name), name, value) }
+            if (!again && !(name in old_of)) old_of[name] = value_of(name)
+            if (again) { join_value(name, value); if (name == "CDPATH") join_value(LIST, value) }
             else set_var(name, value)
+            new_of[name] = value
         }
         function settle_vars(sure,    name) {
             for (name in vars) if ((blocks, name) in unsure) { if (!sure) vars[name] = union(vars[name], unsure[blocks, name]); delete unsure[blocks, name] }

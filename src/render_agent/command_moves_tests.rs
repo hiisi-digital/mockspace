@@ -183,6 +183,7 @@ fn a_variable_set_on_one_way_only_is_read_with_each_value_it_may_have() {
     // a text put to its end is put to each
     let longer = vec![
         format!("W={r}; [ -d x ] && W={t}; W+=/mock; rm $W/crates/x/src/lib.rs"),
+        format!("cd {t}; W=; W+=mock; rm $W/crates/x/src/lib.rs"),
         format!("W={t}; [ -d x ] && W={r}; W+=/mock; rm $W/crates/x/src/lib.rs"),
         format!(
             "W={r}; [ -d x ] && W={t}; E=/no; [ -d x ] && E=/mock; W+=$E; rm $W/crates/x/src/lib.rs"
@@ -349,6 +350,12 @@ fn a_variable_that_took_its_value_from_such_a_place_has_each_place_it_may_be() {
             format!("W={asks}; W+=/mock; rm $W/crates/x/DESIGN.md.tmpl"),
             format!("for d in {asks}; do d=$d/mock; rm $d/crates/x/DESIGN.md.tmpl; done"),
             format!("for d in {asks}; do d+=/mock; rm $d/crates/x/DESIGN.md.tmpl; done"),
+            format!("V=; V+={asks}; V+=/mock; rm $V/crates/x/DESIGN.md.tmpl"),
+            // and one that adds to what it has just set adds to each time's own
+            format!("V={asks} V+=/mock; rm $V/crates/x/DESIGN.md.tmpl"),
+            format!("W={asks}; V=$W V+=/mock; rm $V/crates/x/DESIGN.md.tmpl"),
+            format!("W={asks}; W=$W/mock/ W+=crates/x/DESIGN.md.tmpl; rm $W"),
+            format!("PWD={asks}/mock; rm $PWD/crates/x/DESIGN.md.tmpl"),
             format!(
                 "for d in {asks}; do for d in $d/mock; do rm $d/crates/x/DESIGN.md.tmpl; done; done"
             ),

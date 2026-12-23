@@ -63,6 +63,7 @@ _command_steps() {
             return all
         }
         function move(to,    parts, n, i) {
+            named_pwd = 0
             was = dir; n = split(to, parts, OR); dir = ""
             for (i = 1; i <= n; i++) dir = union(dir, tidy(parts[i]))
         }
@@ -212,6 +213,7 @@ _command_steps() {
             count = 0; split("", pick)
         }
         function run_command(again,    k, j, at, verb, bare, fed) {
+            split("", new_of); split("", kept_of); if (!again) split("", old_of)
             if (!again) {
                 for (j = 1; j <= count; j++) ran[depth] = ran[depth] " " words[j]
                 ran[depth] = ran[depth] ";"
@@ -243,7 +245,7 @@ _command_steps() {
                 if (words[j] ~ /^[<>]$/) { said(words[j], j + 1); j++; continue }
                 if (words[j] !~ /^[A-Za-z_][A-Za-z0-9_]*[+]?=/) continue
                 print "A\t" words[j] "\t" spelt[j]
-                if (k > count && bare) assign(words[j], again, j)
+                if (k > count && bare) assign(words[j], again)
             }
             if (k <= count) {
                 if (!again) change_shell(k, verb, fed)
@@ -362,7 +364,8 @@ _command_steps() {
                 name = substr(text, i + 1, end - i)
             }
             spelling = substr(text, i, end - i + 1); has = 1
-            if (name == "PWD" && stood_in(dir) != "") { value = stood_in(dir); if (index(value, OR)) vars[name] = value }
+            # One the command set itself is what it was set to, until a move sets it.
+            if (name == "PWD" && !named_pwd && stood_in(dir) != "") { value = stood_in(dir); if (index(value, OR)) vars[name] = value }
             else if (value_of(name) != RAW) value = vars[name]
             else { add(spelling); return end }
             if (index(value, OR)) { word = word (quote == "" ? SPLIT name SPLIT : MARK name MARK); raw = raw spelling; return end }
